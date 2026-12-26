@@ -237,7 +237,11 @@ build, not an update day.
   every such box, with a false `source moved` diagnosis, until repaired the #564 way. Ceremony
   after #659: **re-patch with the current artifact immediately before every export** (safe only
   with the guard in place — before #659 the opposite rule holds, see Context). The structural fix is
-  the row's translation history (TP-15 / #50) or the pristine-source direction of spec 0012.
+  an import that also compares with the row's older approved texts (#1901) or the pristine-source
+  direction of spec 0012.
+  *Note of 2026-12-26 (#50):* the row's history alone does not fix it. The older texts are stored since
+  #1384, and #50 shows them and puts one back, but the import does not compare with them. A restore
+  changes the live text as any approval does, so the ceremony above holds after a restore too.
 - **Deploy ordering.** The stored artifact is regenerated only on the next approve/import signal
   (`TranslationFileRebuildWorker`), so without a one-time regeneration every upgraded CLI would sit
   on a six-column artifact — patching nothing — until someone approves something. #659 ships the
@@ -335,7 +339,8 @@ can and does rewrite. Rejected; the sidecar is keyed to the translation file nex
   and an already-patched one always does — the guard fossilises the poisoning for pristine and
   reverted boxes. #564 is an owner-run data repair (the English lives in the gitignored exports),
   not a code dependency of #659: land it **before the first guarded artifact reaches a player**,
-  and expect it to recur until TP-15 (see Consequences).
+  and expect it to recur until the import compares with the row's older approved texts (#1901, see
+  Consequences).
 - **Warnings are aggregated, not streamed — inside `PatchingService`, not the CLI:** `source moved`
   / `no source digest` can hit thousands of rows in one run (a major that changed 1,644 sources — U49;
   a whole six-column artifact); today `PatchSummaryResponse.Warnings` is a flat list that

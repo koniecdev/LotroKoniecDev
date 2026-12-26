@@ -120,11 +120,13 @@ agregatu.
   nie używa, wołający usuwa wcześniej (`UnsupportedCharacters`, niżej). Wiersz usunięty
   odmawia (`CheckCanPropose`).
 - `Approve(proposalId, seenUpdatedAt, approvedBy, now)` — zatwierdza propozycję o id, które widział
-  recenzent, przy `UpdatedAt` z jego strony; zatwierdzić można tylko oczekującą albo tę w grze,
+  recenzent, przy `UpdatedAt` z jego strony; zatwierdzić można oczekującą, tę w grze (wiersz „Do
+  ponownego sprawdzenia”) albo starszą zatwierdzoną wersję wiersza (przywrócenie, #50),
   inaczej 409, poza powtórką własnego zatwierdzenia (spec 0014). Wymaga polskiej treści i
   nieusuniętego wiersza. Ustawia `Approved`, stempluje recenzenta, czyści `PreviousSourceText`,
-  przesuwa `LiveProposalId` (kopię z ponownego zatwierdzenia EF wstawia przez `LiveProposal`), zwraca
-  `Result`.
+  przesuwa `LiveProposalId` (kopię z ponownego zatwierdzenia i z przywrócenia EF wstawia przez
+  `LiveProposal`), zwraca `Result`. Starszą wersję handler czyta osobno i podaje w `olderProposal`, bo
+  wczytany wiersz jej nie ma; jej liczba znaczników musi pasować do obecnego angielskiego (#1524).
 
 ### 2. GameVersion
 
@@ -192,7 +194,8 @@ raz (oczekująca, potem zatwierdzona, zastąpiona, odrzucona albo wycofana). To 
 agregat: nie ma repozytorium, więc żaden kod nie usunie jej przez domenę. `Translation` trzyma
 oczekującą i tę w grze (id i nawigację) i sam pilnuje reguł; repozytorium wczytuje je razem z
 wierszem, a nową propozycję EF wstawia przez nawigację wiersza. Zapis i zatwierdzenie zmieniają jeden
-agregat w jednej transakcji. Historii wszystkich propozycji `Translation` nie trzyma (ADR-0078 §2).
+agregat w jednej transakcji. Historii wszystkich propozycji `Translation` nie trzyma (ADR-0078 §2);
+edytor czyta ją przez read model (`ListTranslationHistory`, #50).
 
 | Właściwość | Typ | Rola |
 |---|---|---|
@@ -201,7 +204,7 @@ agregat w jednej transakcji. Historii wszystkich propozycji `Translation` nie tr
 | `AuthorId` | `TranslatorId` | autor tekstu |
 | `CreatedAt` / `WrittenAt` | `DateTimeOffset` | kiedy powstała / kiedy napisano tekst (kopia zachowuje czas tekstu, który kopiuje) |
 | `Origin` | `TranslationProposalOrigin` | `Save`, `PatternSave`, `AiDraft`, `IdenticalTextCopy`, `Backfill`, `OlderVersionPutBack`, `ApprovedAgain` |
-| `CopiedFromProposalId` | `TranslationProposalId?` | propozycja, którą kopiuje (kopia identycznego tekstu, zatwierdzenie ponownie) |
+| `CopiedFromProposalId` | `TranslationProposalId?` | propozycja, którą kopiuje (kopia identycznego tekstu, zatwierdzenie ponownie, przywrócenie starszej wersji) |
 | `Outcome` | `TranslationProposalOutcome` | `Waiting`, `Approved`, `Rejected`, `Replaced`, `Withdrawn` |
 | `DecidedById` / `DecidedAt` | `TranslatorId?` / `DateTimeOffset?` | kto i kiedy zdecydował |
 

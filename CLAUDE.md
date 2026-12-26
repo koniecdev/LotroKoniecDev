@@ -817,7 +817,7 @@ this repo's settings and their reasons are in `docs/claude-loop.md`.
   handlers + the same TMS auto-download the CLI ships. Every new text is Polish (ADR-0033
   amendment). The MVP is Windows-only, but the framework keeps the Steam Deck/Proton path open (WPF
   would close it).
-- **Post-MVP backlog (cut from MVP):** glossary, `TranslationHistory`, bulk operations, keyboard
+- **Post-MVP backlog (cut from MVP):** glossary, bulk operations, keyboard
   shortcuts, AI review, Discord notifications, public API versioning, crowdsourced game-version
   reports, per-language roles, Companion data auto-fetch from GitHub. **Epic TP-00 (#377)** parks
   the post-M7 productivity/ecosystem pack with its evidence and promotion order (TP-01/TP-10 are

@@ -3001,9 +3001,10 @@ versions lotro_translation/
 the row's text out of step with its proposals, and since #1497 nothing catches it: the row keeps
 taking saves and approves, its text and its proposals can disagree with no sign of it, and on a
 draft row with an approved proposal the next save publishes the written text without an approval.
-Until a restore that writes proposals exists (#50), step 4 only prints a list, and you put each
-listed row back in the editor: save the right text and approve it. Every proposal stays in the history, so
-nothing the account wrote over is lost.
+So step 4 only prints a list, and you put each listed row back in the editor. When the right text is in
+the row's history as an approved version, one click puts it back („Przywróć tę wersję”, #50). Otherwise save
+the right text and approve it. Every proposal stays in the history, so nothing the account wrote over is
+lost.
 
 What an account can break: a **translator** cannot approve, so it cannot put text into the game
 file. Its damage is rubbish in waiting proposals: since #1384 a save on an approved row waits for
@@ -3115,10 +3116,17 @@ times.
 
    Put every row back in the editor. A save on an approved row only adds a waiting proposal and
    leaves the text in the game file until you approve the new one, and nothing takes a text out of the
-   game before #50, so the fix for a bad text in the game is always: save the right text, then approve
-   it.
+   game. So a bad text in the game is always fixed by a right one:
+   - **The right text is in the panel „Historia tłumaczenia” with „Przywróć tę wersję”:** press it. The text
+     is in the game again, and a waiting text of the account stays waiting (the second list).
+   - **It is not there, or the restore is refused** (its number of `<--DO_NOT_TOUCH!-->` differs from
+     today's English): save the right text, then approve it. The history starts with the text each row had
+     on 2026-11-29 (#1384), so a text that was replaced before that day is only in the copy.
+
+   What each action in the list means:
    - `restore`: the account wrote today's text. What to do depends on the copy:
-     - `status_in_the_copy` is `Approved`: save `in_the_copy` and approve it.
+     - `status_in_the_copy` is `Approved`: put `in_the_copy` back from the history, or save it and approve
+       it.
      - `Draft` or `NeedsReview`: save `in_the_copy`. Approve it only when `status_now` is `Approved`,
        because then the account's text is in the game; otherwise the old text was never approved and
        stays a draft.
@@ -3127,7 +3135,7 @@ times.
        a real translation over it, never approve it, and leave it out of a bulk approve (a reject comes
        with #1345). When it is `Approved`, write a real translation, save it and approve it.
    - `approved by the account`: the text is its author's, and the account approved it. Read it; if it
-     is wrong, save the right text and approve it.
+     is wrong, put the version before it back from the history, or save the right text and approve it.
    - `source changed` and `source changed, approved by the account`: an import changed the English or
      its arguments after the copy was made, so the copy's Polish may no longer fit. Write Polish for
      the new English, save it and approve it.
@@ -3140,7 +3148,8 @@ times.
    - The third list holds other people's texts that a save of the account replaced after `SINCE`,
      whatever happened to the account's text later (a save gives the replaced proposal and the new one
      the same time). When such a text was right, save it again: it was an honest change that still
-     waited for approval.
+     waited for approval. Nobody approved it, so the history shows it as „Zastąpiona” with no button: copy it
+     from there.
 
    The account's own honest edits after `SINCE` are in the list too; read before you replace them.
    The editor's save removes trailing line breaks itself (#1476), so a text from an older copy needs no

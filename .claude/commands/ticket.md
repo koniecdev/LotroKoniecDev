@@ -147,12 +147,13 @@ The agent works through this step's checks up to the verdict. This session spawn
 
 - **A ticket that waits for Fable skips this step and goes on at step 7** (#1899). It waits when
   its branch has no PR (step 0) and a comment on the issue, by the repo owner's login, says that
-  the review waits for Fable and names the branch's head on GitHub. An `Owner decision` (the test
-  below) or a new case in a later comment, or new work that the user's words ask for, sends the run
-  through this step as usual. Any other comment does not. Otherwise take the branch (step 5), delete
-  `HANDOFF.md`, and start step 7 from its first bullet as a new review: round 1, with both
-  reviewers. The briefs and the final report take the first run's part from that comment. The rest
-  of this step is for every other ticket.
+  the review waits for Fable and names the branch's head on GitHub. Three things send the run
+  through this step as usual: a later comment with an `Owner decision` (the test below) or a new
+  case, a ticket body that asks for something the acceptance criteria in that comment do not hold,
+  and new work that the user's words ask for. Any other comment does not. Otherwise take the branch
+  (step 5), delete `HANDOFF.md`, and start step 7 from its first bullet as a new review: round 1,
+  with both reviewers. The briefs and the final report take the first run's part from that comment.
+  The rest of this step is for every other ticket.
 - **Spawn the triage, on every ticket.** One fresh `ticket-triage`, in the foreground. Never pass
   `name` (a named agent's report never reaches you), and never `model` or `effort`: either
   replaces the session's model or effort that the agent follows. Its brief: the ticket number, the
@@ -545,15 +546,18 @@ rebase brings them.
       Fable reviewer that fails twice in a row also means no Fable (our reading, not the owner's
       words). Wait for the round's other agents. Then fix what they found and the Minor findings
       that waited for the Fable round, and commit. Start no new round, no security pass and no
-      second pass. Then take step 8's route for an unproven gate ("A PR ships only when nothing can
-      be wrong"), with three differences:
-      - **The push** needs a `GATES: GREEN` report that covers the commit, and no sync with `main`
-        before it.
+      second pass: a fix after a red gate here gets a new gate run, not a round. Then take step 8's
+      route for an unproven gate ("A PR ships only when nothing can be wrong"), with three
+      differences:
+      - **The push** needs a `GATES: GREEN` report that covers the commit, with no sync with `main`
+        and no conflict check before it.
       - **The comment** says at the start that the code is pushed and that the review waits for
-        Fable. It names the branch, its head commit, the round that waited (why in plain words,
-        never the raw error) and the steps left, in order. Before the Ticket report it adds what
-        the next briefs need: step 2's acceptance criteria, the reason for each alternative not
-        taken, and each finding left alone, with its reason.
+        Fable. It names the branch, the full SHA of its head, the round that waited (why in plain
+        words, never the raw error) and the steps left, in order. The first of them is a new review
+        from round 1, with both reviewers. Before the Ticket report it adds what the next briefs
+        need: step 2's acceptance criteria, what the gate's answers and the user's own words add to
+        the issue, the reason for each alternative not taken, and each finding left alone, with its
+        reason.
       - **`HANDOFF.md`** in the worktree's root (gitignored) holds the same text, after this first
         line: "To go on, run `/ticket <n>`."
 

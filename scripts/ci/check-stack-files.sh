@@ -5,8 +5,9 @@
 #
 #   * It renders each compose file with its committed env template (compose.yaml with .env.example,
 #     compose.<x>.yaml with .env.<x>.example). It does so twice, with no service profile on and with
-#     all of them on. A service that needs one behind a profile breaks only the first render, and an
-#     error inside a service behind a profile shows only in the second.
+#     all of them on. A service that needs one behind a profile breaks only the first render. A
+#     network, a volume or a service that the file does not define, and that only a service behind a
+#     profile needs, breaks only the second.
 #   * It validates the servers' Caddyfile with the service the deploy uses (caddy-validate), and the
 #     parity stack's Caddyfile with the image compose.prod.yaml pins.
 #

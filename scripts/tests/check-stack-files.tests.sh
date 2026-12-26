@@ -190,7 +190,7 @@ check 'exits 0' exits_with 0
 check 'renders each compose file twice' called_times 8 'config --quiet'
 for pair in compose.yaml:.env.example compose.hetzner.yaml:.env.hetzner.example compose.prod.yaml:.env.prod.example compose.backup.yaml:/dev/null; do
     check "renders ${pair%%:*} with ${pair#*:} and every profile on" called "compose --profile * -f ${pair%%:*} --env-file ${pair#*:} config --quiet"
-    check "renders ${pair%%:*} with ${pair#*:} and no profile on, whatever the template says" called "compose -f ${pair%%:*} --env-file ${pair#*:} config --quiet | COMPOSE_PROFILES= "
+    check "renders ${pair%%:*} with ${pair#*:} and an empty COMPOSE_PROFILES" called "compose -f ${pair%%:*} --env-file ${pair#*:} config --quiet | COMPOSE_PROFILES= "
 done
 check 'lists the server images with every profile on, caddy-validate has one' called 'compose --profile * -f compose.hetzner.yaml --env-file .env.hetzner.example config --images'
 check 'pulls the image the server stack pins' called "pull $SERVER_IMAGE"

@@ -8,6 +8,7 @@ namespace LotroKoniecDev.Frontend.Tests.Unit.Components.Pages.Glossary;
 
 public sealed class GlossaryFileReaderTests
 {
+    private const string Term = """{ "englishTerm": "Shirriff", "polishTerm": "Szeryf" }""";
     private const string UnreadableMessage = "Nie udało się odczytać pliku. Wybierz plik JSON z listą terminów.";
 
     [Fact]
@@ -69,8 +70,8 @@ public sealed class GlossaryFileReaderTests
     [InlineData(1024 * 1024 + 1, false)]
     public async Task ReadAsync_AtTheSizeLimit_ShouldTakeItAndRefuseOneMoreByte(int bytes, bool succeeds)
     {
-        // Arrange: white space around the list, so the size does not depend on the terms.
-        string content = "[]".PadRight(bytes);
+        // Arrange: white space after the list, so the size does not depend on the terms.
+        string content = $"[{Term}]".PadRight(bytes);
 
         // Act
         ApiResult<ImportGlossaryEntriesRequest> result =
@@ -78,7 +79,33 @@ public sealed class GlossaryFileReaderTests
 
         // Assert
         result.IsSuccess.ShouldBe(succeeds);
-        result.ProblemDetails?.Title.ShouldBe("Plik jest za duży. Może mieć najwyżej 1 MB.");
+        (result.ProblemDetails?.Title).ShouldBe(succeeds ? null : "Plik jest za duży. Może mieć najwyżej 1 MB.");
+    }
+
+    [Theory]
+    [InlineData(1000, true)]
+    [InlineData(1001, false)]
+    public async Task ReadAsync_AtTheLimitOfTerms_ShouldTakeItAndRefuseOneMore(int terms, bool succeeds)
+    {
+        // Act
+        ApiResult<ImportGlossaryEntriesRequest> result = await GlossaryFileReader.ReadAsync(
+            FileOf($"[{string.Join(',', Enumerable.Repeat(Term, terms))}]"), CancellationToken.None);
+
+        // Assert
+        result.IsSuccess.ShouldBe(succeeds);
+        (result.ProblemDetails?.Title).ShouldBe(succeeds ? null : "Plik ma za dużo terminów. Może ich mieć najwyżej 1000.");
+    }
+
+    [Fact]
+    public async Task ReadAsync_AnEmptyList_ShouldSayThatTheFileHasNoTerm()
+    {
+        // Act
+        ApiResult<ImportGlossaryEntriesRequest> result =
+            await GlossaryFileReader.ReadAsync(FileOf("[]"), CancellationToken.None);
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        result.ProblemDetails!.Title.ShouldBe("Plik nie ma żadnego terminu.");
     }
 
     private static FormFile FileOf(string content)

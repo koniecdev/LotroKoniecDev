@@ -515,6 +515,24 @@ deploy
 expect_rolled_back 'this did not work: tempo.'
 pass 'reaches the box, changes there and leaves it'
 
+CASE='a file name that starts with a dash'
+# On its first run a box already has the file, and tar would read the name as an option.
+new_box backend
+echo 'old' | tee "$BOX/opt/-notes.md" > "$BOX/first-commit/-notes.md"
+echo 'new' > "$BOX/commit/-notes.md"
+echo 'tempo: CRASH' > "$BOX/commit/tempo/tempo.yaml"
+deploy
+expect_rolled_back 'this did not work: tempo.'
+pass 'is in the copy of the good files'
+
+CASE='no difference, and a file name that starts with a dash'
+new_box backend
+echo 'notes' | tee "$BOX/opt/-notes.md" > "$BOX/commit/-notes.md"
+deploy
+expect_success
+says 'result: nothing to do, the monitoring was not restarted'
+pass 'restarts nothing'
+
 CASE='a file that becomes a folder'
 new_box backend
 deploy
@@ -523,6 +541,7 @@ mkdir "$BOX/commit/prometheus/prometheus.yml"
 echo 'prometheus: 2' > "$BOX/commit/prometheus/prometheus.yml/main.yml"
 STUB_DIE_AT='docker compose -f compose.observability.yaml up*' deploy
 expect_death
+says 'removed: prometheus/prometheus.yml'
 deploy
 expect_success
 expect_box_runs "$BOX/commit"
@@ -742,6 +761,22 @@ expect_success
 expect_box_runs "$BOX/commit"
 pass 'ends the change as if nothing happened'
 
+CASE='a run that gets SIGTERM while the new files become the good ones'
+new_box backend
+echo 'loki: 2' > "$BOX/commit/loki/loki.yaml"
+cp -r "$STUBS" "$BOX/stubs"
+cat > "$BOX/stubs/mv" << 'STUB'
+#!/usr/bin/env bash
+. "${0%/*}/record"
+[ "$*" != '-f .deploy/changing.tar .deploy/good.tar' ] || kill -TERM "$(cat "$BOX/pid")"
+exec mv "$@"
+STUB
+STUBS="$BOX/stubs" deploy
+expect_success
+says 'result: deployed, every part of the monitoring is ready'
+expect_box_runs "$BOX/commit"
+pass 'ends green, because the new files run'
+
 # ── refusals: nothing on the box changes ─────────────────────────────────────────────────────────
 # A box and a commit with a change in it. Usage: new_change [agent]
 new_change() {
@@ -762,6 +797,16 @@ STUB_CONFIG_ERROR="invalid hostPort: $SECRET" deploy
 expect_refused 'compose cannot read the new compose file'
 grep -qF 'invalid hostPort' "$BOX/opt/.deploy/errors.log" || fail 'the error is not on the box'
 pass 'the error stays on the box'
+
+CASE='the errors of the run before'
+new_change
+STUB_CONFIG_ERROR='the first error' deploy
+expect_refused 'compose cannot read the new compose file'
+STUB_CONFIG_ERROR='the second error' deploy
+expect_refused 'compose cannot read the new compose file'
+grep -qF 'the second error' "$BOX/opt/.deploy/errors.log" || fail 'the error of this run is not on the box'
+! grep -qF 'the first error' "$BOX/opt/.deploy/errors.log" || fail 'the error of the run before looks like one of this run'
+pass 'are gone when a run fails in another way'
 
 CASE='a setting that preflight refuses'
 new_change agent
@@ -1099,6 +1144,29 @@ expect_success
 expect_box_runs "$BOX/commit"
 pass 'leaves the files of the running stack alone'
 
+CASE="a death before the copy of Grafana's data, then the same commit"
+new_commit_for_a_death works
+STUB_DIE_AT='docker run * tar -cf - -C /data .' deploy
+expect_death
+deploy
+expect_success
+says 'An earlier deploy did not finish here, so this one starts the monitoring again.'
+! grep -qF 'Grafana gets its data' <<< "$LAST_OUTPUT" || fail 'the run says that it puts data back that nobody copied'
+pass 'says nothing about old data of Grafana'
+
+CASE='a file of a dead run that cannot be deleted'
+# This run's list would replace the only one that names the file, and the file would stay for good.
+new_commit_for_a_death works
+STUB_DIE_AT='docker compose -f compose.observability.yaml up*' deploy
+expect_death
+STUB_FAIL_AT='rm -f -- grafana/provisioning/alerting/new-alerts.yaml' deploy "$BOX/first-commit"
+expect_red
+deploy "$BOX/first-commit"
+expect_success
+expect_box_runs "$BOX/first-commit"
+expect_grafana_data 'fleet-alerts.yaml guest-alerts.yaml'
+pass 'is not forgotten: the run is red, and the next one deletes the file'
+
 CASE='half a copy that a dead run left'
 new_commit_for_a_death works
 STUB_DIE_AT='sync .deploy/grafana-data.tar.new' deploy
@@ -1107,6 +1175,22 @@ STUB_CONFIG_ERROR='required variable OBS_NEW is missing a value' deploy
 expect_rolled_back 'An earlier deploy did not finish here, so the old files go back.'
 [ ! -e "$BOX/opt/.deploy/grafana-data.tar.new" ] || fail 'it stays on the disk'
 pass 'goes with the next run'
+
+CASE='the files that go before the stack stops'
+# The first run dies with its files on the box. The second one dies right before its own mark.
+new_commit_for_a_death works
+echo 'x' > "$BOX/commit/loki/extra.yaml"
+STUB_DIE_AT='docker compose -f compose.observability.yaml up*' deploy
+expect_death
+write_commit "$BOX/other-commit"
+cp "$BOX/commit/grafana/provisioning/alerting/new-alerts.yaml" "$BOX/other-commit/grafana/provisioning/alerting/"
+rm "$BOX/other-commit/tempo/tempo.yaml"
+STUB_DIE_AT='sync .deploy/incoming.tar' deploy "$BOX/other-commit"
+expect_death
+rm "$BOX/commit/loki/extra.yaml"
+[ "$(our_live_files)" = "$(cd "$BOX/commit" && find . -type f | sort)" ] \
+    || fail "only the file that neither the new nor the old commit has may go: $(our_live_files)"
+pass 'are only the ones that neither the new nor the old commit has'
 
 # ── the real files ───────────────────────────────────────────────────────────────────────────────
 CASE='the real files'

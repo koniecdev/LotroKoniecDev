@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Checks the files that only compose and Caddy read (#1005): every compose file in the repo root and
-# both Caddyfiles. Without it a typo there is found first by the deploy script on the server, after
+# Checks the files that compose and Caddy read (#1005): every compose file in the repo root and both
+# Caddyfiles. Without it a typo there is found first by the deploy script on the server, after
 # the merge, and every later deploy stops at the same step until main is fixed.
 #
 #   * It renders each compose file with its committed env template (compose.yaml with .env.example,
@@ -14,8 +14,9 @@
 # Nothing here sends traffic through Caddy, so a green run does not say that a new Caddy version is
 # safe to run (#988).
 #
-# Exit codes, the highest one wins: 0 = every file is good, 1 = a file is broken, 2 = a file could not
-# be checked (no Docker, a missing file, an image that cannot be pulled, a container that cannot start).
+# Exit codes, the highest one wins: 0 = every file is good, 1 = a file did not pass, 2 = a file could
+# not be checked (no Docker, a missing file, an image that cannot be pulled, a parity Caddy that cannot
+# start). The servers' Caddy gives 1 when it cannot start, because `compose run` answers 1 then.
 #
 # It needs a real Docker, so run it directly on Linux or macOS, never through
 # scripts/run-script-checks.sh: the container that runner uses on Windows has no Docker. On Windows
@@ -206,6 +207,6 @@ for file in "${compose_files[@]}"; do
 done
 
 if [ "$exit_code" -ne 0 ]; then
-    printf 'check-stack-files: failed with exit %s (1 = a file is broken, 2 = a file could not be checked)\n' "$exit_code" >&2
+    printf 'check-stack-files: failed with exit %s (1 = a file did not pass, 2 = a file could not be checked)\n' "$exit_code" >&2
 fi
 exit "$exit_code"

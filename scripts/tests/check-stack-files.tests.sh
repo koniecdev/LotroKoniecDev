@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Offline self-test for scripts/ci/check-stack-files.sh, the check of the files that only compose and
-# Caddy read (#1005).
+# Offline self-test for scripts/ci/check-stack-files.sh, the check of the files that compose and Caddy
+# read (#1005).
 #
 # Each case builds a scratch repo root with a copy of the script, small compose files, env templates
 # and Caddyfiles, and puts a stub `docker` first on PATH. The stub writes down every call and fakes
@@ -9,8 +9,8 @@
 # Caddy, which exit code wins). Whether the real files are good is the job of the script itself, which
 # pr-verify and CI run right after the self-tests.
 #
-# CI-only like the script, so no .ps1 twin. It needs no Docker, so the Windows runner container can
-# run it.
+# Like the script, it has no .ps1 twin. It needs no Docker, so it runs in the container that
+# scripts/run-script-checks.sh uses on Windows.
 # shellcheck disable=SC2016 # compose text holds `${` that must stay literal.
 set -uo pipefail
 export LC_ALL=C
@@ -237,7 +237,7 @@ check 'still renders the other files' called_times 4 'config --quiet'
 check 'does not start its Caddy' called_not 'caddy-validate'
 check 'says that its Caddyfile was not checked' says '.docker/hetzner/Caddyfile was not checked'
 check 'still validates the other Caddyfile' called "$PARITY_IMAGE caddy validate"
-check 'ends with what its exit code means' says 'check-stack-files: failed with exit 1 (1 = a file is broken'
+check 'ends with what its exit code means' says 'check-stack-files: failed with exit 1 (1 = a file did not pass'
 
 new_tree 'a misspelt variable name'
 run_check STUB_RENDER_WARN=compose.yaml

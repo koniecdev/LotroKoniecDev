@@ -1,0 +1,97 @@
+﻿{
+  "items": [
+    {
+      "kind": "proposal",
+      "createdAt": "{Timestamp}+00:00",
+      "author": {
+        "id": "Guid_1",
+        "displayName": "Seed Author"
+      },
+      "proposal": {
+        "id": "Guid_2",
+        "text": "Witaj w Śródziemiu!",
+        "origin": "OlderVersionPutBack",
+        "copiedFromProposalId": "Guid_3",
+        "copiedFromCreatedAt": "{Timestamp}+00:00",
+        "outcome": "Approved",
+        "decidedBy": {
+          "id": "Guid_1",
+          "displayName": "Seed Author"
+        },
+        "decidedAt": "{Timestamp}+00:00",
+        "isLive": true
+      }
+    },
+    {
+      "kind": "proposal",
+      "createdAt": "{Timestamp}+00:00",
+      "author": {
+        "id": "Guid_1",
+        "displayName": "Seed Author"
+      },
+      "proposal": {
+        "id": "Guid_4",
+        "text": "Witajcie w Śródziemiu!",
+        "origin": "Save",
+        "copiedFromProposalId": null,
+        "copiedFromCreatedAt": null,
+        "outcome": "Approved",
+        "decidedBy": {
+          "id": "Guid_1",
+          "displayName": "Seed Author"
+        },
+        "decidedAt": "{Timestamp}+00:00",
+        "isLive": false,
+        "links": [
+          {
+            "href": "http://localhost/api/v1/translations/Guid_5/approve",
+            "rel": "approve",
+            "method": "POST"
+          }
+        ]
+      }
+    },
+    {
+      "kind": "proposal",
+      "createdAt": "{Timestamp}+00:00",
+      "author": {
+        "id": "Guid_1",
+        "displayName": "Seed Author"
+      },
+      "proposal": {
+        "id": "Guid_3",
+        "text": "Witaj w Śródziemiu!",
+        "origin": "Save",
+        "copiedFromProposalId": null,
+        "copiedFromCreatedAt": null,
+        "outcome": "Approved",
+        "decidedBy": {
+          "id": "Guid_1",
+          "displayName": "Seed Author"
+        },
+        "decidedAt": "{Timestamp}+00:00",
+        "isLive": false,
+        "links": [
+          {
+            "href": "http://localhost/api/v1/translations/Guid_5/approve",
+            "rel": "approve",
+            "method": "POST"
+          }
+        ]
+      }
+    }
+  ],
+  "page": 1,
+  "pageSize": 20,
+  "totalCount": 3,
+  "totalPages": 1,
+  "hasNextPage": false,
+  "hasPreviousPage": false,
+  "links": [
+    {
+      "href": "http://localhost/api/v1/translations/Guid_5/history?page=1&pageSize=20",
+      "rel": "self",
+      "method": "GET"
+    }
+  ]
+}

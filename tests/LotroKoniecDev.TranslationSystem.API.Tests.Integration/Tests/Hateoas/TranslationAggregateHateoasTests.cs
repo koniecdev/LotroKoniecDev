@@ -83,8 +83,9 @@ public sealed class TranslationAggregateHateoasTests : IAsyncLifetime
             AdminClient(), $"/api/v1/translations/{row.Id.Value}");
 
         // Assert: approve names a proposal, so it sits on the proposal the reviewer sees (spec 0014, ADR-0040).
-        response.Links.Count.ShouldBe(3);
+        response.Links.Count.ShouldBe(4);
         response.Links.ShouldContain(l => l.Rel == Rels.Self && l.Method == "GET");
+        response.Links.ShouldContain(l => l.Rel == Rels.History && l.Method == "GET");
         response.Links.ShouldContain(l => l.Rel == Rels.Upsert && l.Method == "PUT");
         response.Links.ShouldContain(l => l.Rel == Rels.SameSourceText && l.Method == "GET");
         response.Links.ShouldNotContain(l => l.Rel == Rels.Approve);
@@ -101,6 +102,9 @@ public sealed class TranslationAggregateHateoasTests : IAsyncLifetime
 
         LinkDto sameSourceTextLink = response.Links.First(l => l.Rel == Rels.SameSourceText);
         sameSourceTextLink.Href.ShouldContain($"/api/v1/translations/{row.Id.Value}/same-source-text");
+
+        LinkDto historyLink = response.Links.First(l => l.Rel == Rels.History);
+        historyLink.Href.ShouldContain($"/api/v1/translations/{row.Id.Value}/history");
     }
 
     [Fact]
@@ -114,8 +118,9 @@ public sealed class TranslationAggregateHateoasTests : IAsyncLifetime
             TranslatorClient(), $"/api/v1/translations/{row.Id.Value}");
 
         // Assert: every translator may open the same-text panel (#1347).
-        response.Links.Count.ShouldBe(3);
+        response.Links.Count.ShouldBe(4);
         response.Links.ShouldContain(l => l.Rel == Rels.Self && l.Method == "GET");
+        response.Links.ShouldContain(l => l.Rel == Rels.History && l.Method == "GET");
         response.Links.ShouldContain(l => l.Rel == Rels.Upsert && l.Method == "PUT");
         response.Links.ShouldContain(l => l.Rel == Rels.SameSourceText && l.Method == "GET");
         response.Links.ShouldNotContain(l => l.Rel == Rels.Approve);
@@ -229,7 +234,7 @@ public sealed class TranslationAggregateHateoasTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task GetTranslation_AsAdmin_RemovedRow_ReturnsSelfOnly()
+    public async Task GetTranslation_AsAdmin_RemovedRow_ReturnsOnlySelfAndHistory()
     {
         // Arrange
         Translation row = await SeedAsync(Row(1, "Aragorn", TranslationStatus.Draft, removed: true));
@@ -238,16 +243,17 @@ public sealed class TranslationAggregateHateoasTests : IAsyncLifetime
         TranslationDetailResponse response = await GetHateoasAsync<TranslationDetailResponse>(
             AdminClient(), $"/api/v1/translations/{row.Id.Value}");
 
-        // Assert
-        response.Links.Count.ShouldBe(1);
+        // Assert: a removed row keeps its history (spec 0014).
+        response.Links.Count.ShouldBe(2);
         response.Links.ShouldContain(l => l.Rel == Rels.Self && l.Method == "GET");
+        response.Links.ShouldContain(l => l.Rel == Rels.History && l.Method == "GET");
         response.Links.ShouldNotContain(l => l.Rel == Rels.Upsert);
         response.Links.ShouldNotContain(l => l.Rel == Rels.SameSourceText);
         response.WaitingProposal.ShouldNotBeNull().Links.ShouldBeEmpty();
     }
 
     [Fact]
-    public async Task GetTranslation_AsAdmin_RowWithNothingToTranslate_ReturnsSelfOnly()
+    public async Task GetTranslation_AsAdmin_RowWithNothingToTranslate_ReturnsOnlySelfAndHistory()
     {
         // Arrange: no save and no panel of identical rows (#1421).
         Translation row = await SeedAsync(Row(1, "DNT - Blah!"));
@@ -258,11 +264,11 @@ public sealed class TranslationAggregateHateoasTests : IAsyncLifetime
 
         // Assert
         response.Status.ShouldBe(TranslationStatus.NothingToTranslate);
-        response.Links.ShouldHaveSingleItem().Rel.ShouldBe(Rels.Self);
+        response.Links.Select(l => l.Rel).ShouldBe([Rels.Self, Rels.History]);
     }
 
     [Fact]
-    public async Task ListTranslations_AsAdmin_ItemWithNothingToTranslate_CarriesSelfOnly()
+    public async Task ListTranslations_AsAdmin_ItemWithNothingToTranslate_CarriesOnlySelfAndHistory()
     {
         // Arrange
         Translation row = await SeedAsync(Row(1, "DNT - Blah!"));
@@ -275,7 +281,7 @@ public sealed class TranslationAggregateHateoasTests : IAsyncLifetime
         // Assert
         TranslationListItemResponse item = response.Items.ShouldHaveSingleItem();
         item.Id.ShouldBe(row.Id);
-        item.Links.ShouldHaveSingleItem().Rel.ShouldBe(Rels.Self);
+        item.Links.Select(l => l.Rel).ShouldBe([Rels.Self, Rels.History]);
     }
 
     [Fact]
@@ -307,10 +313,11 @@ public sealed class TranslationAggregateHateoasTests : IAsyncLifetime
             await GetHateoasAsync<PaginationResponse<TranslationListItemResponse>>(
                 AdminClient(), "/api/v1/translations?page=1&pageSize=50");
 
-        // Assert: per-item links (self, upsert, same-source-text), and approve on the proposal a bulk approve sends
+        // Assert: per-item links (self, history, upsert, same-source-text), and approve on the proposal a bulk approve sends
         TranslationListItemResponse item = response.Items.First(i => i.Id == row.Id);
-        item.Links.Count.ShouldBe(3);
+        item.Links.Count.ShouldBe(4);
         item.Links.ShouldContain(l => l.Rel == Rels.Self && l.Method == "GET");
+        item.Links.ShouldContain(l => l.Rel == Rels.History && l.Method == "GET");
         item.Links.ShouldContain(l => l.Rel == Rels.Upsert && l.Method == "PUT");
         item.Links.ShouldContain(l => l.Rel == Rels.SameSourceText && l.Method == "GET");
         item.ProposalToApprove.ShouldNotBeNull().Links.ShouldContain(l => l.Rel == Rels.Approve && l.Method == "POST");

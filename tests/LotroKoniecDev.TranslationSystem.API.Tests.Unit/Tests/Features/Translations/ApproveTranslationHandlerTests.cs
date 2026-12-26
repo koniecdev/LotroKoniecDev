@@ -43,6 +43,8 @@ public sealed class ApproveTranslationHandlerTests
         _rebuildScheduler = new RecordingScheduler(_callOrder);
         _unitOfWork.When(unitOfWork => unitOfWork.SaveChangesInTransactionAsync(Arg.Any<Func<CancellationToken, Task<bool>>>(), Arg.Any<CancellationToken>()))
             .Do(_ => _callOrder.Add(nameof(IUnitOfWork.SaveChangesInTransactionAsync)));
+        _translationRepository.GetProposalAsync(Arg.Any<TranslationId>(), Arg.Any<TranslationProposalId>(), Arg.Any<CancellationToken>())
+            .Returns(Maybe<TranslationProposal>.None);
     }
 
     private ApproveTranslation.Handler CreateHandler(IApplicationReadDbContext? readDbContext = null)
@@ -223,6 +225,48 @@ public sealed class ApproveTranslationHandlerTests
         copy.CopiedFromProposalId.ShouldBe(live.Id);
         row.LiveProposalId.ShouldBe(copy.Id);
         _rebuildScheduler.ScheduleCount.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Handle_AnOlderApprovedProposal_ShouldPutACopyOfItBackAndRebuild()
+    {
+        // Arrange: the row's load does not bring the older proposal, so the handler reads it (ADR-0078 §2).
+        Translation row = Untranslated();
+        TranslationProposal older = TranslationProposalSeed.ProposeAndApprove(row, "Stary", Submitter, Approver, Saved, Saved.AddHours(1));
+        TranslationProposalSeed.ProposeAndApprove(row, "Nowy", Submitter, Approver, Saved.AddHours(2), Saved.AddHours(3));
+        GivenStoredRow(row);
+        _translationRepository.GetProposalAsync(row.Id, older.Id, Arg.Any<CancellationToken>())
+            .Returns(Maybe<TranslationProposal>.From(older));
+
+        // Act
+        Result result = await CreateHandler().Handle(Approve(row, older), CancellationToken.None);
+
+        // Assert
+        result.IsSuccess.ShouldBeTrue();
+        row.TranslatedText.ShouldBe("Stary");
+        TranslationProposal copy = row.LiveProposal.ShouldNotBeNull();
+        copy.Origin.ShouldBe(TranslationProposalOrigin.OlderVersionPutBack);
+        copy.CopiedFromProposalId.ShouldBe(older.Id);
+        _callOrder.ShouldBe([nameof(IUnitOfWork.SaveChangesInTransactionAsync), nameof(ITranslationFileRebuildScheduler.Schedule)]);
+    }
+
+    [Fact]
+    public async Task Handle_AProposalTheRowDoesNotHave_ShouldReturnConflictAndNotPersist()
+    {
+        // Arrange
+        Translation row = Untranslated();
+        TranslationProposalSeed.ProposeAndApprove(row, "Nowy", Submitter, Approver, Saved, Saved.AddHours(1));
+        GivenStoredRow(row);
+
+        // Act
+        Result result = await CreateHandler().Handle(
+            new ApproveTranslation.Command(row.Id, TranslationProposalId.Create(), row.UpdatedAt), CancellationToken.None);
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        result.Error.Code.ShouldBe("TranslationEntity.StaleProposal");
+        await _unitOfWork.DidNotReceive().SaveChangesInTransactionAsync(Arg.Any<Func<CancellationToken, Task<bool>>>(), Arg.Any<CancellationToken>());
+        _rebuildScheduler.ScheduleCount.ShouldBe(0);
     }
 
     [Theory]

@@ -217,7 +217,7 @@ Hypermedia links are **opt-in** (`Hateoas.Abstractions/MediaTypes.cs`, spec 0002
 
 A link appears only when the caller may follow it (ADR-0040): the link factory replays the target
 endpoint's own policy, and the slice adds the state rules (a soft-removed translation and one with
-nothing to translate (#1421) get only `self`; `approve` sits on the proposal a reviewer may approve, spec 0014). Pagination links appear only when they lead to
+nothing to translate (#1421) get only `self` and `history` (#50); `approve` sits on the proposal a reviewer may approve, spec 0014). Pagination links appear only when they lead to
 another page, so a boundary rel is left out on the page it points at (#545); an `after` answer is on
 no numbered page, so it keeps `first-page`, and `last-page` while the list has rows (ADR-0077). Treat the link set as
 "what can I do next", and never hard-code a URL you can read from a rel (ADR-0041).
@@ -426,6 +426,7 @@ number (#624). Otherwise **422** (`GameVersionEntity.ProcessedCannotBeDeleted` /
 | `GET` | `/api/v1/translations/stats` | `RequireTranslatorRole` | **200** `TranslationStatsResponse` |
 | `GET` | `/api/v1/translations/{id:guid}` | `RequireTranslatorRole` | **200** `TranslationDetailResponse` · **404** |
 | `GET` | `/api/v1/translations/{id:guid}/same-source-text` | `RequireTranslatorRole` | **200** `SameSourceTextTranslationsResponse` · **404** (unknown row, soft-removed row, or a row with nothing to translate) — see below |
+| `GET` | `/api/v1/translations/{id:guid}/history` | `RequireTranslatorRole` | **200** `PaginationResponse<TranslationHistoryEntryResponse>` · **404** (unknown row) — see below |
 | `PUT` | `/api/v1/translations/{id:guid}/translated-text` | `RequireTranslatorRole` | **200** `TranslationDetailResponse` · **400** · **403** · **404** · **409** · **422** · **429** |
 | `POST` | `/api/v1/translations/{id:guid}/fill-identical` | `RequireTranslatorRole` | **200** `FillIdenticalTranslationsResponse` · **400** · **403** · **404** · **409** · **422** · **429** — see below |
 | `POST` | `/api/v1/translations/{id:guid}/approve` | `RequireAdminRole` | **204** · **400** · **403** · **404** · **409** · **422** |
@@ -495,19 +496,26 @@ nothing and spends nothing. A repeated save of the same text still adds a propos
 
 **`POST /translations/{id}/approve`** (admin only until #1368), body `ApproveTranslationRequest`:
 `{ proposalId, updatedAt }`, the proposal the reviewer approves and the row's `updatedAt` the page
-showed (spec 0014). A row that changed since, or a proposal that is not the waiting one or the live
-one on a "Do ponownego sprawdzenia" row → **409** (`TranslationEntity.StaleProposal`); a repeat of the
+showed (spec 0014). The proposal is the waiting one, the live one on a "Do ponownego sprawdzenia" row
+(an approval again), or an older approved one of the row (a restore, #50). An approval again and a
+restore add a copy of the text, approved at once, whose author stays the author of the text; a waiting
+proposal stays waiting. A row that changed since, or any other proposal → **409**
+(`TranslationEntity.StaleProposal`). A restore of a text whose number of `<--DO_NOT_TOUCH!-->`
+placeholders differs from the row's current English → **400**
+(`TranslationEntity.TranslatedText.PlaceholderCountMismatch`). A repeat of the
 caller's own approval that already took effect → **204** with no write (it schedules the rebuild
 again, in case the first attempt stopped before it). Another write that changes the row after it was
 read → **409** (`Db.ConcurrencyConflict`). A row with no Polish → **422**
 (`CannotApproveWithoutTranslation`), a soft-removed row → **422** (`CannotApproveRemoved`), unknown id
-→ **404**, success → **204**. The clients follow the `approve` link on the proposal. It schedules a background rebuild of the file (PERF-04, ADR-0021); the
+→ **404**, success → **204**. The clients follow the `approve` link on the proposal; the one of an older
+version is in the row's history. It schedules a background rebuild of the file (PERF-04, ADR-0021); the
 response does not wait for it, so a download can trail the commit for a moment.
 
 **`POST /translations/approve`** — bulk approve (#322), body `BulkApproveTranslationsRequest`:
 `{ items: [{ id, proposalId, updatedAt }, ...] }` (1–100 items, the list's largest page; only the
-first item for a row counts). Each item is decided as a single approve would decide it, and every
-item it would refuse (and a repeat) is skipped, so one out-of-date row never fails the batch, and
+first item for a row counts). Each item is decided as a single approve would decide it, with one
+difference: a bulk approve never puts an older version back, so it skips an older approved proposal (#50).
+Every item a single approve would refuse (and a repeat) is skipped too, so one out-of-date row never fails the batch, and
 there is no 404/409/422 for a single row. The batch is one transaction: another write that changes a
 row this batch approves, after the request read it, fails the whole batch with **409**
 (`Db.ConcurrencyConflict`, ADR-0078 §6). A row the batch skips is not written, so a write to it does
@@ -575,6 +583,37 @@ rather than build the URL. For a caller who asks for links, the answer carries `
   "emptyIdenticalCount": 0
 }
 ```
+
+**`GET /translations/{id}/history`** (#50, spec 0014) — every proposal of the row, newest first
+(`createdAt`, then the id), for every signed-in translator. A soft-removed row and a row with nothing to
+translate have a history too. The query options are the properties of `ListTranslationHistoryRequest`:
+`page` (from 1) and `pageSize` (1–100, default 20); a value outside the range becomes the nearest one,
+and a page past the last one is empty with the true `totalCount`. Clients follow the `history` rel on
+the translation.
+
+```json
+{
+  "items": [
+    { "kind": "proposal", "createdAt": "2026-12-20T12:30:00+00:00",
+      "author": { "id": "0190...", "displayName": "Aragorn" },
+      "proposal": {
+        "id": "0193...", "text": "Witaj w Śródziemiu!", "origin": "OlderVersionPutBack",
+        "copiedFromProposalId": "0193...", "copiedFromCreatedAt": "2026-12-18T09:00:00+00:00",
+        "outcome": "Approved", "decidedBy": { "id": "0190...", "displayName": "Gandalf" },
+        "decidedAt": "2026-12-20T12:30:00+00:00", "isLive": true } }
+  ],
+  "page": 1, "pageSize": 20, "totalCount": 1, "totalPages": 1,
+  "hasNextPage": false, "hasPreviousPage": false
+}
+```
+
+`kind` is plain text, never an enum: a client shows a kind it does not know as a plain line with
+`createdAt` and `author`, so a new kind (#1422) breaks no older website. `author` wrote the text; on a
+restore and an approval again it is the author of the copied text, and `decidedBy` is who acted.
+`copiedFromCreatedAt` is the time of the entry such a copy copies; it is `null` on every other proposal,
+and when that entry's own time is approximate. The times of a proposal with the origin `Backfill` are
+approximate. For a caller who asks for links, a proposal carries `approve` when the caller may approve
+it: on an older approved one, that link is the restore.
 
 **`POST /translations/{id}/fill-identical`** (#1587, spec 0019) — saves one text in this row and in every
 empty row with the same English. The body is `FillIdenticalTranslationsRequest { translatedText }`;
@@ -759,7 +798,8 @@ Rels on resources and collections:
 |---|---|---|---|
 | `self` | GET | the resource / list page | always — except on a translation for a caller who is not a translator (every link there needs a login) |
 | `upsert` | PUT | `/api/v1/translations/{id}/translated-text` | caller is `Translator`/`Admin`, translation not soft-removed and with something to translate (#1421) (the save names its row, so it is not in the service document; #1588) |
-| `approve` | POST | `/api/v1/translations/{id}/approve` | on a proposal: caller is `Admin` **and** the proposal is the waiting one, or the live one on a NeedsReview row; the row is not removed (spec 0014) |
+| `approve` | POST | `/api/v1/translations/{id}/approve` | on a proposal (in the detail, in the list and in the history): caller is `Admin` **and** the proposal is the waiting one, an approved one that is not live (a restore, #50), or the live one on a NeedsReview row; the row is not removed (spec 0014) |
+| `history` | GET | `/api/v1/translations/{id}/history` | on every translation, a soft-removed one and one with nothing to translate too; caller is `Translator`/`Admin` (#50) |
 | `same-source-text` | GET | `/api/v1/translations/{id}/same-source-text` | caller is `Translator`/`Admin`, translation not soft-removed (#1347) and with something to translate (#1421) |
 | `fill-identical` | POST | `/api/v1/translations/{id}/fill-identical` | on the `same-source-text` answer: the caller passes the endpoint's policy **and** at least one other live row still to translate has the same text and args (#1587, ADR-0040 amendment) |
 | `bulk-approve` | POST | `/api/v1/translations/approve` | on the translations collection, caller is `Admin` |

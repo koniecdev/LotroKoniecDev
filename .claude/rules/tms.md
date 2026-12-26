@@ -18,8 +18,9 @@ This file holds the detail a session needs when it changes the translation syste
   opt-in cleanup, not a mandate.
 - **Who wrote a row.** `Translation.SubmittedById` and `ApprovedById` describe the text in
   `TranslatedText`: the live text, or the waiting text on a row with nothing live (ADR-0078).
-- **The domain model stays whole** (#1600, ADR-0079). No rule reads a translation's older
-  proposals, so no load brings them (ADR-0078 §2). "The table will grow" or "it loads 5,000 rows at
+- **The domain model stays whole** (#1600, ADR-0079). No load brings a translation's older
+  proposals (ADR-0078 §2): only the restore reads one, by its id, as read-only input
+  (`GetProposalAsync`, #50). "The table will grow" or "it loads 5,000 rows at
   a time" is a guess, not a measurement. The rule is not retroactive: a shortcut that an ADR or an
   owner decision took before it stays, such as the import's `COPY` of new rows (a full import took
   about 3 minutes through EF; ADR-0011, spec 0004) and the set-based bulk paths of ADR-0078 §5.

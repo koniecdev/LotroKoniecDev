@@ -37,6 +37,12 @@ public static class Rels
     /// </summary>
     public const string FillIdentical = "fill-identical";
 
+    /// <summary>
+    /// Every proposal of the row, newest first (#50). A restore is the <see cref="Approve"/> link on an older
+    /// approved proposal there.
+    /// </summary>
+    public const string History = "history";
+
     // Translation collection actions
     public const string BulkApprove = "bulk-approve";
 

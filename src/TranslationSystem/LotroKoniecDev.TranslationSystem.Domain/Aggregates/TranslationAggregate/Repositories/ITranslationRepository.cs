@@ -1,4 +1,5 @@
 using LotroKoniecDev.SharedKernel.BuildingBlocks;
+using LotroKoniecDev.SharedKernel.Monads;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Services;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.ValueObjects;
@@ -8,7 +9,8 @@ using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregat
 namespace LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Repositories;
 
 /// <summary>
-/// Every load returns the whole aggregate: the row with its waiting and its live proposal (ADR-0078).
+/// Every load of a row returns the whole aggregate: the row with its waiting and its live proposal
+/// (ADR-0078).
 /// </summary>
 public interface ITranslationRepository : IRepository<Translation, TranslationId>
 {
@@ -40,6 +42,15 @@ public interface ITranslationRepository : IRepository<Translation, TranslationId
     Task<int> CountEmptyRowsWithSourceAsync(
         TranslationSource source,
         TranslationId exceptId,
+        CancellationToken cancellationToken);
+
+    /// <summary>
+    /// One proposal of the row, whatever its outcome. Read-only input for the restore of an older text, which
+    /// no load of the row brings (ADR-0078 §2), so it is not tracked. A proposal of another row is not found.
+    /// </summary>
+    Task<Maybe<TranslationProposal>> GetProposalAsync(
+        TranslationId translationId,
+        TranslationProposalId proposalId,
         CancellationToken cancellationToken);
 
     void InsertRange(IEnumerable<Translation> translations);

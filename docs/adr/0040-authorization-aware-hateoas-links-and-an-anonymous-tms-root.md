@@ -237,3 +237,17 @@ the amendment above says so. A row with nothing to translate (status `NothingToT
   then true, and the page shows the first.
 - **What stays.** Every rule above. A link factory adds only state rules, and the row's own status is
   one. A later state rule that drops the link needs its own sentence on the website in the same change.
+
+## Amendment: a row keeps its history link when it loses the others (2026-12-26, #50)
+
+A translation carries `history` (`GET /api/v1/translations/{id}/history`) in the detail and in the list,
+for every caller with the translator role. The two state rules above (removed, `NothingToTranslate`)
+drop `upsert` and `same-source-text`, but not this link: a row that takes no Polish any more still has
+the texts it had, and spec 0014 gives every row a history. So such a row now carries `self` and
+`history`, not `self` alone.
+
+- **The restore has no rel of its own.** It is the `approve` link on an older approved proposal in the
+  history. A state rule adds it there: the proposal is approved, it is not the live one, and the row is
+  not removed. A client tells a restore from an approval by the proposal the link sits on.
+- **What stays.** Every rule above. The history's link is replayed against its endpoint's policy, and it
+  stays out of the discovery document, because it is id-keyed (§3).

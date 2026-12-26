@@ -23,10 +23,11 @@ using Microsoft.EntityFrameworkCore;
 namespace LotroKoniecDev.TranslationSystem.API.Features.Translations;
 
 /// <summary>
-/// Approves the proposal the reviewer saw (spec 0014): the waiting one, or the live one of a row in "Do
-/// ponownego sprawdzenia" (approve again). A row that changed since the page was loaded, or any other
-/// proposal, is a 409; a repeat of the caller's own approve that already took effect is a 204 that changes
-/// nothing. A soft-removed row, or one with no Polish, gives a 422.
+/// Approves the proposal the reviewer saw (spec 0014): the waiting one, the live one of a row in "Do
+/// ponownego sprawdzenia" (approve again), or an older approved one (a restore, #50). A row that changed
+/// since the page was loaded, or any other proposal, is a 409; a repeat of the caller's own approve that
+/// already took effect is a 204 that changes nothing. A soft-removed row, or one with no Polish, gives a 422,
+/// and an older text whose marker count no longer fits the English a 400.
 /// </summary>
 internal sealed class ApproveTranslation : IEndpoint
 {
@@ -103,8 +104,20 @@ internal sealed class ApproveTranslation : IEndpoint
                 return provisionResult;
             }
 
+            // The row's load brings only its waiting and its live proposal, so a restore reads the older one.
+            TranslationProposal? olderProposal = null;
+            if (command.ProposalId != translation.WaitingProposalId && command.ProposalId != translation.LiveProposalId)
+            {
+                olderProposal = await _translationRepository.GetProposalAsync(
+                    translation.Id, command.ProposalId, cancellationToken);
+            }
+
             Result<TranslationApproval> approveResult = translation.Approve(
-                command.ProposalId, command.UpdatedAt, provisionResult.Value, _timeProvider.GetUtcNow());
+                command.ProposalId,
+                command.UpdatedAt,
+                provisionResult.Value,
+                _timeProvider.GetUtcNow(),
+                olderProposal);
             if (approveResult.IsFailure)
             {
                 return approveResult;
@@ -118,7 +131,7 @@ internal sealed class ApproveTranslation : IEndpoint
             }
 
             // When a fault hides whether the commit landed, the row's live pointer tells: a plain retry would
-            // insert an approved-again copy again and fail on its key.
+            // insert an approved copy again and fail on its key.
             TranslationId translationId = translation.Id;
             TranslationProposalId newLiveId = translation.LiveProposalId
                 ?? throw new InvalidOperationException($"Translation {translationId} was approved but has no live proposal.");

@@ -251,10 +251,12 @@ faster repair) — not a correctness or UX requirement.
   verbatim, never changes the argument count, and the exporter re-emits identity args from that
   count). The source check runs first, so an already-poisoned row (source == Polish, see #564) is
   plain Unchanged, never an echo. An echo on a soft-removed row follows the identical-source re-add
-  rule (restore). A different Polish text — e.g. an older Polish still resident after a re-edit
-  (approve P1 → admin patches → translator re-edits to P2 → the next export echoes P1) — is
-  indistinguishable from a real change and re-creates a poisoned source of the kind #564 repairs;
-  catching it needs the row's Polish history (TP-15 / #50, post-MVP). Echoes are counted in
+  rule (restore). A different Polish text — e.g. an older Polish still resident after a newer one was
+  approved (approve P1 → admin patches → P2 is approved → the next export echoes P1) — is
+  indistinguishable from a real change and re-creates a poisoned source of the kind #564 repairs. The
+  older texts are stored since #1384 and the editor shows them since #50, but the import does not
+  compare with them yet (#1901). Until it does, patch with the current file right before an export, or
+  export from a game without our patch. Echoes are counted in
   `ImportSummary.Echoed` (a subset of `Unchanged`; the import page shows it as "W tym echo patcha")
   and in the import-passes log line — observability only, no warning: with today's manual ceremony
   every export comes from a patched DAT, so echoes are the norm, not an anomaly. **Interaction

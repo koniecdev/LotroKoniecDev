@@ -50,7 +50,7 @@ public sealed record ContributionRowDto(
 
 /// <summary>
 /// One proposal, with the exact times its text was written and it was decided. A copy made by an approval
-/// again keeps the time its text was written, not the time of the approval. A proposal from the backfill
+/// again or by a restore keeps the time its text was written, not the time of the approval. A proposal from the backfill
 /// carries no time: its time is the row's last change, not the person's act (ADR-0032 amendment of
 /// 2026-11-28). A copy of a backfill proposal carries no written time for the same reason.
 /// </summary>

@@ -99,6 +99,7 @@
                     <p>Tłumaczenie zatwierdzono i dołączono do dystrybucji.</p>
                 </div>
             }
+            @RestoredLine()
             @NextRowLines()
             <div class="error-message" role="alert">
                 <span class="em-ico" aria-hidden="true">
@@ -114,7 +115,7 @@
                 </div>
             </div>
 
-            <PostedFormTarget IsPageForm="@(static formName => formName == ApproveFormName)"/>
+            <PostedFormTarget IsPageForm="@(static formName => formName is ApproveFormName or RestoreFormName)"/>
         }
         else
         {
@@ -187,6 +188,14 @@
             </div>
         }
 
+        @if (_restoreProblem is not null)
+        {
+            <div class="status-message status-error" role="alert">
+                <ApiProblemAlert Problem="@_restoreProblem" Fallback="Nie udało się przywrócić starszej wersji."/>
+            </div>
+        }
+        @RestoredLine()
+
         @NextRowLines()
 
         @if (showsWarnings && !comparison.IsMatch)
@@ -238,13 +247,13 @@
                     <span class="panel-aside">Oryginał</span>
                 </header>
                 <div class="panel-body">
-                    <div class="editor-source">@RenderHighlighted(detail.SourceText)</div>
+                    <div class="editor-source"><HighlightedText Text="@detail.SourceText"/></div>
 
                     @if (!string.IsNullOrEmpty(detail.PreviousSourceText))
                     {
                         <div class="editor-superseded">
                             <h3 class="editor-pane-subtitle">Poprzednia wersja angielska (do porównania)</h3>
-                            <div class="editor-source is-superseded">@RenderHighlighted(detail.PreviousSourceText)</div>
+                            <div class="editor-source is-superseded"><HighlightedText Text="@detail.PreviousSourceText"/></div>
                         </div>
                     }
                 </div>
@@ -265,7 +274,7 @@
                     {
                         <div class="editor-live">
                             <h3 class="editor-pane-subtitle">@LiveHeading(detail)</h3>
-                            <div class="editor-source">@RenderHighlighted(liveProposal.Text)</div>
+                            <div class="editor-source"><HighlightedText Text="@liveProposal.Text"/></div>
                             @ProposalCaption(liveProposal.Author, detail.Status is TranslationStatus.Approved ? detail.Approver : null)
                         </div>
                         <h3 class="editor-pane-subtitle">Czeka na zatwierdzenie</h3>
@@ -320,7 +329,7 @@
                         @* A removed row still shows its Polish (spec 0014). *@
                         @if (!string.IsNullOrEmpty(shownText))
                         {
-                            <div class="editor-source editor-read-only">@RenderHighlighted(shownText)</div>
+                            <div class="editor-source editor-read-only"><HighlightedText Text="@shownText"/></div>
                         }
                         <p class="text-dim">@ReadOnlyLine(detail)</p>
                         @if (_postedFormName == SaveFormName)
@@ -461,6 +470,36 @@
                 </div>
             </section>
         }
+
+        bool drawsRestoreForm = _history is not null
+            && _history.Items.Any(entry => OffersRestore(detail, entry));
+        @* A refused restore says itself that the history could not be read. *@
+        @if (_historyFailed && _restoreProblem is null)
+        {
+            <div class="status-message status-warning history-unavailable" role="status">
+                <p>Nie udało się wczytać historii tego wiersza. Odśwież stronę, aby spróbować ponownie.</p>
+            </div>
+        }
+        else if (drawsRestoreForm)
+        {
+            @* Each button sends the version it names, and the form sends the row's last change time the page
+               showed, so an old page never puts a text back over one nobody saw there (spec 0014). *@
+            <form method="post" @formname="@RestoreFormName" @onsubmit="RestoreAsync">
+                <AntiforgeryToken/>
+                <input type="hidden" name="RestoreUpdatedAtField" value="@detail.UpdatedAt.ToString("O", CultureInfo.InvariantCulture)"/>
+                @HistoryPanel(detail)
+            </form>
+        }
+        else
+        {
+            @HistoryPanel(detail)
+        }
+        @if (!drawsRestoreForm && _postedFormName == RestoreFormName)
+        {
+            @* The fresh history offers no restore, or did not load. Blazor sends a post only to a form on the
+               page, so the form stays, hidden, and its handler says why nothing was put back (#1488). *@
+            <form method="post" @formname="@RestoreFormName" @onsubmit="RestoreAsync" hidden></form>
+        }
     }
 </section>
 
@@ -477,6 +516,8 @@
         "Zmienił się po wczytaniu strony, więc ta próba niczego nie zatwierdziła. Poniżej widać jego aktualny stan.";
 
     private const string ApproveFormName = "approve-translation";
+
+    private const string RestoreFormName = "restore-translation";
 
     /// <summary>The value of the "Zapisz i następny" button; "Zapisz" sends none (spec 0018).</summary>
     private const string NextSaveAction = "next";
@@ -501,6 +542,10 @@
     private const string PreviousSavedFlag = "previousSaved";
     private const string NextFailedFlag = "nextFailed";
     private const string FilledFlag = "filled";
+    private const string RestoredFlag = "restored";
+
+    /// <summary>The history's page in the editor's address (#50).</summary>
+    private const string HistoryPageName = "historyPage";
 
     /// <summary>
     /// The capped panel's list links search for the English only up to this length, so the URL stays short.
@@ -513,6 +558,7 @@
     private ProblemDetails? _loadProblem;
     private ProblemDetails? _saveProblem;
     private ProblemDetails? _approveProblem;
+    private ProblemDetails? _restoreProblem;
     private string? _draftText;
     private string? _postedFormName;
 
@@ -538,6 +584,14 @@
     /// whose outcome is unknown reads it again.
     /// </summary>
     private bool _sameSourceTextLoaded;
+
+    private PaginationResponse<TranslationHistoryEntryResponse>? _history;
+    private bool _historyFailed;
+
+    /// <summary>A post reads the history once: the restore before its write, any other post after it (#50).</summary>
+    private bool _historyLoaded;
+
+    private bool _restored;
 
     /// <summary>
     /// The list state the editor's address carries, for every way back to the list (#1452). It has a value
@@ -567,6 +621,13 @@
     [SupplyParameterFromForm(FormName = ApproveFormName)]
     private string? UpdatedAtField { get; set; }
 
+    [SupplyParameterFromForm(FormName = RestoreFormName)]
+    private Guid RestoreProposalIdField { get; set; }
+
+    /// <inheritdoc cref="UpdatedAtField"/>
+    [SupplyParameterFromForm(FormName = RestoreFormName)]
+    private string? RestoreUpdatedAtField { get; set; }
+
     /// <summary>
     /// Set by the redirect, so the confirmation needs no per-user state on the server (#321). A manual
     /// reload shows it again, which is harmless.
@@ -592,6 +653,15 @@
     [SupplyParameterFromQuery(Name = FilledFlag)]
     private string? Filled { get; set; }
 
+    [SupplyParameterFromQuery(Name = RestoredFlag)]
+    private string? Restored { get; set; }
+
+    /// <summary>
+    /// Read as text, so a value that is not a page number shows the newest entries instead of failing (#1356).
+    /// </summary>
+    [SupplyParameterFromQuery(Name = HistoryPageName)]
+    private string? HistoryPage { get; set; }
+
     /// <summary>The panel offers the fill only while an empty row with the same source exists (ADR-0040 amendment).</summary>
     private LinkDto? FillLink => _sameSourceText?.Links.FindLink(Rels.FillIdentical);
 
@@ -601,6 +671,11 @@
     /// </summary>
     private bool StopOffersAnAnywayButton =>
         _saveAnywayAction is not null || _saveStop is SaveStop.FillSlips && FillLink is not null;
+
+    private int CurrentHistoryPage =>
+        int.TryParse(HistoryPage, NumberStyles.None, CultureInfo.InvariantCulture, out int page) && page > 1
+            ? page
+            : ListTranslationHistoryRequest.FirstPage;
 
     protected override async Task OnParametersSetAsync()
     {
@@ -612,6 +687,7 @@
         // A post keeps the address and so its flags, so only a GET shows them (#1122).
         _previousSaved = _postedFormName is null && IsOn(PreviousSaved);
         _nextFailed = _postedFormName is null && IsOn(NextFailed);
+        _restored = _postedFormName is null && IsOn(Restored);
         _filledCount = _postedFormName is null
                        && int.TryParse(Filled, NumberStyles.None, CultureInfo.InvariantCulture, out int filled)
             ? filled
@@ -623,10 +699,16 @@
             _detail = result.Value;
             _loadProblem = null;
 
-            // A post loads the panel in PostAsync, after its write, and only when it stays on the page.
+            // A post loads the panel and the history in PostAsync, after its write, and only when it stays on
+            // the page. The restore reads the history first: its button and its address live there.
             if (HttpContext is null || !HttpMethods.IsPost(HttpContext.Request.Method))
             {
                 await LoadSameSourceTextAsync(result.Value);
+                await LoadHistoryAsync(result.Value);
+            }
+            else if (_postedFormName == RestoreFormName)
+            {
+                await LoadHistoryAsync(result.Value);
             }
         }
         else
@@ -635,6 +717,8 @@
             _loadProblem = result.ProblemDetails;
             _sameSourceText = null;
             _sameSourceTextFailed = false;
+            _history = null;
+            _historyFailed = false;
 
             // A save sent while the row cannot be loaded keeps its text, which draws the recovery form.
             if (_postedFormName == SaveFormName)
@@ -650,20 +734,31 @@
     private Task ApproveAsync() =>
         PostAsync(ApproveOrRedirectAsync);
 
+    private Task RestoreAsync() =>
+        PostAsync(RestoreOrRedirectAsync);
+
     /// <summary>
-    /// Every form of this page posts through here. A good post redirects to a GET that loads the panel. A
-    /// post that stays on the page loads it after its write or its slip stop, so a good post costs no extra
-    /// request (#1482). The fill is the one post that reads the panel before its write, because its link lives
-    /// there; that read is then the post's only one, unless the fill's outcome is unknown.
+    /// Every form of this page posts through here. A good post redirects to a GET that loads the panel and the
+    /// history; a post that stays loads them after its write or its slip stop (#1482). The fill reads the panel,
+    /// and the restore the history, before the write, because their link lives there; that read is the post's
+    /// only one, unless the fill's outcome is unknown.
     /// </summary>
     private async Task PostAsync(Func<Task<bool>> postOrRedirect)
     {
-        if (await postOrRedirect() || _detail is null || _sameSourceTextLoaded)
+        if (await postOrRedirect() || _detail is null)
         {
             return;
         }
 
-        await LoadSameSourceTextAsync(_detail);
+        if (!_sameSourceTextLoaded)
+        {
+            await LoadSameSourceTextAsync(_detail);
+        }
+
+        if (!_historyLoaded)
+        {
+            await LoadHistoryAsync(_detail);
+        }
     }
 
     /// <returns>
@@ -755,12 +850,7 @@
     {
         _approveProblem = null;
 
-        // A second click, or another admin, already made the posted proposal live, or approved it again as a
-        // copy: that is the outcome asked for.
-        if (_detail is { Status: TranslationStatus.Approved, LiveProposal: { } live }
-            && (live.Id.Value == ProposalIdField
-                || live is { Origin: TranslationProposalOrigin.ApprovedAgain, CopiedFromProposalId: { } copied }
-                    && copied.Value == ProposalIdField))
+        if (IsInTheGameAlready(_detail, ProposalIdField))
         {
             Navigation.NavigateTo(EditorUriWithFlags(ApprovedFlag));
             return true;
@@ -776,9 +866,7 @@
             return false;
         }
 
-        if (ProposalIdField == Guid.Empty
-            || !DateTimeOffset.TryParseExact(
-                UpdatedAtField, "O", CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out DateTimeOffset seenUpdatedAt))
+        if (ProposalIdField == Guid.Empty || !TryReadTime(UpdatedAtField, out DateTimeOffset seenUpdatedAt))
         {
             _approveProblem = new ProblemDetails
             {
@@ -799,6 +887,79 @@
         _approveProblem = result.ProblemDetails;
         return false;
     }
+
+    /// <summary>
+    /// Puts an older approved version back (#50). The href comes only from the history read on this post; the
+    /// version and the time come from the page the reviewer saw, as for an approve. The first check comes before
+    /// the entry's: after a double click the version may already be on the history's next page.
+    /// </summary>
+    /// <returns><c>true</c> when the page redirects as restored.</returns>
+    private async Task<bool> RestoreOrRedirectAsync()
+    {
+        _restoreProblem = null;
+
+        if (IsInTheGameAlready(_detail, RestoreProposalIdField))
+        {
+            Navigation.NavigateTo(EditorUriWithFlags(RestoredFlag));
+            return true;
+        }
+
+        if (_history is not { } history)
+        {
+            _restoreProblem = TranslationRestoreProblems.HistoryUnavailable();
+            return false;
+        }
+
+        if (!TryReadTime(RestoreUpdatedAtField, out DateTimeOffset seenUpdatedAt)
+            || history.Items.FirstOrDefault(entry => entry.Proposal?.Id.Value == RestoreProposalIdField) is not { } version)
+        {
+            _restoreProblem = TranslationRestoreProblems.Stale();
+            return false;
+        }
+
+        if (TranslationHistoryDisplay.RestoreLink(version) is not { } restoreLink)
+        {
+            _restoreProblem = TranslationRestoreProblems.NotOffered();
+            return false;
+        }
+
+        ApiResult result = await Loader.ApproveAsync(
+            restoreLink.Href, new ApproveTranslationRequest(RestoreProposalIdField, seenUpdatedAt), CancellationToken.None);
+        if (result.IsSuccess)
+        {
+            Navigation.NavigateTo(EditorUriWithFlags(RestoredFlag));
+            return true;
+        }
+
+        _restoreProblem = TranslationRestoreProblems.From(result.ProblemDetails);
+        return false;
+    }
+
+    /// <summary>
+    /// A second click, or another admin, already made the posted proposal live, or put a copy of it live (an
+    /// approval again or a restore): that is the outcome asked for, so nothing is sent.
+    /// </summary>
+    private static bool IsInTheGameAlready(TranslationDetailResponse? detail, Guid proposalId) =>
+        detail is { LiveProposal: { } live }
+        && IsLiveTextInTheGame(detail)
+        && (live.Id.Value == proposalId
+            || live is
+                {
+                    Origin: TranslationProposalOrigin.ApprovedAgain or TranslationProposalOrigin.OlderVersionPutBack,
+                    CopiedFromProposalId: { } copied
+                }
+                && copied.Value == proposalId);
+
+    /// <summary>
+    /// No button on the version whose copy is in the game already: a restore of it would change nothing.
+    /// </summary>
+    private static bool OffersRestore(TranslationDetailResponse detail, TranslationHistoryEntryResponse entry) =>
+        TranslationHistoryDisplay.RestoreLink(entry) is not null
+        && !IsInTheGameAlready(detail, entry.Proposal!.Id.Value);
+
+    /// <summary>The round-trip format the forms write, so the stored microseconds come back exactly.</summary>
+    private static bool TryReadTime(string? field, out DateTimeOffset time) =>
+        DateTimeOffset.TryParseExact(field, "O", CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out time);
 
     /// <summary>
     /// The copy into every empty row with the same English (#1587, spec 0019). The slip check comes first
@@ -1028,6 +1189,46 @@
         }
     }
 
+    /// <summary>Its own state, so a failed history never hides the row (#50).</summary>
+    private async Task LoadHistoryAsync(TranslationDetailResponse detail)
+    {
+        _history = null;
+        _historyFailed = false;
+        _historyLoaded = true;
+
+        string? historyHref = detail.Links.FindLink(Rels.History)?.Href;
+        if (historyHref is null)
+        {
+            return;
+        }
+
+        ApiResult<PaginationResponse<TranslationHistoryEntryResponse>> result =
+            await Loader.LoadHistoryAsync(historyHref, CurrentHistoryPage, CancellationToken.None);
+        if (result.IsSuccess)
+        {
+            _history = result.Value;
+        }
+        else
+        {
+            _historyFailed = true;
+        }
+    }
+
+    /// <summary>
+    /// The page of the history opens at the panel. The address keeps the list state and the place, and drops
+    /// the flags.
+    /// </summary>
+    private string HistoryPageHref(int page)
+    {
+        string uri = EditorUriWithFlags();
+        if (page > ListTranslationHistoryRequest.FirstPage)
+        {
+            uri = QueryHelpers.AddQueryString(uri, HistoryPageName, page.ToString(CultureInfo.InvariantCulture));
+        }
+
+        return $"{uri}#{TranslationHistoryPanel.ElementId}";
+    }
+
     /// <summary>
     /// Another row is a detour from the same list, so it keeps the list state for the way back.
     /// </summary>
@@ -1130,15 +1331,19 @@
         detail.Status is TranslationStatus.Approved && detail.WaitingProposal is not null;
 
     /// <summary>
-    /// A "Do ponownego sprawdzenia" row is out of the game file until someone approves it again
-    /// (ADR-0047), so its last approved text is not called the text in the game.
+    /// The game file holds an approved row that the game still has. A "Do ponownego sprawdzenia" row is out of
+    /// it until someone approves it again (ADR-0047), and a removed row until the game brings it back. The API
+    /// tells a removed row only by the save link it leaves out, as <see cref="ApiProblemCopy.ReadOnlyRowRefusal"/>
+    /// reads it.
     /// </summary>
+    private static bool IsLiveTextInTheGame(TranslationDetailResponse detail) =>
+        detail.Status is TranslationStatus.Approved && detail.Links.HasLink(Rels.Upsert);
+
     private static string PanelAside(TranslationDetailResponse detail) =>
         detail switch
         {
             { WaitingProposal: not null } => "Do zatwierdzenia",
-            { LiveProposal: not null, Status: TranslationStatus.NeedsReview } => "Poza grą",
-            { LiveProposal: not null } => "W grze",
+            { LiveProposal: not null } => IsLiveTextInTheGame(detail) ? "W grze" : "Poza grą",
             { Status: TranslationStatus.NothingToTranslate } => "Tylko do odczytu",
             _ => "Edycja"
         };
@@ -1150,9 +1355,7 @@
             : "Ten wiersz jest tylko do odczytu.";
 
     private static string LiveHeading(TranslationDetailResponse detail) =>
-        detail.Status is TranslationStatus.NeedsReview
-            ? "Ostatni zatwierdzony tekst (poza grą)"
-            : "Tekst w grze";
+        IsLiveTextInTheGame(detail) ? "Tekst w grze" : "Ostatni zatwierdzony tekst (poza grą)";
 
     private string FilledLine(int filled) =>
         (Saved, filled) switch
@@ -1176,6 +1379,33 @@
     /// a text that starts with a line break keeps it and an untouched field equals the stored text (spec 0018).
     /// </summary>
     private static string TextareaContent(string? text) => "\n" + text;
+
+    /// <summary>A row nobody translated yet has no history to show.</summary>
+    private RenderFragment HistoryPanel(TranslationDetailResponse detail) =>
+        @<text>
+            @if (_history is { TotalCount: > 0 } history)
+            {
+                <TranslationHistoryPanel History="history"
+                                         IsLiveTextInTheGame="IsLiveTextInTheGame(detail)"
+                                         OffersRestore="entry => OffersRestore(detail, entry)"
+                                         PageHref="HistoryPageHref"
+                                         RestoreFieldName="@nameof(RestoreProposalIdField)"/>
+            }
+        </text>;
+
+    /// <summary>
+    /// The version is back even when the reload after the redirect fails, so both states of the page show it.
+    /// The flag is read only on a GET.
+    /// </summary>
+    private RenderFragment RestoredLine() =>
+        @<text>
+            @if (_restored)
+            {
+                <div class="status-message status-success" role="status">
+                    <p>Starszą wersję przywrócono i dołączono do dystrybucji.</p>
+                </div>
+            }
+        </text>;
 
     /// <summary>The lines after "Zapisz i następny" and "Następny" (spec 0018). Their flags are read only on a GET.</summary>
     private RenderFragment NextRowLines() =>
@@ -1214,25 +1444,6 @@
                 </div>
             }
         </text>;
-
-    private static RenderFragment RenderHighlighted(string text) => builder =>
-    {
-        int sequence = 0;
-        foreach (PlaceholderSegment segment in PlaceholderAnalyzer.Segment(text))
-        {
-            if (segment.IsPlaceholder)
-            {
-                builder.OpenElement(sequence++, "span");
-                builder.AddAttribute(sequence++, "class", "ph-token");
-                builder.AddContent(sequence++, segment.Text);
-                builder.CloseElement();
-            }
-            else
-            {
-                builder.AddContent(sequence++, segment.Text);
-            }
-        }
-    };
 
     private enum SaveStop
     {

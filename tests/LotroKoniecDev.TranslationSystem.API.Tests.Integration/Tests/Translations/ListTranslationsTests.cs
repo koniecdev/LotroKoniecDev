@@ -168,6 +168,24 @@ public sealed class ListTranslationsTests : IAsyncLifetime
         page.TotalCount.ShouldBe(3);
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(50)]
+    [InlineData(100)]
+    public async Task List_WithTheLargestPageNumber_ShouldReturnEmptyWithAccurateTotal(int pageSize)
+    {
+        // Arrange: the page's start does not fit in 32 bits (#1496).
+        await SeedAsync(Row(1, "a"), Row(2, "b"), Row(3, "c"));
+
+        // Act
+        PaginationResponse<TranslationListItemResponse> page = await ListAsync($"?page={int.MaxValue}&pageSize={pageSize}");
+
+        // Assert
+        page.Items.ShouldBeEmpty();
+        page.TotalCount.ShouldBe(3);
+        page.Page.ShouldBe(int.MaxValue);
+    }
+
     [Fact]
     public async Task List_WithSearch_ShouldMatchContentCaseInsensitively()
     {

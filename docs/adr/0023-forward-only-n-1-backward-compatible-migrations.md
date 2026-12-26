@@ -341,7 +341,7 @@ as they are.
 ## Amendment (2026-12-26, #1822): a backfill step that a person starts
 
 §3 allows "an idempotent follow-up step" for a large backfill. It does not say where such a step lives or who
-starts it. #1822 is the first one: about 59,700 old rows get the status of #1421.
+starts it. #1822 is the first one that a person starts: about 59,700 old rows get the status of #1421.
 
 - **A step whose repeat can undo a person's choice is a start word of the API image.** A person starts it
   after a green deploy (`docker compose run … tms-api mark-nothing-to-translate`), and no release runs it by

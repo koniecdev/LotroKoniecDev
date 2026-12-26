@@ -1282,8 +1282,8 @@ unset PGPASSWORD
 - **It takes the status away for good.** An import judges only a row that it adds or whose English it
   changes, so no later import gives the status back to the others. After you roll forward, run
   [the step of #1822](#marking-the-old-rows-with-nothing-to-translate-1822) again. Until then about
-  59,000 rows (2026-12-24) are back on the translators' list and in the progress numbers. Once #1422 is live, the statement also drops the marks the admin set by hand, and
-  nothing brings those back.
+  59,000 rows (2026-12-24) are back on the translators' list and in the progress numbers. Once #1422 is
+  live, the statement also drops the marks the admin set by hand, and nothing brings those back.
 - **Run no import** from the start of the first deploy with #1421 on a box until its smoke has passed:
   the new containers already serve then, and a red smoke puts the older release back.
 
@@ -1520,8 +1520,9 @@ these numbers, counted there on 2026-12-26 (282 of the 59,742 marked rows are re
 {"@t":"…","@mt":"Done: checked {CheckedRows} untranslated rows and marked {ChangedRows} as nothing to translate","CheckedRows":792386,"ChangedRows":59742,…}
 ```
 
-- **Only the exit code decides.** `echo $?` must print 0. After anything else, start the step again: every
-  5,000 rows are saved on their own, and the next run takes what is left.
+- **Only the exit code decides.** `echo $?` must print 0. A 1 means that the step failed, or that the word is
+  mistyped. After anything but 0, start the step again: every 5,000 rows are saved on their own, and the next
+  run takes what is left.
 - **Lines with `"@l":"Error"` and then more progress are retries.** The step repeats a broken connection, a
   timeout, a deadlock or a locked row up to three times.
 - **It stops with an error** when somebody saves a row in the moment the step writes it (that save stays), or
@@ -1533,9 +1534,9 @@ these numbers, counted there on 2026-12-26 (282 of the 59,742 marked rows are re
   with Ctrl+C, and wait for a deploy that contains #1822.
 
 The website keeps working while the step runs. The progress numbers follow within 30 seconds, and players'
-files do not change. On a local database with as many rows as prod the first run took 32 seconds and used about
-320 MB, and the second run took 12 seconds. The boxes are further from their database, so expect it to take
-longer there (not measured).
+files do not change. On a local database with as many untranslated rows as prod the first run took 32 seconds
+and used about 320 MB, and the second run took 12 seconds. The boxes are further from their database, so
+expect it to take longer there (not measured).
 
 **It only gives the status.** If the rule ever gets narrower, no run takes the status off a row again. Once
 #1422 lets the admin take the status off by hand, a repeat run would undo that choice, so read #1422 before

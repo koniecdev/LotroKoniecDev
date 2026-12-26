@@ -145,6 +145,14 @@ plan only by applying the second `/buddy` run's checked corrections (the binding
 The agent works through this step's checks up to the verdict. This session spawns it, runs
 `/buddy` on its plan, holds the gate and posts the comments.
 
+- **A ticket that waits for Fable skips this step and goes on at step 7** (#1899). It waits when
+  its branch has no PR (step 0) and a comment on the issue, by the repo owner's login, says that
+  the review waits for Fable and names the branch's head on GitHub. An `Owner decision` (the test
+  below) or a new case in a later comment, or new work that the user's words ask for, sends the run
+  through this step as usual. Any other comment does not. Otherwise take the branch (step 5), delete
+  `HANDOFF.md`, and start step 7 from its first bullet as a new review: round 1, with both
+  reviewers. The briefs and the final report take the first run's part from that comment. The rest
+  of this step is for every other ticket.
 - **Spawn the triage, on every ticket.** One fresh `ticket-triage`, in the foreground. Never pass
   `name` (a named agent's report never reaches you), and never `model` or `effort`: either
   replaces the session's model or effort that the agent follows. Its brief: the ticket number, the
@@ -527,13 +535,32 @@ rebase brings them.
       findings of both rounds, Minor test gaps too, wait until the Fable round is over. When the
       review has ended, commit their fixes before the security passes and the second pass.
     - **Fallback for a reviewer that failed** (an error before its file, or a reviewer failure as
-      the checks below define it): a fresh one of the same kind, once, with the same brief. When
-      that one fails too, or an error says that the model cannot run (a usage limit, credits, no
-      access), the reviewer on the other model takes the place, once, and counts as the one it
-      replaces. When it fails as well, the round has no verdict: stop as step 8 says for an
-      unproven gate. Only for an account with access to neither model, a `general-purpose` agent
-      told to follow `.claude/agents/code-reviewer.md`, and to use only the tools it lists, takes the
-      place instead, on the model a plain subagent gets.
+      the checks below define it): a fresh one of the same kind, once, with the same brief. An
+      error that says the model cannot run (a usage limit, credits, no access) skips that try. When
+      no Opus reviewer can finish, the Fable reviewer takes its place and counts as the one it
+      replaces.
+    - **Nothing takes the place of the Fable reviewer. A round that needs Fable and cannot get it
+      has no verdict, and the run stops there** (owner decision of 2026-12-26, #1899): round 1, the
+      Fable round after an Opus APPROVE, or a round where Fable stands in for the Opus reviewer. A
+      Fable reviewer that fails twice in a row also means no Fable (our reading, not the owner's
+      words). Wait for the round's other agents. Then fix what they found and the Minor findings
+      that waited for the Fable round, and commit. Start no new round, no security pass and no
+      second pass. Then take step 8's route for an unproven gate ("A PR ships only when nothing can
+      be wrong"), with three differences:
+      - **The push** needs a `GATES: GREEN` report that covers the commit, and no sync with `main`
+        before it.
+      - **The comment** says at the start that the code is pushed and that the review waits for
+        Fable. It names the branch, its head commit, the round that waited (why in plain words,
+        never the raw error) and the steps left, in order. Before the Ticket report it adds what
+        the next briefs need: step 2's acceptance criteria, the reason for each alternative not
+        taken, and each finding left alone, with its reason.
+      - **`HANDOFF.md`** in the worktree's root (gitignored) holds the same text, after this first
+        line: "To go on, run `/ticket <n>`."
+
+      When the ticket already has a PR, both texts say what is true instead: with an open PR nothing
+      is pushed (step 8), so they name the commits that wait, and with an open or a merged one
+      `/ticket <n>` goes on only when the owner's words ask for it (step 0). A question only the
+      maintainer can answer, or a gate run that cannot end green, takes its own route instead.
   - **Before each round with an Opus reviewer, the hunt for missing tests**
     (`.claude/agents/test-gap-hunter.md`, #1747). The `code-reviewer` used to spend whole rounds
     asking for one more test, because each fresh reviewer tries other mutants. A `test-gap-hunter`
@@ -966,10 +993,11 @@ rebase brings them.
 - **Every pushed commit has a whole-suite run behind it** (#1319, #1594, #1748). Every push needs a
   `GATES: GREEN` report that covers the pushed commit (step 7): the push before
   `gh pr create`, every push to an open PR, and a push that parks the branch at a stop for a choice that needs the
-  maintainer. The only push without one is a stop for a gate that is not proven: a gate that
+  maintainer or at a round with no verdict (step 7, "Nothing takes the place of the Fable
+  reviewer"). The only push without one is a stop for a gate that is not proven: a gate that
   cannot get green, Docker down, two stalled or infrastructure-red gate runs, a gate folder git
-  cannot add, a rebase conflict you cannot settle, two security passes that both could not run, or
-  a round with no verdict. That report says the gate is not proven.
+  cannot add, a rebase conflict you cannot settle, or two security passes that both could not run.
+  That report says the gate is not proven.
   - **When this session holds no such report for `HEAD`** (Minor fixes, second-pass fixes, a
     rebase or a CodeQL fix moved it), run the gate before the push. First check that the spec says
     `Status: Implemented` (when the ticket has one) and that every doc the PR body names is

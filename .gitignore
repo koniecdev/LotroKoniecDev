@@ -530,6 +530,10 @@ data/
 .claude/first-run
 .claude/assistant-daemon-state.json
 
+# The hand-off note that a stopped /ticket run leaves in its worktree (#1899). Unignored, it makes
+# `git status` dirty, and the next /ticket run stops there.
+/HANDOFF.md
+
 # Repo-audit lens runner and its lenses — maintainer-only, unreleased, and it files issues
 scripts/claude/audit.sh
 scripts/claude/audits/

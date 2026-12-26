@@ -5,12 +5,9 @@ using LotroKoniecDev.AuthSystem.API.Tests.Integration;
 using Xunit.Abstractions;
 using Xunit.Sdk;
 
-// -1 means no limit on the collections that run at once. By default xUnit runs one per processor, so on a
-// machine with few cores a whole group can wait behind the message broker classes.
 [assembly: CollectionBehavior(
     $"LotroKoniecDev.AuthSystem.API.Tests.Integration.{nameof(AuthApiCollectionFactory)}",
-    "LotroKoniecDev.AuthSystem.API.Tests.Integration",
-    MaxParallelThreads = -1)]
+    "LotroKoniecDev.AuthSystem.API.Tests.Integration")]
 
 namespace LotroKoniecDev.AuthSystem.API.Tests.Integration;
 
@@ -21,6 +18,8 @@ namespace LotroKoniecDev.AuthSystem.API.Tests.Integration;
 /// </summary>
 internal sealed class AuthApiCollectionFactory : IXunitTestCollectionFactory
 {
+    public const string GroupNamePrefix = $"{SharedCollectionName} ";
+
     private const string SharedCollectionName = "AuthApi";
 
     private const int GroupCount = 4;
@@ -58,5 +57,5 @@ internal sealed class AuthApiCollectionFactory : IXunitTestCollectionFactory
         SHA256.HashData(Encoding.UTF8.GetBytes(Seed + testClass.Name))[0] % GroupCount;
 
     private Xunit.Sdk.TestCollection CreateGroup(int group, ITypeInfo collectionDefinition) =>
-        new(_testAssembly, collectionDefinition, $"{SharedCollectionName} {group + 1}");
+        new(_testAssembly, collectionDefinition, $"{GroupNamePrefix}{group + 1}");
 }

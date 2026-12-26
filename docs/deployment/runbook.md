@@ -3815,7 +3815,8 @@ release.
   stops before it changes anything, and names the setting.
 
 The run's summary lists the changed files for each box. The full errors are on the box, in
-`/opt/obs/.deploy/errors.log`. They can hold a value of `.env`, so never paste that file into a ticket.
+`/opt/obs/.deploy/errors.log`, until the next run that has a change to make. They can hold a value of
+`.env`, so never paste that file into a ticket.
 
 What the deploy cannot do for you:
 
@@ -3900,7 +3901,7 @@ in it at its first start. The deploy makes a copy too, but it deletes that copy 
 version is ready:
 
 ```bash
-ssh lotro-staging 'cd /opt/obs && docker compose -f compose.observability.yaml stop grafana && docker run --rm -v obs_grafana-data:/from:ro -v obs_grafana-data-before:/to alpine cp -a /from/. /to/ && docker start obs-grafana'
+ssh lotro-staging 'cd /opt/obs && docker compose -f compose.observability.yaml stop grafana && docker run --rm -v obs_grafana-data:/from:ro -v obs_grafana-data-before:/to alpine cp -a /from/. /to/; docker start obs-grafana'
 ```
 
 To go back, revert the pin on `main`. If the old version does not start on the changed volume, the

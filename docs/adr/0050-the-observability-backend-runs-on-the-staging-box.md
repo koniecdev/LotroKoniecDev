@@ -414,6 +414,8 @@ the old files go back and the run reports the error.
 - Any changed file restarts the whole stack, also a changed comment. That is about a minute without
   telemetry.
 - "Ready" does not mean that telemetry arrives. A wrong push password on prod still passes.
+- A rollback restores only Grafana's data. When a new Loki, Tempo or Prometheus has already changed its
+  own data, the old version may not start on it, and the run then says that the monitoring is down.
 
 **Rejected.**
 

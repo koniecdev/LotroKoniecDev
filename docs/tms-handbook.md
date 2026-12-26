@@ -216,14 +216,20 @@ A `GameVersion` also has a small state machine:
   happened for it yet.
 - **Processed** — an import ran against it. Importing again into it is allowed and is
   **idempotent** (running it twice has the same effect as running it once).
-- **Superseded** — a *newer* version was processed while this one was still waiting, so this one
-  will never be processed. Example: versions 48.1 and 48.2 both wait; the admin imports 48.2;
-  48.1 becomes Superseded automatically.
+- **Superseded** — a *newer* version (one with a higher number) was processed while this one was still
+  waiting, so this one will never be processed. Example: versions 48.1 and 48.2 both wait; the admin
+  imports 48.2; 48.1 becomes Superseded automatically.
 
 Forbidden moves are enforced in code: a Processed version never becomes Superseded, and a
 Superseded version is never processed. A Processed version is never deleted, because an import
 ran against it. An Unprocessed or Superseded version that no translation points to may be deleted,
 which frees its version number for the real update (#624).
+
+**The number is the order.** LOTRO only moves forward, so an older version is one with a lower number,
+whatever the registration dates say (ADR-0089). A new version must have a higher number than every
+registered one. A number typed wrong can be corrected on any version, also after an import, as long as it
+stays between the versions registered before and after it. Translations point at the version by its id, so
+nothing else changes.
 
 Game version names are **canonical**: `48`, `48.0` and `48.0.0` are the same version. The system
 removes meaningless trailing zeros before storing or comparing (ADR-0003). A version has one to
@@ -454,7 +460,8 @@ Two details worth quoting in an interview:
 The TMS has exactly **five aggregates**, all small:
 
 1. **`GameVersion`** — the version state machine from Part 2.3. Methods: `MarkAsProcessed()`,
-   `MarkSuperseded()`, `EnsureCanBeDeleted()` — each returns `Result` and refuses illegal moves.
+   `MarkSuperseded()`, `EnsureCanBeDeleted()`, `Renumber(...)` — each returns `Result` and refuses illegal
+   moves. `Create` and `Renumber` get the whole registry, because their rules are about the other versions.
 2. **`Translation`** — the rich one; the state machine from Part 2.2. Methods:
    `Create(...)` (factory), `ApplySourceChange(...)`, `MarkRemoved(...)`,
    `Restore(...)`, `Propose(...)`, `Approve(...)`. `Approve` carries the real guards
@@ -771,14 +778,17 @@ small copy of each user's profile. A visitor who is not signed in never gets the
 
 ### 5.3 Registering a game version
 
-1. Admin opens `/game-versions` on the frontend. The page shows every known version, newest
+1. Admin opens `/game-versions` on the frontend. The page shows every known version, the highest number
    first, with its status.
 2. The register form is visible **only if the API said so**: the collection response carries a
    `register` link only for admins (Part 5.8).
 3. Submitting calls `POST /api/v1/game-versions`. The handler validates the version text,
-   canonicalizes it (`48.0` → `48`), rejects duplicates **after** canonicalization, and stores a
-   new `Unprocessed` version.
-4. A mistyped version can be deleted as long as it is not `Processed` **and** no translation row
+   canonicalizes it (`48.0` → `48`), rejects duplicates **after** canonicalization and any number that is
+   not higher than every registered one, and stores a new `Unprocessed` version.
+4. A wrong number can be corrected with "Popraw numer", on a version of any status (#722): `PUT
+   /api/v1/game-versions/{id}/version`. The page reads the list again after a failure, because a timeout
+   does not say whether the number was saved.
+5. A mistyped version can also be deleted as long as it is not `Processed` **and** no translation row
    references it (#624). Both checks are server-side; the frontend's delete button is only
    rendered when the API sends a `delete` link.
 
@@ -1224,7 +1234,7 @@ Frontend's CSP would block (#670). Wanting interactivity means writing an ADR fi
 | `/translations` | public | Under the heading, links to the wiki pages "Zasady tłumaczenia" and "Słownik", for visitors too (#1579). Searchable, filterable, paginated list with a "Dopasowanie" select next to the search box (Zawiera / Całe słowo / Cały tekst, #1477) and a "Tylko rozbieżne tłumaczenia" filter; a signed-in user also gets "Tylko moje": the rows whose shown proposal (the waiting one, else the live one) they wrote, newest written first (#1491, #1384; a visitor's `mine` is dropped); the status filter also has „Poprawka czeka”, the approved rows with a waiting change (#1384); per-row Edit link; every FileId in the table is a link that opens the list in a new tab, searched by that number with no other filter, for visitors too (#1756); admin sees bulk-approve checkboxes. A signed-in user also gets a "Zapisane przez" column after "Status", with the author of the Polish text the row shows (the waiting change's author when one waits, else the live text's), "—" on a row with no Polish, and an empty cell when the API answer leaves the author out; a long name is cut with an ellipsis, and its tooltip holds it whole (#1544). A row the caller may save (its `upsert` link) also has "Edytuj tutaj": a small form under its Polish text that saves only (#1493). A good save comes back to the same list at `#saved-<id>`, the saved row's Polish cell, so on a phone the table also scrolls sideways to the note, with "Tłumaczenie zapisano." and the row's slip warnings inside the saved row, under its Polish text, and the saved row marked (#1570; the mark comes from `savedRow`, so it comes back on Back with the note), or a note in its place when the save took it off the page (for example, a save makes an untranslated row a draft; on an approved row the change waits and the row stays approved). A refused save keeps the typed text and the error in the open row, or in a recovery form when the row is no longer drawn with its form. Each form also posts the English it shows, so „Zapisz” checks the typed text for slips first with no extra request (#1571): with a slip it sends nothing, and the row (or the recovery form) shows the typed text, the yellow line „Tekst nie jest jeszcze zapisany. Popraw go albo zapisz mimo to.”, the slips and „Zapisz mimo to”, which saves the text as it stands. A form with no English field, drawn before the field existed, saves unchecked. A good save does not load the list (a refused or stopped one does, to draw the row); the save reads the posted row at its detail address and follows that row's own `upsert` link (#1588). Anyone may read the list, but only a signed-in user may post to it (`ReadOnlyForVisitorsPolicy`). The sign-in check runs before the form's token check, so a form sent after the session ended goes to sign-in and back to the same list, instead of a blank 400; a post marked as Ajax gets 401 and the access-denied page |
 | `/editor/{id}` | logged in | Side-by-side editor: English (and previous English for NeedsReview) vs Polish; the FileId in the header and in the table of rows with the same English opens that file's texts in a new tab, as on the list (#1756); placeholder highlighting and mismatch warning; warnings for small slips against the English (#1489), an Enter and an invisible character among them (#1580), and slips inside the text: paragraphs, spacing and own choices (#1685); Save + Approve, where every save button checks the slips first and stops once on them, with „Zapisz mimo to” to save anyway (#1571); "Zapisane przez: X" next to each stored text (the live text, and the waiting one when a change waits), and "Zatwierdzone przez: Y" next to the live text only on an approved row, because on any other status the stored approver may belong to an older text; the line about the text in the form hides while the form holds a typed text that is not saved, for example after a refused save (#1544); the other rows with the same English (at most 50, with a link to the list for the rest, #1492) and a warning when their Polish differs. Its address carries the list's search, match mode, filters ("Tylko moje" too) and page, so "Wróć do listy", the reload after a save or an approval, and "Otwórz" keep them (#1452). The back link is rebuilt from those known fields and always points at `/translations`. A row opened with "Edytuj" also carries its place in the list, and then "Zapisz i następny" saves and opens the next row of the same list, or goes back to the list after the last row (#1490, spec 0018): an unchanged text is not saved, a text with warnings stops before the save as „Zapisz” does (#1571) and „Zapisz mimo to” then saves it and moves on, and the next row is read from the API's `after` (ADR-0077). "Następny" next to it opens the next row without a save and drops the typed text, so a row the translator cannot do yet does not stop the walk (#1585). A row opened from a link, with "Otwórz" or from the note after a save on the list has no place, so it shows only "Zapisz". While empty rows with the same English exist, "Zapisz we wszystkich identycznych (N)" saves the text there too (#1587, spec 0019). Under the save form, on a row the translator may save, the same two wiki links as on the list (#1579) |
 | `/dashboard` | logged in | Progress tiles: total / translated / approved / remaining, and one line with the number of rows with nothing to translate, which the tiles leave out (#1421) |
-| `/game-versions` | logged in | Version list; admin-only register form and guarded per-row delete |
+| `/game-versions` | logged in | Version list, the highest number first; admin-only register form, a form per row that corrects a wrong number (#722), and guarded per-row delete |
 | `/import-export` | logged in | Download `polish.txt`; admin-only upload of `exported.txt` with an import summary |
 | `/account` and its sub-pages | logged in | "Moje konto": account data, data export, password change, e-mail change, account deletion (spec 0009, spec 0013) |
 | `/regulamin`, `/terms` | public | Terms of service (spec 0010) |
@@ -1638,7 +1648,7 @@ theme, so you know which one to open.
 | Theme | ADRs |
 |---|---|
 | Architecture and code shape | 0001 (no mediator), 0002 (two bounded contexts; TMS started from an earlier project), 0007 (read projections are not aggregates), 0010 (hand-written strongly-typed IDs), 0021 (background artifact rebuild), 0040 (authorization-aware links, anonymous TMS root), 0041 (no API gateway), 0067 (who checks what) |
-| Domain rules | 0003 (canonical game version, at most three segments), 0004 (lean `Translator`, provisioned lazily), 0030 (export and version registration stay manual), 0045 (the game version reaches clients through our API) |
+| Domain rules | 0003 (canonical game version, at most three segments), 0004 (lean `Translator`, provisioned lazily), 0030 (export and version registration stay manual), 0045 (the game version reaches clients through our API), 0089 (the version number orders the registry; a wrong number can be corrected) |
 | The `\|\|` file and the patcher | 0039 (backslash escape), 0042 (carve the line, never split), 0043 (over-long content refused at the boundaries), 0047 (`source_digest`: stale Polish never lands over changed English) |
 | Data and import | 0011 (COPY for added rows), 0014 (Neon), 0023 (forward-only, N-1 migrations), 0024 (executable N-1 proof), 0064 (translation file served from a disk copy), 0086 (a catalog entry is an aggregate with its texts) |
 | Accounts and sign-in | 0022 (email is the login), 0031 (14-day deletion grace period), 0032 (GDPR export with a TMS part), 0046 (unconfirmed-email login answer), 0048 (e-mail change and undo), 0049 (5-minute access token), 0052 (export behind the password), 0053 (password confirmation budget), 0056 (admin seeded without a password), 0059 (time floor on anonymous answers), 0061 (introspection reads only POST), 0062 (sign-in session in the database), 0063 (one-time links), 0065 (account erasure reaches the TMS), 0066 (breached passwords refused), 0068 (account runs on the contract) |

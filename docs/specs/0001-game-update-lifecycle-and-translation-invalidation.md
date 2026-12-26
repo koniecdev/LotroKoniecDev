@@ -110,13 +110,18 @@ player's patcher downloads a translation file that never shows outdated text in 
   IsProcessed = false }`. Detection does nothing else — no diff, no invalidation.
 - `Version` is stored as the raw forum string (`"48.0"`, `"47.1.1"`); ordering = `DetectedAt`
   (the forum is chronological); no semver parsing.
+- *(Amendment 2026-12-26, #722, ADR-0089)*: the version **number** is the order, not `DetectedAt` (owner
+  decision on #1361). "Older" and "newer" on this page mean a lower and a higher number. A new version is
+  refused when its number is not higher than every registered one, and an admin can correct a wrong
+  number, also after an import. The stored string is canonical, not raw (ADR-0003).
 - The admin sees unprocessed versions and reacts: updates their own LOTRO, runs CLI `export`,
   uploads the file **for that GameVersion**. Upload-and-diff is what processes a version —
   `IsProcessed = true` only after the diff committed.
 - **Stacked unprocessed versions** (e.g. 48.1 detected while 48.0 still unprocessed): the admin
   uploads only the newest; the diff is inherently cumulative (proven: the 2026-03-22 diff spanned
   3 accumulated patches and behaved identically, `dat-export-diff-2026-03-22.md`). Intermediate
-  versions are marked superseded/skipped — they will never receive an upload.
+  versions are marked superseded/skipped — they will never receive an upload. *(Amendment 2026-12-26,
+  #722: these are the unprocessed versions with a lower number than the uploaded one.)*
 - Re-upload to an already processed version is allowed and **idempotent** (admin uploaded a wrong
   file and corrects it; same guarantee #97 already demands).
 - *(Amendment 2026-06-12, M2-04 Phase A)*: `IsProcessed` + the superseded/skipped marker are

@@ -141,6 +141,9 @@ Two constraints on this:
   (reject not-strictly-greater, reject implausibly far ahead) that raises an alert instead of
   discarding quietly, and pin the comparator with tests against the ADR-0003 canonicalization.
 
+  > **Note (2026-12-26).** This is about versions the watcher finds. A person who registers a version by
+  > hand gets the loud refusal asked for here: a 422 for a number that is not higher (ADR-0089).
+
 ### 6. Trust in a detection is a separate axis from the import lifecycle
 
 Detection provenance (manual vs watcher) and dismissal do not belong in `GameVersionStatus`. That
@@ -351,6 +354,9 @@ only by wrong detections.
   > **Note (2026-11-13).** #721 shipped the comparator, not #562. Ordering the registry by number
   > disagrees with the wiki page "Wersja gry" (line 33: the registration date decides), so the
   > owner rules on it first, in #1361.
+  >
+  > **Note (2026-12-26).** He ruled on 2026-12-02 that the number decides, and the wiki says so. ADR-0089
+  > (#722) made the registry follow it, so #626 orders by number as written here.
 - Patcher — the whole de-scrape is #627, and it depends on #626 and #611 being on the wire first.
 - Patcher — remove: `Application/Abstractions/IForumPageFetcher.cs`,
   `Infrastructure/Network/ForumPageFetcher.cs`, the regex in

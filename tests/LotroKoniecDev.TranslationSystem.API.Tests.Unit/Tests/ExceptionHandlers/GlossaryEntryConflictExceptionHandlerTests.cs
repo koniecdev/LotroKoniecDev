@@ -66,13 +66,32 @@ public sealed class GlossaryEntryConflictExceptionHandlerTests
         handled.ShouldBeFalse();
     }
 
+    [Theory]
+    [InlineData("Production", "The resource was modified by another request. Please refresh and try again.")]
+    [InlineData("Development", "duplicate key")]
+    [InlineData("Testing", "duplicate key")]
+    public async Task TryHandleAsync_ForAUniqueViolationOnThePairIndex_ShouldNotShowTheDatabasesTextInProduction(
+        string environmentName, string expectedDetail)
+    {
+        // Arrange
+        DbUpdateException exception = WithPostgresError(
+            PostgresErrorCodes.UniqueViolation, GlossaryEntryIndexNames.OneEntryPerPair);
+
+        // Act
+        (_, _, ProblemDetails? problemDetails) = await HandleAsync(exception, environmentName);
+
+        // Assert
+        problemDetails.ShouldNotBeNull().Detail.ShouldBe(expectedDetail);
+    }
+
     private static DbUpdateException WithPostgresError(string sqlState, string constraintName)
         => new(
             "An error occurred while saving the entity changes.",
             new PostgresException("duplicate key", "ERROR", "ERROR", sqlState, constraintName: constraintName));
 
     private static async Task<(bool Handled, DefaultHttpContext Context, ProblemDetails? ProblemDetails)> HandleAsync(
-        Exception exception)
+        Exception exception,
+        string environmentName = "Production")
     {
         ProblemDetails? captured = null;
         IProblemDetailsService problemDetailsService = Substitute.For<IProblemDetailsService>();
@@ -80,9 +99,8 @@ public sealed class GlossaryEntryConflictExceptionHandlerTests
             .When(service => service.WriteAsync(Arg.Any<ProblemDetailsContext>()))
             .Do(call => captured = call.Arg<ProblemDetailsContext>()!.ProblemDetails);
 
-        // Production, so the ProblemDetails carries no exception detail.
         IHostEnvironment environment = Substitute.For<IHostEnvironment>();
-        environment.EnvironmentName.Returns("Production");
+        environment.EnvironmentName.Returns(environmentName);
 
         GlossaryEntryConflictExceptionHandler handler = new(
             NullLogger<GlossaryEntryConflictExceptionHandler>.Instance,

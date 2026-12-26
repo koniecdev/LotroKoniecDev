@@ -135,6 +135,23 @@ public sealed class ImportGlossaryEntriesTests : IAsyncLifetime
         response.StatusCode.ShouldBe(expected);
     }
 
+    [Fact]
+    public async Task Import_APairThatWasRemoved_ShouldAddItAgain()
+    {
+        // Arrange
+        using HttpClient client = _factory.AdminClient();
+        GlossaryEntryResponse removed = await client.AddTermAsync("Shirriff", "Szeryf");
+        await client.DeleteAsync(GlossaryCalls.RouteOf(removed.Id));
+
+        // Act
+        ImportGlossaryEntriesResponse response =
+            await ImportAsync(client, new ImportGlossaryEntriesRequest([new CreateGlossaryEntryRequest("Shirriff", "Szeryf")]));
+
+        // Assert
+        response.ShouldBe(new ImportGlossaryEntriesResponse(Added: 1, AlreadyPresent: 0));
+        (await client.GetTermsAsync()).Items.ShouldHaveSingleItem().Id.ShouldNotBe(removed.Id);
+    }
+
     public ImportGlossaryEntriesTests(TranslationSystemApiFactory factory)
     {
         _factory = factory;

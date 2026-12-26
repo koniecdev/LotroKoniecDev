@@ -112,6 +112,27 @@ public sealed class GlossaryTermMatcherTests
         found.ShouldBeEmpty();
     }
 
+    [Fact]
+    public void FindIn_ATermAfterALongerWordThatStartsWithIt_ShouldFindTheLaterPlace()
+    {
+        // Act
+        IReadOnlyList<GlossaryEntryReadModel> found = Find("the Hunterette and a Hunter", Entry("Hunter"));
+
+        // Assert
+        found.ShouldHaveSingleItem().EnglishTerm.ShouldBe("Hunter");
+    }
+
+    [Fact]
+    public void FindIn_ATermInsideALongerTermAndLaterAlone_ShouldFindBoth()
+    {
+        // Act
+        IReadOnlyList<GlossaryEntryReadModel> found =
+            Find("the Rangers of the North and a Ranger", Entry("Ranger"), Entry("Rangers of the North"));
+
+        // Assert
+        found.Select(entry => entry.EnglishTerm).ShouldBe(["Rangers of the North", "Ranger"]);
+    }
+
     private static IReadOnlyList<GlossaryEntryReadModel> Find(string sourceText, params GlossaryEntryReadModel[] entries) =>
         GlossaryTermMatcher.FindIn(GlossaryTermText.Flatten(sourceText).ToLowerInvariant(), entries);
 

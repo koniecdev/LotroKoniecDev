@@ -141,6 +141,13 @@ public sealed class GlossaryEntryTests
         Should.Throw<ArgumentException>(() => GlossaryEntry.Create(First, TranslatorId.Empty, Now));
     }
 
+    [Fact]
+    public void Create_WithoutATime_ShouldThrow()
+    {
+        // Assert: a history row always says when.
+        Should.Throw<ArgumentException>(() => GlossaryEntry.Create(First, Author, default));
+    }
+
     private static void ShouldBeTheLatestChangeOf(
         GlossaryEntry entry,
         GlossaryChangeKind kind,

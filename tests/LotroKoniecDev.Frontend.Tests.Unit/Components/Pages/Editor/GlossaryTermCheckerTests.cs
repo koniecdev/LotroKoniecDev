@@ -38,6 +38,8 @@ public sealed class GlossaryTermCheckerTests
     [InlineData("Czarna Wieża", "w Czarnej Wieży")]
     [InlineData("Tytuł", "Tytułem")]
     [InlineData("Łowca", "Witaj!\\nŁowca czeka")]
+    [InlineData("Palec", "bez palca")]
+    [InlineData("Zapał", "w zapale")]
     public void Check_TheAgreedPolishInAnyCase_ShouldNotWarn(string forms, string polish)
     {
         // Act
@@ -92,6 +94,8 @@ public sealed class GlossaryTermCheckerTests
     [InlineData("mistrzostwo|Biegłość Fizyczna", "Zdobądź biegłość")]
     [InlineData("Czarne Doły|Dołów|Dołach", "Dolina Pogranicza")]
     [InlineData("Czarne Doły|Dołów|Dołach", "dołącz do nas")]
+    [InlineData("Las", "lampa")]
+    [InlineData("Księga 4", "Księga 5")]
     public void Check_OtherPolish_ShouldWarn(string forms, string polish)
     {
         // Act

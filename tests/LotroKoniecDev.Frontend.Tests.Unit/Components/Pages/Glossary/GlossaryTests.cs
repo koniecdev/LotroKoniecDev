@@ -175,6 +175,7 @@ public sealed class GlossaryTests : BunitContext
     [InlineData("page=-3")]
     [InlineData("done=zzz")]
     [InlineData("added=zzz&alreadyPresent=1")]
+    [InlineData("added=3")]
     public void Render_WithAValueThatCannotBeRead_ShowsThePlainList(string query)
     {
         // Arrange
@@ -284,6 +285,135 @@ public sealed class GlossaryTests : BunitContext
         component.Find(".page-head .lede a").GetAttribute("href")
             .ShouldBe("https://github.com/koniecdev/LotroKoniecDev/wiki/S%C5%82ownik");
         component.Find(".page-head .head-actions a").GetAttribute("href").ShouldBe("/glossary/history");
+    }
+
+    [Theory]
+    [InlineData("", 0)]
+    [InlineData("?search=a", 1)]
+    public void Render_TheClearLink_ShowsOnlyForASearch(string query, int links)
+    {
+        // Arrange
+        StubList(ListOf([], Entry("Shirriff", "Szeryf")));
+        Navigation().NavigateTo($"/glossary{query}");
+
+        // Act
+        IRenderedComponent<GlossaryComponent> component = Render<GlossaryComponent>();
+
+        // Assert
+        component.FindAll(".filter-actions a").Select(link => (link.TextContent, link.GetAttribute("href")))
+            .ShouldBe(Enumerable.Repeat(("Wyczyść", (string?)"/glossary"), links));
+    }
+
+    [Fact]
+    public void Render_ATermWithNoOtherForms_ShowsOnlyItsPolish()
+    {
+        // Arrange
+        StubList(ListOf([], Entry("Shirriff", "Szeryf")));
+
+        // Act
+        IRenderedComponent<GlossaryComponent> component = Render<GlossaryComponent>();
+
+        // Assert
+        component.Find("[data-testid=glossary-entry]").QuerySelectorAll("td")[1].TextContent.Trim().ShouldBe("Szeryf");
+    }
+
+    [Fact]
+    public void Render_WhenTheQueryAsksToRemoveOneOfTwoTerms_AsksOnlyAboutThatOne()
+    {
+        // Arrange
+        GlossaryEntryResponse bounder = ChangeableEntry("Bounder", "Pogranicznik");
+        StubList(ListOf([], ChangeableEntry("Shirriff", "Szeryf"), bounder));
+        Navigation().NavigateTo($"/glossary?confirm-delete={bounder.Id.Value}");
+
+        // Act
+        IRenderedComponent<GlossaryComponent> component = Render<GlossaryComponent>();
+
+        // Assert: the marked row draws no line between the term and its question.
+        component.FindAll(".version-delete-confirm").ShouldHaveSingleItem().TextContent.ShouldContain("„Bounder” → „Pogranicznik”");
+        component.FindAll("tr.has-delete-question").ShouldHaveSingleItem().Id.ShouldBe($"term-{bounder.Id.Value}");
+    }
+
+    [Fact]
+    public void Render_WhenTheServerOffersNoOtherPage_DrawsNoPager()
+    {
+        // Arrange
+        StubList(ListOf([], Entry("Shirriff", "Szeryf")));
+
+        // Act
+        IRenderedComponent<GlossaryComponent> component = Render<GlossaryComponent>();
+
+        // Assert
+        component.FindAll("nav.pager").ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData(Rels.NextPage, 1, "Następna →", "/glossary?page=2", "← Poprzednia")]
+    [InlineData(Rels.PreviousPage, 2, "← Poprzednia", "/glossary", "Następna →")]
+    public void Render_PagerAtAnEndOfTheList_KeepsTheMissingSideInert(
+        string offeredRel, int page, string linkText, string href, string inertText)
+    {
+        // Arrange
+        StubList(ListOf([offeredRel], Entry("Shirriff", "Szeryf")) with { Page = page, TotalCount = 200 });
+        Navigation().NavigateTo($"/glossary?page={page}");
+
+        // Act
+        IRenderedComponent<GlossaryComponent> component = Render<GlossaryComponent>();
+
+        // Assert
+        IElement link = component.FindAll("nav.pager a").ShouldHaveSingleItem();
+        (link.TextContent, link.GetAttribute("href")).ShouldBe((linkText, href));
+        component.Find("nav.pager span.is-disabled").TextContent.ShouldBe(inertText);
+    }
+
+    [Fact]
+    public void Render_TheDeleteQuestion_CancelsBackToTheSamePageOfTheSearch()
+    {
+        // Arrange
+        GlossaryEntryResponse entry = ChangeableEntry("Shirriff", "Szeryf");
+        StubList(ListOf([], entry));
+        Navigation().NavigateTo($"/glossary?search=a&page=2&confirm-delete={entry.Id.Value}");
+
+        // Act
+        IRenderedComponent<GlossaryComponent> component = Render<GlossaryComponent>();
+
+        // Assert
+        component.Find(".version-delete-confirm a").GetAttribute("href").ShouldBe("/glossary?search=a&page=2");
+    }
+
+    [Theory]
+    [InlineData("TermInput.EnglishTerm", "100")]
+    [InlineData("TermInput.PolishTerm", "100")]
+    [InlineData("TermInput.Note", "500")]
+    public void Render_ATermField_TakesAsManyCharactersAsTheApi(string field, string expected)
+    {
+        // Arrange: the limits of spec 0024, which the website cannot reference.
+        StubList(ListOf([Rels.Create]));
+
+        // Act
+        IRenderedComponent<GlossaryComponent> component = Render<GlossaryComponent>();
+
+        // Assert
+        component.Find($"[name='{field}']").GetAttribute("maxlength").ShouldBe(expected);
+    }
+
+    [Fact]
+    public void Render_WithTheAddFormAndTheChangeForm_EveryLabelNamesAFieldOfItsOwnForm()
+    {
+        // Arrange
+        GlossaryEntryResponse entry = ChangeableEntry("Shirriff", "Szeryf");
+        StubList(ListOf([Rels.Create], entry));
+        Navigation().NavigateTo($"/glossary?edit={entry.Id.Value}");
+        string[] fields = ["TermInput.EnglishTerm", "TermInput.PolishTerm", "TermInput.Note", "TermInput.OtherPolishForms"];
+
+        // Act
+        IRenderedComponent<GlossaryComponent> component = Render<GlossaryComponent>();
+
+        // Assert
+        component.FindAll("form.glossary-form")
+            .SelectMany(form => form.QuerySelectorAll("label[for]")
+                .Select(label => form.QuerySelector($"#{label.GetAttribute("for")}")?.GetAttribute("name")))
+            .ShouldBe([.. fields, .. fields]);
+        component.FindAll("form.glossary-form [id]").Select(field => field.Id).ShouldBeUnique();
     }
 
     public GlossaryTests()

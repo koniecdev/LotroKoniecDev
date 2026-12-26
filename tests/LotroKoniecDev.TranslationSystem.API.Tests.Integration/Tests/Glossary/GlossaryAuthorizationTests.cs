@@ -1,5 +1,7 @@
+using System.Net.Http.Headers;
 using LotroKoniecDev.SharedKernel.Authorization;
 using LotroKoniecDev.TranslationSystem.Contracts.Glossary;
+using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslatorAggregate.ValueObjects;
 
 namespace LotroKoniecDev.TranslationSystem.API.Tests.Integration.Tests.Glossary;
 
@@ -73,6 +75,38 @@ public sealed class GlossaryAuthorizationTests : IAsyncLifetime
         // Assert
         update.StatusCode.ShouldBe(HttpStatusCode.OK);
         removal.StatusCode.ShouldBe(HttpStatusCode.NoContent);
+    }
+
+    [Theory]
+    [InlineData("create")]
+    [InlineData("update")]
+    [InlineData("remove")]
+    [InlineData("import")]
+    public async Task AWrite_ByACallerWhoseNameCannotBeStored_ShouldReturn400AndLeaveNoChange(string write)
+    {
+        // Arrange: every history row names its author, and a profile with this name cannot be stored (ADR-0004).
+        using HttpClient reviewer = _factory.ReviewerClient();
+        GlossaryEntryResponse entry = await reviewer.AddTermAsync("Shirriff", "Szeryf");
+        CreateGlossaryEntryRequest bounder = new("Bounder", "Pogranicznik");
+        using HttpClient client = _factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            TranslationSystemApiFactory.CreateAccessToken(
+                AuthConstants.Roles.Admin, subject: Guid.NewGuid(), displayName: new string('x', DisplayName.MaxLength + 1)));
+
+        // Act
+        HttpResponseMessage response = await (write switch
+        {
+            "create" => client.PostAsJsonAsync(GlossaryCalls.Route, bounder),
+            "update" => client.PutAsJsonAsync(GlossaryCalls.RouteOf(entry.Id), entry.WithPolish("Szeryf Shire")),
+            "remove" => client.DeleteAsync(GlossaryCalls.RouteOf(entry.Id)),
+            _ => client.PostAsJsonAsync(GlossaryCalls.ImportRoute, new ImportGlossaryEntriesRequest([bounder]))
+        });
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await GlossaryCalls.ReadErrorCodeAsync(response)).ShouldBe("TranslatorEntity.DisplayName.LongerThanAllowed");
+        (await reviewer.GetChangesAsync()).TotalCount.ShouldBe(1);
     }
 
     public GlossaryAuthorizationTests(TranslationSystemApiFactory factory)

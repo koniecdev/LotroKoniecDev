@@ -1,0 +1,180 @@
+<?xml version="1.0" encoding="UTF-8"?><quests>
+<quest id="1879048195" name="The Bird and Baby" rawName="key:620767095:228870261" category="22" level="7" description="key:620767095:54354734">
+<bestower npcId="1879048194" npcName="Carlo Blagrove" text="key:620767095:218649169"/>
+<objectives>
+<objective index="1" text="key:620767095:94621393">
+<dialog npcId="1879048194" npcName="Carlo Blagrove" text="key:620767095:218649170"/>
+<compoundEvent>
+<npcTalk progressOverride="key:620767095:22075073" npcId="1879048194" npcName="Carlo Blagrove">
+<point did="1879048194" longitude="-75.14015" latitude="-34.26664"/>
+</npcTalk>
+<externalInventoryItem progressOverride="key:620767095:22075074" itemId="1879062158" itemName="Yellowed Recipe">
+<point did="1879062158" mapIndex="1" longitude="53.072166" latitude="-6.3391013"/>
+</externalInventoryItem>
+</compoundEvent>
+</objective>
+</objectives>
+<map mapId="1879048193"/>
+<map mapId="1879048525"/>
+<rewards>
+<money gold="0" silver="0" copper="90"/>
+<XP quantity="118"/>
+<object id="1879051637" name="Blagrove's Brown"/>
+</rewards>
+</quest>
+<quest id="1879228327" name="Instance: Constables and Robbers" rawName="key:620893423:228870261" category="148" level="74" repeatable="-1" instanced="true" shareable="false" description="key:620893423:54354734">
+<objectives>
+<failureConditions>
+<monsterDied progressOverride="key:620893423:22075076" mobId="1879228951" mobName="Aculf"/>
+</failureConditions>
+<objective index="1" text="key:620893423:94621393">
+<dialog text="key:620893423:218649169"/>
+<npcTalk progressOverride="key:620893423:22075073" showBillboardText="false">
+<point key="Constables_Robbers_Leader" longitude="-54.088272" latitude="-30.708515"/>
+</npcTalk>
+</objective>
+<objective index="2" text="key:620893423:94621394">
+<condition type="WORLD_EVENT_CONDITION" progressOverride="key:620893423:22075074"/>
+</objective>
+<objective index="3" text="key:620893423:94621395">
+<dialog text="key:620893423:218649170"/>
+<npcTalk progressOverride="key:620893423:22075075" showBillboardText="false">
+<point key="Constables_Robbers_Leader" longitude="-54.088272" latitude="-30.708515"/>
+</npcTalk>
+</objective>
+</objectives>
+<endDialog text="key:620893423:218649171"/>
+<map mapId="268447390" region="2"/>
+<rewards/>
+</quest>
+<quest id="1879102414" name="Dread in the Fallen City" rawName="key:620800120:228870261" category="47" level="44" description="key:620800120:54354734">
+<bestower npcId="1879102390" npcName="Sorkha" text="key:620800120:218649169"/>
+<objectives>
+<objective index="1" text="key:620800120:94621393" progressOverride="key:620800120:22075073" billboardOverride="key:620800120:22075074">
+<dialog npcId="1879102390" npcName="Sorkha" text="key:620800120:63183937"/>
+<enterDetection>
+<point key="role_lesser_stone_one" longitude="-38.17694" latitude="5.252949"/>
+</enterDetection>
+</objective>
+<objective index="2" text="key:620800120:94621394">
+<dialog npcId="1879102390" npcName="Sorkha" text="key:620800120:218649170"/>
+<npcTalk npcId="1879102390" npcName="Sorkha">
+<point did="1879102390" longitude="-39.761395" latitude="-0.2204004"/>
+</npcTalk>
+</objective>
+</objectives>
+<completionComment>
+<npc npcId="1879102390" npcName="Sorkha"/>
+<text text="key:620800120:63183938"/>
+<text text="key:620800120:63183939"/>
+</completionComment>
+<prerequisite id="1879102412" name="Crannog's Third Challenge"/>
+<map mapId="268437615" region="1"/>
+<rewards>
+<money gold="0" silver="22" copper="75"/>
+<XP quantity="4320"/>
+</rewards>
+</quest>
+<quest id="1879468305" name="Pinnath Gelin's Premiere Fishing Contest - Round One" rawName="key:621079563:149027559" category="418" level="144" webStoreItemID="1879465667" description="key:621079563:24695223">
+<bestower npcId="1879468316" npcName="Madern" text="key:621079563:162883653"/>
+<objectives>
+<objective index="1" text="key:621079563:246419841">
+<hobby progressOverride="key:621079563:111477313" itemId="1879468456" itemName="Fat Fish" count="2"/>
+<failureConditions>
+<timeExpired progressOverride="key:621079563:111477361" duration="120"/>
+</failureConditions>
+</objective>
+<objective index="2" text="key:621079563:246419890">
+<dialog npcId="1879468316" npcName="Madern" text="key:621079563:162883656"/>
+<compoundEvent progressOverride="key:621079563:49286896">
+<npcTalk eventID="3" progressOverride="key:621079563:111477321" showBillboardText="false" npcId="1879468316" npcName="Madern">
+<point did="1879468316" longitude="-85.41427" latitude="-56.1017"/>
+</npcTalk>
+<inventoryItem eventID="4" showProgressText="false" showBillboardText="false" itemId="1879468456" itemName="Fat Fish" count="2"/>
+</compoundEvent>
+</objective>
+</objectives>
+<map mapId="268454317" region="4"/>
+<rewards>
+<money gold="0" silver="48" copper="15"/>
+<reputationItem factionId="1879463136" faction="The Renewal of Gondor" amount="500"/>
+<XP quantity="513000"/>
+<itemXP quantity="513000"/>
+<object id="1879461938" name="Mark of Renewal" quantity="3"/>
+</rewards>
+</quest>
+<quest id="1879230418" name="The Abandoned Camp" rawName="key:620895125:228870261" category="144" level="72" description="key:620895125:54354734">
+<bestower npcId="1879228602" npcName="Penda" text="key:620895125:218649169"/>
+<objectives>
+<objective index="1" text="key:620895125:94621393" progressOverride="key:620895125:22075073">
+<dialog npcId="1879228602" npcName="Penda" text="key:620895125:63183937"/>
+<itemUsed showProgressText="false" itemId="1879229344" itemName="Empty Cask of Ale">
+</itemUsed>
+<itemUsed showProgressText="false" itemId="1879229341" itemName="Weapon Rack">
+</itemUsed>
+<itemUsed showProgressText="false" itemId="1879229342" itemName="Personal Belongings">
+</itemUsed>
+</objective>
+<objective index="2" text="key:620895125:94621394">
+<timeExpired progressOverride="key:620895125:22075074" duration="1"/>
+</objective>
+<objective index="3" text="key:620895125:94621395">
+<dialog npcId="1879228602" npcName="Penda" text="key:620895125:218649170"/>
+<npcTalk progressOverride="key:620895125:22075074" npcId="1879228602" npcName="Penda">
+</npcTalk>
+</objective>
+<objective index="4" text="key:620895125:94621396" progressOverride="key:620895125:22075075">
+<dialog npcId="1879228602" npcName="Penda" text="key:620895125:63183938"/>
+<itemUsed showProgressText="false" itemId="1879229333" itemName="Pool of Black Blood">
+</itemUsed>
+<itemUsed showProgressText="false" itemId="1879229335" itemName="Scattered Arrows">
+</itemUsed>
+<itemUsed showProgressText="false" itemId="1879229334" itemName="Charred Corpse">
+</itemUsed>
+</objective>
+<objective index="5" text="key:620895125:94621397">
+<timeExpired progressOverride="key:620895125:22075076" duration="1"/>
+</objective>
+<objective index="6" text="key:620895125:94621398">
+<dialog npcId="1879228602" npcName="Penda" text="key:620895125:218649171"/>
+<npcTalk progressOverride="key:620895125:22075076" showBillboardText="false" npcId="1879228602" npcName="Penda">
+</npcTalk>
+</objective>
+</objectives>
+<prerequisite id="1879230326" name="In the Shadow of the Stone"/>
+<map mapId="268447390" region="2"/>
+<rewards>
+<money gold="0" silver="32" copper="55"/>
+<reputationItem factionId="1879227796" faction="The Riders of Stangard" amount="500"/>
+<XP quantity="15300"/>
+</rewards>
+</quest>
+<quest id="1879093514" name="Trolls in the Ettenmoors" rawName="key:620793638:228870261" category="26" level="-1" shareable="false" sessionPlay="true" description="key:620793638:54354734">
+<objectives>
+<objective index="1" text="key:620793638:94621393">
+<timeExpired progressOverride="key:620793638:22075073" duration="3600"/>
+</objective>
+</objectives>
+<rewards/>
+</quest>
+<quest id="1879189685" name="Raid: Giant-slayer" rawName="key:620864643:228870261" category="48" level="-2" size="RAID" repeatable="-1" shareable="false" autoBestowed="true" description="key:620864643:54354734">
+<objectives>
+<objective index="1" text="key:620864643:94621393">
+<monsterDied progressOverride="key:620864643:22075073" mobId="1879083352" mobName="Storvâgûn"/>
+</objective>
+</objectives>
+<rewards>
+<money gold="0" silver="22" copper="14"/>
+<XP quantity="1120000"/>
+<itemXP quantity="1120000"/>
+</rewards>
+</quest>
+<quest id="1879088815" name="Instance: A Formal Complaint" rawName="key:620790950:228870261" category="19" level="32" questArc="key:620805937:228870261" instanced="true" shareable="false" description="key:620790950:54354734">
+<objectives>
+<objective index="1" text="key:620790950:94621393">
+<monsterDied progressOverride="key:620790950:22075073" mobId="1879088567" mobName="Dwaling Chief"/>
+</objective>
+</objectives>
+<rewards/>
+</quest>
+</quests>

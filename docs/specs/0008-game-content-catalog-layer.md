@@ -2,7 +2,8 @@
 
 - **Status:** Agreed (drafted and agreed same day — all five extracted decisions resolved by the user;
   naming amended same day: **CatalogEntry, never "entity"** — the term collides with DDD's Entity.
-  Amended 2026-12-24: the catalog is a part of the domain model, ADR-0086)
+  Amended 2026-12-24: the catalog is a part of the domain model, ADR-0086. Amended 2026-12-25: two more
+  quest roles, and when an import warns, #364)
 - **Date:** 2026-07-06
 - **Author:** Artur Koniec (vision) — researched & structured by Claude
 - **Ticket:** epic **#362** (M7-00) + #363–#375 (M7-01…M7-13), milestone "M7: Game-content
@@ -23,8 +24,8 @@ translator therefore cannot work the way translation actually happens: pick *a q
 its name, description, objectives, dialogs and progress texts as one coherent unit, and move to
 the next. Both prior-art projects solved this the same way — LOTRO Companion (and the Russian
 platform built on its data) organizes game texts per game object. Companion's published XML
-preserves our exact row identity as literal `key:<FileId>:<GossipId>` tokens on every
-translatable field, with semantic roles derivable from XML structure — a **deterministic,
+preserves our exact row identity as literal `key:<FileId>:<GossipId>` tokens on the
+translatable fields it writes, with semantic roles derivable from XML structure — a **deterministic,
 zero-heuristic join** (verified in code, in their published data, and against our live 48.7
 export; see the knowledge-base doc). This spec imports that structure as a **catalog** over the
 flat rows.
@@ -43,7 +44,7 @@ catalog entry covers.
 | **CatalogEntry** | One game object a player recognizes: a quest, deed, item, NPC, skill, trait, title, emote, faction, … Its row has our own key. The game's **DID** (`1879xxxxxx`, an int) is an ordinary column, unique together with the kind (ADR-0086). An aggregate that owns its text slots: it has at least one, and their order never repeats. It comes from an import, and nobody edits it. **Named deliberately: not "entity"** (collides with DDD's Entity). |
 | **Kind** | The entry's type. The domain uses the enum `CatalogKind`, the database keeps the name as text, and every page and API read keeps the text (ADR-0086 §7). **Every Companion lore file that carries `key:` tokens is a kind** (decided Q1), except the four files whose records have no id of their own (decided 2026-12-24); quests + deeds ship first, the rest follow via the harvester registry within the same epic. |
 | **TextSlot** | One translatable position within an entry: `(Role, ObjectiveIndex?, SortOrder)` → `(FileId, GossipId)`. The join to the Translation row is **logical by key**, never an FK — the row may not exist (dangling). |
-| **Role** | The slot's semantic function. **Curated taxonomy for quests/deeds** (derived from XML structure): `Name`, `Description`, `Bestowal`, `Objective`, `ObjectiveDialog`, `ObjectiveProgress`, `Billboard`, `LoreInfo`; **attribute-derived for registry kinds** (e.g. `description`, `pluralName`, `title`). Stored as a bounded string. |
+| **Role** | The slot's semantic function. **Curated taxonomy for quests/deeds** (derived from XML structure): `Name`, `Description`, `Bestowal`, `Objective`, `ObjectiveDialog`, `ObjectiveProgress`, `Billboard`, `EndDialog` (the line said when the player leaves the instance), `CompletionComment` (what an NPC says about the finished quest), `LoreInfo`; **attribute-derived for registry kinds** (e.g. `description`, `pluralName`, `title`). Stored as a bounded string. A text inside an objective carries the number of that objective. A progress text can stand outside all of them, for a condition that fails the whole quest, and then it has no number. |
 | **Harvester registry** | Code-side (static) per-file config for the long-tail kinds: file name → kind, record element, id/name/category attributes. One registry row, one line in the `CatalogKind` enum and one fixture per kind — no per-kind parser code. |
 | **Companion dataset** | One uploaded snapshot of LOTRO Companion's `lore/*.xml` files (e.g. "Update 48.5"). Replace-per-kind on import; carries a freeform label + import stats. |
 | **Dangling slot** | A slot whose `(FileId, GossipId)` matches no live Translation row (version skew or our soft-removal). Kept, counted, hidden from progress denominators. |
@@ -123,17 +124,28 @@ catalog entry covers.
   containing **no** known token-bearing file → 422 (nothing to import). Present kinds are
   imported; absent kinds keep their current data (**replace-per-kind**, so a quests+deeds-only
   zip never wipes items and vice versa).
-- All-or-nothing: any XML parse failure, malformed token (`key:<int>:<int>` regex), or a DID
-  outside 1879048192 to 2147483647 (ADR-0086) rejects the whole upload (422, ProblemDetails with
-  collected errors capped like the text import). No partial datasets.
+- All-or-nothing: each of these rejects the whole upload (422, ProblemDetails with collected errors capped
+  like the text import), and there are no partial datasets:
+  - any XML parse failure;
+  - a known text place whose value is neither blank nor a well-formed token (`key:<int>:<long>`, ASCII
+    digits only). A blank value means that the game has no text there;
+  - an objective with no readable number, or a level that is not a number;
+  - a DID that is missing or outside 1879048192 to 2147483647 (ADR-0086);
+  - a name longer than 256 characters or a category longer than 100;
+  - an element whose path inside its record is longer than 200 characters (the longest real one has 75).
 - Re-upload of the same zip gives the same data with new row ids, so nothing outside the catalog
   stores a `CatalogEntryId` (ADR-0086). Concurrent import requests: the last commit wins; imports are
   admin-only and rare (per game update). The unique index on Did + Kind refuses the second of two
   imports of one kind that run at the same time, so the import makes the second one wait (ADR-0086 §2).
 - Unknown *attributes/elements inside known files* are skipped silently (their schema evolves —
   e.g. new reward types must not break us). In quests and deeds only the whitelisted role-bearing
-  attributes are read. A file yielding **zero** entries is treated as malformed (422), not as "delete all".
-- Only a record with texts becomes an entry. A record with none is skipped. The order of the texts in the
+  attributes are read. One thing is not silent: a token in an attribute that is not on that list gives a
+  warning, one per place with a count (at most 100 places), because it is a text that the catalog would
+  lose without a trace.
+  `questArc` gives none: it names a story line, not a text of the quest, and arcs are out of scope (#386).
+  A file yielding **zero** entries is treated as malformed (422), not as "delete all".
+- Only a record with texts becomes an entry. A record with none is skipped, and so is a quest or a deed
+  with no name. Each of the two reasons gives one warning with a count. The order of the texts in the
   file is the order of the slots.
 - Entry fields: `Name` = inline English `name=` attribute (display convenience; its *translation*
   lives in the `Name` slot via `rawName`'s token). `Name` is never blank; ADR-0086 says what a mapper
@@ -255,9 +267,11 @@ catalog entry covers.
 ### Empirical — answered (sources: `docs/knowledge-base/lotro-companion-data-model.md`)
 
 - *Can our rows be deterministically grouped into game objects?* **Yes.** Companion's XML
-  carries `key:<FileId>:<GossipId>` on every translatable field; verified in their generator code
+  carries `key:<FileId>:<GossipId>` on every translatable field it writes; verified in their generator code
   (`I18nUtils.getKey`), in published data, and against our live 792,509-row export (Bird & Baby
-  probe). Roles derive from XML structure.
+  probe). Roles derive from XML structure. The XML does not name every text of a quest: almost a third of
+  the texts in the quests' own text files are missing from it (counted 2026-12-25; #1895 decides what the
+  catalog does with them).
 - *Do we need their label files / their DAT parser?* **No.** English source comes from our own
   export; structure comes from the lore XML alone; their `lotro-dat-utils` is closed-source and
   irrelevant to us.
@@ -281,7 +295,8 @@ catalog entry covers.
 
 ### Business decisions — open
 
-None.
+- **The texts that Companion does not name** (#1895): does an entry also show the other texts of its own
+  text file, and do they count in its progress? #367, #370 and #371 wait for the answer.
 
 ### Business decisions — resolved by the user, 2026-12-24
 

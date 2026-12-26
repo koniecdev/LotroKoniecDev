@@ -31,6 +31,7 @@
 
     <ItemGroup>
         <Content Include="TestData\**\*.txt" CopyToOutputDirectory="PreserveNewest" />
+        <Content Include="TestData\**\*.xml" CopyToOutputDirectory="PreserveNewest" />
         <!-- The Grafana rules that read tms-api's log lines and metrics (#687, #1087).
              TranslationSaveBudgetLogRuleTests and AccountConsumerAlertRuleTests check them against the
              code; classify-changes.sh lists the file as a code input. -->

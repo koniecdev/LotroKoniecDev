@@ -73,8 +73,8 @@ a read-only token.
 
 Every PR gets three **independent** verdicts: `code` (restore + Release build + unit + integration
 tests), `guards` (the cheap bash gates CI executes: SSR purity, client hypermedia, Dockerfile
-restore graph, the compose files and both Caddyfiles, the box scripts' self-tests) and `images`. A change to a script CI merely runs must
-not pay for the .NET gate. The failure that matters is the other direction: a **build input**
+restore graph, the compose files and both Caddyfiles, the box scripts' self-tests) and `images`. A
+change to a script CI merely runs must not pay for the .NET gate. The failure that matters is the other direction: a **build input**
 (`.editorconfig`, `Directory.*.props`, `global.json`, a fixture, a script a test reads: #1163) in
 the inert list buys a silent false green, so `scripts/tests/classify-changes.tests.sh` pins both
 directions and runs **unconditionally** in the required job before any verdict is trusted. `ci.yml`

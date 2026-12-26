@@ -89,7 +89,7 @@ INERT='^[^/]*\.md$|(^|/)(README|CLAUDE)\.md$|^scripts/.*\.(md|sh|ps1)$|^scripts/
 # failed or half-uploaded dump never passes as a good one (#688); list-third-party-images.sh
 # because that self-test also runs it, to check that every container backup.sh starts is on the
 # daily scan's list (#1595); every root compose file, the Caddyfiles and the root env templates because
-# check-stack-files.sh reads them, and without it only the deploy on the server would (#1005).
+# check-stack-files.sh reads them, and nothing else checks them all before the merge (#1005).
 # compose.backup.yaml has a second reason: backup.sh reads its image pins from it, and the backup's
 # self-test runs the real file (#1739);
 # the two scripts/ci/ halves of the N-1 promotion gate because CD's prod leg runs them (#534) and

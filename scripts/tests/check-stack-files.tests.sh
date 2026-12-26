@@ -395,6 +395,18 @@ run_check "TMPDIR=$TREE.tmp"
 check 'exits 0' exits_with 0
 check 'removes its temporary folder, which holds the certificate key' test -z "$(ls -A "$TREE.tmp")"
 
+new_tree 'clean-up after a broken file'
+mkdir "$TREE.tmp"
+run_check "TMPDIR=$TREE.tmp" STUB_PARITY_CADDY_EXIT=1
+check 'exits 1' exits_with 1
+check 'removes its temporary folder too' test -z "$(ls -A "$TREE.tmp")"
+
+new_tree 'clean-up after a check that could not run'
+mkdir "$TREE.tmp"
+run_check "TMPDIR=$TREE.tmp" "PATH=$TMP_ROOT/no-certificate:$TMP_ROOT/bin:$PATH"
+check 'exits 2' exits_with 2
+check 'removes its temporary folder too' test -z "$(ls -A "$TREE.tmp")"
+
 echo
 if [ "$failures" -gt 0 ]; then
     printf '%s of %s checks FAILED\n' "$failures" "$cases"

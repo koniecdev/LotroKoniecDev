@@ -47,7 +47,7 @@ public sealed class TranslationFileFormatUpgradeServiceTests : IAsyncLifetime
         using IServiceScope scope = _factory.Services.CreateScope();
         ApplicationWriteDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
 
-        GameVersion gameVersion = GameVersion.Create(LotroNotationVersion.Create("49.1").Value, Now).Value;
+        GameVersion gameVersion = GameVersion.Create(LotroNotationVersion.Create("49.1").Value, Now, []).Value;
         dbContext.GameVersions.Add(gameVersion);
 
         Translator submitter = Translator.Create(

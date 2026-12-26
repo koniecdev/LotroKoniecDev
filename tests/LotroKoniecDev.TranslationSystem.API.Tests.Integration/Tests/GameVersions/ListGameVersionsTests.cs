@@ -61,6 +61,22 @@ public sealed class ListGameVersionsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task List_WhenTheDatesDisagreeWithTheNumbers_OrdersByNumber()
+    {
+        // Arrange: the highest number has the oldest date, and 48.10 sorts below 48.9 as text.
+        await SeedAsync("100", Now, GameVersionStatus.Unprocessed);
+        await SeedAsync("48.10", Now.AddDays(1), GameVersionStatus.Processed);
+        await SeedAsync("48.9", Now.AddDays(2), GameVersionStatus.Processed);
+        await SeedAsync("49", Now.AddDays(3), GameVersionStatus.Processed);
+
+        // Act
+        GameVersionResponse[] items = await ListVersionsAsync("");
+
+        // Assert
+        items.Select(item => item.Version).ShouldBe(["100", "49", "48.10", "48.9"]);
+    }
+
+    [Fact]
     public async Task List_WithSortVersionAscending_OrdersLexicographically()
     {
         // Arrange: stored canonical and sorted as strings.
@@ -147,7 +163,7 @@ public sealed class ListGameVersionsTests : IAsyncLifetime
         using IServiceScope scope = _factory.Services.CreateScope();
         ApplicationWriteDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
 
-        GameVersion gameVersion = GameVersion.Create(LotroNotationVersion.Create(version).Value, detectedAt).Value;
+        GameVersion gameVersion = GameVersion.Create(LotroNotationVersion.Create(version).Value, detectedAt, []).Value;
         switch (status)
         {
             case GameVersionStatus.Processed:

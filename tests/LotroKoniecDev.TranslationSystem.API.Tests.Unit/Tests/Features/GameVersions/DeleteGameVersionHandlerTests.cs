@@ -23,7 +23,7 @@ public sealed class DeleteGameVersionHandlerTests
         => new(new DeleteGameVersion.Validator(), _gameVersionRepository, _translationRepository, _unitOfWork);
 
     private static GameVersion UnprocessedVersion()
-        => GameVersion.Create(LotroNotationVersion.Create("48.0").Value, DetectedAt).Value;
+        => GameVersion.Create(LotroNotationVersion.Create("48.0").Value, DetectedAt, []).Value;
 
     [Fact]
     public async Task Handle_WhenIdEmpty_ShouldReturnValidationErrorAndNotDelete()

@@ -43,7 +43,7 @@ public sealed class PrecomputedTranslationFileProjectorTests : IAsyncLifetime
         using IServiceScope scope = _factory.Services.CreateScope();
         ApplicationWriteDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
 
-        GameVersion gameVersion = GameVersion.Create(LotroNotationVersion.Create("48.0").Value, Now).Value;
+        GameVersion gameVersion = GameVersion.Create(LotroNotationVersion.Create("48.0").Value, Now, []).Value;
         dbContext.GameVersions.Add(gameVersion);
 
         Translator submitter = Translator.Create(
@@ -199,7 +199,7 @@ public sealed class PrecomputedTranslationFileProjectorTests : IAsyncLifetime
         Translation row = NewRow(gossipId: 1, english: "Old English");
         await dbContext.SeedApprovedTextAsync(row, "Pierwszy", _submitterId, _submitterId, Now);
 
-        GameVersion changingVersion = GameVersion.Create(LotroNotationVersion.Create("48.1").Value, Now.AddHours(1)).Value;
+        GameVersion changingVersion = GameVersion.Create(LotroNotationVersion.Create("48.1").Value, Now.AddHours(1), []).Value;
         dbContext.GameVersions.Add(changingVersion);
         await dbContext.SaveChangesAsync();
         row.ApplySourceChange(TranslationSource.Create("New English", null, null).Value, changingVersion.Id, Now.AddHours(2));

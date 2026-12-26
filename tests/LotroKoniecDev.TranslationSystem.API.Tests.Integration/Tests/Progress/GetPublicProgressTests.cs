@@ -48,7 +48,7 @@ public sealed class GetPublicProgressTests : IAsyncLifetime
         using IServiceScope scope = _factory.Services.CreateScope();
         ApplicationWriteDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
 
-        GameVersion gameVersion = GameVersion.Create(LotroNotationVersion.Create("48.0").Value, Now).Value;
+        GameVersion gameVersion = GameVersion.Create(LotroNotationVersion.Create("48.0").Value, Now, []).Value;
         dbContext.GameVersions.Add(gameVersion);
 
         Translator seeder = Translator.Create(
@@ -147,6 +147,20 @@ public sealed class GetPublicProgressTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Progress_WhenTheHighestProcessedNumberWasRegisteredFirst_ShouldStillReturnIt()
+    {
+        // Arrange
+        await SeedVersionAsync("48.10", Now.AddDays(-30), processed: true);
+        await SeedVersionAsync("48.9", Now.AddDays(-1), processed: true);
+
+        // Act
+        PublicProgressResponse progress = await ProgressAsync();
+
+        // Assert
+        progress.CurrentGameVersion.ShouldBe("48.10");
+    }
+
+    [Fact]
     public async Task Progress_WithOnlyUnprocessedVersions_ShouldReturnNullVersion()
     {
         // Arrange: the InitializeAsync base version is already Unprocessed; add another one.
@@ -188,7 +202,7 @@ public sealed class GetPublicProgressTests : IAsyncLifetime
         using IServiceScope scope = _factory.Services.CreateScope();
         ApplicationWriteDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
 
-        GameVersion gameVersion = GameVersion.Create(LotroNotationVersion.Create(notation).Value, detectedAt).Value;
+        GameVersion gameVersion = GameVersion.Create(LotroNotationVersion.Create(notation).Value, detectedAt, []).Value;
         if (processed)
         {
             gameVersion.MarkAsProcessed().IsSuccess.ShouldBeTrue();

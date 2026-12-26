@@ -170,6 +170,7 @@ check() {
 
 exits_with() { [ "$LAST_STATUS" -eq "$1" ]; }
 says() { grep -qF -- "$1" <<< "$LAST_OUTPUT"; }
+says_not() { ! says "$1"; }
 called() { grep -qF -- "$1" "$STUB_LOG"; }
 called_not() { ! called "$1"; }
 called_times() { [ "$(grep -cF -- "$2" "$STUB_LOG")" -eq "$1" ]; }
@@ -191,6 +192,8 @@ check 'validates the server Caddyfile through the service the deploy runs' calle
 check 'the override moves only the log driver of that service' called 'override: services: caddy-validate: logging: driver: json-file'
 check 'validates the parity Caddyfile with the parity image' called "$PARITY_IMAGE caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile"
 check 'mounts the parity Caddyfile' called "src=$TREE/.docker/caddy/Caddyfile,dst=/etc/caddy/Caddyfile,readonly"
+check 'says that a file has no template' says 'compose.backup.yaml renders (env template: none, there is no .env.backup.example)'
+check 'says nothing about a failure' says_not 'failed with exit'
 
 new_tree 'a compose file with the .yml ending'
 printf 'services: {}\n' > "$TREE/compose.extra.yml"
@@ -226,12 +229,19 @@ check 'still renders the other files' called_times 4 'config --quiet'
 check 'does not start its Caddy' called_not 'caddy-validate'
 check 'says that its Caddyfile was not checked' says '.docker/hetzner/Caddyfile was not checked'
 check 'still validates the other Caddyfile' called "$PARITY_IMAGE caddy validate"
+check 'ends with what its exit code means' says 'check-stack-files: failed with exit 1 (1 = a file is broken'
 
 new_tree 'a misspelt variable name'
 run_check STUB_RENDER_WARN=compose.yaml
 check 'exits 1, although compose only warns' exits_with 1
 check 'names the file and its template' says 'compose.yaml uses a variable that nothing sets (env template: .env.example)'
 check "prints compose's own message" says 'POSTGRES_PASWORD'
+
+new_tree 'a misspelt variable name in the server file'
+run_check STUB_RENDER_WARN=compose.hetzner.yaml
+check 'exits 1' exits_with 1
+check 'does not start its Caddy' called_not 'caddy-validate'
+check 'says that its Caddyfile was not checked' says '.docker/hetzner/Caddyfile was not checked'
 
 new_tree 'a broken server Caddyfile'
 run_check STUB_SERVER_CADDY_FAIL=1
@@ -281,12 +291,14 @@ printf '  second:\n    image: %s\n' "$PARITY_IMAGE" >> "$TREE/compose.hetzner.ya
 run_check
 check 'exits 2' exits_with 2
 check 'says what it expected' says 'compose.hetzner.yaml: expected exactly one Caddy image'
+check 'does not validate that Caddyfile' called_not 'caddy-validate'
 
 new_tree 'no Caddy image in a file'
 printf 'services:\n  proxy:\n    image: nginx:1\n' > "$TREE/compose.prod.yaml"
 run_check
 check 'exits 2' exits_with 2
 check 'says what it expected' says 'compose.prod.yaml: expected exactly one Caddy image'
+check 'does not validate that Caddyfile' called_not 'caddy validate --config'
 
 for tool in STUB_INFO_FAIL STUB_COMPOSE_VERSION_FAIL; do
     new_tree "$tool"

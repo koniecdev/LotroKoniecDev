@@ -287,6 +287,10 @@ box down once (#988). (Workflow files are parsed by actionlint before the merge,
 github-actions entry stays without a hold.) The train itself is unchanged. It cannot know which
 files this repo's CI tests, so the entry that opens such a PR carries the hold.
 
+(Added 2026-12-26, #1005.) A required check now reads these files before the merge:
+`scripts/ci/check-stack-files.sh` renders every compose file and validates both Caddyfiles with the
+pinned Caddy. The hold stays: the check sends no traffic, and the crash of #988 came under traffic.
+
 (Added 2026-10-18, #1006.) This one changes the train: a hold counts until the merge call. The
 train used to read the labels only when it picked the PRs, so a hold the owner added while the
 train waited for that PR's checks did not stop the merge. Now it checks the labels and the draft

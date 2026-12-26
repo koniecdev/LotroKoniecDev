@@ -50,6 +50,9 @@ Every command runs in that folder. Your Bash starts in another folder on every c
      `scripts/check-*.sh` and `scripts/claude/verify-copy.sh`), in one call of
      `scripts/run-script-checks.sh` with their paths and no other argument. On Windows it runs them
      in a Linux container and needs Docker; its exit 2 is a red gate.
+   - `scripts/ci/check-stack-files.sh`, run directly in the gate folder and never through that
+     runner (#1005). On Windows do not run it: write "not run on Windows, CI runs it" in its row.
+     That is expected, like the two suites above off Windows: no finding, and the gate stays green.
 3. **A test project that is red in the full run:** run it again alone
    (`dotnet test <project>`), at most twice. Several worktrees may run container suites at the
    same time, and a container can fail to start under that load. Still red → the gate is red.

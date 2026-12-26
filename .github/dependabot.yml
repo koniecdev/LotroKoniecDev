@@ -148,7 +148,7 @@ updates:
     # One pull request each for Caddy, RabbitMQ, postgres and git, plus the observability group, can
     # be open at once, so the default limit of 5 would hold the next one back.
     open-pull-requests-limit: 10
-    # A new Caddy first runs on staging after the merge (#988), and a new observability image only
+    # A new Caddy first serves traffic on staging after the merge (#988), and a new observability image only
     # after the owner's hand deploy (ADR-0050 §2). CI starts a fresh broker, never the servers' broker
     # with its data, and a CD rollback after a RabbitMQ minor update would downgrade it, which
     # RabbitMQ does not support. The backup's images first run in the night after the deploy. So

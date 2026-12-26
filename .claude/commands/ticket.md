@@ -473,10 +473,11 @@ rebase brings them.
   commit, and reports those counts. Never in another checkout that has the file: it holds other code.
   Local minutes cost nothing; GitHub Actions minutes are the scarce resource, so a suite skipped
   here and run on a runner is pure waste. Anything
-  that will not run locally is unproven: say which, and do not open the PR. The one exception is
+  that will not run locally is unproven: say which, and do not open the PR. One exception is
   the two Windows-only patcher suites in a session that is not on Windows: for a diff that changes
   Windows-only code, list the Windows run under `## Before merge, on Windows` (step 8) and open
-  the PR, because `needs-windows-check` holds it.
+  the PR, because `needs-windows-check` holds it. The other is `scripts/ci/check-stack-files.sh` on
+  Windows (the guard scripts, below).
 - **A regression test is proven, not assumed:** it must fail on the code before the fix. Make a
   throwaway worktree in the gitignored `.claude/worktrees/` (a build there takes gigabytes, and
   `/tmp` often lives in RAM): `git worktree add --detach .claude/worktrees/ticket-<n>-pre-fix HEAD`.
@@ -518,6 +519,11 @@ rebase brings them.
   some self-tests that pass in CI (#1473). So on Windows it needs Docker, and its exit 2 (no
   Docker, no image) is a red gate, never a skip. A self-test from `scripts/tests/` goes through
   the same runner.
+
+  `scripts/ci/check-stack-files.sh` (#1005) is one more guard, outside that call: it renders the
+  compose files and validates both Caddyfiles, and it needs a real Docker. On Linux and macOS run it
+  directly, every time; its exit 1 or 2 is a red gate. On Windows do not run it, because only CI
+  does: the report says "not run on Windows", and that is no red gate and no reason to hold the PR.
 - **Review gate — every diff goes to the review rounds, small ones too** (#1318), **with a
   `gate-runner` report that covers the commit** (#1594). `git diff --shortstat origin/main...HEAD`
   sizes it for the report. The base is always `origin/main`: a local `main` can be behind it (in a

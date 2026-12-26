@@ -60,7 +60,11 @@ public sealed class ListTranslationHistoryTests : IAsyncLifetime
         _reviewerId = reviewer.Id;
     }
 
-    public Task DisposeAsync() => Task.CompletedTask;
+    public Task DisposeAsync()
+    {
+        _factory.ReadContextSqlRecorder.BeforeCommand = null;
+        return Task.CompletedTask;
+    }
 
     [Fact]
     public async Task Get_ShouldListEveryProposalOfTheRowNewestFirstWithWhatBecameOfIt()
@@ -217,6 +221,35 @@ public sealed class ListTranslationHistoryTests : IAsyncLifetime
         TranslationHistoryProposalResponse copy = history.Items.ShouldHaveSingleItem().Proposal.ShouldNotBeNull();
         copy.CopiedFromProposalId.ShouldBe(copiedId);
         copy.CopiedFromCreatedAt.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task Get_WhenAnApprovalLandsWhileTheHistoryIsRead_ShouldMarkOnlyTheTextThatIsInTheGameNow()
+    {
+        // Arrange: another admin approves the waiting text after this request read the row and right before it
+        // reads the entries.
+        TranslationId id = await SeedRowAsync(1, async (dbContext, row) =>
+        {
+            await dbContext.SeedApprovedTextAsync(row, "Był w grze", _authorId, _reviewerId, Now);
+            await dbContext.SeedProposalAsync(row, "Czekał", _authorId, Now.AddHours(1));
+        });
+        bool approved = false;
+        _factory.ReadContextSqlRecorder.BeforeCommand = command =>
+        {
+            if (!approved && command.Contains("\"TranslationProposals\"") && command.Contains("ORDER BY"))
+            {
+                approved = true;
+                ApproveTheWaitingTextAsync(id).GetAwaiter().GetResult();
+            }
+        };
+
+        // Act
+        PaginationResponse<TranslationHistoryEntryResponse> history = await GetAsync(AdminClient(), id);
+
+        // Assert
+        approved.ShouldBeTrue();
+        history.Items.Where(entry => entry.Proposal!.IsLive).Select(entry => entry.Proposal!.Text).ShouldBe(["Czekał"]);
+        ApprovableTextsOf(history).ShouldBe(["Był w grze"]);
     }
 
     [Fact]
@@ -483,6 +516,15 @@ public sealed class ListTranslationHistoryTests : IAsyncLifetime
         TranslationProposal older = await dbContext.SeedApprovalAsync(row, _reviewerId, Now.AddHours(1));
         await dbContext.SeedApprovedTextAsync(row, "Nowy", _reviewerId, _reviewerId, Now.AddHours(2));
         return older;
+    }
+
+    /// <summary>Another admin's approve of the waiting proposal.</summary>
+    private async Task ApproveTheWaitingTextAsync(TranslationId id)
+    {
+        using IServiceScope scope = _factory.Services.CreateScope();
+        ApplicationWriteDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
+        Translation row = await dbContext.Translations.SingleAsync(translation => translation.Id == id);
+        await dbContext.SeedApprovalAsync(row, _reviewerId, Now.AddHours(2));
     }
 
     private Task<TranslationId> SeedRowWithSavesAsync(int count) =>

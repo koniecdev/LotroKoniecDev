@@ -44,6 +44,7 @@ public sealed class EditorHistoryTests : E2ETestBase
         newest.ShouldContain("Przywrócona starsza wersja z ");
         newest.ShouldContain("W grze");
         newest.ShouldContain(Older);
+        (await restore.CountAsync()).ShouldBe(1, "only the newer text can come back: the older one is in the game");
         (await Page.GetByLabel("Tłumaczenie polskie", new() { Exact = true }).InputValueAsync()).ShouldBe(Older);
 
         pageWidth.ShouldBeLessThanOrEqualTo(390);

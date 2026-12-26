@@ -46,8 +46,7 @@ internal sealed class ListTranslationHistory : IEndpoint
                 .Where(translation => translation.Id == query.Id)
                 .Select(translation => new AskedRow(
                     translation.Status,
-                    translation.RemovedInVersion != null,
-                    translation.LiveProposalId))
+                    translation.RemovedInVersion != null))
                 .FirstOrDefaultAsync(cancellationToken);
 
             if (row is null)
@@ -55,12 +54,13 @@ internal sealed class ListTranslationHistory : IEndpoint
                 return Result.Failure<TranslationHistoryPage>(DomainErrors.TranslationEntity.NotFound(query.Id));
             }
 
-            TranslationProposalId? liveProposalId = row.LiveProposalId;
             IQueryable<TranslationProposalReadModel> proposals = _readDbContext.TranslationProposals
                 .Where(proposal => proposal.TranslationId == query.Id);
 
             int totalCount = await proposals.CountAsync(cancellationToken);
 
+            // The live flag comes from this same statement: an approval that lands between two reads would leave
+            // the flag on the text it just replaced.
             List<TranslationHistoryEntryResponse> entries = await proposals
                 .OrderByDescending(proposal => proposal.CreatedAt)
                 .ThenByDescending(proposal => proposal.Id)
@@ -85,7 +85,7 @@ internal sealed class ListTranslationHistory : IEndpoint
                             ? null
                             : new TranslatorSummaryResponse(proposal.DecidedBy.Id, proposal.DecidedBy.DisplayName),
                         proposal.DecidedAt,
-                        proposal.Id == liveProposalId)
+                        _readDbContext.Translations.Any(translation => translation.LiveProposalId == proposal.Id))
                 })
                 .ToListAsync(cancellationToken);
 
@@ -105,7 +105,7 @@ internal sealed class ListTranslationHistory : IEndpoint
             _readDbContext = readDbContext;
         }
 
-        private sealed record AskedRow(TranslationStatus Status, bool IsRemoved, TranslationProposalId? LiveProposalId);
+        private sealed record AskedRow(TranslationStatus Status, bool IsRemoved);
     }
 
     public void MapEndpoint(IEndpointRouteBuilder endpointRouteBuilder)

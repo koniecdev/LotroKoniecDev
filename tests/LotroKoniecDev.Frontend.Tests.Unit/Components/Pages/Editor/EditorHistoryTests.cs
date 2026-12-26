@@ -53,6 +53,23 @@ public sealed class EditorHistoryTests : BunitContext
         form.QuerySelector("button")!.GetAttribute("name").ShouldBe("RestoreProposalIdField");
     }
 
+    [Theory]
+    [InlineData(TranslationStatus.Approved, 0)]
+    [InlineData(TranslationStatus.NeedsReview, 1)]
+    public void Render_TheVersionWhoseCopyIsLive_OffersItsRestoreOnlyWhileTheCopyIsOutOfTheGame(
+        TranslationStatus status, int buttons)
+    {
+        // Right after a restore the version is in the game, so its button could change nothing.
+        TranslationHistoryEntryResponse older = Entry("Stary", approvable: true);
+        StubRow(status: status, liveText: "Stary", liveCopies: older.Proposal!.Id);
+        StubHistory(HistoryOf(older));
+
+        IRenderedComponent<EditorComponent> component = RenderEditor();
+
+        component.FindAll(".translation-history button").Count.ShouldBe(buttons);
+        component.FindAll("input[name=RestoreUpdatedAtField]").Count.ShouldBe(buttons);
+    }
+
     [Fact]
     public void Render_AHistoryWithNoRestore_DrawsNoRestoreForm()
     {
@@ -275,15 +292,17 @@ public sealed class EditorHistoryTests : BunitContext
                 $"{HistoryHref}?page={page}&pageSize=20", Arg.Any<CancellationToken>())
             .Returns(ApiResult.Success(history));
 
-    private static TranslationProposalResponse? Proposal(string? text, TranslationProposalOutcome outcome) =>
+    /// <summary>With <paramref name="copies"/> it is the copy a restore of that proposal made.</summary>
+    private static TranslationProposalResponse? Proposal(
+        string? text, TranslationProposalOutcome outcome, TranslationProposalId? copies = null) =>
         text is null
             ? null
             : new TranslationProposalResponse(
                 TranslationProposalId.Create(),
                 text,
                 new TranslatorSummaryResponse(TranslatorId.Create(), "Frodo"),
-                TranslationProposalOrigin.Save,
-                CopiedFromProposalId: null,
+                copies is null ? TranslationProposalOrigin.Save : TranslationProposalOrigin.OlderVersionPutBack,
+                copies,
                 outcome,
                 RowUpdatedAt,
                 DecidedBy: null,
@@ -294,7 +313,8 @@ public sealed class EditorHistoryTests : BunitContext
         bool offersSave = true,
         TranslationStatus status = TranslationStatus.Approved,
         string? liveText = null,
-        string? waitingText = null)
+        string? waitingText = null,
+        TranslationProposalId? liveCopies = null)
     {
         List<LinkDto> links = [];
         if (offersSave)
@@ -325,7 +345,7 @@ public sealed class EditorHistoryTests : BunitContext
                 UpdatedAt: RowUpdatedAt)
             {
                 Links = links,
-                LiveProposal = Proposal(liveText, TranslationProposalOutcome.Approved),
+                LiveProposal = Proposal(liveText, TranslationProposalOutcome.Approved, liveCopies),
                 WaitingProposal = Proposal(waitingText, TranslationProposalOutcome.Waiting)
             }));
     }

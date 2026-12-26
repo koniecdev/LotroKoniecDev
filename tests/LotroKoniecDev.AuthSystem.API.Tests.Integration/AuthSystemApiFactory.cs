@@ -73,7 +73,7 @@ public class AuthSystemApiFactory : WebApplicationFactory<Program>, IAsyncLifeti
     /// <summary>
     /// This host with the production response-time floor (ADR-0059), built once and shared. It runs no outbox
     /// relay: a second relay on this database could take a row another test waits for. Not thread-safe: its
-    /// callers share the sequential "AuthApi" collection.
+    /// callers are in one group of the "AuthApi" collection, which runs one test at a time.
     /// </summary>
     public async Task<WebApplicationFactory<Program>> GetResponseTimeFloorHostAsync()
     {

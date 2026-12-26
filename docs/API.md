@@ -727,7 +727,8 @@ The agreed Polish of the names that come back in many texts (#1369; the rules ar
 the data in ADR-0090).
 
 - **`GET /glossary`** takes `search`, `page` and `pageSize` (default and most: 100). The search ignores letter
-  case and looks in the English, the Polish, the other forms and the note. The order is alphabetical by the
+  case and looks in the English, the Polish, the other forms and the note. In the English a curly apostrophe
+  counts as a straight one, and three dots as `…`. The order is alphabetical by the
   English term. Removed entries never come back.
 - **An entry:** `{ id, englishTerm, polishTerm, note, otherPolishForms, warnsWhenMissing, latestChangeId }`.
 - **`POST /glossary`** takes `{ englishTerm, polishTerm, note, otherPolishForms, warnsWhenMissing }`; only the

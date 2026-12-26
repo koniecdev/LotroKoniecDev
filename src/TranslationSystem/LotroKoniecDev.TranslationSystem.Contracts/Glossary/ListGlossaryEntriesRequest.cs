@@ -5,7 +5,7 @@ namespace LotroKoniecDev.TranslationSystem.Contracts.Glossary;
 
 /// <summary>
 /// The glossary's query options (#1478). <see cref="Search"/> looks in the English, the Polish, the other
-/// Polish forms and the note.
+/// Polish forms and the note. In the English a curly apostrophe and three dots count as the game's own signs.
 /// </summary>
 public sealed record ListGlossaryEntriesRequest(
     string? Search = null,

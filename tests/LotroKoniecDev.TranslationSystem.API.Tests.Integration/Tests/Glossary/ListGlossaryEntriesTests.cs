@@ -64,6 +64,39 @@ public sealed class ListGlossaryEntriesTests : IAsyncLifetime
         terms.TotalCount.ShouldBe(4);
     }
 
+    [Theory]
+    [InlineData("Hunter's Lodge", "Hunter’s Lodge")]
+    [InlineData("Hunter’s Lodge", "hunter's")]
+    [InlineData("… Trainer", "... Trainer")]
+    [InlineData("... Trainer", "… trainer")]
+    [InlineData("Stock_% …", "Stock_% ...")]
+    public async Task List_WithTheEnglishTypedWithOtherSigns_ShouldFindTheTerm(string term, string search)
+    {
+        // Arrange: the add form calls these two spellings one term, so the search must too.
+        await _factory.ReviewerClient().AddTermAsync(term, "termin");
+
+        // Act
+        PaginationResponse<GlossaryEntryResponse> terms =
+            await _factory.TranslatorClient().GetTermsAsync($"?search={Uri.EscapeDataString(search)}");
+
+        // Assert
+        terms.Items.ShouldHaveSingleItem().EnglishTerm.ShouldBe(term);
+    }
+
+    [Fact]
+    public async Task List_WithASearchForOnlyThePatternSign_ShouldFindThePatternsAndNotEveryTerm()
+    {
+        // Arrange
+        await _factory.ReviewerClient().AddTermAsync("… Trainer", "Trener …");
+
+        // Act
+        PaginationResponse<GlossaryEntryResponse> terms =
+            await _factory.TranslatorClient().GetTermsAsync($"?search={Uri.EscapeDataString("…")}");
+
+        // Assert
+        terms.Items.ShouldHaveSingleItem().EnglishTerm.ShouldBe("… Trainer");
+    }
+
     [Fact]
     public async Task List_WithASearchThatMatchesNothing_ShouldReturnAnEmptyPage()
     {

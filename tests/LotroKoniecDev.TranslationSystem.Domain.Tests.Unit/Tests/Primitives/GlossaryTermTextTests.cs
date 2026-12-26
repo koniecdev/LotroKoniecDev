@@ -60,6 +60,9 @@ public sealed class GlossaryTermTextTests
     [InlineData("ł", true)]
     [InlineData("-", false)]
     [InlineData("… —", false)]
+    [InlineData(@"\q\n", false)]
+    [InlineData("<--DO_NOT_TOUCH!-->", false)]
+    [InlineData(@"\qSzeryf\q", true)]
     [InlineData("", false)]
     public void HasWord_ShouldAskForALetterOrADigit(string text, bool expected)
     {

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using LotroKoniecDev.Frontend.Infrastructure.Errors;
 using LotroKoniecDev.Frontend.Infrastructure.HttpClients;
@@ -36,9 +37,16 @@ internal static class GlossaryFileReader
             List<CreateGlossaryEntryRequest?>? entries =
                 await JsonSerializer.DeserializeAsync<List<CreateGlossaryEntryRequest?>>(stream, JsonOptions, cancellationToken);
 
-            return entries is null || entries.Contains(null)
-                ? Unreadable()
-                : ApiResult.Success(new ImportGlossaryEntriesRequest([.. entries.OfType<CreateGlossaryEntryRequest>()]));
+            return entries switch
+            {
+                null => Unreadable(),
+                [] => Failure("Plik nie ma żadnego terminu."),
+                { Count: > ImportGlossaryEntriesRequest.MaxEntries } => Failure(string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"Plik ma za dużo terminów. Może ich mieć najwyżej {ImportGlossaryEntriesRequest.MaxEntries}.")),
+                _ when entries.Contains(null) => Unreadable(),
+                _ => ApiResult.Success(new ImportGlossaryEntriesRequest([.. entries.OfType<CreateGlossaryEntryRequest>()]))
+            };
         }
         catch (JsonException)
         {

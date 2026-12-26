@@ -363,6 +363,6 @@ starts it. #1822 is the first one: about 59,700 old rows get the status of #1421
 - *A migration.* It runs once, so it cannot give the status back after the rollback statement of #1421. It also
   needs the rule a second time, in SQL.
 - *An admin endpoint.* A permanent address, link name and page for two or three runs.
-- *A raw list of ids first, then the rows by id.* About twice as fast on a local copy (15 against 36 seconds
-  for 776,646 rows). That is no bottleneck for a step that runs two or three times, and it goes around the
+- *A raw list of ids first, then the rows by id.* About twice as fast in a prototype of both (15 against 36
+  seconds for 776,646 local rows). That is no bottleneck for a step that runs two or three times, and it goes around the
   aggregate (`CLAUDE.md`, "The domain model stays whole").

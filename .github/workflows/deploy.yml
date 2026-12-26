@@ -317,12 +317,17 @@ jobs:
           # migration that already proved good), so the old migr04-pre-* branches go BEFORE the new one.
           neon_api="https://console.neon.tech/api/v2"
           snapshot_row="skipped (not configured)"
+          kept=''
           if [ -n "${NEON_API_KEY:-}" ] && [ -n "${NEON_PROJECT_ID:-}" ]; then
             snapshot_name="migr04-pre-${SHORT_SHA}-$(date -u +%Y%m%dT%H%M%SZ)"
             if branches_json=$(curl -fsS --max-time 30 -H "Authorization: Bearer $NEON_API_KEY" \
                   "${neon_api}/projects/${NEON_PROJECT_ID}/branches"); then
+              # A re-run finds the migration of this commit already done. Then the branch of the first run
+              # is the only one from before it, so that branch stays and no new one is made (#1910).
+              kept=$(printf '%s' "$branches_json" | jq -r --arg prefix "migr04-pre-${SHORT_SHA}-" \
+                '[.branches[] | select(.name | startswith($prefix))] | sort_by(.name) | .[0] // empty | "\(.id) \(.name)"') || kept=''
               printf '%s' "$branches_json" \
-                | jq -r '.branches[] | select(.name | startswith("migr04-pre-")) | .id' \
+                | jq -r --arg kept "${kept%% *}" '.branches[] | select((.name | startswith("migr04-pre-")) and .id != $kept) | .id' \
                 | while IFS= read -r old_id; do
                     [ -n "$old_id" ] || continue
                     echo "Neon: deleting previous snapshot branch ${old_id} (retention: max 1 per project)"
@@ -334,7 +339,10 @@ jobs:
             else
               echo "::warning::Neon: could not list branches for the retention sweep (non-blocking)"
             fi
-            if create_json=$(curl -fsS --max-time 30 -X POST \
+            if [ -n "$kept" ]; then
+              snapshot_row="\`${kept#* }\` (\`${kept%% *}\`), kept from an earlier run of this commit. The migration may have run since then, so restore from this branch, not to the time above"
+              echo "Neon: kept the pre-migration snapshot branch of an earlier run of this commit: ${kept#* } (${kept%% *})"
+            elif create_json=$(curl -fsS --max-time 30 -X POST \
                   -H "Authorization: Bearer $NEON_API_KEY" -H "Content-Type: application/json" \
                   -d "{\"branch\": {\"name\": \"${snapshot_name}\"}}" \
                   "${neon_api}/projects/${NEON_PROJECT_ID}/branches"); then

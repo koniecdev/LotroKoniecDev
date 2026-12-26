@@ -1259,9 +1259,10 @@ proposal. Back on the newer release, the next save of that row marks it approved
 text, and the next rebuild of the translation file puts a text nobody approved into the game. Roll
 forward instead.
 
-**A rollback to a release without #1421 needs one SQL statement once an import has run with #1421.**
-That import gives rows the status `NothingToTranslate`, and #1822 gives it to the rows that were in the
-database before. A release without #1421 does not know the name and cannot read such a row: there the
+**A rollback to a release without #1421 needs one SQL statement once an import or the step of #1822 has
+run with #1421.** That import gives rows the status `NothingToTranslate`, and
+[the step of #1822](#marking-the-old-rows-with-nothing-to-translate-1822) gives it to the rows that were in
+the database before. A release without #1421 does not know the name and cannot read such a row: there the
 list, the progress on the home page, the dashboard and an import fail (checked on the release before it,
 2026-12-24). So an import cannot repair it; this statement does. On the box, after the
 [shell helpers](#shell-helpers-paste-first):
@@ -1279,8 +1280,8 @@ unset PGPASSWORD
 - **Why raw SQL is safe here.** Such a row has no Polish and no proposal, so its text and its proposals
   cannot get out of step.
 - **It takes the status away for good.** An import judges only a row that it adds or whose English it
-  changes, so no later import gives the status back to the others. After you roll forward, run the step of
-  #1822 again. Until then about 59,000 rows (2026-12-24) are back on the translators' list and in the
+  changes, so no later import gives the status back to the others. After you roll forward, run
+  [the step of #1822](#marking-the-old-rows-with-nothing-to-translate-1822) again. Until then about 59,000 rows (2026-12-24) are back on the translators' list and in the
   progress numbers. Once #1422 is live, the statement also drops the marks the admin set by hand, and
   nothing brings those back.
 - **Run no import** from the start of the first deploy with #1421 on a box until its smoke has passed:
@@ -1484,6 +1485,62 @@ nothing for a commit whose images `cd.yml` already built from `main`. But it fir
 it was started on (the tip of `main`) when that commit has no images yet.
 That is common: a commit that only changed docs starts no CI, so it starts no CD and gets no images.
 A failed build there stops the deploy, a rollback included (#1424).
+
+### Marking the old rows with nothing to translate (#1822)
+
+An import gives the status `NothingToTranslate` only to a row that it adds or whose English it changes. This
+step gives it to the rows that were in the database before #1421, and to every row again after the rollback
+statement of [What `deploy.yml` does](#what-deployyml-does). No deploy starts it. You start it by hand, once
+per box, and it is safe to start again: a second run finds nothing to change.
+
+**When.** After the deploy job of that box is green, never during a deploy or an import. Look at the deploy
+job, not at the whole CD run, which stays "waiting" while prod waits for approval. During a deploy the box's
+`.env` still names the old image. An import that meets a row the step just changed fails with a 409, and then
+it needs a second upload.
+
+On the box, as `deploy`:
+
+```bash
+cd /opt/lotro
+DOCKER_CONFIG=/nonexistent docker compose -f compose.hetzner.yaml run --rm --no-deps tms-api mark-nothing-to-translate
+echo $?
+```
+
+On the local production-parity stack the word alone would replace the whole command, so write it out:
+
+```bash
+docker compose -f compose.prod.yaml --env-file .env.prod run --rm --no-deps tms-api \
+  dotnet LotroKoniecDev.TranslationSystem.API.dll mark-nothing-to-translate
+```
+
+**What it prints.** One line per 5,000 rows, then a last line with the totals. On prod they should be close to
+these numbers of 2026-12-26 (59,742 marked rows, 282 of them removed from the game):
+
+```text
+{"@t":"…","@mt":"Done: checked {CheckedRows} untranslated rows and marked {ChangedRows} as nothing to translate","CheckedRows":792386,"ChangedRows":59742,…}
+```
+
+- **Only the exit code decides.** `echo $?` must print 0. After anything else, start the step again: every
+  5,000 rows are saved on their own, and the next run takes what is left.
+- **Lines with `"@l":"Error"` and then more progress are retries.** The step repeats a broken connection, a
+  timeout, a deadlock or a locked row up to three times.
+- **It stops with an error** when somebody saves a row in the moment the step writes it (that save stays), or
+  when rows stay locked for about two minutes, as during a long import. The last 5,000 rows can be saved or
+  not, and the next run finds out by itself.
+- **Ctrl+C stops it**, and nothing is left half done.
+- **`Unknown start argument, nothing started`** means the word is mistyped.
+- **`Now listening on`** means that the image is older than #1822 and has started a second web server. Stop it
+  with Ctrl+C, and wait for a deploy that contains #1822.
+
+The website keeps working while the step runs. The progress numbers follow within 30 seconds, and players'
+files do not change. On a local database of the same size a run took 36 seconds. The boxes are further from
+their database, so expect it to take longer there (not measured).
+
+**It only gives the status.** If the rule ever gets narrower, no run takes the status off a row again. Once
+#1422 lets the admin take the status off by hand, a repeat run would undo that choice, so read #1422 before
+you start the step after it. The same goes for #1345 and #1385: a row that loses its last Polish there becomes
+`Untranslated`, and a run would give it the status although the owner has not ruled on that
+([spec 0014](../specs/0014-translation-review-flow.md)).
 
 ## Releases
 

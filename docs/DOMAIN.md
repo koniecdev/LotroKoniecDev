@@ -270,6 +270,8 @@ nielegalnej kombinacji, np. „Approved i jednocześnie unieważniony". Unieważ
   albo angielski jest notatką twórców gry (zaczyna się od słowa `DNT`, jest dokładnie `TBD` albo dokładnie
   `This is your objective description.`). Status nadaje `Create`, a `ApplySourceChange` sprawdza go od
   nowa w obie strony (`Untranslated` ↔ `NothingToTranslate`). Wiersz z polskim nigdy go nie dostaje.
+  Import nie sprawdza wiersza, którego angielski się nie zmienił, więc wierszom sprzed #1421 status nadaje
+  `ApplyNothingToTranslateRule` z kroku, który uruchamia człowiek (#1822, runbook).
   Taki wiersz nie przyjmuje zapisu (`CheckCanPropose`), nie ma go na liście bez filtra statusu, w
   licznikach postępu, w panelu identycznych wierszy ani w kopii do nich.
 - **Unieważnienie** = `Draft`/`Approved` → `NeedsReview` w `ApplySourceChange`. `PreviousSourceText`

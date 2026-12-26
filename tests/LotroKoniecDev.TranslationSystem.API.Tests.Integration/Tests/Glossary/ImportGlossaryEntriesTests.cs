@@ -1,0 +1,159 @@
+using System.Text;
+using System.Text.Json;
+using LotroKoniecDev.TranslationSystem.Contracts.Common;
+using LotroKoniecDev.TranslationSystem.Contracts.Glossary;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.GlossaryEntryAggregate.Enums;
+
+namespace LotroKoniecDev.TranslationSystem.API.Tests.Integration.Tests.Glossary;
+
+[Collection("TranslationApi")]
+public sealed class ImportGlossaryEntriesTests : IAsyncLifetime
+{
+    private const int TermsInTheLoadFile = 342;
+
+    private readonly TranslationSystemApiFactory _factory;
+
+    public Task InitializeAsync() => _factory.ResetDatabaseAsync(GlossaryCalls.TruncateSql);
+
+    public Task DisposeAsync() => Task.CompletedTask;
+
+    [Fact]
+    public async Task Import_TheLoadFileOfTheRepoTwice_ShouldAddEveryTermOnceWithItsHistoryRow()
+    {
+        // Arrange
+        using HttpClient client = _factory.AdminClient();
+        ImportGlossaryEntriesRequest request = new(ReadLoadFile());
+
+        // Act
+        ImportGlossaryEntriesResponse first = await ImportAsync(client, request);
+        ImportGlossaryEntriesResponse second = await ImportAsync(client, request);
+
+        // Assert
+        first.ShouldBe(new ImportGlossaryEntriesResponse(Added: TermsInTheLoadFile, AlreadyPresent: 0));
+        second.ShouldBe(new ImportGlossaryEntriesResponse(Added: 0, AlreadyPresent: TermsInTheLoadFile));
+        (await client.GetTermsAsync()).TotalCount.ShouldBe(TermsInTheLoadFile);
+
+        PaginationResponse<GlossaryChangeResponse> changes = await client.GetChangesAsync();
+        changes.TotalCount.ShouldBe(TermsInTheLoadFile);
+        changes.Items.ShouldAllBe(change => change.Kind == GlossaryChangeKind.Created && change.Author.DisplayName.Length > 0);
+    }
+
+    [Fact]
+    public async Task Import_TheLoadFileOfTheRepo_ShouldStoreEveryValueAsWritten()
+    {
+        // Arrange
+        using HttpClient client = _factory.AdminClient();
+        List<CreateGlossaryEntryRequest> entries = ReadLoadFile();
+
+        // Act
+        await ImportAsync(client, new ImportGlossaryEntriesRequest(entries));
+
+        // Assert
+        List<GlossaryEntryResponse> stored = [];
+        for (int page = 1; page <= 4; page++)
+        {
+            stored.AddRange((await client.GetTermsAsync($"?page={page}")).Items);
+        }
+
+        stored.Select(term => Describe(
+                term.EnglishTerm, term.PolishTerm, term.Note, term.OtherPolishForms, term.WarnsWhenMissing))
+            .ShouldBe(
+                entries.Select(entry => Describe(
+                    entry.EnglishTerm, entry.PolishTerm, entry.Note, entry.OtherPolishForms ?? [], entry.WarnsWhenMissing)),
+                ignoreOrder: true);
+    }
+
+    [Fact]
+    public async Task Import_APairTwiceInOneList_ShouldAddItOnce()
+    {
+        // Arrange
+        using HttpClient client = _factory.AdminClient();
+
+        // Act
+        ImportGlossaryEntriesResponse response = await ImportAsync(client, new ImportGlossaryEntriesRequest(
+        [
+            new CreateGlossaryEntryRequest("Shirriff", "Szeryf"),
+            new CreateGlossaryEntryRequest("SHIRRIFF", "Szeryf"),
+        ]));
+
+        // Assert
+        response.ShouldBe(new ImportGlossaryEntriesResponse(Added: 1, AlreadyPresent: 1));
+        (await client.GetTermsAsync()).TotalCount.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Import_OneBadEntry_ShouldRefuseTheWholeListAndNameTheEntry()
+    {
+        // Arrange
+        using HttpClient client = _factory.AdminClient();
+
+        // Act
+        HttpResponseMessage response = await client.PostAsJsonAsync(GlossaryCalls.ImportRoute, new ImportGlossaryEntriesRequest(
+        [
+            new CreateGlossaryEntryRequest("Shirriff", "Szeryf"),
+            new CreateGlossaryEntryRequest("Bounder", "-"),
+        ]));
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        string body = await response.Content.ReadAsStringAsync();
+        body.ShouldContain("GlossaryEntry.PolishTerm.NoLetterOrDigit");
+        body.ShouldContain("Entry 2");
+        (await client.GetTermsAsync()).TotalCount.ShouldBe(0);
+    }
+
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("""{ "entries": [] }""")]
+    [InlineData("""{ "entries": [null] }""")]
+    [InlineData("""{ "entries": [{ "englishTerm": "Shirriff", "polishTerm": "Szeryf", "otherPolishForms": [null] }] }""")]
+    public async Task Import_AListWithNothingToAdd_ShouldReturn400(string json)
+    {
+        // Arrange
+        using StringContent body = new(json, Encoding.UTF8, "application/json");
+
+        // Act
+        HttpResponseMessage response = await _factory.AdminClient().PostAsync(GlossaryCalls.ImportRoute, body);
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await GlossaryCalls.ReadErrorCodeAsync(response)).ShouldBe("Glossary.Validation");
+    }
+
+    [Theory]
+    [InlineData(ImportGlossaryEntriesRequest.MaxEntries, HttpStatusCode.OK)]
+    [InlineData(ImportGlossaryEntriesRequest.MaxEntries + 1, HttpStatusCode.BadRequest)]
+    public async Task Import_AtTheLimit_ShouldTakeTheLimitAndRefuseOneMore(int count, HttpStatusCode expected)
+    {
+        // Arrange
+        ImportGlossaryEntriesRequest request = new(
+            [.. Enumerable.Range(0, count).Select(number => new CreateGlossaryEntryRequest($"Term {number}", "termin"))]);
+
+        // Act
+        HttpResponseMessage response = await _factory.AdminClient().PostAsJsonAsync(GlossaryCalls.ImportRoute, request);
+
+        // Assert
+        response.StatusCode.ShouldBe(expected);
+    }
+
+    public ImportGlossaryEntriesTests(TranslationSystemApiFactory factory)
+    {
+        _factory = factory;
+    }
+
+    private static List<CreateGlossaryEntryRequest> ReadLoadFile() =>
+        JsonSerializer.Deserialize<List<CreateGlossaryEntryRequest>>(
+            File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "wiki-terms.json")), GlossaryCalls.JsonOptions)!;
+
+    private static string Describe(
+        string englishTerm, string polishTerm, string? note, IReadOnlyList<string> otherPolishForms, bool warnsWhenMissing) =>
+        $"{englishTerm} | {polishTerm} | {note} | {string.Join(" / ", otherPolishForms)} | {warnsWhenMissing}";
+
+    private static async Task<ImportGlossaryEntriesResponse> ImportAsync(HttpClient client, ImportGlossaryEntriesRequest request)
+    {
+        HttpResponseMessage response = await client.PostAsJsonAsync(GlossaryCalls.ImportRoute, request);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        return (await response.Content.ReadFromJsonAsync<ImportGlossaryEntriesResponse>())!;
+    }
+}

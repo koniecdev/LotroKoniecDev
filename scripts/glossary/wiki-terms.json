@@ -1,0 +1,2453 @@
+[
+  {
+    "englishTerm": "Beorning",
+    "polishTerm": "Beorning",
+    "note": null,
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Brawler",
+    "polishTerm": "Awanturnik",
+    "note": null,
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Burglar",
+    "polishTerm": "Włamywacz",
+    "note": null,
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Captain",
+    "polishTerm": "Kapitan",
+    "note": null,
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Champion",
+    "polishTerm": "Czempion",
+    "note": null,
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Guardian",
+    "polishTerm": "Gwardzista",
+    "note": null,
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Hunter",
+    "polishTerm": "Łowca",
+    "note": null,
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Lore-master",
+    "polishTerm": "Mistrz Wiedzy",
+    "note": "obie części wielką literą",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Mariner",
+    "polishTerm": "Żeglarz",
+    "note": null,
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Minstrel",
+    "polishTerm": "Minstrel",
+    "note": null,
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Rune-keeper",
+    "polishTerm": "Zaklinacz Run",
+    "note": null,
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Warden",
+    "polishTerm": "Wartownik",
+    "note": null,
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "… Trainer",
+    "polishTerm": "Trener …",
+    "note": "„Trener Włamywaczy”, „Trener Łowców”; z [f]: „Trenerka Minstreli[f]”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": false
+  },
+  {
+    "englishTerm": "Blackwold",
+    "polishTerm": "Czarnolesi",
+    "note": "26.11.2026; „Gniazdo Czarnolesich”, „Pokonaj Czarnolesich”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Blackwolds",
+    "polishTerm": "Czarnolesi",
+    "note": "26.11.2026; „Gniazdo Czarnolesich”, „Pokonaj Czarnolesich”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Blue-crag",
+    "polishTerm": "Błękitnoskał",
+    "note": "2.12.2026; plemię goblinów: „Błękitnoskał Wódz”, „Dziki Błękitnoskał”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Dourhand",
+    "polishTerm": "Srogoręki",
+    "note": "krasnoludy Skorgríma; liczba mnoga „Srogoręcy”, „ród Srogorękich”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Durin's Folk",
+    "polishTerm": "Lud Durina",
+    "note": "„bestia, którą Lud Durina zwie Szronopłaszczem”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Dwarf",
+    "polishTerm": "Krasnolud",
+    "note": null,
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Easterling",
+    "polishTerm": "Easterling",
+    "note": "liczba mnoga „Easterlingowie”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Elf",
+    "polishTerm": "Elf",
+    "note": "liczba mnoga „Elfowie”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Half-orc",
+    "polishTerm": "Pół-ork",
+    "note": null,
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "High Elf",
+    "polishTerm": "Elf Wysokiego Rodu",
+    "note": null,
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Holbytlan",
+    "polishTerm": "Holbytlan",
+    "note": "10.12.2026; hobbici z Misthallow, słowo z języka Rohanu zostaje: „dobrzy Holbytlan z Lyndelby”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Hobbit",
+    "polishTerm": "Hobbit",
+    "note": "liczba mnoga „Hobbici”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Longbeards",
+    "polishTerm": "Długobrodzi",
+    "note": "krasnoludy Dwalina; „krasnolud z Długobrodych”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Order of the Eye",
+    "polishTerm": "Zakon Oka",
+    "note": "kultyści Saurona w Barad-dûr; „kultyści Zakonu Oka”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Ranger",
+    "polishTerm": "Strażnik",
+    "note": "Dúnedain; liczba mnoga „Strażnicy”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "River Hobbit",
+    "polishTerm": "Hobbit Rzeczny",
+    "note": null,
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Stout-axe",
+    "polishTerm": "Krzepki Topór",
+    "note": "krasnoludy",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Alerts",
+    "polishTerm": "Powiadomienia",
+    "note": "27.11.2026; „Pokaż oczekujące powiadomienia!”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Allegiance",
+    "polishTerm": "Sojusz",
+    "note": "4.12.2026; „Sojusz: Królestwo Gondoru”, „Zadania Sojuszu w Gundabadzie”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Auction House",
+    "polishTerm": "Dom Aukcyjny",
+    "note": "16.12.2026; z [f]: „Licytatorka[f]”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Auctioneer",
+    "polishTerm": "Licytator",
+    "note": "16.12.2026; z [f]: „Licytatorka[f]”",
+    "otherPolishForms": [
+      "Licytatorka"
+    ],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Buyback",
+    "polishTerm": "Odkup",
+    "note": "9.12.2026; okno handlarza: „W oknie odkupu…”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Clerk of Kinships",
+    "polishTerm": "Urzędnik Kompanii",
+    "note": "16.12.2026; z [f]: „Urzędniczka Kompanii[f]”",
+    "otherPolishForms": [
+      "Urzędniczka Kompanii"
+    ],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Crafting Guilds",
+    "polishTerm": "Gildie Rzemieślnicze",
+    "note": "16.12.2026; „Gildia Kucharzy”, „Gildia Jubilerów”, „Gildia Kowali” (Weaponsmith), „Gildia Płatnerska” (Metalsmith), „Gildia Krawiecka”, „Gildia Stolarzy”, „Gildia Uczonych”; Guild-hall to „Hala Gildii”, Master of Crafting Guilds to „Mistrz Gildii Rzemieślniczych”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Daily Tasks:",
+    "polishTerm": "Zlecenia:",
+    "note": "24.11.2026",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Defeat Circle",
+    "polishTerm": "krąg porażki",
+    "note": "10.12.2026; miejsce, w którym budzi się pokonany gracz: „najbliższy krąg porażki”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Deed",
+    "polishTerm": "Czyn",
+    "note": "27.11.2026; „Dziennik Czynów”, „Czyn Pogromcy - Bestie”, „Nowy Czyn: …”; nigdy „Tytuł” ani „Aktywność”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Deeds",
+    "polishTerm": "Czyny",
+    "note": "27.11.2026; „Dziennik Czynów”, „Czyn Pogromcy - Bestie”, „Nowy Czyn: …”; nigdy „Tytuł” ani „Aktywność”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Fellowship",
+    "polishTerm": "Drużyna",
+    "note": "25.11.2026",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Floating names",
+    "polishTerm": "unoszące się nazwy",
+    "note": "9.12.2026; opcje interfejsu: „Przełącz unoszące się nazwy”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Floating damage",
+    "polishTerm": "unoszące się obrażenia",
+    "note": "9.12.2026; opcje interfejsu: „Przełącz unoszące się nazwy”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Friend",
+    "polishTerm": "Znajomy",
+    "note": "lista znajomych; komenda czatu friend zostaje po angielsku",
+    "otherPolishForms": [],
+    "warnsWhenMissing": false
+  },
+  {
+    "englishTerm": "Housing Broker",
+    "polishTerm": "pośrednik domostw",
+    "note": "16.12.2026; w nazwie postaci wielką literą: „Pośrednik Domostw Shire[m]”, z [f]: „Pośredniczka Domostw Ziem Bree[f]”",
+    "otherPolishForms": [
+      "Pośredniczka Domostw"
+    ],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Legendary Servers",
+    "polishTerm": "Legendarne Serwery",
+    "note": "30.11.2026; „To zadanie zostało przywrócone dla Legendarnych Serwerów!”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Loot All",
+    "polishTerm": "Weź wszystko",
+    "note": "przycisk okna łupu; w tekście w „…”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "LOTRO Store",
+    "polishTerm": "Sklep LOTRO",
+    "note": "30.11.2026",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Outfit",
+    "polishTerm": "Przebranie",
+    "note": "27.11.2026; zakładka wyglądu: „Przebranie: Głowa”, „Przebranie 1”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Kinship",
+    "polishTerm": "Kompania",
+    "note": "25.11.2026; dopełniacz „Kompanii”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Kinship Charter",
+    "polishTerm": "Statut Kompanii",
+    "note": "16.12.2026; „Statut Kompanii Krasnoludów”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Mail",
+    "polishTerm": "Poczta",
+    "note": "„Nowa Poczta”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Message of the Day",
+    "polishTerm": "Wiadomość Dnia",
+    "note": "9.12.2026; „Wiadomość Dnia twojej Kompanii”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Cosmetic Pets",
+    "polishTerm": "Ozdobne zwierzaki",
+    "note": "9.12.2026; „Zablokuj ozdobne zwierzaki”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Monster Play",
+    "polishTerm": "Gra Potworem",
+    "note": "„Trener Gry Potworem”, „Dołącz do gry potworem”",
+    "otherPolishForms": [
+      "Gry Potworem",
+      "Grze Potworem",
+      "Grę Potworem"
+    ],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Monster Player",
+    "polishTerm": "gracz-potwór",
+    "note": "13.12.2026; „Gracze-potwory nie mogą mieć profesji rzemieślniczych”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Quest Tracker",
+    "polishTerm": "Aktywne Zadania",
+    "note": "„na liście Aktywnych Zadań”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Quest Guide",
+    "polishTerm": "Przewodnik po zadaniach",
+    "note": "9.12.2026; „Włącz Przewodnik po zadaniach”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Quickslot",
+    "polishTerm": "skrót",
+    "note": "9.12.2026; „Pasek skrótów 1”, „Zablokuj paski skrótów”",
+    "otherPolishForms": [
+      "skrócie"
+    ],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Quickslot Bar",
+    "polishTerm": "pasek skrótów",
+    "note": "9.12.2026; „Pasek skrótów 1”, „Zablokuj paski skrótów”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Raid",
+    "polishTerm": "Rajd",
+    "note": null,
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Title",
+    "polishTerm": "Tytuł",
+    "note": "nagroda, którą daje między innymi czyn; to nie to samo co Deed",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Titles",
+    "polishTerm": "Tytuły",
+    "note": "nagroda, którą daje między innymi czyn; to nie to samo co Deed",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Vocation",
+    "polishTerm": "Zawód",
+    "note": "13.12.2026; zawód to zestaw trzech profesji: „Zmień zawód na: …”, „Naucz się profesji rzemieślniczej: …”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Profession",
+    "polishTerm": "Profesja",
+    "note": "13.12.2026; zawód to zestaw trzech profesji: „Zmień zawód na: …”, „Naucz się profesji rzemieślniczej: …”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "XP",
+    "polishTerm": "PD",
+    "note": "13.12.2026; punkty doświadczenia: „Potrzebujesz … PD do poziomu …”, „PD profesji”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Tell",
+    "polishTerm": "szept",
+    "note": "9.12.2026; prywatna wiadomość na czacie: „Ogranicz przychodzące szepty”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": false
+  },
+  {
+    "englishTerm": "Tribe",
+    "polishTerm": "Plemię",
+    "note": "9.12.2026; grupa graczy w Grze Potworem, odpowiednik Kompanii: „Nie należysz do Plemienia”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Vitals",
+    "polishTerm": "paski stanu",
+    "note": "9.12.2026; „Paski stanu Drużyny”, „Pasek stanu celu”",
+    "otherPolishForms": [
+      "Pasek stanu"
+    ],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Armoursmith",
+    "polishTerm": "Płatnerz",
+    "note": "„Płatnerz Średniego Pancerza”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Barber",
+    "polishTerm": "Balwierz",
+    "note": "16.12.2026; z [f]: „Balwierka[f]”; Barber Shop to „Zakład Balwierski”",
+    "otherPolishForms": [
+      "Balwierka"
+    ],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Bendblade",
+    "polishTerm": "Zginacz Ostrzy",
+    "note": "30.11.2026; kowal z Mossward: „Skardí Zginacz Ostrzy”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Bounder",
+    "polishTerm": "Pogranicznik",
+    "note": "23.11.2026",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Bowyer",
+    "polishTerm": "Łuczarz",
+    "note": "14.12.2026; rzemieślnik, który robi łuki; z [f]: „Łuczarka[f]”",
+    "otherPolishForms": [
+      "Łuczarka"
+    ],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Bounders of the Watch",
+    "polishTerm": "Pogranicznicy",
+    "note": "9.12.2026; Straż Shire: „Witaj w Straży”, „kapitan Straży”; nigdy „Strażnicy Pogranicza”, bo Strażnik to u nas Ranger",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "the Watch",
+    "polishTerm": "Straż",
+    "note": "9.12.2026; Straż Shire: „Witaj w Straży”, „kapitan Straży”; nigdy „Strażnicy Pogranicza”, bo Strażnik to u nas Ranger",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Bullroarer",
+    "polishTerm": "Bullroarer",
+    "note": "2.12.2026; Bandobras Tuk, jak na polskiej wiki: „kij Bullroarera”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Captain of the Guard",
+    "polishTerm": "Kapitan Straży",
+    "note": "30.11.2026; Unnarr: „Kapitan Straży Unnarr”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Guard-captain",
+    "polishTerm": "Kapitan Straży",
+    "note": "30.11.2026; Unnarr: „Kapitan Straży Unnarr”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Constable",
+    "polishTerm": "Konstabl",
+    "note": "6.12.2026; przed nazwiskiem wielką literą („Konstabl Underhill”, „Konstablowi Thistlewoolowi”), w środku zdania jako zwykłe określenie małą („hobbicki konstabl”); z [f]: „Pani Konstabl Tanglerush[fn]”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Cook",
+    "polishTerm": "Kucharz",
+    "note": null,
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Cutleaf",
+    "polishTerm": "Cutleaf",
+    "note": "Ellie; 4.12.2026; nazwisko kobiety, więc go nie odmieniamy: „Buty Cutleaf”, „dla Ellie Cutleaf”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Dark Lord",
+    "polishTerm": "Władca Ciemności",
+    "note": "Sauron; Great Eye to „Wielkie Oko”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Doursmith",
+    "polishTerm": "Srogomłot",
+    "note": "Gormr, Namiestnik: „Gormr Srogomłot”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Escrow Broker",
+    "polishTerm": "Pośrednik Depozytowy",
+    "note": "z [f]: „Pośredniczka Depozytowa[f]”; „Clem Underhill, Pośrednik Depozytowy”",
+    "otherPolishForms": [
+      "Pośredniczka Depozytowa"
+    ],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Farmer",
+    "polishTerm": "Farmer",
+    "note": "Maggot, Sandson; 16.12.2026; jak u Skibniewskiej i na polskiej wiki („farmer Maggot”), nie „Rolnik”; przed nazwiskiem wielką literą, jak „Konstabl”: „Farmer Maggot[mn]”, „na polu Farmera Sandsona”; samo słowo małą: „zatroskany farmer”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Flourdumpling",
+    "polishTerm": "Pieróg Obsypany Mąką",
+    "note": "2.12.2026; przydomek burmistrza Willa Whitfoota, jak na polskiej wiki",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Forester",
+    "polishTerm": "Leśniczy",
+    "note": null,
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Harbour-master",
+    "polishTerm": "kapitan portu",
+    "note": "9.12.2026; „Svanr, były kapitan portu w Kheledûl”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Frostmantle",
+    "polishTerm": "Szronopłaszcz",
+    "note": "30.11.2026; tur z Bramy Thorina: „Róg Szronopłaszcza”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Gaffer",
+    "polishTerm": "Dziadunio",
+    "note": "Hamfast Gamgee; 16.12.2026; jak u Skibniewskiej i na polskiej wiki: „Dziadunio Gamgee”, „do Dziadunia Gamgee”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Greytooth",
+    "polishTerm": "Szarozęby",
+    "note": "„Król Váskmun Szarozęby[mn]”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Grimsong",
+    "polishTerm": "Posępna Pieśń",
+    "note": "30.11.2026; „Nos Posępna Pieśń”, „notatki Nosa Posępnej Pieśni”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Hakon Ironfist",
+    "polishTerm": "Hakon Żelazna Pięść",
+    "note": "6.12.2026; przydomek krasnoluda, jak „Zginacz Ostrzy”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Herbalist",
+    "polishTerm": "Zielarz",
+    "note": "z [f]: „Zielarka[f]”",
+    "otherPolishForms": [
+      "Zielarka"
+    ],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Ivar the Blood-hand",
+    "polishTerm": "Ivar Krwaworęki",
+    "note": null,
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Jeweller",
+    "polishTerm": "Jubiler",
+    "note": null,
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Leecher",
+    "polishTerm": "Znachor",
+    "note": "2.12.2026; „Znachor Cartwell”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Master of Duillond",
+    "polishTerm": "Rządca",
+    "note": "2.12.2026; „Dorongúr Białocierń, Rządca Duillond”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Mayor",
+    "polishTerm": "Burmistrz",
+    "note": "2.12.2026; „Burmistrz Will Whitfoot”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Master of Apprentices",
+    "polishTerm": "Mistrz Uczniów",
+    "note": "„Mistrzyni Uczniów[f]” na Jarmarku Rzemieślniczym; nie „Czeladników” ani „Praktykantów”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Mistress of Apprentices",
+    "polishTerm": "Mistrzyni Uczniów",
+    "note": "„Mistrzyni Uczniów[f]” na Jarmarku Rzemieślniczym; nie „Czeladników” ani „Praktykantów”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Notary",
+    "polishTerm": "Notariusz",
+    "note": "16.12.2026; z [f]: „Notariuszka[f]”",
+    "otherPolishForms": [
+      "Notariuszka"
+    ],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Mithril Trader",
+    "polishTerm": "Handlarz Mithrilu",
+    "note": "16.12.2026; z [f]: „Handlarka Mithrilu[f]”",
+    "otherPolishForms": [
+      "Handlarka Mithrilu"
+    ],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Mouth of Sauron",
+    "polishTerm": "Usta Saurona",
+    "note": null,
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Novice …",
+    "polishTerm": "… Nowicjusz",
+    "note": "27.11.2026; „Kucharz Nowicjusz[m]”, z [f]: „Kucharka Nowicjuszka[f]”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": false
+  },
+  {
+    "englishTerm": "Postman",
+    "polishTerm": "Listonosz",
+    "note": "9.12.2026; „Listonosz Newbuck”, „Poczmistrz Proudfoot”; nie „Naczelnik Poczty” ani „Pocztmistrz”. Quick Post to „Poczta Pospieszna”, obie części wielką literą (10.12.2026, wcześniej „Szybka Poczta”)",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Postmaster",
+    "polishTerm": "Poczmistrz",
+    "note": "9.12.2026; „Listonosz Newbuck”, „Poczmistrz Proudfoot”; nie „Naczelnik Poczty” ani „Pocztmistrz”. Quick Post to „Poczta Pospieszna”, obie części wielką literą (10.12.2026, wcześniej „Szybka Poczta”)",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Provisioner",
+    "polishTerm": "Prowiantowy",
+    "note": "21.12.2026; tabliczka postaci, która sprzedaje narzędzia rzemieślnicze (134 zatwierdzone tabliczki); z [f]: „Prowiantowa[f]”; w zdaniu ta sama nazwa: „porozmawiaj z Prowiantową w Hali Rzemiosła”",
+    "otherPolishForms": [
+      "Prowiantowa"
+    ],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Quartermaster",
+    "polishTerm": "Kwatermistrz",
+    "note": "16.12.2026; z [f]: „Kwatermistrzyni[f]”",
+    "otherPolishForms": [
+      "Kwatermistrzyni"
+    ],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Shirriff",
+    "polishTerm": "Szeryf",
+    "note": "2.12.2026; „Szeryf Bunce”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Second Shirriff",
+    "polishTerm": "Drugi Szeryf",
+    "note": "9.12.2026; „Drugi Szeryf Bodo Bunce”, „z Drugim Szeryfem Bodem Bunce'em”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Shadowfax",
+    "polishTerm": "Cienistogrzywy",
+    "note": "19.12.2026; koń Gandalfa, jak w poprawionym przekładzie Skibniewskiej (od 1996 roku) i na polskiej wiki; nie „Gryf”: „Porozmawiaj z Cienistogrzywym”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Stable-master",
+    "polishTerm": "Stajenny",
+    "note": "30.11.2026; z [f]: „Stajenna[f]”; liczba mnoga „Stajenni”, „Mapa Stajennych”",
+    "otherPolishForms": [
+      "Stajenna"
+    ],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Steward",
+    "polishTerm": "Namiestnik",
+    "note": "Gormr, „Namiestnik mianowany przez Thorina”; „objął Namiestnictwo”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Stouthand",
+    "polishTerm": "Krzepkoręki",
+    "note": "30.11.2026; „Mathi Krzepkoręki, Pan Gondamonu”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Tailor",
+    "polishTerm": "Krawiec",
+    "note": null,
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Town Crier",
+    "polishTerm": "Miejski Obwoływacz",
+    "note": "16.12.2026; z [f]: „Miejska Obwoływaczka[f]”; w środku zdania małą literą: „odszukaj miejskiego obwoływacza”",
+    "otherPolishForms": [
+      "Miejska Obwoływaczka"
+    ],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Town Guard",
+    "polishTerm": "Stróż Porządku",
+    "note": "6.12.2026; inne słowo niż Constable: „Stróż Porządku[m]”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Vault-keeper",
+    "polishTerm": "Skarbnik",
+    "note": "z [f]: „Skarbniczka[f]”",
+    "otherPolishForms": [
+      "Skarbniczka"
+    ],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Watcher",
+    "polishTerm": "Stróż",
+    "note": "20.11.2026",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Weaponsmith",
+    "polishTerm": "Kowal",
+    "note": "„Kowal Broni Jednoręcznej”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Witch-king",
+    "polishTerm": "Czarnoksiężnik",
+    "note": "„Czarnoksiężnik z Angmaru”; Lord of the Nazgûl to „Wódz Nazgûli”, jak u Skibniewskiej",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "The Grim Southron",
+    "polishTerm": "Ponury Południowiec",
+    "note": "16.12.2026; przydomki Nazgûli. Southron to „Południowiec” (#słownik 16.12.2026)",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "The Bane of Rhûn",
+    "polishTerm": "Zguba Rhûnu",
+    "note": "16.12.2026; przydomki Nazgûli. Southron to „Południowiec” (#słownik 16.12.2026)",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "The High Sorcerer of Harad",
+    "polishTerm": "Najwyższy Czarownik Haradu",
+    "note": "16.12.2026; przydomki Nazgûli. Southron to „Południowiec” (#słownik 16.12.2026)",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "The Woe of Khand",
+    "polishTerm": "Zmora Khandu",
+    "note": "16.12.2026; przydomki Nazgûli. Southron to „Południowiec” (#słownik 16.12.2026)",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "The Cursed Rider",
+    "polishTerm": "Przeklęty Jeździec",
+    "note": "16.12.2026; przydomki Nazgûli. Southron to „Południowiec” (#słownik 16.12.2026)",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "The Black Blade",
+    "polishTerm": "Czarne Ostrze",
+    "note": "16.12.2026; przydomki Nazgûli. Southron to „Południowiec” (#słownik 16.12.2026)",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Woodworker",
+    "polishTerm": "Stolarz",
+    "note": null,
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Anghnúl",
+    "polishTerm": "Anghnúl",
+    "note": "Barad-dûr",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "the Forge of Torment",
+    "polishTerm": "Kuźnia Udręki",
+    "note": "Barad-dûr",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Bree-town",
+    "polishTerm": "Bree",
+    "note": "samo miasto; Bree-land to „Ziemie Bree”. Kanały czatu: „Bree - OOC”, „Ziemie Bree - OOC”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Kheledûl",
+    "polishTerm": "Kheledûl",
+    "note": "6.12.2026; „Doki Kheledûl”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Marshwater Fort",
+    "polishTerm": "Moczarowy Fort",
+    "note": "6.12.2026; ruiny w sercu Komarowych Moczarów",
+    "otherPolishForms": [
+      "Moczarowym Forcie"
+    ],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Midgewater Pass",
+    "polishTerm": "Komarowy Przesmyk",
+    "note": "6.12.2026",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Mustering Cave",
+    "polishTerm": "Jaskinia Zbiórki",
+    "note": "6.12.2026; kryjówka Strażników na Komarowych Moczarach",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Staddle",
+    "polishTerm": "Staddle",
+    "note": "6.12.2026; zostaje, jak Combe i Archet; „Wodospad Staddle”, „Staw Staddle”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "The Angle",
+    "polishTerm": "Klin",
+    "note": "10.12.2026; jak w Dodatku A do „Władcy Pierścieni” i na polskiej wiki: ziemia między Szarą Wodą a Grzmiącą Rzeką, „w Klinie Mitheithel”; wcześniej „Kąt”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "The Angle of Mitheithel",
+    "polishTerm": "Klin Mitheithel",
+    "note": "10.12.2026; jak w Dodatku A do „Władcy Pierścieni” i na polskiej wiki: ziemia między Szarą Wodą a Grzmiącą Rzeką, „w Klinie Mitheithel”; wcześniej „Kąt”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Arming-cave",
+    "polishTerm": "Jaskinia Zbrojenia",
+    "note": "30.11.2026; Brama Thorina",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Barrow-downs",
+    "polishTerm": "Wzgórza Kurhanów",
+    "note": "20.11.2026; zawsze liczba mnoga, dopełniacz „Wzgórz”, nie „Wzgórzy”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Black Land",
+    "polishTerm": "Czarny Kraj",
+    "note": "Mordor",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Brandywine River",
+    "polishTerm": "Brandywina",
+    "note": "2.12.2026; jak u Skibniewskiej: „przez rzekę Brandywinę”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Bree-land",
+    "polishTerm": "Ziemie Bree",
+    "note": null,
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Bree-fields",
+    "polishTerm": "Pola Bree",
+    "note": "19.12.2026; tereny jarmarku koło Bree: „Północne Pola Bree”, „na Polach Bree”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Brockenborings",
+    "polishTerm": "Borsucze Jamy",
+    "note": "2.12.2026; jak na polskiej wiki, dopełniacz „Borsuczych Jam”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Budgeford",
+    "polishTerm": "Bystry Bród",
+    "note": "9.12.2026; jak na polskiej wiki: „z Bystrego Brodu”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Cape of Belfalas",
+    "polishTerm": "Przylądek Belfalas",
+    "note": "10.12.2026; „Domostwa Przylądka Belfalas”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Bindbole Wood",
+    "polishTerm": "Błędny Las",
+    "note": "14.12.2026; jak na polskiej wiki: „w Błędnym Lesie”",
+    "otherPolishForms": [
+      "Błędnym Lesie"
+    ],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Boar Fountain",
+    "polishTerm": "Fontanna Dzika",
+    "note": "16.12.2026; plac w Bree: „przy Fontannie Dzika w Bree”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Bywater",
+    "polishTerm": "Nad Wodą",
+    "note": "9.12.2026; jak na polskiej wiki: „z Nad Wodą”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Bronwe's Folly",
+    "polishTerm": "Szaleństwo Bronwego",
+    "note": "koło Archet",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Brown Lands",
+    "polishTerm": "Brunatne Pola",
+    "note": "30.11.2026; jak u Skibniewskiej i na polskiej wiki, nie „Brunatne Ziemie”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Chetwood",
+    "polishTerm": "Chetwood",
+    "note": "4.12.2026; zostaje, jak na polskiej wiki: „w północnym Chetwood”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Craft Hall",
+    "polishTerm": "Hala Rzemiosła",
+    "note": "21.12.2026; „Hala Rzemiosła w Combe”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Dark Tower",
+    "polishTerm": "Czarna Wieża",
+    "note": "Barad-dûr",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Dead City",
+    "polishTerm": "Martwe Miasto",
+    "note": null,
+    "otherPolishForms": [
+      "Martwym Mieście"
+    ],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Eastfold",
+    "polishTerm": "Wschodnia Bruzda",
+    "note": "10.12.2026; Rohan, jak Westfold",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Elderslade",
+    "polishTerm": "Pradawna Kotlina",
+    "note": "4.12.2026; Gundabad",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Frogmorton",
+    "polishTerm": "Żabia Łąka",
+    "note": "9.12.2026; jak na polskiej wiki",
+    "otherPolishForms": [
+      "Żabiej Łące"
+    ],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Gap of Rohan",
+    "polishTerm": "Wrota Rohanu",
+    "note": "19.12.2026; jak u Skibniewskiej i na polskiej wiki; nie „Brama Rohanu”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Glimmerdeep",
+    "polishTerm": "Migotliwa Głębia",
+    "note": "4.12.2026",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Great East Road",
+    "polishTerm": "Wielki Gościniec Wschodni",
+    "note": "17.12.2026; jak na polskiej wiki: „przy Wielkim Gościńcu Wschodnim”; nie „Wielki Wschodni Trakt”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Great Smials",
+    "polishTerm": "Wielkie Smajale",
+    "note": "16.12.2026; Tukon, jak na polskiej wiki: „w Wielkich Smajalach”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Greenfields",
+    "polishTerm": "Zielone Pola",
+    "note": "2.12.2026; „Bitwa na Zielonych Polach”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Green Hill Country",
+    "polishTerm": "Zielone Pogórze",
+    "note": "18.12.2026; jak na polskiej wiki: „Chmiel z Zielonego Pogórza”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Greenway",
+    "polishTerm": "Zielona Ścieżka",
+    "note": "17.12.2026; jak na polskiej wiki: „Zieloną Ścieżką na północ”, „przy Zielonej Ścieżce”; nie „Zielony Trakt” ani „Zielony Gościniec”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Guard-house",
+    "polishTerm": "Strażnica",
+    "note": "4.12.2026; „na północ od strażnicy”. Watch-house to „Posterunek Straży”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Mathom-house",
+    "polishTerm": "Dom Mathom",
+    "note": "2.12.2026; Michel Delving, jak na polskiej wiki",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Michel Delving Craft-fair",
+    "polishTerm": "Jarmark Rzemieślniczy",
+    "note": "9.12.2026; „Jarmark Rzemieślniczy w Michel Delving”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Michel Delving",
+    "polishTerm": "Michel Delving",
+    "note": "2.12.2026; zostaje jak na polskiej wiki",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Midgewater Marshes",
+    "polishTerm": "Komarowe Moczary",
+    "note": "4.12.2026; jak na polskiej wiki",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Mount Gram",
+    "polishTerm": "Góra Gram",
+    "note": "2.12.2026",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Mossward",
+    "polishTerm": "Mossward",
+    "note": "9.12.2026; wioska, w której zaczyna nowa postać; zostaje, jak Staddle i Combe",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Misthallow",
+    "polishTerm": "Misthallow",
+    "note": "10.12.2026; ukryta dolina i wioska Holbytlan; zostają, jak Mossward",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Lyndelby",
+    "polishTerm": "Lyndelby",
+    "note": "10.12.2026; ukryta dolina i wioska Holbytlan; zostają, jak Mossward",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Needlehole",
+    "polishTerm": "Świerkowy Dwór",
+    "note": "9.12.2026; jak na polskiej wiki: „ze Świerkowego Dworu”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Nobottle",
+    "polishTerm": "Nowosioło",
+    "note": "18.12.2026; jak na polskiej wiki: „z Nowosioła”, „w Nowosiole”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Rushgore",
+    "polishTerm": "Sitowisko",
+    "note": "4.12.2026",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Rushock Bog",
+    "polishTerm": "Bagnisko",
+    "note": "17.12.2026; jak na polskiej wiki i w „Atlasie Śródziemia”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Scary",
+    "polishTerm": "Scary",
+    "note": "2.12.2026; jak na polskiej wiki: „kamieniołom w Scary”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "The Comb and Wattle Inn",
+    "polishTerm": "Gospoda Pod Grzebieniem i Koralami",
+    "note": "2.12.2026; Combe",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "The Dead Marshes",
+    "polishTerm": "Martwe Bagna",
+    "note": "2.12.2026; jak u Skibniewskiej",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Edhelion Watch",
+    "polishTerm": "Strażnica Edhelionu",
+    "note": null,
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Enter Middle-earth",
+    "polishTerm": "Witaj w Śródziemiu",
+    "note": "ekran startowy, 20.11.2026: dłuższy tekst się nie mieści",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Ettenmoors",
+    "polishTerm": "Wrzosowiska Etten",
+    "note": "10.12.2026; jak u Skibniewskiej: „na Wrzosowiskach Etten”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Great Barrow",
+    "polishTerm": "Kurhan Królewski",
+    "note": "Othrongroth",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Hakal-kúnug",
+    "polishTerm": "Hakal-kúnug",
+    "note": "Barad-dûr; „w pobliżu Pokrętnych Schodów”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "the Twisted Stair",
+    "polishTerm": "Pokrętne Schody",
+    "note": "Barad-dûr; „w pobliżu Pokrętnych Schodów”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Hengstacer Farm",
+    "polishTerm": "Farma Hengstacer",
+    "note": "19.12.2026; farma koni Éogara na Końskich Polach: „na Farmie Hengstacer”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Hengstacer Farms",
+    "polishTerm": "Farma Hengstacer",
+    "note": "19.12.2026; farma koni Éogara na Końskich Polach: „na Farmie Hengstacer”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Horse-fields",
+    "polishTerm": "Końskie Pola",
+    "note": "19.12.2026; Ziemie Bree: „na Końskich Polach”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Howlingstones",
+    "polishTerm": "Wyjące Kamienie",
+    "note": "19.12.2026; ruiny koło Mossward: „w Wyjących Kamieniach”, „Warg z Wyjących Kamieni”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Homesteads",
+    "polishTerm": "Domostwa",
+    "note": "10.12.2026; osiedla domów graczy: „Domostwa Shire”, „Domostwa Ziem Bree”, „Domostwa Hal Thorina”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Hunter's Lodge",
+    "polishTerm": "Domek Myśliwski",
+    "note": null,
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Kingstead",
+    "polishTerm": "Królewskie Włości",
+    "note": "10.12.2026; Rohan: „Łąki Królewskich Włości”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Inn of the Forsaken",
+    "polishTerm": "Gospoda Opuszczonych",
+    "note": "27.11.2026; instancja w piwnicy Opuszczonej Gospody, nie „Zajazd Potępionych”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Last Homely House",
+    "polishTerm": "Ostatni Przyjazny Dom",
+    "note": null,
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Lone-lands",
+    "polishTerm": "Samotne Krainy",
+    "note": "„kupcy Samotnych Krain”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Lake-town",
+    "polishTerm": "Miasto na Jeziorze",
+    "note": "16.12.2026; Esgaroth, jak u Skibniewskiej; przyimek małą literą: „Mieszkaniec Miasta na Jeziorze[m]”",
+    "otherPolishForms": [
+      "Mieście na Jeziorze"
+    ],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Iron Hills",
+    "polishTerm": "Żelazne Wzgórza",
+    "note": "„Pochodzenie: Z Żelaznych Wzgórz”, nigdy „Gór Żelaznych”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Grey Mountains",
+    "polishTerm": "Góry Szare",
+    "note": "16.12.2026; jak na polskiej wiki i jak „Góry Błękitne”: „z Gór Szarych”, „z Gór Białych”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "White Mountains",
+    "polishTerm": "Góry Białe",
+    "note": "16.12.2026; jak na polskiej wiki i jak „Góry Błękitne”: „z Gór Szarych”, „z Gór Białych”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Lalia's Market",
+    "polishTerm": "Rynek Lalii",
+    "note": "16.12.2026; sklep z ubraniami w Bree: „na Rynku Lalii”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Long Cleeve",
+    "polishTerm": "Long Cleeve",
+    "note": "18.12.2026; zostaje, jak na polskiej wiki: „do Long Cleeve”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Low-lands",
+    "polishTerm": "Niziny",
+    "note": "30.11.2026; „Gondamon na Nizinach”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Middle-earth",
+    "polishTerm": "Śródziemie",
+    "note": null,
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Mirkwood",
+    "polishTerm": "Mroczna Puszcza",
+    "note": null,
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Mirkstone Tunnels",
+    "polishTerm": "Tunele Mrocznogłazu",
+    "note": "29.11.2026; Brama Thorina",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "North Downs",
+    "polishTerm": "Północne Wzgórza",
+    "note": "27.11.2026",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Old East Path",
+    "polishTerm": "Stara Wschodnia Ścieżka",
+    "note": null,
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Old South Road",
+    "polishTerm": "Stary Gościniec Południowy",
+    "note": "19.12.2026; droga z Tharbadu przez Rozlewiska Łabędzi do Enedwaith: „na Starym Gościńcu Południowym”; na północ od Tharbadu ta sama droga to Zielona Ścieżka",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Old Cardolan",
+    "polishTerm": "Stary Cardolan",
+    "note": "9.12.2026",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Overhill",
+    "polishTerm": "Za Pagórkiem",
+    "note": "14.12.2026; jak na polskiej wiki i w „Atlasie Śródziemia”; nie odmienia się: „w osadzie Za Pagórkiem”, „mieszkańcy Za Pagórkiem”; nie „Zagórze”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Refuge of Edhelion",
+    "polishTerm": "Schronienie w Edhelionie",
+    "note": null,
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Riddermark",
+    "polishTerm": "Riddermarchia",
+    "note": "16.12.2026; Rohan, jak u Skibniewskiej i na polskiej wiki: „Jeźdźcy Riddermarchii”; nie „Riddermark”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Rivendell",
+    "polishTerm": "Rivendell",
+    "note": null,
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Rockbelly Pit",
+    "polishTerm": "Jama Skalnego Brzucha",
+    "note": "27.11.2026; Brama Thorina",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Shire",
+    "polishTerm": "Shire",
+    "note": null,
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Silver Deep",
+    "polishTerm": "Srebrna Grota",
+    "note": null,
+    "otherPolishForms": [
+      "Srebrnej Grocie"
+    ],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Stock",
+    "polishTerm": "Słupki",
+    "note": "9.12.2026; jak na polskiej wiki",
+    "otherPolishForms": [],
+    "warnsWhenMissing": false
+  },
+  {
+    "englishTerm": "Stoor-vales",
+    "polishTerm": "Doliny Stoorów",
+    "note": "9.12.2026; Stoorowie, jak na polskiej wiki",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Skorgrím's Tomb",
+    "polishTerm": "Grobowiec Skorgríma",
+    "note": "29.11.2026; w zdaniu „w grobowcu Skorgríma”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "The Berghold",
+    "polishTerm": "Warownia Berghold",
+    "note": "27.11.2026; Brama Thorina",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "The Black Pits",
+    "polishTerm": "Czarne Doły",
+    "note": "w mowie orków krótko „Doły”",
+    "otherPolishForms": [
+      "Dołów",
+      "Dołach"
+    ],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "The Carrock",
+    "polishTerm": "Samotna Skała",
+    "note": "jak w „Hobbicie” Skibniewskiej",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "The Dwarf-holds",
+    "polishTerm": "Krasnoludzkie Fortece",
+    "note": "29.11.2026",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "The Forsaken Inn",
+    "polishTerm": "Opuszczona Gospoda",
+    "note": "27.11.2026; osada w Lone-lands z „Władcy Pierścieni”; „w Opuszczonej Gospodzie”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Forsaken Inn",
+    "polishTerm": "Opuszczona Gospoda",
+    "note": "27.11.2026; osada w Lone-lands z „Władcy Pierścieni”; „w Opuszczonej Gospodzie”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "The Foul Larder",
+    "polishTerm": "Paskudna Spiżarnia",
+    "note": "Barad-dûr",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "The Green Dragon",
+    "polishTerm": "Pod Zielonym Smokiem",
+    "note": "16.12.2026; gospoda w Nad Wodą, jak na polskiej wiki: „Gospoda Pod Zielonym Smokiem”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "The Ivy Bush",
+    "polishTerm": "Pod Bluszczem",
+    "note": "14.12.2026; gospoda w Hobbitonie, jak na polskiej wiki: „gospoda Pod Bluszczem”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "The Mad Badger Inn",
+    "polishTerm": "Gospoda Pod Wściekłym Borsukiem",
+    "note": null,
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "The Prancing Pony",
+    "polishTerm": "Pod Rozbrykanym Kucykiem",
+    "note": "„gospoda Pod Rozbrykanym Kucykiem”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "The Rusted Gate",
+    "polishTerm": "Zardzewiała Brama",
+    "note": "Ered Luin",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Starkmoor",
+    "polishTerm": "Posępne Wrzosowisko",
+    "note": "4.12.2026; Dunland",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Sutcrofts",
+    "polishTerm": "Południowe Zagrody",
+    "note": "4.12.2026; Rohan",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Swanfleet",
+    "polishTerm": "Rozlewiska Łabędzi",
+    "note": "9.12.2026; Nîn-in-Eilph, jak na polskiej wiki: „na granicy Rozlewisk Łabędzi”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Tharbad",
+    "polishTerm": "Tharbad",
+    "note": "19.12.2026; zostaje, jak w książkach: „bramy Tharbadu”, „w Tharbadzie”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Thorin's Gate",
+    "polishTerm": "Brama Thorina",
+    "note": "27.11.2026; okolica przed Thorin's Hall (Hale Thorina), z Dziedzińcem Frerina i Zimową Wyżyną (Frerin's Court, Winterheight)",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Thorin's Hall",
+    "polishTerm": "Hale Thorina",
+    "note": "6.12.2026; liczba mnoga, jak na polskiej wiki: „do Hal Thorina”, „Namiestnik Hal Thorina”, „w tych halach”; nigdy „Hala” ani „Komnaty”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Throne Room",
+    "polishTerm": "Sala Tronowa",
+    "note": "30.11.2026; sala Dwalina",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Thrushstones",
+    "polishTerm": "Drozdowe Głazy",
+    "note": "30.11.2026; na północny zachód od Noglond",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Town Hole",
+    "polishTerm": "Ratuszowa Jama",
+    "note": "2.12.2026; Michel Delving",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Trestlebridge",
+    "polishTerm": "Mostowisko",
+    "note": "27.11.2026; zatwierdzone wiersze z „Trestlebridge” czekają na zmianę",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Trollshaws",
+    "polishTerm": "Las Trollów",
+    "note": "10.12.2026; jak u Skibniewskiej: „w Lesie Trollów”, „z Lasu Trollów”; nie „Siedziba Trolli”",
+    "otherPolishForms": [
+      "Lesie Trollów"
+    ],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Tuckborough",
+    "polishTerm": "Tukon",
+    "note": "2.12.2026; jak na polskiej wiki",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Uttermost West",
+    "polishTerm": "Najdalszy Zachód",
+    "note": "2.12.2026",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Vale of Thráin",
+    "polishTerm": "Dolina Thráina",
+    "note": "30.11.2026",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Vales of Anduin",
+    "polishTerm": "Dolina Anduiny",
+    "note": "21.11.2026; liczba pojedyncza",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Wadewater",
+    "polishTerm": "Brodna Woda",
+    "note": "19.12.2026; na Rozlewiskach Łabędzi: „obok Brodnej Wody”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "The Wastes",
+    "polishTerm": "Pustkowia",
+    "note": "30.11.2026; „Pustkowia: Żużlowe Wzgórza” (The Slag-hills)",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Watch-house",
+    "polishTerm": "Posterunek Straży",
+    "note": "2.12.2026; „Posterunek Straży w Borsuczych Jamach”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Watch-office",
+    "polishTerm": "Posterunek Straży",
+    "note": "2.12.2026; „Posterunek Straży w Borsuczych Jamach”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Waymeet",
+    "polishTerm": "Rozstaje",
+    "note": "16.12.2026; jak na polskiej wiki: „w Rozstajach”, „do Rozstajów”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Westfarthing",
+    "polishTerm": "Zachodnia Ćwiartka",
+    "note": "9.12.2026; jak na polskiej wiki; the Four Farthings to „Cztery Ćwiartki”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Wildermore",
+    "polishTerm": "Dzikie Wrzosowiska",
+    "note": "4.12.2026; Rohan",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Westfold",
+    "polishTerm": "Zachodnia Bruzda",
+    "note": "10.12.2026; Rohan, jak u Skibniewskiej i na polskiej wiki",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Wildwood",
+    "polishTerm": "Puszcza",
+    "note": "6.12.2026; las w Ziemiach Bree: „Puszcza: Liga Topora”, „Ziemie Bree - Puszcza”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Woodhall",
+    "polishTerm": "Leśny Dwór",
+    "note": "9.12.2026; jak na polskiej wiki: „z Leśnego Dworu”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Yondershire",
+    "polishTerm": "Yondershire",
+    "note": "17.12.2026; zostaje, jak Shire: nazwy nie ma w książkach, a dosłowne tłumaczenie brzmi sztucznie",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Aurochs",
+    "polishTerm": "tur",
+    "note": "30.11.2026; „byk tura”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "… Base",
+    "polishTerm": "… Zwyczajny",
+    "note": "zwykły przeciwnik danego rodzaju: „Krebain Zwyczajny”, „Ryś Zwyczajny”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": false
+  },
+  {
+    "englishTerm": "Barghest",
+    "polishTerm": "Barghest",
+    "note": "„barghesty”, nigdy „bargest”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Barrow-hound",
+    "polishTerm": "Kurhanowy Ogar",
+    "note": "27.11.2026",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Bog-lurker",
+    "polishTerm": "Czyhacz Bagienny",
+    "note": null,
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Boggart",
+    "polishTerm": "Bogin",
+    "note": "29.11.2026",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Barrow-wight",
+    "polishTerm": "upiór kurhanów",
+    "note": "„upiory kurhanów”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Cave-claw",
+    "polishTerm": "grotoszpon",
+    "note": "30.11.2026; „Pokonaj grotoszpony”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Craban",
+    "polishTerm": "krebain",
+    "note": "7.12.2026; jak u Skibniewskiej: „krebainy z Fangornu i Dunlandu”; liczba pojedyncza „krebain”, „krebaina”, jak na polskiej wiki; liczba mnoga „krebainy”, „krebainów”; nie „Craban” ani „Kraban”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "crebain",
+    "polishTerm": "krebain",
+    "note": "7.12.2026; jak u Skibniewskiej: „krebainy z Fangornu i Dunlandu”; liczba pojedyncza „krebain”, „krebaina”, jak na polskiej wiki; liczba mnoga „krebainy”, „krebainów”; nie „Craban” ani „Kraban”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Critter",
+    "polishTerm": "Stworzonko",
+    "note": "29.11.2026; małe nieszkodliwe zwierzęta: „Króliczek”, „Żabka”, „Zagraj jako Stworzonko”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": false
+  },
+  {
+    "englishTerm": "Critter …",
+    "polishTerm": "zdrobnienie zwierzęcia",
+    "note": "29.11.2026; małe nieszkodliwe zwierzęta: „Króliczek”, „Żabka”, „Zagraj jako Stworzonko”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": false
+  },
+  {
+    "englishTerm": "Darkclaw",
+    "polishTerm": "Mrokszpon",
+    "note": "29.11.2026",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Darkwater",
+    "polishTerm": "Czarnowód",
+    "note": "23.11.2026; to stwór, nie miejsce. Darkwater Artillery to „Czarnowód Miotacz” (14.12.2026): najpierw stwór, potem jego rola, jak „Ogr Wojownik”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Etten",
+    "polishTerm": "Etten",
+    "note": "10.12.2026; olbrzymi troll, nie tłumaczymy, jak w „Wrzosowiskach Etten” u Skibniewskiej: „Pocisk Etten”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Gaunt-lord",
+    "polishTerm": "Władca Upiorów",
+    "note": "Thadúr, „pradawny Władca Upiorów”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Gaunt Man",
+    "polishTerm": "Wychudzony Człowiek",
+    "note": null,
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Huorn",
+    "polishTerm": "Huorn",
+    "note": null,
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Mosshide",
+    "polishTerm": "Mchoskóry",
+    "note": "19.12.2026; dziki koło Mossward: „Mchoskóry Dzik”, „Mchoskóra Dolinna Locha[f]”, w tekście „mchoskóre dziki”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Marsh-fly",
+    "polishTerm": "Mucha Moczarowa",
+    "note": "30.11.2026; w tekście „muchy moczarowe”, „Królowa Much Moczarowych”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Neekerbreeker",
+    "polishTerm": "Skręcikark",
+    "note": "23.11.2026",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Sickle-fly",
+    "polishTerm": "Mucha sierpowata",
+    "note": null,
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "The Dead",
+    "polishTerm": "Polegli",
+    "note": "kategoria stworów: „Czyn Pogromcy - Polegli”; w mowie postaci „Umarli”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": false
+  },
+  {
+    "englishTerm": "Tomb-wight",
+    "polishTerm": "upiór grobowy",
+    "note": "inny stwór niż Barrow-wight",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Avoidance",
+    "polishTerm": "Unikanie",
+    "note": "6.12.2026; nie „Ignorowanie”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Battle Attunement",
+    "polishTerm": "Bojowe Dostrojenie",
+    "note": "zasób Zaklinacza Run; nie „Bitewne”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Boots",
+    "polishTerm": "Buty",
+    "note": "dwa różne przedmioty: „Buty Łuskowe”, „Trzewiki Łuskowe”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Shoes",
+    "polishTerm": "Trzewiki",
+    "note": "dwa różne przedmioty: „Buty Łuskowe”, „Trzewiki Łuskowe”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Carvings",
+    "polishTerm": "Figurki",
+    "note": "16.12.2026; zawsze liczba mnoga: „Legendarne Figurki Beorninga”, „Figurki Wartownika”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Dye",
+    "polishTerm": "Barwnik",
+    "note": null,
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Embers",
+    "polishTerm": "Żar",
+    "note": null,
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Evade",
+    "polishTerm": "Unik",
+    "note": "„Szansa na Unik”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Evengleam",
+    "polishTerm": "Wieczorny Blask",
+    "note": "19.12.2026; grzyb, nazwa z angielskich słów: „Kapelusz Wieczornego Blasku[e]”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Fate",
+    "polishTerm": "Los",
+    "note": "27.11.2026; statystyka, obok Siła, Zwinność, Żywotność, Wola: „Płaszcz Losu”, „Zmniejsza Wolę i Los”, „Opis Losu”. W zwykłym tekście „fate” tłumacz swobodnie",
+    "otherPolishForms": [],
+    "warnsWhenMissing": false
+  },
+  {
+    "englishTerm": "Feign Death",
+    "polishTerm": "Pozorowanie Śmierci",
+    "note": "umiejętność",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Fine …",
+    "polishTerm": "Doskonały …",
+    "note": "jakość przedmiotu: „Doskonały Pierścień z Ametystem[e]”, „Doskonałe Skóry[ps]”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": false
+  },
+  {
+    "englishTerm": "Gambit",
+    "polishTerm": "Gambit",
+    "note": "13.12.2026; umiejętności Wartownika: „Panel gambitów”; nie „Manewr”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Finesse",
+    "polishTerm": "Precyzja",
+    "note": null,
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Gauntlets",
+    "polishTerm": "Rękawice",
+    "note": "23.11.2026",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Gloves",
+    "polishTerm": "Rękawiczki",
+    "note": "23.11.2026",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Greater …",
+    "polishTerm": "Mocna …",
+    "note": "trucizny i jady: „Mocny Jad”, „Silna Trucizna”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": false
+  },
+  {
+    "englishTerm": "Major …",
+    "polishTerm": "Silna …",
+    "note": "trucizny i jady: „Mocny Jad”, „Silna Trucizna”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": false
+  },
+  {
+    "englishTerm": "Healing",
+    "polishTerm": "Uzdrawianie",
+    "note": "6.12.2026; jedno słowo wszędzie: „Otrzymywane Uzdrawianie”, „Udzielane Uzdrawianie”, „umiejętności Uzdrawiania”; nie „Leczenie”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Helm",
+    "polishTerm": "Hełm",
+    "note": null,
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Helmet",
+    "polishTerm": "Hełm",
+    "note": null,
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Hobbit-toughness",
+    "polishTerm": "Hobbicki Hart",
+    "note": null,
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Injury",
+    "polishTerm": "Uraz",
+    "note": "„Drobny Uraz”, „Poważny Uraz”; Wound to „Rana”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "kingsfoil",
+    "polishTerm": "królewskie ziele",
+    "note": null,
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Mettle",
+    "polishTerm": "Krzepa",
+    "note": "13.12.2026; zasoby Awanturnika, Czempiona i Łowcy",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Fervour",
+    "polishTerm": "Zapał",
+    "note": "13.12.2026; zasoby Awanturnika, Czempiona i Łowcy",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Focus",
+    "polishTerm": "Skupienie",
+    "note": "13.12.2026; zasoby Awanturnika, Czempiona i Łowcy",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Mitigation",
+    "polishTerm": "Redukcja Obrażeń",
+    "note": "21.12.2026; statystyka: „Zwiększenie Redukcji Obr. Taktycznych”, w zdaniu „redukcja obrażeń fizycznych”; Resistance to „Odporność”: „Odporność Fizyczna”",
+    "otherPolishForms": [
+      "Redukcja Obr."
+    ],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Mounted",
+    "polishTerm": "W siodle",
+    "note": "29.11.2026; stan w opisie każdego wierzchowca",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Pressing Attack",
+    "polishTerm": "Natarcie",
+    "note": "14.12.2026; umiejętność Kapitana: „Szansa Krytyczna Druzgocącego Ciosu i Natarcia”; nie „Przygwożdżenie”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Power Cost",
+    "polishTerm": "Koszt Mocy",
+    "note": "„Koszt Mocy Okrzyków”, czyli „X Power Cost” to „Koszt Mocy X”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Proficiency",
+    "polishTerm": "biegłość",
+    "note": "rzemiosło; 13.12.2026; „do biegłości”, „Na tym poziomie masz mistrzostwo”; statystyka Physical Mastery to „Biegłość Fizyczna”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Mastery",
+    "polishTerm": "mistrzostwo",
+    "note": "rzemiosło; 13.12.2026; „do biegłości”, „Na tym poziomie masz mistrzostwo”; statystyka Physical Mastery to „Biegłość Fizyczna”",
+    "otherPolishForms": [
+      "Biegłość Fizyczna"
+    ],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "… Recipe",
+    "polishTerm": "Przepis na …",
+    "note": "„Przepis na Tartę Borówkową[e]”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": false
+  },
+  {
+    "englishTerm": "Reinforcement",
+    "polishTerm": "ulepszenie",
+    "note": "13.12.2026; okno rzemiosła",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Restorative",
+    "polishTerm": "zestaw naprawczy",
+    "note": "13.12.2026; okno rzemiosła",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Supplement",
+    "polishTerm": "dodatek",
+    "note": "13.12.2026; okno rzemiosła",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Shoulderpads",
+    "polishTerm": "Naramienniki",
+    "note": "24.11.2026",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Shoulderguards",
+    "polishTerm": "Naramienniki",
+    "note": "24.11.2026",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Staff",
+    "polishTerm": "Kostur",
+    "note": null,
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Stealth",
+    "polishTerm": "Skradanie",
+    "note": "umiejętność Włamywacza: „Podczas Skradania użyj…”, „Poziom Skradania”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Trick",
+    "polishTerm": "Fortel",
+    "note": "17.12.2026; umiejętności Włamywacza: „Fortel: Unieszkodliwienie”, „Fortele Włamywacza”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": false
+  },
+  {
+    "englishTerm": "War-steed",
+    "polishTerm": "Wierzchowiec Bojowy",
+    "note": "27.11.2026; „Zwinność Wierzchowca Bojowego”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Wrath",
+    "polishTerm": "Gniew",
+    "note": "zasób Beorningów",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Midsummer",
+    "polishTerm": "Przesilenie Letnie",
+    "note": null,
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Spring Festival",
+    "polishTerm": "Festiwal Wiosny",
+    "note": null,
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Festival Grounds",
+    "polishTerm": "Tereny Festiwalowe",
+    "note": "19.12.2026; „Tereny Festiwalowe Ziem Bree”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Hobnanigans",
+    "polishTerm": "Hobiniada",
+    "note": "16.12.2026; gra hobbitów z kurczakiem na terenach festiwalowych koło Bree: „Zagraj w Hobiniadę”, „Pole Hobiniady”, „Żeton Hobiniady”. Chicken Chasing League of Eriador to „Liga Gonitwy za Kurczakiem w Eriadorze”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Yule",
+    "polishTerm": "Przesilenie Zimowe",
+    "note": "14.12.2026; „uczta na Przesilenie Zimowe”, „organizator Przesilenia Zimowego w Hobbitonie”; nie „Gody” ani „Yule”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Yule Festival",
+    "polishTerm": "Festiwal Przesilenia Zimowego",
+    "note": "14.12.2026; „uczta na Przesilenie Zimowe”, „organizator Przesilenia Zimowego w Hobbitonie”; nie „Gody” ani „Yule”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": true
+  },
+  {
+    "englishTerm": "Book 1, Chapter 4: …",
+    "polishTerm": "Księga 1, Rozdział 4: …",
+    "note": null,
+    "otherPolishForms": [],
+    "warnsWhenMissing": false
+  },
+  {
+    "englishTerm": "Epic - Vol. I, Book 10: …",
+    "polishTerm": "Epos - Tom I, Księga 10: …",
+    "note": "27.11.2026; liczby dokładnie jak w oryginale (rzymskie przy „Tom”); „Epos - Tom II, Prolog”, „Epos: Cienie Angmaru - Księga 1”. Przymiotnik w innych nazwach zostaje: „Epickie Bitwy”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": false
+  },
+  {
+    "englishTerm": "Instance: …",
+    "polishTerm": "Instancja: …",
+    "note": null,
+    "otherPolishForms": [],
+    "warnsWhenMissing": false
+  },
+  {
+    "englishTerm": "Intro: …",
+    "polishTerm": "Wstęp: …",
+    "note": null,
+    "otherPolishForms": [],
+    "warnsWhenMissing": false
+  },
+  {
+    "englishTerm": "… Epic Prologue",
+    "polishTerm": "Epicki Prolog …",
+    "note": "2.12.2026; „Epicki Prolog Shire”, „Epicki Prolog Ered Luin (Ścieżka Elfa)”",
+    "otherPolishForms": [],
+    "warnsWhenMissing": false
+  }
+]

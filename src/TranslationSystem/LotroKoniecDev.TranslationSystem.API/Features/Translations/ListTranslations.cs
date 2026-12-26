@@ -65,8 +65,6 @@ internal sealed class ListTranslations : IEndpoint
 
     internal sealed class Handler : IQueryHandler<Query, Result<PaginationResponse<TranslationListItemResponse>>>
     {
-        private const string LikeEscapeCharacter = "\\";
-
         /// <summary>
         /// PostgreSQL regex syntax, not .NET's: Npgsql sends the pattern to PostgreSQL as <c>~*</c>. A word
         /// edge is a lookaround, because <c>\m</c> and <c>\M</c> never match a term that starts or ends
@@ -333,12 +331,11 @@ internal sealed class ListTranslations : IEndpoint
 
             if (match is TranslationSearchMatch.Contains)
             {
-                // LOTRO source text contains both % and _, so they must match themselves.
-                string likePattern = $"%{EscapeLike(term)}%";
+                string likePattern = LikePattern.Containing(term);
                 return filtered.Where(translation =>
-                    EF.Functions.ILike(translation.SourceText, likePattern, LikeEscapeCharacter)
+                    EF.Functions.ILike(translation.SourceText, likePattern, LikePattern.EscapeCharacter)
                     || translation.TranslatedText != null
-                       && EF.Functions.ILike(translation.TranslatedText, likePattern, LikeEscapeCharacter)
+                       && EF.Functions.ILike(translation.TranslatedText, likePattern, LikePattern.EscapeCharacter)
                     || fileId != null && translation.FileId == fileId
                     || gossipId != null && translation.GossipId == gossipId
                     || pairFileId != null
@@ -367,12 +364,6 @@ internal sealed class ListTranslations : IEndpoint
                    && translation.FileId == pairFileId
                    && translation.GossipId == pairGossipId);
         }
-
-        private static string EscapeLike(string term)
-            => term
-                .Replace("\\", "\\\\")
-                .Replace("%", "\\%")
-                .Replace("_", "\\_");
 
         /// <summary>
         /// In PostgreSQL's regex syntax a backslash before an ASCII character that is not a letter or a

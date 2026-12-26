@@ -42,6 +42,11 @@
       "method": "POST"
     },
     {
+      "href": "http://localhost/api/v1/glossary",
+      "rel": "glossary",
+      "method": "GET"
+    },
+    {
       "href": "http://localhost/api/v1/translators/me/data-export",
       "rel": "contribution-data-export",
       "method": "GET"

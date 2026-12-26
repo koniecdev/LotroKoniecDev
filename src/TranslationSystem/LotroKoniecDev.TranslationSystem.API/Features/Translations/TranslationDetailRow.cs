@@ -1,3 +1,4 @@
+using LotroKoniecDev.TranslationSystem.Contracts.Glossary;
 using LotroKoniecDev.TranslationSystem.Contracts.Translations;
 
 namespace LotroKoniecDev.TranslationSystem.API.Features.Translations;
@@ -12,6 +13,8 @@ internal sealed record TranslationDetailRow(
     TranslationProposalResponse? WaitingProposal,
     bool IsRemoved)
 {
+    public IReadOnlyList<GlossaryTermResponse> GlossaryTerms { get; init; } = [];
+
     public TranslationDetailResponse ToResponse() =>
-        Response with { LiveProposal = LiveProposal, WaitingProposal = WaitingProposal };
+        Response with { LiveProposal = LiveProposal, WaitingProposal = WaitingProposal, GlossaryTerms = GlossaryTerms };
 }

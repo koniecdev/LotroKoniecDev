@@ -276,6 +276,7 @@ check 'exits 2' exits_with 2
 check 'names the image' says "cannot get the image $SERVER_IMAGE"
 check "prints Docker's own message" says 'toomanyrequests'
 check 'starts no container' starts_no_container
+check 'ends with what its exit code means' says 'check-stack-files: failed with exit 2 (1 = a file did not pass, 2 = a file could not be checked)'
 
 new_tree 'a failed pull of one image'
 run_check "STUB_PULL_FAIL=$SERVER_IMAGE"

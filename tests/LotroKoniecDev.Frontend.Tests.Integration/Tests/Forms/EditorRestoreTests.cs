@@ -335,6 +335,50 @@ public sealed class EditorRestoreTests : IClassFixture<ProductionFrontendFactory
         translationSystem.Requests.ShouldBe([RowRead, HistoryRead, PanelRead]);
     }
 
+    [Theory]
+    [InlineData("Waiting", "false")]
+    [InlineData("Approved", "true")]
+    public async Task Post_RestoreThatNamesATextTheApproveFormApproves_SendsNothingAndSaysItIsNotOffered(
+        string outcome, string isLive)
+    {
+        // Arrange: a changed post. The waiting text and the live text of a row in "Do ponownego sprawdzenia" carry
+        // an approve link too, and following it here would approve one of them as "restored".
+        StubTranslationSystem translationSystem = new()
+        {
+            RowStatus = TranslationStatus.NeedsReview,
+            RawHistory = $$"""
+                {
+                  "items": [
+                    {
+                      "kind": "proposal",
+                      "createdAt": "2026-12-20T12:30:00+00:00",
+                      "author": { "id": "0193c4a1-2b3c-7d4e-8f50-61728394a5f2", "displayName": "Frodo" },
+                      "proposal": {
+                        "id": "{{OlderProposalId}}", "text": "{{OlderPolish}}", "origin": "Save",
+                        "outcome": "{{outcome}}", "isLive": {{isLive}},
+                        "links": [
+                          { "href": "{{TmsOrigin}}/advertised/translations/{{RowId}}/approve", "rel": "approve", "method": "POST" }
+                        ]
+                      }
+                    }
+                  ],
+                  "page": 1, "pageSize": 20, "totalCount": 1, "totalPages": 1
+                }
+                """
+        };
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(RestorePost(antiforgeryToken));
+
+        // Assert
+        posted.StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await PageOfAsync(posted)).ShouldContain("Tej wersji nie można teraz przywrócić.");
+        translationSystem.Requests.ShouldBe([RowRead, HistoryRead, PanelRead]);
+    }
+
     [Fact]
     public async Task Post_RestoreAVersionThatIsBackOnARowTheGameNoLongerHas_SaysItIsNotOfferedAndSendsNothing()
     {

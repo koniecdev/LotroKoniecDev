@@ -173,6 +173,30 @@ public sealed class ListTranslationHistoryTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Get_AfterAnApprovalAgainOfABackfilledText_ShouldGiveNoTimeForTheTextItCopies()
+    {
+        // Arrange: a backfilled text's own time is only approximate (spec 0014 "Backfill").
+        TranslationProposalId copiedId = TranslationProposalId.Empty;
+        TranslationId id = await SeedRowAsync(1, async (dbContext, row) =>
+        {
+            copiedId = (await dbContext.SeedApprovedTextAsync(row, "Polski", _authorId, _reviewerId, Now)).Id;
+            ChangeTheEnglish(row, "English reworded", Now.AddHours(1));
+            await dbContext.SeedApprovalAgainAsync(row, _reviewerId, Now.AddHours(2));
+        });
+        await _factory.ExecuteSqlAsync(
+            $"UPDATE translation.\"TranslationProposals\" SET \"Origin\" = 'Backfill' WHERE \"Id\" = '{copiedId.Value}';");
+
+        // Act
+        PaginationResponse<TranslationHistoryEntryResponse> history = await GetAsync(TranslatorClient(), id);
+
+        // Assert
+        TranslationHistoryProposalResponse proposal = history.Items.First().Proposal.ShouldNotBeNull();
+        proposal.Origin.ShouldBe(TranslationProposalOrigin.ApprovedAgain);
+        proposal.CopiedFromProposalId.ShouldBe(copiedId);
+        proposal.CopiedFromCreatedAt.ShouldBeNull();
+    }
+
+    [Fact]
     public async Task Get_ACopyOfAnIdenticalText_ShouldGiveNoTimeForTheTextOfTheOtherRow()
     {
         // Arrange: the copied proposal is not in this history, so its time would point at nothing here.

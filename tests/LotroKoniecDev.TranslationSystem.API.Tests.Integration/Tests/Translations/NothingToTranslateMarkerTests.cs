@@ -211,6 +211,24 @@ public sealed class NothingToTranslateMarkerTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Mark_WhenACommitAnswerIsLostOnAPageThatStartsWithEnglishText_ShouldSaveThePageOnceAndGoOn()
+    {
+        // Arrange: the step leaves row 1 as it is, so only row 2 can show that the commit landed.
+        await SeedOldRowsAsync(Line(1, "Alpha"), Line(2, "..."));
+        LoseTheFirstCommit lostCommit = new(afterTheCommit: true);
+        await using WebApplicationFactory<Program> host = CreateHost(lostCommit);
+
+        // Act
+        NothingToTranslateMarking marking = await MarkAsync(host);
+
+        // Assert
+        lostCommit.Commits.ShouldBe(1);
+        marking.ShouldBe(new NothingToTranslateMarking(CheckedRows: 2, ChangedRows: 1));
+        (await ReadRowsAsync()).Select(row => row.Status)
+            .ShouldBe([TranslationStatus.Untranslated, TranslationStatus.NothingToTranslate]);
+    }
+
+    [Fact]
     public async Task Mark_OverSeveralPages_ShouldHoldOnePageInMemoryAtATime()
     {
         // Arrange

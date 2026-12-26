@@ -124,6 +124,16 @@ public sealed class TranslationHistoryPanelTests : BunitContext
     }
 
     [Fact]
+    public void Render_AnEntryOfAKindItDoesNotKnowThatCarriesAProposal_StillShowsOnlyThePlainLine()
+    {
+        // The kind says how to read an entry, so a newer API may put a proposal on another kind (spec 0014).
+        IElement entry = RenderEntry(Entry(Proposal("Tekst", approvable: true)) with { Kind = "status-change" });
+
+        LinesOf(entry).ShouldBe(["Inna zmiana wiersza: Frodo"]);
+        entry.QuerySelectorAll(".badge, .editor-source, button").ShouldBeEmpty();
+    }
+
+    [Fact]
     public void Render_AnOlderApprovedTextWithTheLink_ShowsAButtonThatSendsItsId()
     {
         TranslationHistoryProposalResponse proposal = Proposal("Tekst", approvable: true);

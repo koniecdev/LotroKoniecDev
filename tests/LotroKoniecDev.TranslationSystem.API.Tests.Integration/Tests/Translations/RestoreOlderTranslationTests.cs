@@ -87,6 +87,27 @@ public sealed class RestoreOlderTranslationTests : IAsyncLifetime
         file.ShouldContain($"{FileId}||1||Stary||NULL||NULL||1");
     }
 
+    [Theory]
+    [InlineData("Stary")]
+    [InlineData("Nowy")]
+    public async Task Restore_OneOfTwoOlderApprovedTexts_ShouldPutTheNamedOneBack(string polish)
+    {
+        // Arrange: a third approved text is live, so two older ones can be put back.
+        SeededRow row = await SeedAsync((dbContext, translation) =>
+            dbContext.SeedApprovedTextAsync(translation, "Najnowszy", _seederId, _seederId, Now.AddHours(3)));
+        using HttpClient client = AdminClient(Guid.NewGuid());
+        PaginationResponse<TranslationHistoryEntryResponse> history = await HistoryAsync(client, row.Id);
+        Guid versionId = history.Items.Single(entry => entry.Proposal!.Text == polish).Proposal!.Id.Value;
+
+        // Act
+        HttpResponseMessage response = await client.PostAsJsonAsync(
+            ApproveRoute(row.Id), new ApproveTranslationRequest(versionId, row.UpdatedAt));
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        (await DetailAsync(client, row.Id)).TranslatedText.ShouldBe(polish);
+    }
+
     [Fact]
     public async Task Restore_WhileAProposalWaits_ShouldShowAsANewApprovedEntryAndKeepTheProposalWaiting()
     {

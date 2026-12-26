@@ -66,6 +66,19 @@ public sealed class EditorHistoryTests : BunitContext
     }
 
     [Fact]
+    public void Render_AHistoryWithNoRestoreWithoutAPost_LeavesNoHiddenRestoreForm()
+    {
+        // The hidden form is there only to receive a restore post that the fresh history no longer offers (#1488).
+        StubRow();
+        StubHistory(HistoryOf(Entry("Stary")));
+
+        IRenderedComponent<EditorComponent> component = RenderEditor();
+
+        component.FindAll("section.translation-history").Count.ShouldBe(1);
+        component.FindAll("form[hidden]").ShouldBeEmpty();
+    }
+
+    [Fact]
     public void Render_ARowNobodyTranslated_ShowsNoPanelAndNoNotice()
     {
         StubRow();

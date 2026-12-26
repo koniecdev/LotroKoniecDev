@@ -1281,8 +1281,8 @@ unset PGPASSWORD
   cannot get out of step.
 - **It takes the status away for good.** An import judges only a row that it adds or whose English it
   changes, so no later import gives the status back to the others. After you roll forward, run
-  [the step of #1822](#marking-the-old-rows-with-nothing-to-translate-1822) again. Until then about 59,000 rows (2026-12-24) are back on the translators' list and in the
-  progress numbers. Once #1422 is live, the statement also drops the marks the admin set by hand, and
+  [the step of #1822](#marking-the-old-rows-with-nothing-to-translate-1822) again. Until then about
+  59,000 rows (2026-12-24) are back on the translators' list and in the progress numbers. Once #1422 is live, the statement also drops the marks the admin set by hand, and
   nothing brings those back.
 - **Run no import** from the start of the first deploy with #1421 on a box until its smoke has passed:
   the new containers already serve then, and a red smoke puts the older release back.
@@ -1514,7 +1514,7 @@ docker compose -f compose.prod.yaml --env-file .env.prod run --rm --no-deps tms-
 ```
 
 **What it prints.** One line per 5,000 rows, then a last line with the totals. On prod they should be close to
-these numbers of 2026-12-26 (59,742 marked rows, 282 of them removed from the game):
+these numbers, counted there on 2026-12-26 (282 of the 59,742 marked rows are removed from the game):
 
 ```text
 {"@t":"…","@mt":"Done: checked {CheckedRows} untranslated rows and marked {ChangedRows} as nothing to translate","CheckedRows":792386,"ChangedRows":59742,…}
@@ -1533,7 +1533,7 @@ these numbers of 2026-12-26 (59,742 marked rows, 282 of them removed from the ga
   with Ctrl+C, and wait for a deploy that contains #1822.
 
 The website keeps working while the step runs. The progress numbers follow within 30 seconds, and players'
-files do not change. On a local database with 792,386 such rows the first run took 32 seconds and used about
+files do not change. On a local database with as many rows as prod the first run took 32 seconds and used about
 320 MB, and the second run took 12 seconds. The boxes are further from their database, so expect it to take
 longer there (not measured).
 

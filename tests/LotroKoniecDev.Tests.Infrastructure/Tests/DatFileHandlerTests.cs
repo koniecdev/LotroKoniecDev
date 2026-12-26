@@ -3,6 +3,8 @@ using System.IO.Pipes;
 using System.Security.AccessControl;
 using System.Security.Principal;
 using LotroKoniecDev.Application.Abstractions;
+using LotroKoniecDev.Application.Extensions;
+using LotroKoniecDev.Application.Features.Patching;
 using LotroKoniecDev.Domain.Core.Errors;
 using LotroKoniecDev.Domain.Core.Monads;
 using LotroKoniecDev.Domain.Models;
@@ -10,6 +12,8 @@ using LotroKoniecDev.Infrastructure.Diagnostics;
 using LotroKoniecDev.Infrastructure.Windows.DatFile;
 using LotroKoniecDev.Primitives.Enums;
 using LotroKoniecDev.Tests.Infrastructure.Shared;
+using LotroKoniecDev.Tests.Shared;
+using Microsoft.Extensions.Logging;
 using NSubstitute;
 
 namespace LotroKoniecDev.Tests.Infrastructure.Tests;
@@ -17,7 +21,8 @@ namespace LotroKoniecDev.Tests.Infrastructure.Tests;
 /// <summary>
 /// The rule of the mark that a stopped write leaves in the header of a DAT (ADR-0085), on small stand-in files that
 /// <c>datexport.dll</c> refuses to open, and the answers of the real library on a small DAT that it makes itself.
-/// What the library does with the game's own DAT is in <c>Tests.E2E</c>.
+/// What the library does with the game's own DAT is in <c>Tests.E2E</c>, except for the font step (ADR-0083): the CLI
+/// has no command that shows a font number, so the step runs here, over the small DAT and over a copy of the game's own.
 /// </summary>
 public sealed class DatFileHandlerTests : IDisposable
 {
@@ -30,6 +35,16 @@ public sealed class DatFileHandlerTests : IDisposable
     private const int FileLength = 4096;
 
     private const int TextFileId = 0x25000001;
+
+    private const int SharedStylesFileId = 0x22000002;
+
+    private const int DeedLogFileId = 0x22000045;
+
+    private const int DefaultFontFileId = 0x58000000;
+
+    private const int Verdana14FileId = 0x42000001;
+
+    private const int Verdana16FileId = 0x42000018;
 
     private const int Version = 3;
 
@@ -844,6 +859,104 @@ public sealed class DatFileHandlerTests : IDisposable
     }
 
     [Fact]
+    public void ReplaceFonts_ASmallDat_ShouldChangeOnlyTheFontNumbersAndLetGoOfTheFile()
+    {
+        // Arrange
+        CreateSmallDatWithFontsWithoutPolishLetters();
+        using CapturingLoggerFactory loggerFactory = new();
+        GameFontService step = new(_sut, loggerFactory.CreateLogger<GameFontService>());
+
+        // Act
+        bool isGameFileDamaged = step.ReplaceFonts(DatFilePath);
+
+        // Assert
+        isGameFileDamaged.ShouldBeFalse();
+        loggerFactory.Entries.ShouldAllBe(entry => entry.Level == LogLevel.Information);
+        Should.NotThrow(() => File.Open(DatFilePath, FileMode.Open, FileAccess.ReadWrite, FileShare.None).Dispose());
+
+        int handle = _sut.Open(DatFilePath, DatFileAccess.Read).Value;
+        Dictionary<int, (int Size, int Iteration)> records = _sut.GetAllSubfileSizes(handle);
+        records.ShouldContainKeyAndValue(SharedStylesFileId, (9, Iteration));
+        records.ShouldContainKeyAndValue(DefaultFontFileId, (6, Iteration));
+        _sut.GetSubfileVersion(handle, SharedStylesFileId).ShouldBe(Version);
+        _sut.GetSubfileData(handle, SharedStylesFileId, 9).Value.ShouldBe([1, 0xE9, 6, 0, 0, 0x18, 0, 0, 0x42]);
+        _sut.GetSubfileData(handle, DeedLogFileId, 9).Value.ShouldBe([1, 0xE9, 6, 0, 0, 0x01, 0, 0, 0x42]);
+        _sut.GetSubfileData(handle, DefaultFontFileId, 6).Value.ShouldBe([1, 0x01, 0, 0, 0x42, 2]);
+    }
+
+    [Fact]
+    public void ReplaceFonts_ASecondRunOverASmallDat_ShouldWriteNothing()
+    {
+        // Arrange: an open for writing changes the time of the file, also when nothing is written after it.
+        CreateSmallDatWithFontsWithoutPolishLetters();
+        using CapturingLoggerFactory loggerFactory = new();
+        GameFontService step = new(_sut, loggerFactory.CreateLogger<GameFontService>());
+        step.ReplaceFonts(DatFilePath);
+        DateTime earlier = new(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc);
+        File.SetLastWriteTimeUtc(DatFilePath, earlier);
+
+        // Act
+        step.ReplaceFonts(DatFilePath);
+
+        // Assert
+        File.GetLastWriteTimeUtc(DatFilePath).ShouldBe(earlier);
+    }
+
+    /// <summary>
+    /// Needs the game file of the E2E suite and skips without it. The copy has about 2 GB, in a folder whose name the
+    /// E2E suite cleans up when a run of this test was killed.
+    /// </summary>
+    [SkippableFact]
+    public void ReplaceFonts_ACopyOfTheGameFile_ShouldLeaveNoFontWithoutPolishLetters()
+    {
+        // Arrange
+        string gameFilePath = Path.Combine(
+            RepositoryFolder.Find(), "tests", "LotroKoniecDev.Tests.E2E", "TestData", "client_local_English.dat");
+        Skip.IfNot(File.Exists(gameFilePath), $"This test needs the game file {gameFilePath}.");
+        string folder = Path.Combine(Path.GetTempPath(), $"lotro_e2e_{Guid.NewGuid():N}");
+
+        try
+        {
+            Directory.CreateDirectory(folder);
+            string copyPath = Path.Combine(folder, "client_local_English.dat");
+            File.Copy(gameFilePath, copyPath);
+            PutAnOldFontNumberBack(copyPath);
+            using CapturingLoggerFactory loggerFactory = new();
+            GameFontService step = new(_sut, loggerFactory.CreateLogger<GameFontService>());
+            Dictionary<int, (int Size, int Iteration, int Version)> recordsBefore = ListRecords(copyPath);
+            Dictionary<int, byte[]> fontRecordsBefore = ReadFontRecords(copyPath);
+
+            // Act
+            bool isGameFileDamaged = step.ReplaceFonts(copyPath);
+            DateTime writtenByTheFirstRun = File.GetLastWriteTimeUtc(copyPath);
+            step.ReplaceFonts(copyPath);
+            DateTime writtenByTheSecondRun = File.GetLastWriteTimeUtc(copyPath);
+
+            // Assert
+            Dictionary<int, (int Size, int Iteration, int Version)> recordsAfter = ListRecords(copyPath);
+            Dictionary<int, byte[]> fontRecordsAfter = ReadFontRecords(copyPath);
+            FontRecordsToChange(fontRecordsBefore)
+                .ShouldContain(SharedStylesFileId, "precondition: a font without Polish letters must be there, or this proves nothing");
+            isGameFileDamaged.ShouldBeFalse();
+            loggerFactory.Entries.ShouldAllBe(entry => entry.Level == LogLevel.Information);
+            FontRecordsToChange(fontRecordsAfter).ShouldBeEmpty();
+            fontRecordsBefore.Keys
+                .Where(fileId => !fontRecordsAfter[fileId].AsSpan().SequenceEqual(
+                    GameFontRule.Replace(fileId, fontRecordsBefore[fileId], _ => true).NewData ?? fontRecordsBefore[fileId]))
+                .ShouldBeEmpty();
+            recordsAfter.Count.ShouldBe(recordsBefore.Count);
+            recordsAfter.Except(recordsBefore).ShouldBeEmpty();
+            writtenByTheSecondRun.ShouldBe(writtenByTheFirstRun);
+        }
+        finally
+        {
+            // A helper that threw left the copy open, and the delete would then hide its exception.
+            _sut.Dispose();
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    [Fact]
     public void Constructor_NoWriteAccessChecker_ShouldThrow()
     {
         // Act
@@ -886,6 +999,69 @@ public sealed class DatFileHandlerTests : IDisposable
 
         return _sut.Open(DatFilePath, access).Value;
     }
+
+    /// <summary>The records the font step looks at, short ones with one number each, and the two new fonts.</summary>
+    private void CreateSmallDatWithFontsWithoutPolishLetters()
+    {
+        int handle = OpenSmallDat(DatFileAccess.ReadWrite);
+        _sut.PutBackSubfileData(handle, SharedStylesFileId, [1, 0xE9, 6, 0, 0, 0xFD, 0, 0, 0x42], Version, Iteration);
+        _sut.PutBackSubfileData(handle, DeedLogFileId, [1, 0xE9, 6, 0, 0, 0x28, 0, 0, 0x42], Version, Iteration);
+        _sut.PutBackSubfileData(handle, DefaultFontFileId, [1, 0x28, 0, 0, 0x42, 2], Version, Iteration);
+        _sut.PutBackSubfileData(handle, Verdana14FileId, [1], Version, Iteration);
+        _sut.PutBackSubfileData(handle, Verdana16FileId, [1], Version, Iteration);
+        _sut.Flush(handle).IsSuccess.ShouldBeTrue("precondition: the small DAT must hold the records");
+        _sut.Close(handle);
+    }
+
+    /// <summary>
+    /// The game file in the test folder can come from a game that already plays in Polish, with every font replaced.
+    /// The step then has one number to replace all the same.
+    /// </summary>
+    private void PutAnOldFontNumberBack(string datFilePath)
+    {
+        int handle = _sut.Open(datFilePath, DatFileAccess.ReadWrite).Value;
+        (int size, int iteration) = _sut.GetAllSubfileSizes(handle)[SharedStylesFileId];
+        byte[] styles = _sut.GetSubfileData(handle, SharedStylesFileId, size).Value;
+        ReadOnlySpan<byte> verdana16 = [0xE9, 6, 0, 0, 0x18, 0, 0, 0x42];
+        int property = styles.AsSpan().IndexOf(verdana16);
+        if (property >= 0)
+        {
+            styles[property + sizeof(int)] = 0xFD;
+            _sut.ReplaceSubFile(
+                handle, SharedStylesFileId, size, styles, _sut.GetSubfileVersion(handle, SharedStylesFileId), iteration);
+        }
+
+        _sut.Flush(handle);
+        _sut.Close(handle);
+    }
+
+    private Dictionary<int, (int Size, int Iteration, int Version)> ListRecords(string datFilePath)
+    {
+        int handle = _sut.Open(datFilePath, DatFileAccess.Read).Value;
+        Dictionary<int, (int Size, int Iteration)> sizes = _sut.GetAllSubfileSizes(handle);
+        Dictionary<int, (int Size, int Iteration, int Version)> records = sizes.Keys.ToDictionary(
+            fileId => fileId,
+            fileId => (sizes[fileId].Size, sizes[fileId].Iteration, _sut.GetSubfileVersion(handle, fileId)));
+        _sut.Close(handle);
+
+        return records;
+    }
+
+    /// <summary>The content of each record that can name a font.</summary>
+    private Dictionary<int, byte[]> ReadFontRecords(string datFilePath)
+    {
+        int handle = _sut.Open(datFilePath, DatFileAccess.Read).Value;
+        Dictionary<int, (int Size, int Iteration)> records = _sut.GetAllSubfileSizes(handle);
+        Dictionary<int, byte[]> fontRecords = records.Keys
+            .Where(GameFontRule.CanNameFont)
+            .ToDictionary(fileId => fileId, fileId => _sut.GetSubfileData(handle, fileId, records[fileId].Size).Value);
+        _sut.Close(handle);
+
+        return fontRecords;
+    }
+
+    private static int[] FontRecordsToChange(Dictionary<int, byte[]> fontRecords) =>
+        fontRecords.Keys.Where(fileId => GameFontRule.Replace(fileId, fontRecords[fileId], _ => true).NewData is not null).ToArray();
 
     private void DenyReading()
     {

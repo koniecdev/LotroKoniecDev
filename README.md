@@ -189,6 +189,8 @@ is the bridge between the game on a player's machine and the translation file th
   replace whole text subfiles now and then, and the Polish in them goes with them. So when the file
   is unchanged, `launch` also compares the DAT with the iteration snapshot saved after the last
   patch, and re-patches from the local file when an update replaced anything (spec 0012 Tier 0).
+  Last, it points the few texts whose font has no Polish letters to another font of the game, so
+  they do not show "?" (ADR-0083).
 - **Auto-download:** before all that, `launch` downloads the latest approved file from the
   production translation server (`https://tms.lotro-translator.pl/`, `ETag`-cached), so players
   always get the current translation without manual steps. It **replaces the file you name**

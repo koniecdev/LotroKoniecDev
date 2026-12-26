@@ -46,6 +46,10 @@ internal static class PatchAndPlayTexts
 
     public const string GameFileMissing = "Nie znaleziono pliku gry w wybranym folderze. Sprawdź folder gry w „Ustawieniach”.";
 
+    /// <summary>The player can repair it, so it comes with no error report (ADR-0083 §5).</summary>
+    public const string GameFileDamaged =
+        "Plik z tekstami gry jest uszkodzony. Kliknij „Napraw teksty” w „Ustawieniach”, a potem „Graj”.";
+
     public const string GameRunning = "Gra albo jej launcher już działa. Zamknij je i spróbuj ponownie.";
 
     public const string LauncherNotFound =

@@ -56,6 +56,7 @@ public static class ApplicationDependencyInjection
         services.AddScoped<ITranslationFileEndpointResolver, TranslationFileEndpointResolver>();
         services.AddScoped<IVersionBaselineService, VersionBaselineService>();
         services.AddScoped<ISubFileWipeDetector, SubFileWipeDetector>();
+        services.AddScoped<IGameFontService, GameFontService>();
         services.AddScoped<IPatchIfNeededService, PatchIfNeededService>();
         services.AddScoped<IGameLaunchingStrategy, SimplifiedGameLaunchingStrategy>();
 

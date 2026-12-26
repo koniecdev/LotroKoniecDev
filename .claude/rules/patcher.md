@@ -49,8 +49,16 @@ one endless line (#1716).
   `<game file>.jrnl`: the launcher leaves one next to a whole file too. Never open a marked file without the journal flag.
 - Code that renames or deletes the game file calls `FinishStoppedWrite` first. A rename parts the file from its
   journal, and then nothing can finish it.
-- A `Flush` that fails means the patch failed: save no ledger, snapshot or hash.
+- A `Flush` that fails after a text write means the patch failed: save no ledger, snapshot or hash. The font step
+  only logs it, and the launch goes on (ADR-0083 §5).
 - Replace a subfile with `ReplaceSubFile`, which puts the old bytes back when the write fails.
+- Close one open before the next one. The library refuses a second open of the same file, and the file then stays
+  locked for the launcher until our process ends.
+- An open for writing changes the file even with no write after it. Code that may have nothing to write looks first,
+  with a read-only open.
+- Every run that goes on to the launcher after the text part also runs the font step (`GameFontService`, ADR-0083). It
+  points texts from the three fonts without Polish letters to fonts that have them. The numbers live only in
+  `GameFontRule`, and the step never stops a launch.
 - A folder that refuses new files is written without the journal, as a known limit (spec 0016).
 
 ## The desktop app (M4, ADR-0033)

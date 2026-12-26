@@ -298,8 +298,9 @@ access lists come from the read-only check on a Windows 11 PC with the app insta
   arguments + 1; a row with no digest is skipped (`PatchingService.cs:154-198,240-282`).
 - A subfile is written back only when a row changed it, and only if its unchanged serialization equals
   the bytes read, so a write never drops bytes our parser did not understand
-  (`PatchingService.cs:121-125`, `DatFileHandlerExtensions.cs:41-44`). `ApplyTranslations` is the only
-  caller of `PutSubfileData` and the only read-write open.
+  (`PatchingService.cs:121-125`, `DatFileHandlerExtensions.cs:41-44`). `ApplyTranslations` was the only
+  caller of `PutSubfileData` and the only read-write open. Since #1810 the font step of a launch writes too:
+  only font numbers fixed in our code, into a record it read through the same open (`GameFontService`, ADR-0083).
 - Managed DAT parsing is bounded: every count is checked against the bytes left
   (`BinaryBoundsGuard.cs:14-32`), and `VarLenEncoder.Write` refuses a value outside 0–32767
   (`VarLenEncoder.cs:34-49`). The put buffer is exactly `data.Length` bytes, and that length is passed

@@ -5,6 +5,10 @@
 /// unchanged (spec 0012 Tier 0). Zero when nothing was replaced or nothing could be compared.
 /// </param>
 /// <param name="RepairFailure">Why the repair of those subfiles failed, when it did. The game starts anyway.</param>
+/// <param name="IsGameFileDamaged">
+/// The game file lost a record that the game cannot do without, and only „Napraw teksty” brings it back (ADR-0083 §5).
+/// The game starts anyway.
+/// </param>
 public sealed record GameLaunchingResponse(
     string? ForumVersion,
     bool UpdateWasDetected,
@@ -13,7 +17,8 @@ public sealed record GameLaunchingResponse(
     int AppliedCount = 0,
     int SkippedCount = 0,
     int WipedSubFileCount = 0,
-    string? RepairFailure = null)
+    string? RepairFailure = null,
+    bool IsGameFileDamaged = false)
 {
     public override string ToString()
     {

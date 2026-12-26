@@ -465,7 +465,7 @@ internal sealed class PatchingService : IPatchingService
     }
 
     /// <summary>
-    /// A native refusal comes back with no reason. This is the one read-write open, so asking the
+    /// A native refusal comes back with no reason. Every write of a text opens the file here, so asking the
     /// file why it refuses a write gives patch, launch's re-patch and its repair the same answer
     /// (#1248). A stopped write that could not be finished is asked too, because the same refusal can be
     /// behind it. A missing library or an exception already carries its own reason, so it stays.

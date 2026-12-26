@@ -1,10 +1,11 @@
 # ADR-0083: Texts in a font without Polish letters are pointed to a font the game already has
 
-**Status:** Accepted. Nobody has seen the result in the game yet. That look is the first task of the fix
-ticket, before any code (§7). Amended 2026-12-23: §5 uses the safe write of ADR-0085 (#1800)
+**Status:** Accepted, built in #1810. Amended 2026-12-23: §5 uses the safe write of ADR-0085 (#1800). Amended
+2026-12-25 (#1810), after the look in the game (§7): the default font becomes Verdana14 instead of Arial12 (§2),
+alternative C is refuted, and §3 and §5 say in detail what the step does
 **Date:** 2026-12-23
-**Decision-makers:** Solo maintainer (the owner decisions in the body of #1584, 2026-11-27, and the
-"Owner decision" comment there, 2026-12-23)
+**Decision-makers:** Solo maintainer (the owner decisions in the body of #1584, 2026-11-27, the "Owner decision"
+comment there, 2026-12-23, and the one on #1810, 2026-12-25)
 **Related:** Patcher (`Features/Patching/PatchIfNeededService`, `Features/Patching/PatchingService`,
 `Infrastructure.Windows/DatFile/DatFileHandler`), the desktop app; ADR-0047 (guarded text writes); ADR-0069
 (the game launcher); specs 0011 (legal risk), 0012 (update resilience), 0016 (rights to the game folder),
@@ -47,14 +48,14 @@ needed for any text we know of, so no legal check is due.
 | Font without Polish letters | Replaced with | Why this one |
 |---|---|---|
 | VerdanaBold16 `420000FD` | Verdana16 `42000018` | owner decision of 2026-12-23: same height and baseline, not bold |
-| LucidaConsole12 `42000028` | Arial12 `42000029` | same height and baseline |
+| LucidaConsole12 `42000028` | Verdana14 `42000001` | owner decision of 2026-12-25, after he saw both in the game. Arial12 `42000029` has the same height and baseline, but its letters are much narrower, and he found it too small. The letters of Verdana14 are as wide as the old ones. The font is 2 pixels taller, and its baseline is at 12 instead of 9 |
 | FixedSys15 `42000027` | Verdana14 `42000001` | same baseline, 1 pixel lower. No layout uses it today |
 
 - **In every record of type `0x22`:** a number from the first column that stands right after the property id
   `0x6E9` (`E9 06 00 00`) or `0x47A` (`7A 04 00 00`) is replaced. The property id is part of the search,
   because a bare number also turns up by chance.
 - **In `58000000`:** a number from the first column is replaced when the record holds exactly one. With none
-  or more than one, the record is left alone.
+  or more than one, the record is left alone. All three numbers count here, also one whose new font is missing.
 - **A number is replaced only when the file also lists the replacement font.** So the step never writes the
   number of a font that is gone.
 - **The search uses no byte position and no list of layouts.** SSG moves the values inside a record in normal
@@ -71,9 +72,19 @@ repair of texts (also one that failed), and when no text had to be written. When
 there, as today. A „Graj” that only starts the launcher, for a clean start or with the translation off, does
 not run the step.
 
-The step opens the file read-only, searches, and opens it for writing only when it found a number to replace.
-Before a write it reads the record again through the write handle and changes those bytes, so it never puts
-back something older than what the file holds. It trusts a read only when the library reports as many bytes as
+The step opens the file read-only, searches, and opens it for writing only when it found a number to replace. A
+number that §2 leaves alone opens nothing. An open for writing changes the file even when nothing is written after
+it, so without this order every „Graj” would write.
+
+The step closes the read handle before it opens the file for writing. The library refuses a second open of a file
+that is still open, and the file then stays locked for the launcher until our process ends.
+
+Before a write the step runs the whole search again through the write handle, from the list of records on, and
+changes those bytes. So it never puts back something older than what the file holds. The list is read again
+because the library copies a record into our buffer with no check of the buffer's length: a size from the first
+open could be too small for a record that the launcher replaced in between.
+
+It trusts a read only when the library reports as many bytes as
 the list of subfiles says. That was true for all 318,567 subfiles, and a read of a missing record reports a
 negative number. `DatFileHandler.GetSubfileData` fails when the numbers differ (#1800).
 
@@ -97,12 +108,30 @@ font for a text, the step finds nothing and SSG's choice stays.
   includes a player who chose „Nie teraz” when the app asked for the right to change the game folder and whose
   texts are up to date. A new translation that cannot be written still stops „Graj” before the launcher, as
   today (spec 0016), and then the font step does not run at all.
+- **Why a failed save of the fonts goes on, and a failed save of new texts stops.** The texts are already written,
+  saved and recorded when the font step starts, so a stop would only keep the player out of the game because of a
+  few letters. A failed repair of texts goes on for the same reason (spec 0012). The next open of the file, ours or
+  the launcher's, finishes a save that stopped half way (ADR-0085).
+- **What this leaves open.** The launcher finished a half-done save of ours in the one test we made. What it does
+  with such a file on a full disk was not measured. And when somebody deletes the journal of a half-done save, no
+  program can finish it: every „Graj” then says only that the launcher started, and only „Napraw teksty” helps. A
+  text patch has the same limits.
+- An exception from the library is caught and logged too. Without that, it would stop „Graj” after the texts were
+  written.
+- A record that cannot be read is left alone, and the others are still changed. One bad record would otherwise keep
+  every "?" for good.
 - When the write of one record fails, its old bytes are put back once, with
   `DatFileHandlerExtensions.ReplaceSubFile` (ADR-0085 §5). Only after a refused delete is the record left alone,
   because it is still there. The step does not look for it in the list of records: the library shows the old list
-  for as long as the file is open. When the put back fails too, the same run tells the player.
+  for as long as the file is open. After a write that failed with no harm the step goes on with the next record, as
+  the text patch does. When the put back fails too, the step stops there, and the same run tells the player.
+- **When the message is not shown.** While a repair already waits („Napraw teksty” was clicked, and the clean start
+  could not happen yet), the settings hide that button, so the status says only how to finish the repair. And when
+  the launcher does not start, the status says only that. The next „Graj” finds the missing record again.
+- The changes are saved once, after the last record, also when some of them failed.
 - The step changes three records today: `22000002`, `22000045` and `58000000`. All three are in every file we
-  have, from 49.8 to today. When the file lists its records and one of these is missing, the step treats the
+  have, from 49.8 to today. `22000045` stays in this list although its two numbers belong to a window that the game
+  does not show (§7): the same record holds the deed log that the game does show. When the file lists its records and one of these is missing, the step treats the
   file as damaged, not as "nothing to do": it writes nothing, and the app tells the player to use „Napraw
   teksty”. The game still starts. An empty list, or a file that does not
   open, is a failed step and not damage. If SSG ever removes one of the three, the message is wrong until the
@@ -120,7 +149,17 @@ changed fonts. A game in another language uses another file, which we never touc
 
 ### 7. The look in the game comes first
 
-The first task of the fix ticket is a look at a prepared copy of the game, before any code. In every place that
+**Result, 2026-12-25 (#1810).** The owner looked at four prepared copies of the game.
+
+- Starts 1 and 2: the letters are right on character creation and in the search field at a neighbourhood gate, which
+  uses the default font. With the game's own fonts both places show "?". So §2 was built.
+- The deed log showed no "?" in start 1. The owner saw a requirement, the labels, the tabs and the filter menu, not
+  the text of a reward. `22000045` holds two versions of that window, and the bad numbers are in the version that
+  the game does not show. The rule of §2 is general and still changes them.
+- Start 3: the letters stayed "?". So C is out.
+- A fourth copy had Verdana14 as the default font, because Arial12 was too small. The owner chose it.
+
+The plan of the look was this. The first task of the fix ticket is a look at a prepared copy of the game, before any code. In every place that
 is judged, the copy holds a test text with all 18 Polish letters: the texts of character creation, the deed log
 rows and the default-font rows. A word without Polish letters looks right in every font, so it would prove
 nothing. There are three starts:
@@ -152,10 +191,12 @@ What follows from it:
 ### Negative / Accepted Trade-offs
 
 - The repaired texts are no longer bold. The game has no bold Verdana with Polish letters.
+- Texts with the default font are 2 pixels taller. The lowest box of such a text that a player meets is 16 pixels
+  high. Two elements have no real size in their layout: the amount of a second currency at a vendor, and
+  `ColorNameText` in `22000002`. Nobody has looked at them.
 - Every „Graj” reads the layouts, about 0.3 s together with opening and listing the file on the test PC. A
   slow disk needs longer.
-- The patcher writes records that are not text for the first time. Several documents say that it never does
-  (Implementation Notes).
+- The patcher writes records that are not text for the first time.
 - A plugin that picks one of the three fonts itself still shows "?".
 - The game's list of named font slots (`2800000B` in `client_general.dat`) keeps two slots with such a font. The
   game uses one for debug drawings. For the other one no use was found.
@@ -183,10 +224,9 @@ each update that moves or adds a layout. Rejected. The rule costs the same code.
 One write per font would then cover every place, plugins included, and no layout would change. A cut write
 would leave only today's "?", and the next „Graj” would heal it, because the good font is in the same file. It
 works only if the game looks for a font in the English file before `client_general.dat`, where the bad fonts
-are. Nobody has shown that. No font and no layout is in both files today, only four service records
+are. Nobody had shown that when this was written. **The look of 2026-12-25 refuted it: the letters stayed "?" (§7).** No font and no layout is in both files today, only four service records
 (`FFFFxxxx`) are. It also puts a record where the launcher does not expect one, and nobody has measured what an
-update does to it. Not chosen without that proof. It is one more start in the same look (§7), and §7 says what
-follows from it.
+update does to it. Rejected.
 
 ### D. Overwrite the three fonts in `client_general.dat`
 
@@ -212,12 +252,9 @@ It stays only until the fix (wiki `Zasady-tłumaczenia`).
 - The write goes through `ReplaceSubFile`, which has the put back (built in #1800).
 - A read that does not return the expected size is a failure (§3). `DatFileHandler.GetSubfileData` has this since
   #1800. The library returns the number of bytes, and -2 for a missing record.
-- Texts to change in the PR of the fix: spec 0012 (the note "Built 2026-10-21"), spec 0016 (the launcher starts
-  after „Nie teraz” "when nothing had to be written"), spec 0022 (rule R7, the run with the translation on), the
-  comments that say the patcher never writes another kind of subfile (`SubFileIterationSnapshot`, and in the
-  tests `InMemoryDatFileHandler` and `SubFileIterationSnapshotTests`), `.claude/agents/dat-format-expert.md`
-  ("does not write them yet"), and the row of `CLAUDE.md` about a new DAT write path. That row says that every
-  write goes through the source guard of ADR-0047. It must say every write of a text (§4).
+- The rule is `GameFontRule` in the patcher's Domain, and the step is `GameFontService`, behind `IGameFontService`.
+  The step answers with one yes or no: is the file damaged? The app needs nothing else from it, and the log has the
+  rest.
 - Wiki texts to change when the desktop release with the fix is out, not earlier: `Zasady-tłumaczenia`
   ("Ekrany bez polskich liter") and `Wersje-systemu` (condition 5). Until then players still see "?".
 - Tests of the search, over made-up records: both property ids, a bare number, no hit and two hits in
@@ -226,12 +263,12 @@ It stays only until the fix (wiki `Zasady-tłumaczenia`).
 - Tests of §5: one of the three records is missing (no write, the message, and the launcher starts), a failed
   write (the old bytes are back), a refused delete (nothing is put back), a put back that fails too (the message), and a failed step with texts that are
   up to date (the launcher starts).
-- A Windows test on a copy of the real file.
+- A Windows test on a copy of the real file. It skips when the game file is not in the folder of the E2E suite.
 
 ## References
 
 - `docs/knowledge-base/game-fonts-2026-12-23.md`: the measurements
 - `docs/knowledge-base/launcher-clean-start-write-2026-12-15.md`: how a clean start makes a new file
 - ADR-0047, ADR-0069; specs 0011, 0012, 0016, 0022
-- #1584 (this research), #1346 (epic of 1.0), #1784 (the command-line tool keeps only `export`), #1800 (texts
+- #1584 (this research), #1810 (the fix and the look), #1346 (epic of 1.0), #1784 (the command-line tool keeps only `export`), #1800 (texts
   lost in a stopped patch) with ADR-0085, #1711 (case F4.7, a write that fails)

@@ -468,8 +468,9 @@ rebase brings them.
   project that is red only in the full run: the
   `gate-runner` runs it again alone and sorts the failure. `Tests.E2E` needs the ignored game file
   `tests/LotroKoniecDev.Tests.E2E/TestData/client_local_English.dat` and skips when the gate folder
-  does not have it. When the gate report shows that it skipped, a Windows session that does the
-  Windows check (step 8) puts the file into its own folder, runs that project there on the same
+  does not have it; one test of `Tests.Infrastructure` needs the same file and skips too. When the
+  gate report shows that they skipped, a Windows session that does the
+  Windows check (step 8) puts the file into its own folder, runs both projects there on the same
   commit, and reports those counts. Never in another checkout that has the file: it holds other code.
   Local minutes cost nothing; GitHub Actions minutes are the scarce resource, so a suite skipped
   here and run on a runner is pure waste. Anything
@@ -1064,7 +1065,7 @@ rebase brings them.
   plain words (`## Problem`, `## Why`, `## Fix`), then what changed and how it was tested, then
   step 9's report. A diff that changes Windows-only code gets `needs-windows-check` when the PR
   opens (`docs/labels.md`). A session that runs on Windows does that check itself and puts the
-  E2E counts in its report; any other session lists the manual steps under
+  pass and skip counts of `Tests.E2E` and `Tests.Infrastructure` in its report; any other session lists the manual steps under
   `## Before merge, on Windows` and passes `--label needs-windows-check` to `gh pr create` (a PR
   that is already open: `gh pr edit <pr> --add-label needs-windows-check`, only when this run's own
   commits change Windows-only code), because the workflow sees only the paths in

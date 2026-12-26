@@ -7,7 +7,7 @@ using Microsoft.Extensions.Logging;
 namespace LotroKoniecDev.Application.Features.Patching;
 
 /// <summary>
-/// The patch steps before a launch (spec 0001, spec 0012 Tier 0). The CLI's <c>launch</c> passes no
+/// The patch steps before a launch (spec 0001, spec 0012 Tier 0, ADR-0083). The CLI's <c>launch</c> passes no
 /// progress, because its progress port prints a line per report; the desktop app's „Graj” passes the
 /// main window's progress bar (ADR-0033, amendment of 2026-12-07).
 /// </summary>
@@ -19,6 +19,7 @@ internal sealed partial class PatchIfNeededService : IPatchIfNeededService
     private readonly IDatVersionReader _datVersionReader;
     private readonly IPatchingService _patchingService;
     private readonly ISubFileWipeDetector _wipeDetector;
+    private readonly IGameFontService _gameFontService;
     private readonly ILogger<PatchIfNeededService> _logger;
 
     public Result<PatchIfNeededResponse> PatchIfNeeded(
@@ -185,13 +186,18 @@ internal sealed partial class PatchIfNeededService : IPatchIfNeededService
             }
         }
 
+        // Not tied to the writes above: players who already have the Polish texts need the fonts too, and a game
+        // update can bring an old font back without a change to any text (ADR-0083 §3).
+        bool isGameFileDamaged = _gameFontService.ReplaceFonts(datFilePath);
+
         return Result.Success(new PatchIfNeededResponse(
             translationChanged,
             translationsApplied,
             appliedCount,
             skippedCount,
             wipedSubFileCount,
-            repairFailure));
+            repairFailure,
+            isGameFileDamaged));
     }
 
     public PatchIfNeededService(
@@ -201,6 +207,7 @@ internal sealed partial class PatchIfNeededService : IPatchIfNeededService
         IDatVersionReader datVersionReader,
         IPatchingService patchingService,
         ISubFileWipeDetector wipeDetector,
+        IGameFontService gameFontService,
         ILogger<PatchIfNeededService> logger)
     {
         _gameProcessDetector = gameProcessDetector;
@@ -209,6 +216,7 @@ internal sealed partial class PatchIfNeededService : IPatchIfNeededService
         _datVersionReader = datVersionReader;
         _patchingService = patchingService;
         _wipeDetector = wipeDetector;
+        _gameFontService = gameFontService;
         _logger = logger;
     }
 

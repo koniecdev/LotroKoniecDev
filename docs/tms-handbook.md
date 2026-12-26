@@ -1296,7 +1296,7 @@ The full rules are in `CLAUDE.md` → "Testing philosophy" and `tests/CLAUDE.md`
 | Integration | `TranslationSystem.API.Tests.Integration`, `AuthSystem.API.Tests.Integration`, `Frontend.Tests.Integration`, `Infrastructure.Tests.Integration` | the real app in-process (`WebApplicationFactory`). The two API suites run against a **real PostgreSQL in Docker** (Testcontainers), with auth faked by self-signed test tokens; the Frontend suite boots the Frontend host alone, with no database (#915). The patcher's Infrastructure suite tests its cross-platform adapters on temp files and stub HTTP handlers, with no Docker (ADR-0033) |
 | End-to-end — TMS | `TranslationSystem.E2E.Tests` | the real container images on a private Docker network; **real tokens** issued by the real auth-api and validated by tms-api via live JWKS |
 | End-to-end — browser | `Frontend.E2E.Tests` | full stack + a headless Chromium via Playwright, all inside Testcontainers (ADR-0009): register → confirm email via mailpit → login → logout |
-| End-to-end — patcher | `Tests.E2E`, `Tests.Infrastructure` (the Windows adapters) | Windows only; `Tests.E2E` also needs a real DAT file and skips its tests without one (`SkippableFact`). Off Windows, `dotnet test` compiles both but runs neither (#816) |
+| End-to-end — patcher | `Tests.E2E`, `Tests.Infrastructure` (the Windows adapters) | Windows only; `Tests.E2E`, and one test of `Tests.Infrastructure`, also need a real DAT file and skip without one (`SkippableFact`). Off Windows, `dotnet test` compiles both but runs neither (#816) |
 
 Also notable:
 

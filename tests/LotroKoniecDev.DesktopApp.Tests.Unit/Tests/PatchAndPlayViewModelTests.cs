@@ -687,6 +687,15 @@ public sealed class PatchAndPlayViewModelTests
             new GameLaunchingResponse(null, false, 0, WipedSubFileCount: 2, RepairFailure: "CannotOpen"),
             "Uruchomiono launcher gry, ale część tekstów będzie po angielsku: nie udało się ponownie nałożyć spolszczenia. " +
             "Szczegóły są w pliku data\\LotroPoPolsku.log w folderze programu."
+        },
+        {
+            new GameLaunchingResponse(null, false, 0, IsGameFileDamaged: true),
+            "Uruchomiono launcher gry. Plik z tekstami gry jest uszkodzony. Kliknij „Napraw teksty” w „Ustawieniach”, a potem „Graj”."
+        },
+        {
+            new GameLaunchingResponse(null, false, 0, TranslationsApplied: true, AppliedCount: 900, IsGameFileDamaged: true),
+            "Spolszczenie nałożone. Uruchomiono launcher gry. Plik z tekstami gry jest uszkodzony. " +
+            "Kliknij „Napraw teksty” w „Ustawieniach”, a potem „Graj”."
         }
     };
 

@@ -61,7 +61,8 @@ internal sealed partial class SimplifiedGameLaunchingStrategy : IGameLaunchingSt
             AppliedCount: patch.AppliedCount,
             SkippedCount: patch.SkippedCount,
             WipedSubFileCount: patch.WipedSubFileCount,
-            RepairFailure: patch.RepairFailure);
+            RepairFailure: patch.RepairFailure,
+            IsGameFileDamaged: patch.IsGameFileDamaged);
 
         return ValueTask.FromResult(Result.Success(response));
     }

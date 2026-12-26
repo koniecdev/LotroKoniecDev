@@ -10,7 +10,7 @@ namespace LotroKoniecDev.Domain.Models;
 /// subfile whose iteration moved, or which is gone, was replaced by an update after our patch, and
 /// its Polish rows are gone. Size is no signal: it misses replacements and moves on every patch of
 /// ours. Measured on real updates in E5 and E7 (docs/knowledge-base/README.md). Only text subfiles
-/// are kept, because the patcher never writes any other kind.
+/// are kept, because only they hold rows of ours. The font step finds its own work (ADR-0083).
 /// </remarks>
 public sealed class SubFileIterationSnapshot
 {

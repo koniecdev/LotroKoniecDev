@@ -75,10 +75,10 @@ Detailed analysis: [launcher-clean-start-write-2026-12-15.md](launcher-clean-sta
 ### Which game fonts have Polish letters, and how a font can be changed (2026-12-23)
 Detailed analysis: [game-fonts-2026-12-23.md](game-fonts-2026-12-23.md) (#1584) · decision: ADR-0083
 - **45 of the 48 fonts have every Polish letter; three have only "ó"**, and the game draws "?" for a missing letter. Three layout values and the game's default font name one of those three
-- Seen in the game: race and class descriptions and trait names on character creation. Read from the files, not seen: origin descriptions, naming hints, the deed log, a few crafting, auction and housing texts. The start screen is fine
+- Seen in the game: "?" in the descriptions, naming hints and trait names on character creation, and in the search field at a neighbourhood gate. Read from the files, not seen: a few crafting, auction and housing texts. The deed log and the start screen are fine
+- **Changing the number of the font repairs the letters (seen by the owner, 2026-12-25).** A copy of a good font under a bad number does not
 - A layout (`0x22`), the default font (`58000000`) and a font (`0x42`) can be written like text and put back; **a real update (Update 50 to the current version) left them alone** and replaced only what SSG changed
 - **A write stopped in the middle can lose the whole subfile, text included, and the launcher does not bring it back**
-- Not proven: nobody has seen the repaired letters in the game yet
 
 ### The DAT library has a safe way to save (2026-12-23)
 Detailed analysis: [dat-library-journal-2026-12-23.md](dat-library-journal-2026-12-23.md) (#1800) · decision: ADR-0085

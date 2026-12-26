@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using LotroKoniecDev.DesktopApp.Presentation.Uninstall;
+using LotroKoniecDev.Tests.Infrastructure.Shared;
 
 namespace LotroKoniecDev.Tests.Infrastructure.Tests;
 
@@ -13,7 +14,7 @@ public sealed partial class DesktopAppUninstallArgumentTests
     public void RestoreEnglishArgument_InTheInstallerScript_IsTheAppsOwnFlag()
     {
         // Arrange
-        string script = File.ReadAllText(Path.Combine(RepositoryRoot(), "installer", "LotroPoPolsku.iss"));
+        string script = File.ReadAllText(Path.Combine(RepositoryFolder.Find(), "installer", "LotroPoPolsku.iss"));
 
         // Act
         Match declared = RestoreEnglishArgumentLine().Match(script);
@@ -21,17 +22,6 @@ public sealed partial class DesktopAppUninstallArgumentTests
         // Assert
         declared.Success.ShouldBeTrue();
         declared.Groups["value"].Value.ShouldBe(EnglishRestoreQuestion.Argument);
-    }
-
-    private static string RepositoryRoot()
-    {
-        DirectoryInfo? folder = new(AppContext.BaseDirectory);
-        while (folder is not null && !File.Exists(Path.Combine(folder.FullName, "LotroKoniecDev.slnx")))
-        {
-            folder = folder.Parent;
-        }
-
-        return folder?.FullName ?? throw new DirectoryNotFoundException("No folder above the tests holds LotroKoniecDev.slnx.");
     }
 
     [GeneratedRegex(@"^\s*RestoreEnglishArgument\s*=\s*'(?<value>[^']*)';", RegexOptions.Multiline)]

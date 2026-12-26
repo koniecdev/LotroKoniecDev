@@ -140,10 +140,11 @@ From the ticket body (2026-12-14) and the two `**Owner decision:**` comments on 
     already kept the launcher's new file and only the delete of the old one failed.
   - With the switch off, the game then plays in Polish for this run, and the status says so.
 - **R6.** Switch off: the launcher starts. No download, no patch.
-- **R7.** Switch on: the flow of today (download, patch, launch), and `clean-game-file` goes right
+- **R7.** Switch on: the flow of today (download, patch, fonts, launch), and `clean-game-file` goes right
   before the patch. A run that fails at the download keeps it, because the game file is still clean.
   After a clean start the stored hash is gone, so the patch runs from zero, and on clean English every
-  row whose English matches is written (ADR-0047 §3, clause (a)).
+  row whose English matches is written (ADR-0047 §3, clause (a)). The fonts step points texts to fonts with Polish
+  letters (ADR-0083). It needs no undo of its own: a clean start replaces the whole file, fonts included.
 
 ### The patch state is cleared at the settle, never at the move
 

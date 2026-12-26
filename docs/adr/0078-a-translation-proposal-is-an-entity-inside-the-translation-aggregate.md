@@ -1,6 +1,6 @@
 # ADR-0078: A translation proposal is an entity inside the translation aggregate
 
-**Status:** Accepted (amended 2026-11-30, #1497)
+**Status:** Accepted (amended 2026-11-30, #1497, and 2026-12-26, #50)
 **Date:** 2026-11-29
 **Decision-makers:** Solo maintainer (owner decisions of 2026-11-29, written in #1600)
 **Supersedes:** ADR-0073. Its §1, §2 (except "the handler loads the proposals"), §4 and §5 and the
@@ -35,6 +35,30 @@ domain model stays whole").
 treats every row with Polish that a newer release changed as out of step, and nothing heals those rows
 except moving forward. A rollback below #1384 is never allowed once #1497 runs: nothing would catch
 its writes. The runbook has the operator rules.
+
+## Amendment (2026-12-26): how a restore reads the older proposal
+
+**#50 brought the restore of an older approved text, the one write §2 already named as a reader of an
+older proposal.**
+
+- `ITranslationRepository.GetProposalAsync(translationId, proposalId)` reads one proposal of one row,
+  not tracked. `ApproveTranslation` calls it only when the named proposal is neither the waiting nor the
+  live one, and passes the result to `Translation.Approve`.
+- `Translation.Approve` still decides. It takes that proposal only when it is the named one, belongs to
+  this row, is approved and is not live; anything else is a stale page. Then it checks the marker count
+  against the current English (owner decision on #1524) and publishes a copy with the origin
+  `OlderVersionPutBack`.
+- The repeat rule counts such a copy like the copy of an approval again. A copy of an identical text
+  stays out of it, because it names a proposal of another row.
+- Bulk approve passes no older proposal, so it skips one (spec 0014).
+
+**Why this is no shortcut around the aggregate.** The load of a row still returns everything its other
+rules read. The restore needs one more proposal, which never changes, and the row's own `xmin` guards
+the write. A second domain method for the restore was weighed and not taken: the request does not say
+whether it is an approve or a restore, so something outside the domain would have to decide that first.
+
+**The import still reads no older proposal.** It takes an older Polish text of ours for a change of the
+English (ADR-0047, "Poisoning can recur"). #1901 has that fix.
 
 ## Context
 
@@ -113,9 +137,10 @@ read-only proposal, not a list; the author rule of #1368 is decided by the named
   0014, "Retries");
 
 `Approve` takes the id of the proposal the reviewer saw. Only the waiting or the live proposal can be
-approved there; any other id is a stale page (an older proposal is a restore, #50). The repeat check
-compares that id with the live proposal and the proposal it copies, because after an approval again
-the named proposal is neither waiting nor live. The author rule (#1345 brings it for reject, #1368 for
+approved from the loaded row; an older approved one comes from its own read (the amendment of
+2026-12-26), and any other id is a stale page. The repeat check
+compares that id with the live proposal and the proposal it copies, because after an approval again or
+a restore the named proposal is neither waiting nor live. The author rule (#1345 brings it for reject, #1368 for
 approve) lives in `Translation` too: given the proposal's author and whether that text was ever live,
 it refuses an author who approves or rejects their own text that has never been live. The link factory
 mirrors the same rule (ADR-0040). The waiting proposal is cleared when it is approved, rejected or

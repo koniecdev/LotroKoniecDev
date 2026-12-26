@@ -8,7 +8,8 @@
   and 2026-11-24 (#1482: a post that stays on the page loads the history after its write, see
   "Change of 2026-11-24") and 2026-11-30 (#1497: the deploy window is closed, see "Change of
   2026-11-30") and 2026-12-24 (#1524: an approve refuses a text whose marker count no longer fits,
-  see "Change of 2026-12-24")
+  see "Change of 2026-12-24") and 2026-12-26 (#50: the history and the restore as built, see "Change of
+  2026-12-26")
 - **Author:** koniecdev
 - **Ticket:** covers #49 (TP-14 review workflow), #50 (TP-15 history), #1345 (rejection with a
   reason) and the review points of #1332. Implementation tickets: #1476 (trailing line breaks)
@@ -323,8 +324,9 @@ back.
   stored. The editor posts the proposal id and `updatedAt` it rendered as form fields (the date in
   the round-trip format); after its reload it takes only the href from the fresh data, never these
   two values, or the check would compare the current row with itself. When the posted proposal is
-  already the live text of an approved row, or the live text is an approved-again copy of it (a double
-  click, another admin), the editor redirects as approved and sends nothing. So each proposal in the
+  already the live text of an approved row, or the live text is a copy of it that an approval again or a
+  restore made (a double click, another admin), the editor redirects as approved, or as restored after a
+  restore, and sends nothing. So each proposal in the
   detail names the proposal it copies (`copiedFromProposalId`). When the fresh data has no `approve` link any more, it says so („Ten
   wiersz nie ma już nic do zatwierdzenia.”), never a blank page (#1384). The
   removed-row 422 is tested before the repeat rules. 204, also for a repeat that
@@ -334,7 +336,7 @@ back.
   when the row's `UpdatedAt` is not `updatedAt` and the request is not a repeat; 404 for an unknown
   translation and 422 for a removed row, as today; 400 with the save's code
   `TranslationEntity.TranslatedText.PlaceholderCountMismatch` when the marker count of the named text
-  is not that of the current English (#1524), tested last.
+  is not that of the current English (#1524), a restore's text included, tested last.
 - **Errors.** Every 409 above that comes from the domain needs a new error type: today
   `ErrorExtensions.ToProblemDetails` maps `DataConflict` to 422, the code of a removed row, and only
   the `xmin` conflict gives 409. #1384 adds the type, with one error code for a proposal the request
@@ -356,9 +358,9 @@ back.
   plain string in the contract (`proposal`; #1422 adds its own), never an enum: the frontend reads
   enums with `JsonStringEnumConverter`, which fails the whole answer on a name it does not know, so
   a new kind would break the previous frontend. A client shows a kind it does not know as a plain
-  line with its time and author. The history only grows, so #50 pages the answer, newest first,
-  and picks the page size: a technical choice, not a question for the owner. Every entry stays
-  reachable. An unknown translation is a 404.
+  line with its time and author. The history only grows, so the answer is paged, newest first, 20
+  entries on a page (#50 picked the size: a technical choice, not a question for the owner). Every entry
+  stays reachable. An unknown translation is a 404; every other row has a history, a removed one too.
   Restore is the `approve` rel on an approved proposal other than the live one, for a caller the
   policy allows. It passes the marker check of #1524 like every approve. A refused restore needs its
   own sentence in the editor, because the older text is not in the text field (#50).
@@ -410,8 +412,8 @@ back.
     enforces "at most one waiting proposal" and "approve, reject and withdraw name a proposal they
     may take, and an approve carries the row's `UpdatedAt` the caller saw, otherwise 409, except a
     repeat (Retries)" itself, on its own `xmin`. The repository loads the row with both proposals in
-    one statement, and an approve passes only the id of the proposal the reviewer saw; `Translation`
-    decides. `WaitingProposalId` is cleared when the waiting proposal is approved, rejected or
+    one statement, and an approve passes the id of the proposal the reviewer saw; `Translation`
+    decides. A restore also passes the older proposal itself, read on its own (#50, ADR-0078 §2). `WaitingProposalId` is cleared when the waiting proposal is approved, rejected or
     withdrawn, and an approve points `LiveProposalId` at the proposal it makes live.
   - Names in code: the proposal's origin is not called "source" (`TranslationSource` is the
     English), and the restore step is not called `Restore` (`Translation.Restore` undoes a soft
@@ -419,7 +421,8 @@ back.
   - Why: a row works with two proposals only, the waiting one and the live one. Two references cost
     every load two joins on indexed keys, the import's chunks included (about 40 ms per 5,000 rows in
     the worst case, ADR-0078 "Context"), and EF includes both in every query of the row, so no load
-    returns half an aggregate. No write rule reads the older proposals, so a child collection would
+    returns half an aggregate. No write rule reads the row's whole history (a restore reads the one older
+    proposal it names), so a child collection would
     only add an `Include` of a history that only grows. The bulk paths of #1372 and #1373 insert new proposal rows set-based and never load a
     row's history (ADR-0078 §5).
   - Save, approve, reject and withdraw change one aggregate in one PostgreSQL transaction, and a
@@ -764,6 +767,24 @@ options it dropped are in the ADR-0043 amendment of 2026-12-24). The bulk answer
 `skipped`. In the editor the refused text is usually the one in the text field, so the sentence of a
 refused save fits. It does not fit when the refused text is the old live one and a newer text waits:
 the field shows the newer text, so the editor has its own sentence there.
+
+### Change of 2026-12-26 (#50)
+
+- **The history and the restore are built.** The endpoint, the rel and the panel follow "Contract →
+  History". The page size is 20. Until #1368 only the admin gets the restore's link.
+- **The marker rule covers a restore.** The owner decided on #1524 (2026-12-22) that an approve refuses
+  Polish whose number of `<--DO_NOT_TOUCH!-->` markers differs from the current English. A restore is
+  the same request, so the one check in `Translation.Approve` covers it too.
+- **What a history entry says about a copy.** A restore and an approval again name the time of the
+  version they copy (`copiedFromCreatedAt`), because the history gives its versions no number. A copy of
+  a backfilled text names none, because that time is only approximate, and neither does a copy of an
+  identical text, whose copied proposal is in another row's history.
+- **What a restore cannot bring back.** Only a text that was approved once. A waiting text that a newer
+  save replaced was never in the game: it stays in the history as "replaced", and a translator copies
+  it from there and saves it again.
+- **The editor's restore post.** It reads the history before its write, because the address of the
+  restore is there. When the history cannot be read, or the row offers none, the post sends nothing and
+  the page says so. A refused restore has its own sentences.
 
 ### Empirical (answered)
 

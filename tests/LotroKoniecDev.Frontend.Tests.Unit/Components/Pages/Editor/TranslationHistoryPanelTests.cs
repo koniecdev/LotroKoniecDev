@@ -90,25 +90,36 @@ public sealed class TranslationHistoryPanelTests : BunitContext
     }
 
     [Fact]
-    public void Render_ABackfilledText_MarksBothTimesAsApproximate()
+    public void Render_ABackfilledTextThatWasApprovedBefore_MarksBothTimesAsApproximate()
     {
-        IElement entry = RenderEntry(Entry(Proposal("Tekst") with { Origin = TranslationProposalOrigin.Backfill }));
+        // The backfill gave such a text the row's last change as both times (spec 0014).
+        IElement entry = RenderEntry(
+            Entry(Proposal("Tekst") with { Origin = TranslationProposalOrigin.Backfill, DecidedAt = SavedAt }));
 
         entry.QuerySelector(".history-time")!.TextContent.ShouldBe("około 2026-12-20 13:30 czasu polskiego");
         LinesOf(entry).ShouldBe(
         [
             "Tekst sprzed włączenia historii",
             "Zapisane przez: Frodo",
-            "Zatwierdzone przez: Gandalf, około 2026-12-22 00:05 czasu polskiego"
+            "Zatwierdzone przez: Gandalf, około 2026-12-20 13:30 czasu polskiego"
         ]);
     }
 
-    [Theory]
-    [InlineData(TranslationStatus.Approved, "W grze")]
-    [InlineData(TranslationStatus.NeedsReview, "Poza grą")]
-    public void Render_TheLiveText_SaysWhetherItIsInTheGame(TranslationStatus rowStatus, string badge)
+    [Fact]
+    public void Render_ABackfilledDraftApprovedLater_MarksOnlyItsOwnTimeAsApproximate()
     {
-        IElement entry = RenderEntry(Entry(Proposal("Tekst") with { IsLive = true }), rowStatus);
+        IElement entry = RenderEntry(Entry(Proposal("Tekst") with { Origin = TranslationProposalOrigin.Backfill }));
+
+        entry.QuerySelector(".history-time")!.TextContent.ShouldBe("około 2026-12-20 13:30 czasu polskiego");
+        LinesOf(entry)[^1].ShouldBe("Zatwierdzone przez: Gandalf, 2026-12-22 00:05 czasu polskiego");
+    }
+
+    [Theory]
+    [InlineData(true, "W grze")]
+    [InlineData(false, "Poza grą")]
+    public void Render_TheLiveText_SaysWhetherItIsInTheGame(bool isLiveTextInTheGame, string badge)
+    {
+        IElement entry = RenderEntry(Entry(Proposal("Tekst") with { IsLive = true }), isLiveTextInTheGame);
 
         BadgesOf(entry).ShouldBe(["Zatwierdzona", badge]);
     }
@@ -157,7 +168,7 @@ public sealed class TranslationHistoryPanelTests : BunitContext
         // No link; the live text of a row in "Do ponownego sprawdzenia"; the waiting text. The approve form has
         // the buttons of the last two.
         IElement entry = RenderEntry(
-            Entry(Proposal("Tekst", approvable) with { Outcome = outcome, IsLive = isLive }), TranslationStatus.NeedsReview);
+            Entry(Proposal("Tekst", approvable) with { Outcome = outcome, IsLive = isLive }), isLiveTextInTheGame: false);
 
         entry.QuerySelectorAll("button").ShouldBeEmpty();
     }
@@ -257,15 +268,15 @@ public sealed class TranslationHistoryPanelTests : BunitContext
     private static PaginationResponse<TranslationHistoryEntryResponse> OnePage(TranslationHistoryEntryResponse entry) =>
         new() { Items = [entry], Page = 1, PageSize = 20, TotalCount = 1 };
 
-    private IElement RenderEntry(TranslationHistoryEntryResponse entry, TranslationStatus rowStatus = TranslationStatus.Approved) =>
-        RenderPanel(OnePage(entry), rowStatus).Find("li.history-entry");
+    private IElement RenderEntry(TranslationHistoryEntryResponse entry, bool isLiveTextInTheGame = true) =>
+        RenderPanel(OnePage(entry), isLiveTextInTheGame).Find("li.history-entry");
 
     private IRenderedComponent<TranslationHistoryPanel> RenderPanel(
         PaginationResponse<TranslationHistoryEntryResponse> history,
-        TranslationStatus rowStatus = TranslationStatus.Approved) =>
+        bool isLiveTextInTheGame = true) =>
         Render<TranslationHistoryPanel>(parameters => parameters
             .Add(panel => panel.History, history)
-            .Add(panel => panel.RowStatus, rowStatus)
+            .Add(panel => panel.IsLiveTextInTheGame, isLiveTextInTheGame)
             .Add(panel => panel.PageHref, page => $"page-{page}")
             .Add(panel => panel.RestoreFieldName, RestoreField));
 }

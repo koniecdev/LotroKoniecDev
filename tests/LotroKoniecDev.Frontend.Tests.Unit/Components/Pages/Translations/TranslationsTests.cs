@@ -63,7 +63,7 @@ public sealed class TranslationsTests : BunitContext
     [Fact]
     public void Render_WhenRowLacksTheUpsertRel_HidesTheEditLink()
     {
-        // A soft-removed row carries only `self` and no upsert rel, so it offers no Edytuj link.
+        // A soft-removed row carries no upsert rel, so it offers no Edytuj link.
         StubPage(SinglePageOf(Row(canEdit: false)));
 
         IRenderedComponent<TranslationsComponent> component = RenderPage();

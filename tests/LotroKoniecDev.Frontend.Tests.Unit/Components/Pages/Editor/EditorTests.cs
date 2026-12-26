@@ -245,7 +245,7 @@ public sealed class EditorTests : BunitContext
     [Fact]
     public void Render_WhenDetailLacksTheUpsertRel_HidesTheSaveFormAndShowsTheReadOnlyNote()
     {
-        // A soft-removed row advertises `self` only; the editor must offer no way to edit it.
+        // A soft-removed row advertises only `self` and `history`; the editor must offer no way to edit it.
         StubLoad(BuildDetail(sourceText: "Hello.", translatedText: "Cześć.", canEdit: false));
 
         IRenderedComponent<EditorComponent> component = RenderEditor();

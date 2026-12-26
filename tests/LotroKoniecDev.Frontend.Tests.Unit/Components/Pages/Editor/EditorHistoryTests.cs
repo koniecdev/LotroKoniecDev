@@ -78,6 +78,27 @@ public sealed class EditorHistoryTests : BunitContext
         component.FindAll("form[hidden]").ShouldBeEmpty();
     }
 
+    [Theory]
+    [InlineData(TranslationStatus.Approved, true, "W grze", "Tekst w grze")]
+    [InlineData(TranslationStatus.NeedsReview, true, "Poza grą", "Ostatni zatwierdzony tekst (poza grą)")]
+    [InlineData(TranslationStatus.Approved, false, "Poza grą", "Ostatni zatwierdzony tekst (poza grą)")]
+    public void Render_TheLiveText_IsCalledInTheGameOnlyOnAnApprovedRowTheGameStillHas(
+        TranslationStatus status, bool offersSave, string label, string heading)
+    {
+        // A removed row keeps its status and loses its save link; its text is in no game file.
+        StubRow(status: status, offersSave: offersSave, liveText: "Cześć.");
+        StubHistory(HistoryOf(Entry("Cześć.", isLive: true)));
+        IRenderedComponent<EditorComponent> withNothingWaiting = RenderEditor();
+        StubRow(status: status, offersSave: offersSave, liveText: "Cześć.", waitingText: "Hej.");
+
+        IRenderedComponent<EditorComponent> withAChangeWaiting = RenderEditor();
+
+        withNothingWaiting.FindAll(".translation-history .badge").Select(badge => badge.TextContent.Trim())
+            .ShouldBe(["Zatwierdzona", label]);
+        withNothingWaiting.FindAll(".editor-grid .panel-aside").Select(aside => aside.TextContent).ShouldBe(["Oryginał", label]);
+        withAChangeWaiting.Find(".editor-live h3").TextContent.ShouldBe(heading);
+    }
+
     [Fact]
     public void Render_ARowNobodyTranslated_ShowsNoPanelAndNoNotice()
     {
@@ -224,7 +245,7 @@ public sealed class EditorHistoryTests : BunitContext
     private static PaginationResponse<TranslationHistoryEntryResponse> HistoryOf(TranslationHistoryEntryResponse entry) =>
         new() { Items = [entry], Page = 1, PageSize = 20, TotalCount = 1 };
 
-    private static TranslationHistoryEntryResponse Entry(string text, bool approvable = false) =>
+    private static TranslationHistoryEntryResponse Entry(string text, bool approvable = false, bool isLive = false) =>
         new(TranslationHistoryEntryKinds.Proposal, RowUpdatedAt, new TranslatorSummaryResponse(TranslatorId.Create(), "Frodo"))
         {
             Proposal = new TranslationHistoryProposalResponse(
@@ -236,7 +257,7 @@ public sealed class EditorHistoryTests : BunitContext
                 TranslationProposalOutcome.Approved,
                 new TranslatorSummaryResponse(TranslatorId.Create(), "Gandalf"),
                 RowUpdatedAt,
-                IsLive: false)
+                isLive)
             {
                 Links = approvable ? [new LinkDto(ApproveHref, Rels.Approve, "POST")] : []
             }
@@ -254,9 +275,33 @@ public sealed class EditorHistoryTests : BunitContext
                 $"{HistoryHref}?page={page}&pageSize=20", Arg.Any<CancellationToken>())
             .Returns(ApiResult.Success(history));
 
-    private void StubRow(bool hasHistory = true)
+    private static TranslationProposalResponse? Proposal(string? text, TranslationProposalOutcome outcome) =>
+        text is null
+            ? null
+            : new TranslationProposalResponse(
+                TranslationProposalId.Create(),
+                text,
+                new TranslatorSummaryResponse(TranslatorId.Create(), "Frodo"),
+                TranslationProposalOrigin.Save,
+                CopiedFromProposalId: null,
+                outcome,
+                RowUpdatedAt,
+                DecidedBy: null,
+                DecidedAt: null);
+
+    private void StubRow(
+        bool hasHistory = true,
+        bool offersSave = true,
+        TranslationStatus status = TranslationStatus.Approved,
+        string? liveText = null,
+        string? waitingText = null)
     {
-        List<LinkDto> links = [new LinkDto("https://tms.example/hateoas/upsert", Rels.Upsert, "PUT")];
+        List<LinkDto> links = [];
+        if (offersSave)
+        {
+            links.Add(new LinkDto("https://tms.example/hateoas/upsert", Rels.Upsert, "PUT"));
+        }
+
         if (hasHistory)
         {
             links.Add(new LinkDto(HistoryHref, Rels.History, "GET"));
@@ -275,11 +320,13 @@ public sealed class EditorHistoryTests : BunitContext
                 PreviousSourceText: null,
                 Submitter: null,
                 Approver: null,
-                TranslationStatus.Approved,
+                status,
                 CreatedAt: DateTimeOffset.UnixEpoch,
                 UpdatedAt: RowUpdatedAt)
             {
-                Links = links
+                Links = links,
+                LiveProposal = Proposal(liveText, TranslationProposalOutcome.Approved),
+                WaitingProposal = Proposal(waitingText, TranslationProposalOutcome.Waiting)
             }));
     }
 }

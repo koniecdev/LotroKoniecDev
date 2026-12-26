@@ -36,14 +36,9 @@ internal static class TranslationHistoryDisplay
         _ => "badge-neutral"
     };
 
-    /// <summary>
-    /// A "Do ponownego sprawdzenia" row is out of the game file until someone approves it again (ADR-0047).
-    /// </summary>
-    public static string LiveLabel(TranslationStatus rowStatus) =>
-        rowStatus is TranslationStatus.NeedsReview ? "Poza grą" : "W grze";
+    public static string LiveLabel(bool isInTheGame) => isInTheGame ? "W grze" : "Poza grą";
 
-    public static string LiveBadgeClass(TranslationStatus rowStatus) =>
-        rowStatus is TranslationStatus.NeedsReview ? "badge-danger" : "badge-success";
+    public static string LiveBadgeClass(bool isInTheGame) => isInTheGame ? "badge-success" : "badge-danger";
 
     /// <summary>Null for a plain save, which needs no line of its own.</summary>
     public static string? OriginLine(TranslationHistoryProposalResponse proposal) => proposal.Origin switch
@@ -68,15 +63,17 @@ internal static class TranslationHistoryDisplay
             : $"Zapisane przez: {entry.Author.DisplayName}";
 
     /// <summary>What became of the proposal, who decided it and when. Null while it waits.</summary>
-    public static string? DecisionLine(TranslationHistoryProposalResponse proposal)
+    public static string? DecisionLine(TranslationHistoryEntryResponse entry)
     {
-        if (proposal.DecidedAt is not { } decidedAt)
+        if (entry.Proposal is not { DecidedAt: { } decidedAt } proposal)
         {
             return null;
         }
 
         string by = proposal.DecidedBy is { } decider ? $" przez: {decider.DisplayName}" : string.Empty;
-        string when = TimeText(decidedAt, proposal);
+
+        // The backfill gave a text that was approved already one time for both. A later decision has its own.
+        string when = decidedAt == entry.CreatedAt ? TimeText(decidedAt, proposal) : decidedAt.ToPolandTimeText();
 
         return (proposal.Origin, proposal.Outcome) switch
         {
@@ -91,7 +88,7 @@ internal static class TranslationHistoryDisplay
         };
     }
 
-    /// <summary>The times of a backfilled proposal are only approximate (spec 0014 "Backfill").</summary>
+    /// <summary>The time a backfilled text got is only approximate (spec 0014 "Backfill").</summary>
     public static string TimeText(DateTimeOffset time, TranslationHistoryProposalResponse? proposal) =>
         proposal?.Origin is TranslationProposalOrigin.Backfill
             ? $"około {time.ToPolandTimeText()}"

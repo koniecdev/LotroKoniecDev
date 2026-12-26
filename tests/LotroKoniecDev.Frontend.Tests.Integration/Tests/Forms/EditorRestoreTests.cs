@@ -231,6 +231,7 @@ public sealed class EditorRestoreTests : IClassFixture<ProductionFrontendFactory
         string page = await PageOfAsync(posted);
         page.ShouldContain(HistoryUnavailableSentence);
         page.ShouldNotContain(StaleSentence);
+        page.ShouldNotContain("Odśwież stronę, aby spróbować ponownie.");
         translationSystem.Requests.ShouldBe([RowRead, HistoryRead, PanelRead]);
     }
 
@@ -332,6 +333,30 @@ public sealed class EditorRestoreTests : IClassFixture<ProductionFrontendFactory
         posted.StatusCode.ShouldBe(HttpStatusCode.OK);
         (await PageOfAsync(posted)).ShouldContain("Tej wersji nie można teraz przywrócić.");
         translationSystem.Requests.ShouldBe([RowRead, HistoryRead, PanelRead]);
+    }
+
+    [Fact]
+    public async Task Post_RestoreAVersionThatIsBackOnARowTheGameNoLongerHas_SaysItIsNotOfferedAndSendsNothing()
+    {
+        // Arrange: the version came back, and then an import removed the row, so it is in no game file.
+        StubTranslationSystem translationSystem = new()
+        {
+            LiveOrigin = TranslationProposalOrigin.OlderVersionPutBack,
+            LiveCopies = OlderProposalId,
+            RowIsRemoved = true,
+            OffersRestore = false
+        };
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(RestorePost(antiforgeryToken));
+
+        // Assert
+        posted.StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await PageOfAsync(posted)).ShouldContain("Tej wersji nie można teraz przywrócić.");
+        translationSystem.Requests.ShouldBe([RowRead, HistoryRead]);
     }
 
     [Fact]
@@ -465,6 +490,9 @@ public sealed class EditorRestoreTests : IClassFixture<ProductionFrontendFactory
 
         public bool RowHasHistory { get; init; } = true;
 
+        /// <summary>A removed row loses its save link and its panel; its status and its live text stay.</summary>
+        public bool RowIsRemoved { get; init; }
+
         public TranslationProposalOrigin LiveOrigin { get; init; } = TranslationProposalOrigin.Save;
 
         public Guid? LiveCopies { get; init; }
@@ -575,11 +603,13 @@ public sealed class EditorRestoreTests : IClassFixture<ProductionFrontendFactory
 
         private TranslationDetailResponse Row()
         {
-            List<LinkDto> links =
-            [
-                new LinkDto(UpsertAddress, Rels.Upsert, "PUT"),
-                new LinkDto(PanelAddress, Rels.SameSourceText, "GET")
-            ];
+            List<LinkDto> links = [];
+            if (!RowIsRemoved)
+            {
+                links.Add(new LinkDto(UpsertAddress, Rels.Upsert, "PUT"));
+                links.Add(new LinkDto(PanelAddress, Rels.SameSourceText, "GET"));
+            }
+
             if (RowHasHistory)
             {
                 links.Add(new LinkDto(HistoryAddress, Rels.History, "GET"));

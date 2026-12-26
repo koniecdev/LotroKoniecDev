@@ -473,7 +473,8 @@
 
         bool drawsRestoreForm = _history is not null
             && _history.Items.Any(static entry => TranslationHistoryDisplay.RestoreLink(entry) is not null);
-        @if (_historyFailed)
+        @* A refused restore says itself that the history could not be read. *@
+        @if (_historyFailed && _restoreProblem is null)
         {
             <div class="status-message status-warning history-unavailable" role="status">
                 <p>Nie udało się wczytać historii tego wiersza. Odśwież stronę, aby spróbować ponownie.</p>
@@ -940,7 +941,8 @@
     /// approval again or a restore): that is the outcome asked for, so nothing is sent.
     /// </summary>
     private static bool IsInTheGameAlready(TranslationDetailResponse? detail, Guid proposalId) =>
-        detail is { Status: TranslationStatus.Approved, LiveProposal: { } live }
+        detail is { LiveProposal: { } live }
+        && IsLiveTextInTheGame(detail)
         && (live.Id.Value == proposalId
             || live is
                 {
@@ -1323,15 +1325,19 @@
         detail.Status is TranslationStatus.Approved && detail.WaitingProposal is not null;
 
     /// <summary>
-    /// A "Do ponownego sprawdzenia" row is out of the game file until someone approves it again
-    /// (ADR-0047), so its last approved text is not called the text in the game.
+    /// The game file holds an approved row that the game still has. A "Do ponownego sprawdzenia" row is out of
+    /// it until someone approves it again (ADR-0047), and a removed row until the game brings it back. The API
+    /// tells a removed row only by the save link it leaves out, as <see cref="ApiProblemCopy.ReadOnlyRowRefusal"/>
+    /// reads it.
     /// </summary>
+    private static bool IsLiveTextInTheGame(TranslationDetailResponse detail) =>
+        detail.Status is TranslationStatus.Approved && detail.Links.HasLink(Rels.Upsert);
+
     private static string PanelAside(TranslationDetailResponse detail) =>
         detail switch
         {
             { WaitingProposal: not null } => "Do zatwierdzenia",
-            { LiveProposal: not null, Status: TranslationStatus.NeedsReview } => "Poza grą",
-            { LiveProposal: not null } => "W grze",
+            { LiveProposal: not null } => IsLiveTextInTheGame(detail) ? "W grze" : "Poza grą",
             { Status: TranslationStatus.NothingToTranslate } => "Tylko do odczytu",
             _ => "Edycja"
         };
@@ -1343,9 +1349,7 @@
             : "Ten wiersz jest tylko do odczytu.";
 
     private static string LiveHeading(TranslationDetailResponse detail) =>
-        detail.Status is TranslationStatus.NeedsReview
-            ? "Ostatni zatwierdzony tekst (poza grą)"
-            : "Tekst w grze";
+        IsLiveTextInTheGame(detail) ? "Tekst w grze" : "Ostatni zatwierdzony tekst (poza grą)";
 
     private string FilledLine(int filled) =>
         (Saved, filled) switch
@@ -1376,7 +1380,7 @@
             @if (_history is { TotalCount: > 0 } history)
             {
                 <TranslationHistoryPanel History="history"
-                                         RowStatus="detail.Status"
+                                         IsLiveTextInTheGame="IsLiveTextInTheGame(detail)"
                                          PageHref="HistoryPageHref"
                                          RestoreFieldName="@nameof(RestoreProposalIdField)"/>
             }

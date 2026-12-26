@@ -34,14 +34,15 @@ internal sealed class ImportGlossaryEntries : IEndpoint
     {
         public Validator()
         {
+            // One problem for the whole list: one for each element would let a small request grow into a huge
+            // answer.
             RuleFor(command => command.Entries)
+                .Cascade(CascadeMode.Stop)
                 .NotEmpty()
-                .Must(entries => entries is null || entries.Count <= ImportGlossaryEntriesRequest.MaxEntries)
-                .WithMessage($"One import can hold at most {ImportGlossaryEntriesRequest.MaxEntries} entries.");
-
-            RuleForEach(command => command.Entries)
-                .NotNull()
-                .ChildRules(entry => entry.RuleForEach(item => item.OtherPolishForms).NotNull());
+                .Must(entries => entries.Count <= ImportGlossaryEntriesRequest.MaxEntries)
+                .WithMessage($"One import can hold at most {ImportGlossaryEntriesRequest.MaxEntries} entries.")
+                .Must(entries => entries.All(HasNoNull))
+                .WithMessage("No entry and no Polish form can be null.");
         }
     }
 
@@ -178,4 +179,8 @@ internal sealed class ImportGlossaryEntries : IEndpoint
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status409Conflict);
     }
+
+    /// <summary>JSON can hold a null where the contract has none.</summary>
+    private static bool HasNoNull(CreateGlossaryEntryRequest? entry) =>
+        entry is not null && (entry.OtherPolishForms is null || entry.OtherPolishForms.All(form => form is not null));
 }

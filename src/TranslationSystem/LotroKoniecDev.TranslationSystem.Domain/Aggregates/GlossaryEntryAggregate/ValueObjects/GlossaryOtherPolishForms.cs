@@ -39,11 +39,13 @@ public sealed class GlossaryOtherPolishForms : ValueObject
     {
         ArgumentNullException.ThrowIfNull(forms);
 
+        // One form over the limit is enough to refuse the list, however long it is.
         List<string> cleaned =
         [
             .. forms
                 .Select(form => OneLineText.From(UnsupportedCharacters.RemoveFrom(form)))
                 .Distinct(StringComparer.Ordinal)
+                .Take(MaxForms + 1)
         ];
 
         if (cleaned.Count > MaxForms)

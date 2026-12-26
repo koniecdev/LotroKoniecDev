@@ -211,20 +211,22 @@ public sealed class UpdateGlossaryEntryTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Update_WithAMissingOtherForm_ShouldReturn400()
+    public async Task Update_WithManyNullForms_ShouldNameTheProblemOnce()
     {
         // Arrange
         using HttpClient client = _factory.ReviewerClient();
         GlossaryEntryResponse entry = await client.AddTermAsync("Shirriff", "Szeryf");
+        string[] forms = ["Szeryfka", .. new string[500]];
 
         // Act
         HttpResponseMessage response = await client.PutAsJsonAsync(
             GlossaryCalls.RouteOf(entry.Id),
-            new UpdateGlossaryEntryRequest("Shirriff", "Szeryf", null, [null!], WarnsWhenMissing: true, entry.LatestChangeId.Value));
+            new UpdateGlossaryEntryRequest("Shirriff", "Szeryf", null, forms, WarnsWhenMissing: true, entry.LatestChangeId.Value));
 
         // Assert
         response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         (await GlossaryCalls.ReadErrorCodeAsync(response)).ShouldBe("Glossary.Validation");
+        (await GlossaryCalls.ReadDetailAsync(response)).ShouldBe("A Polish form cannot be null.");
     }
 
     [Fact]

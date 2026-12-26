@@ -13,7 +13,7 @@ namespace LotroKoniecDev.Frontend.Components.Pages.Glossary;
 internal static class GlossaryFileReader
 {
     /// <summary>The file of the first terms has 72 KB.</summary>
-    internal const long MaxBytes = 1024 * 1024;
+    internal const long MaxBytes = 512 * 1024;
 
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
@@ -28,7 +28,7 @@ internal static class GlossaryFileReader
 
         if (file.Length > MaxBytes)
         {
-            return Failure("Plik jest za duży. Może mieć najwyżej 1 MB.");
+            return Failure("Plik jest za duży. Może mieć najwyżej 512 KB.");
         }
 
         try

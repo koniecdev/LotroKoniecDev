@@ -68,4 +68,17 @@ public sealed class GlossaryEnglishTermTests
         result.IsSuccess.ShouldBe(succeeds);
         result.Error.Code.ShouldBe(succeeds ? string.Empty : "GlossaryEntry.EnglishTerm.LongerThanAllowed");
     }
+
+    [Theory]
+    [InlineData(99, true)]
+    [InlineData(100, false)]
+    public void Create_AtTheMaxLengthWithThreeDots_ShouldCountTheTermAsItIsStored(int letters, bool succeeds)
+    {
+        // Act: the three dots are stored as one sign.
+        Result<GlossaryEnglishTerm> result = GlossaryEnglishTerm.Create($"...{new string('a', letters)}");
+
+        // Assert
+        result.IsSuccess.ShouldBe(succeeds);
+        result.Error.Code.ShouldBe(succeeds ? string.Empty : "GlossaryEntry.EnglishTerm.LongerThanAllowed");
+    }
 }

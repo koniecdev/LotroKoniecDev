@@ -59,6 +59,25 @@ public sealed class GlossaryOtherPolishFormsTests
     }
 
     [Fact]
+    public void Create_AVeryLongList_ShouldReadNoFormAfterTheFirstOneOverTheLimit()
+    {
+        // Arrange
+        int read = 0;
+        IEnumerable<string> forms = Enumerable.Range(0, 1000).Select(number =>
+        {
+            read++;
+            return $"forma {number}";
+        });
+
+        // Act
+        Result<GlossaryOtherPolishForms> result = GlossaryOtherPolishForms.Create(forms);
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        read.ShouldBe(21);
+    }
+
+    [Fact]
     public void Create_TheMostFormsAndOneOfThemTwice_ShouldTakeThem()
     {
         // Act: a form that is there twice counts once.

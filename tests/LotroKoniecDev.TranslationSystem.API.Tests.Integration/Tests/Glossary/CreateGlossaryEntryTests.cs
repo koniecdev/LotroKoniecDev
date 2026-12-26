@@ -184,10 +184,23 @@ public sealed class CreateGlossaryEntryTests : IAsyncLifetime
         (await GlossaryCalls.ReadErrorCodeAsync(response)).ShouldBe(expectedCode);
     }
 
+    [Fact]
+    public async Task Create_WithManyNullForms_ShouldNameTheProblemOnce()
+    {
+        // Act: a problem for each element would let a small request grow into a huge answer.
+        HttpResponseMessage response = await _factory.ReviewerClient().PostAsJsonAsync(
+            GlossaryCalls.Route, new CreateGlossaryEntryRequest("Shirriff", "Szeryf", OtherPolishForms: new string[500]));
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await GlossaryCalls.ReadDetailAsync(response)).ShouldBe("A Polish form cannot be null.");
+    }
+
     [Theory]
     [InlineData("""{ "polishTerm": "Szeryf" }""", "GlossaryEntry.EnglishTerm.NullOrEmpty")]
     [InlineData("""{ "englishTerm": "Shirriff" }""", "GlossaryEntry.PolishTerm.NullOrEmpty")]
     [InlineData("""{ "englishTerm": "Shirriff", "polishTerm": "Szeryf", "otherPolishForms": [null] }""", "Glossary.Validation")]
+    [InlineData("""{ "englishTerm": "Shirriff", "polishTerm": "Szeryf", "otherPolishForms": ["Szeryfka", null] }""", "Glossary.Validation")]
     public async Task Create_WithAMissingValue_ShouldReturn400(string json, string expectedCode)
     {
         // Arrange

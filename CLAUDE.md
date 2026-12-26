@@ -450,7 +450,8 @@ simplified hash-check → patch → launch flow is validated. Re-investigating a
   inline script is dead; put the code in a file under `wwwroot` (a nonce in
   `SecurityHeadersMiddleware` if one truly must be inline), never `'unsafe-inline'`.
   `scripts/check-ssr-purity.sh` gates it in both `pr-verify` and `ci`. Real interactivity or an
-  inline script is an ADR-first architecture change. A page that draws a named form only after its
+  inline script is an ADR-first architecture change. A form takes at most 1 MB: a page that needs more
+  raises the limit only for itself and for the accounts that need it, never for the whole site. A page that draws a named form only after its
   data loaded puts `<PostedFormTarget>` in its load-failure branch (#1122); a page whose row forms
   change after a post also redirects after a success, and puts `<PostedFormTarget>` in its loaded
   branch for its own forms the fresh list no longer draws (#1488); a page anyone may read that draws

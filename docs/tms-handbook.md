@@ -821,8 +821,10 @@ Details that make this flow production-grade:
   change set and silently drop work. So the Unit of Work accepts the changes only after the commit
   is confirmed (`acceptAllChangesOnSuccess: false` + explicit accept), and Pass 2 can safely run
   again.
-- **The upload cap is 256 MB** (configurable), about 3× today's file, on *both* hops (frontend and
-  API), with a clean 413 beyond it (spec 0003).
+- **The upload cap is 256 MB** (configurable in the API), about 3× today's file, on *both* hops: the
+  API, with a clean 413 beyond it, and the frontend, only for an admin on the import page (and for a
+  request there with no user, which gets the sign-in and is never read). Every other form of the website
+  takes at most 1 MB (spec 0003).
 - **The memory story (spec 0006):** the first real import crashed the production container with
   an out-of-memory kill, because four full copies of the file's data were alive at once. The fix
   was this two-pass streaming design: nothing may hold the whole file or the whole catalog.

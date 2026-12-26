@@ -48,6 +48,11 @@ and have it imported, without the request being rejected for its size or aborted
   surfaces) — consistently, whether Kestrel's request-body cap (real 413) or the multipart
   form-length cap (an `InvalidDataException` that minimal-API binding wraps as a 400) trips first.
 - The endpoint stays admin-only and rate-limited, which bounds the abuse surface of a high ceiling.
+- **Only the import takes a body of that size (2026-12-26).** On the Frontend the ceiling holds for an
+  admin on `/import-export` (`ImportUploadSizeMiddleware`). Every other form, and that page for any other
+  account, takes at most 1 MB (`FormBodyLimits.MaxBytes`); a page refuses a bigger one with a 400, and
+  the server reads no more of it than the limit. An admin whose session ended while the page was open
+  still gets to the sign-in: a request there with no user keeps the ceiling, and nothing reads its form.
 - No server-side request timeout is added: a full-catalog import legitimately runs for minutes.
 
 ## Contract
@@ -58,7 +63,7 @@ and have it imported, without the request being rejected for its size or aborted
 - **Errors:** existing 401/403/404/422; **new** `413 Payload Too Large` when the body exceeds the
   configured ceiling.
 - **Config:** `ImportUploadLimits.MaxUploadBytes` (shared const, 256 MB) is the API default for
-  `Import:MaxUploadBytes` and the Frontend's Kestrel + form ceiling.
+  `Import:MaxUploadBytes` and the Frontend's ceiling for an admin on the import page.
 - **Files touched:** none on disk beyond the framework's transient upload temp file.
 
 ## Acceptance criteria
@@ -66,7 +71,7 @@ and have it imported, without the request being rejected for its size or aborted
 - [x] An `exported.txt` well over the legacy 30 MB cap is accepted by the API import endpoint
       (request-body + multipart limits raised to the configured ceiling).
 - [x] The Frontend host accepts and forwards a body over the legacy 30 MB cap (Kestrel + form limits
-      raised to the same ceiling).
+      raised to the same ceiling; since 2026-12-26 only for an admin on the import page).
 - [x] An upload exceeding the configured ceiling is rejected with `413` and persists no rows.
 - [x] A multipart upload is granted a far wider client timeout than an ordinary JSON call, so a large
       upload + import is not aborted mid-flight.

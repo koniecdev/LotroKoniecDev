@@ -67,12 +67,14 @@ public sealed partial class CookieJarBrowser : IDisposable
     public async Task<string> ReadAntiforgeryTokenAsync(string pageUri)
     {
         using HttpResponseMessage page = await SendAsync(new HttpRequestMessage(HttpMethod.Get, pageUri));
-        Match antiforgeryToken = AntiforgeryTokenInput().Match(await page.Content.ReadAsStringAsync());
 
-        return antiforgeryToken.Success
-            ? antiforgeryToken.Groups["token"].Value
-            : throw new InvalidOperationException($"The page {pageUri} answered {page.StatusCode} with no form.");
+        return AntiforgeryTokenIn(await page.Content.ReadAsStringAsync())
+            ?? throw new InvalidOperationException($"The page {pageUri} answered {page.StatusCode} with no form.");
     }
+
+    /// <summary>Null when the page has no form.</summary>
+    public static string? AntiforgeryTokenIn(string page) =>
+        AntiforgeryTokenInput().Match(page) is { Success: true } token ? token.Groups["token"].Value : null;
 
     public void Dispose()
     {

@@ -89,6 +89,18 @@ public sealed class GlossaryOtherPolishFormsTests
         result.Value.Forms.Count.ShouldBe(20);
     }
 
+    [Fact]
+    public void Create_OneFormOverTheLimitAfterARepeatedOne_ShouldRefuseTheList()
+    {
+        // Act: the repeated form must not hide that the last one is over the limit.
+        Result<GlossaryOtherPolishForms> result = GlossaryOtherPolishForms.Create(
+            Enumerable.Range(0, 21).Select(number => $"forma {number}").Prepend("forma 0"));
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        result.Error.Code.ShouldBe("GlossaryEntry.OtherPolishForms.TooMany");
+    }
+
     [Theory]
     [InlineData(100, true)]
     [InlineData(101, false)]

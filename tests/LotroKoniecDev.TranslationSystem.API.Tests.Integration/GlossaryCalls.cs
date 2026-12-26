@@ -6,6 +6,7 @@ using LotroKoniecDev.SharedKernel.Authorization;
 using LotroKoniecDev.TranslationSystem.Contracts.Common;
 using LotroKoniecDev.TranslationSystem.Contracts.Glossary;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.GlossaryEntryAggregate;
+using Microsoft.AspNetCore.Mvc.Testing;
 
 namespace LotroKoniecDev.TranslationSystem.API.Tests.Integration;
 
@@ -25,7 +26,7 @@ internal static class GlossaryCalls
     public static readonly JsonSerializerOptions JsonOptions =
         new(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } };
 
-    public static HttpClient ClientAs(this TranslationSystemApiFactory factory, params string[] roles)
+    public static HttpClient ClientAs(this WebApplicationFactory<Program> factory, params string[] roles)
     {
         HttpClient client = factory.CreateClient();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
@@ -34,13 +35,13 @@ internal static class GlossaryCalls
     }
 
     /// <summary>A Reviewer always keeps Translator (#1488).</summary>
-    public static HttpClient ReviewerClient(this TranslationSystemApiFactory factory) =>
+    public static HttpClient ReviewerClient(this WebApplicationFactory<Program> factory) =>
         factory.ClientAs(AuthConstants.Roles.Translator, AuthConstants.Roles.Reviewer);
 
-    public static HttpClient TranslatorClient(this TranslationSystemApiFactory factory) =>
+    public static HttpClient TranslatorClient(this WebApplicationFactory<Program> factory) =>
         factory.ClientAs(AuthConstants.Roles.Translator);
 
-    public static HttpClient AdminClient(this TranslationSystemApiFactory factory) =>
+    public static HttpClient AdminClient(this WebApplicationFactory<Program> factory) =>
         factory.ClientAs(AuthConstants.Roles.Admin);
 
     public static async Task<GlossaryEntryResponse> AddTermAsync(

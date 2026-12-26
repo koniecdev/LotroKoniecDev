@@ -10,7 +10,10 @@ public sealed class GlossaryEnglishTermTests
     [InlineData(" Order  of\nthe Eye ", "Order of the Eye")]
     [InlineData("Order\0 of the Eye", "Order of the Eye")]
     [InlineData("… Trainer", "… Trainer")]
-    public void Create_UsableTerm_ShouldKeepItOnOneLine(string value, string expected)
+    [InlineData("... Trainer", "… Trainer")]
+    [InlineData("Hunter’s Lodge", "Hunter's Lodge")]
+    [InlineData(@"\qHunter\q", "Hunter")]
+    public void Create_UsableTerm_ShouldKeepItOnOneLineInTheSignsOfTheGame(string value, string expected)
     {
         // Act
         Result<GlossaryEnglishTerm> result = GlossaryEnglishTerm.Create(value);
@@ -41,6 +44,8 @@ public sealed class GlossaryEnglishTermTests
     [InlineData("…")]
     [InlineData("… …")]
     [InlineData("—")]
+    [InlineData("...")]
+    [InlineData(@"\q")]
     public void Create_WithNoLetterOrDigit_ShouldFail(string value)
     {
         // Act

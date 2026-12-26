@@ -3,7 +3,6 @@ using LotroKoniecDev.SharedKernel.Monads;
 using LotroKoniecDev.TranslationSystem.Domain.Core.Errors;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.GlossaryEntryAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
-using LotroKoniecDev.TranslationSystem.Primitives.Texts;
 
 namespace LotroKoniecDev.TranslationSystem.Domain.Aggregates.GlossaryEntryAggregate.ValueObjects;
 
@@ -24,7 +23,8 @@ public sealed class GlossaryEnglishTerm : ValueObject
             return Result.Failure<GlossaryEnglishTerm>(DomainErrors.GlossaryEntry.EnglishTermProperty.NullOrEmpty);
         }
 
-        value = OneLineText.From(value);
+        // One spelling, the one of the game's texts, whatever a phone or a keyboard typed.
+        value = GlossaryTermText.Flatten(value);
 
         if (value.Length > MaxLength)
         {

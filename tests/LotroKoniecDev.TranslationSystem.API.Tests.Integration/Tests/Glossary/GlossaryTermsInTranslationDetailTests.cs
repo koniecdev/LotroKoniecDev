@@ -104,14 +104,14 @@ public sealed class GlossaryTermsInTranslationDetailTests : IAsyncLifetime
     public async Task Get_ATermTheDatabaseMustReadLiterally_ShouldBringIt(string term, string sourceText)
     {
         // Arrange
-        await _factory.ReviewerClient().AddTermAsync(term, "polski termin");
+        GlossaryEntryResponse added = await _factory.ReviewerClient().AddTermAsync(term, "polski termin");
         TranslationId rowId = await SeedAsync(1, sourceText);
 
         // Act
         TranslationDetailResponse detail = await GetDetailAsync(rowId);
 
         // Assert
-        detail.GlossaryTerms.ShouldHaveSingleItem().EnglishTerm.ShouldBe(term);
+        detail.GlossaryTerms.ShouldHaveSingleItem().EnglishTerm.ShouldBe(added.EnglishTerm);
     }
 
     [Theory]

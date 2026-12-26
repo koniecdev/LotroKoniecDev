@@ -333,7 +333,7 @@ Agregat `GlossaryEntry` ze swoją historią (`GlossaryChange`). Zasady: spec 002
 
 | Value Object | Reguła | Dokładna wartość | Błąd |
 |--------------|--------|------------------|------|
-| **GlossaryEnglishTerm** | niepusty, w jednej linii, z literą lub cyfrą poza zewnętrznymi `…` | ≤ **100** znaków | `GlossaryEntry.EnglishTerm.NullOrEmpty` / `.LongerThanAllowed` / `.NoLetterOrDigit` |
+| **GlossaryEnglishTerm** | niepusty, w jednej linii i znakami gry (`GlossaryTermText.Flatten`), z literą lub cyfrą poza zewnętrznymi `…` | ≤ **100** znaków | `GlossaryEntry.EnglishTerm.NullOrEmpty` / `.LongerThanAllowed` / `.NoLetterOrDigit` |
 | **GlossaryPolishTerm** | niepusty, w jednej linii, z literą lub cyfrą | ≤ **100** znaków | `GlossaryEntry.PolishTerm.*`, jak wyżej |
 | **GlossaryNote** | w jednej linii; pusta notatka to brak notatki | ≤ **500** znaków | `GlossaryEntry.Note.LongerThanAllowed` |
 | **GlossaryOtherPolishForms** | każda forma z literą lub cyfrą; powtórka liczy się raz | ≤ **20** form po ≤ **100** znaków | `GlossaryEntry.OtherPolishForms.TooMany` / `.LongerThanAllowed` / `.NoLetterOrDigit` |

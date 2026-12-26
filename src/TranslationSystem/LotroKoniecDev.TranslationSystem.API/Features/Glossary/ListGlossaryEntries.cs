@@ -42,18 +42,18 @@ internal sealed class ListGlossaryEntries : IEndpoint
 
             // PostgreSQL refuses a NUL in any text, and no glossary text holds one.
             string search = UnsupportedCharacters.RemoveFrom(query.Search ?? string.Empty).Trim();
-            if (search.Length > 0)
+            string flatSearch = GlossaryTermText.Flatten(search);
+            if (flatSearch.Length > 0)
             {
                 string pattern = LikePattern.Containing(search);
 
-                // The add form calls two spellings of an apostrophe or of three dots one term, so the search does
-                // too. For the pattern sign alone this text is empty, and an empty one would match every term.
+                // The English is stored in the signs of the game and compared without an outer „…”, so the search
+                // reads its text the same way. A search for „…” alone looks for the sign.
                 string literal = GlossaryTermText.LiteralOf(search);
-                string? literalPattern = literal.Length > 0 ? LikePattern.Containing(literal) : null;
+                string englishPattern = LikePattern.Containing(literal.Length > 0 ? literal : flatSearch);
 
                 filtered = filtered.Where(entry =>
-                    EF.Functions.ILike(entry.EnglishTerm, pattern, LikePattern.EscapeCharacter)
-                    || literalPattern != null && EF.Functions.Like(entry.MatchText, literalPattern, LikePattern.EscapeCharacter)
+                    EF.Functions.ILike(entry.EnglishTerm, englishPattern, LikePattern.EscapeCharacter)
                     || EF.Functions.ILike(entry.PolishTerm, pattern, LikePattern.EscapeCharacter)
                     || EF.Functions.ILike(entry.OtherPolishForms, pattern, LikePattern.EscapeCharacter)
                     || entry.Note != null && EF.Functions.ILike(entry.Note, pattern, LikePattern.EscapeCharacter));

@@ -8,7 +8,7 @@ internal static class SortParser
 {
     extension(IEnumerable<SortItem>)
     {
-        public static IEnumerable<SortItem> Parse(string sort)
+        public static IEnumerable<SortItem> Parse(string? sort)
         {
             if (string.IsNullOrWhiteSpace(sort))
             {

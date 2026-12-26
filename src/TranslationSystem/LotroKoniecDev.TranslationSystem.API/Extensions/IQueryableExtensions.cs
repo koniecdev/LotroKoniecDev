@@ -1,5 +1,6 @@
 using System.Linq.Expressions;
 using LotroKoniecDev.TranslationSystem.API.QueriesSorting;
+using Microsoft.EntityFrameworkCore.Query;
 
 namespace LotroKoniecDev.TranslationSystem.API.Extensions;
 
@@ -17,64 +18,38 @@ internal static class IQueryableExtensions
         }
 
         /// <summary>
-        /// The unique <paramref name="tiebreaker"/> always goes last: ordered only by keys that repeat,
-        /// PostgreSQL may order equal rows differently per page and show a row twice or not at all. With
-        /// an empty or malformed sort the tiebreaker is the only order.
+        /// The order always holds the unique <paramref name="tiebreaker"/>: ordered only by keys that repeat,
+        /// PostgreSQL may order equal rows differently per page and show a row twice or not at all. With a
+        /// sort that names no key the tiebreakers are the only order.
         /// </summary>
         public IQueryable<TAggregate> ApplyMultipleSorting(
-            string sort,
+            string? sort,
             Func<string, Expression<Func<TAggregate, object>>> propertySelector,
             Expression<Func<TAggregate, object>> tiebreaker,
             params Expression<Func<TAggregate, object>>[] additionalTiebreakers)
         {
-            List<SortItem> sortItems = SortParser.Parse(sort).ToList();
+            // A second ordering by the same column never changes the order, so each column goes into the query once.
+            List<(Expression<Func<TAggregate, object>> Property, bool Ascending)> orderings = SortParser.Parse(sort)
+                .Select(sortItem => (
+                    Property: propertySelector(sortItem.PropertyName),
+                    Ascending: sortItem.Operand is SortOperand.Asc))
+                .Concat(additionalTiebreakers.Prepend(tiebreaker).Select(uniqueKey => (Property: uniqueKey, Ascending: true)))
+                .DistinctBy(ordering => ordering.Property, ExpressionEqualityComparer.Instance)
+                .ToList();
 
-            for (int i = 0; i < sortItems.Count; i++)
+            (Expression<Func<TAggregate, object>> firstProperty, bool firstAscending) = orderings[0];
+            IOrderedQueryable<TAggregate> ordered = firstAscending
+                ? query.OrderBy(firstProperty)
+                : query.OrderByDescending(firstProperty);
+
+            foreach ((Expression<Func<TAggregate, object>> property, bool ascending) in orderings.Skip(1))
             {
-                SortItem sortItem = sortItems[i];
-                Expression<Func<TAggregate, object>> sortExpression = propertySelector(sortItem.PropertyName);
-
-                query = i == 0
-                    ? query.ApplySorting(sortExpression, sortItem.Operand is SortOperand.Asc)
-                    : query.ApplyThenSorting(sortExpression, sortItem.Operand is SortOperand.Asc);
+                ordered = ascending
+                    ? ordered.ThenBy(property)
+                    : ordered.ThenByDescending(property);
             }
 
-            foreach (Expression<Func<TAggregate, object>> uniqueKey in additionalTiebreakers.Prepend(tiebreaker))
-            {
-                query = query is IOrderedQueryable<TAggregate> orderedQuery
-                    ? orderedQuery.ThenBy(uniqueKey)
-                    : query.OrderBy(uniqueKey);
-            }
-
-            return query;
-        }
-
-        private IQueryable<TAggregate> ApplySorting(
-            Expression<Func<TAggregate, object>>? orderByExpression,
-            bool ascending)
-        {
-            if (orderByExpression is null)
-            {
-                return query;
-            }
-
-            return ascending
-                ? query.OrderBy(orderByExpression)
-                : query.OrderByDescending(orderByExpression);
-        }
-
-        private IQueryable<TAggregate> ApplyThenSorting(
-            Expression<Func<TAggregate, object>>? orderByExpression,
-            bool ascending)
-        {
-            if (orderByExpression is null || query is not IOrderedQueryable<TAggregate> orderedQueryable)
-            {
-                return query;
-            }
-
-            return ascending
-                ? orderedQueryable.ThenBy(orderByExpression)
-                : orderedQueryable.ThenByDescending(orderByExpression);
+            return ordered;
         }
     }
 }

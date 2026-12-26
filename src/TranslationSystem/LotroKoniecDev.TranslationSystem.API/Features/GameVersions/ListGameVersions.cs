@@ -9,6 +9,7 @@ using LotroKoniecDev.TranslationSystem.API.Auth;
 using LotroKoniecDev.TranslationSystem.API.Common;
 using LotroKoniecDev.TranslationSystem.API.Extensions;
 using LotroKoniecDev.TranslationSystem.API.Hateoas.GameVersionAggregateFactories;
+using LotroKoniecDev.TranslationSystem.API.QueriesSorting;
 using LotroKoniecDev.TranslationSystem.Contracts.Common;
 using LotroKoniecDev.TranslationSystem.Contracts.GameVersions;
 using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.ReadDbContexts;
@@ -35,12 +36,12 @@ internal sealed class ListGameVersions : IEndpoint
 
         public async ValueTask<Result<IReadOnlyList<GameVersionResponse>>> Handle(Query query, CancellationToken cancellationToken)
         {
-            IQueryable<GameVersionReadModel> ordered = string.IsNullOrWhiteSpace(query.Sort)
-                ? _readDbContext.GameVersions.OrderByDescending(gameVersion => gameVersion.DetectedAt)
-                : _readDbContext.GameVersions.ApplyMultipleSorting(
+            IQueryable<GameVersionReadModel> ordered = SortParser.Parse(query.Sort).Any()
+                ? _readDbContext.GameVersions.ApplyMultipleSorting(
                     query.Sort,
                     GetSortProperty,
-                    gameVersion => gameVersion.Id);
+                    gameVersion => gameVersion.Id)
+                : _readDbContext.GameVersions.OrderByDescending(gameVersion => gameVersion.DetectedAt);
 
             List<GameVersionResponse> items = await ordered
                 .Select(gameVersion => new GameVersionResponse(
@@ -54,8 +55,8 @@ internal sealed class ListGameVersions : IEndpoint
         }
 
         /// <summary>
-        /// An unknown key falls back to <c>DetectedAt</c> ascending: oldest first, unlike the default
-        /// with no <c>sort</c>. <c>version</c> sorts alphabetically, not by version number.
+        /// An unknown key falls back to <c>DetectedAt</c>, ascending unless it asks for <c>:desc</c>: oldest
+        /// first, unlike the default with no <c>sort</c>. <c>version</c> sorts alphabetically, not by version number.
         /// <c>status</c> sorts by the enum's name, because the column stores it.
         /// </summary>
         private static Expression<Func<GameVersionReadModel, object>> GetSortProperty(string propertyName)

@@ -17,6 +17,7 @@ using LotroKoniecDev.TranslationSystem.API.Common;
 using LotroKoniecDev.TranslationSystem.API.Extensions;
 using LotroKoniecDev.TranslationSystem.API.Hateoas.PaginationLinkFactories;
 using LotroKoniecDev.TranslationSystem.API.Hateoas.TranslationAggregateFactories;
+using LotroKoniecDev.TranslationSystem.API.QueriesSorting;
 using LotroKoniecDev.TranslationSystem.Contracts.Common;
 using LotroKoniecDev.TranslationSystem.Contracts.Translations;
 using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.ReadDbContexts;
@@ -103,9 +104,9 @@ internal sealed class ListTranslations : IEndpoint
                     TypeOfError.Validation));
             }
 
-            TranslationListOrder? order = string.IsNullOrWhiteSpace(query.Sort)
-                ? TranslationListOrder.For(query.Mine)
-                : null;
+            TranslationListOrder? order = SortParser.Parse(query.Sort).Any()
+                ? null
+                : TranslationListOrder.For(query.Mine);
 
             Expression<Func<TranslationReadModel, bool>>? isAfterPlace = null;
             if (!string.IsNullOrWhiteSpace(query.After))
@@ -207,7 +208,7 @@ internal sealed class ListTranslations : IEndpoint
         }
 
         /// <summary>
-        /// An explicit sort always wins: <paramref name="order"/> is null exactly when one is set. Without
+        /// An explicit sort always wins: <paramref name="order"/> is null exactly when it names a key. Without
         /// one, "mine" shows the newest written text first (#1491, spec 0014).
         /// </summary>
         private static IQueryable<TranslationReadModel> Order(
@@ -216,7 +217,7 @@ internal sealed class ListTranslations : IEndpoint
             TranslationListOrder? order) =>
             order?.Sort(filtered)
             ?? filtered.ApplyMultipleSorting(
-                sort ?? string.Empty,
+                sort,
                 GetSortProperty,
                 translation => translation.FileId,
                 translation => translation.GossipId);

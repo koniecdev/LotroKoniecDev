@@ -465,6 +465,52 @@ public sealed class ListTranslationsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task List_WithARepeatedSortKey_SortsByTheFirstOne()
+    {
+        // Arrange
+        await SeedAsync(
+            Row(1, "a", fileId: 100),
+            Row(2, "b", fileId: 100),
+            Row(1, "c", fileId: 200));
+
+        // Act
+        PaginationResponse<TranslationListItemResponse> page =
+            await ListAsync("?sort=fileId:desc,fileId,gossipId:desc,FILEID:asc,gossipId");
+
+        // Assert
+        page.Items.Select(item => (item.FileId, item.GossipId)).ShouldBe([(200, 1L), (100, 2L), (100, 1L)]);
+    }
+
+    [Theory]
+    [InlineData(",")]
+    [InlineData(":desc")]
+    public async Task List_WithASortThatNamesNoKey_FallsBackToDefaultOrdering(string sort)
+    {
+        // Arrange: seeded out of key order.
+        await SeedAsync(Row(1, "c", fileId: 200), Row(2, "b", fileId: 100), Row(1, "a", fileId: 100));
+
+        // Act
+        PaginationResponse<TranslationListItemResponse> page = await ListAsync($"?sort={sort}");
+
+        // Assert
+        page.Items.Select(item => (item.FileId, item.GossipId)).ShouldBe([(100, 1L), (100, 2L), (200, 1L)]);
+    }
+
+    [Fact]
+    public async Task List_WithASortThatNamesNoKey_GivesEveryRowAPlace()
+    {
+        // Arrange
+        await SeedAsync(Row(1, "a"), Row(2, "b"));
+
+        // Act
+        PaginationResponse<TranslationListItemResponse> page = await ListAsync("?sort=,");
+
+        // Assert
+        page.Items.Count.ShouldBe(2);
+        page.Items.ShouldAllBe(item => !string.IsNullOrEmpty(item.Place));
+    }
+
+    [Fact]
     public async Task List_WithUnknownSortKey_FallsBackToDefaultOrdering()
     {
         // Arrange: seeded out of FileId order.
@@ -1359,6 +1405,42 @@ public sealed class ListTranslationsTests : IAsyncLifetime
         // Assert
         page.Items.Select(item => (item.FileId, item.GossipId)).ShouldBe(
             [(FileId, 4L), (FileId, 9L), (OtherFileId, 2L), (OtherFileId, 3L), (FileId, 1L)]);
+    }
+
+    [Theory]
+    [InlineData(",")]
+    [InlineData(":desc")]
+    public async Task List_WithMineAndASortThatNamesNoKey_ShowsTheNewestWrittenFirst(string sort)
+    {
+        // Arrange
+        Guid callerSubject = Guid.NewGuid();
+        TranslatorId callerId = await SeedTranslatorAsync(callerSubject, "Anna");
+        await SeedAsync(
+            Saved(1, "a", "a", callerId, Now.AddMinutes(1)),
+            Saved(2, "b", "b", callerId, Now.AddMinutes(5)),
+            Saved(3, "c", "c", callerId, Now.AddMinutes(9)));
+
+        // Act
+        PaginationResponse<TranslationListItemResponse> page = await ListAsAsync(
+            callerSubject, AuthConstants.Roles.Translator, new ListTranslationsRequest(Mine: true, Sort: sort));
+
+        // Assert
+        page.Items.Select(item => item.GossipId).ShouldBe([3L, 2L, 1L]);
+    }
+
+    [Fact]
+    public async Task List_WithAfterAndASortThatNamesNoKey_ReturnsTheRowsAfterThePlace()
+    {
+        // Arrange
+        await SeedAsync(Row(1, "a"), Row(2, "b"));
+        string place = (await ListAsync(string.Empty)).Items.First().Place.ShouldNotBeNull();
+
+        // Act
+        PaginationResponse<TranslationListItemResponse> page =
+            await ListAsync($"?sort=,&after={Uri.EscapeDataString(place)}");
+
+        // Assert
+        page.Items.Select(item => item.GossipId).ShouldBe([2L]);
     }
 
     [Fact]

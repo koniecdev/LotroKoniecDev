@@ -108,8 +108,8 @@ authorized for + pagination/collection navigation) under the HATEOAS vendor medi
       `upsert` (+ `approve` for admins on Draft/NeedsReview) and the envelope with
       `self`/`first`/`last` (+ `previous`/`next` where applicable).
 - [ ] Under the vendor media type, `GET /api/v1/translations/{id}` returns `self` (+ `upsert`/
-      `approve` per the rules above); a soft-removed row and a row with nothing to translate return `self`
-      only.
+      `approve` per the rules above); a soft-removed row and a row with nothing to translate return
+      only `self` and `history` (#50).
 - [ ] A **Translator** (non-admin) never sees `approve`; an **Admin** sees `approve` only on
       Draft/NeedsReview rows.
 - [ ] Pagination links preserve the active `search`/`status` filters and the page bounds.

@@ -351,6 +351,7 @@ code {
 }
 
 .guide-links a,
+.page-head .lede a,
 .file-id-link {
     color: var(--accent-hi);
     text-decoration: underline;
@@ -359,6 +360,7 @@ code {
 }
 
 .guide-links a:hover,
+.page-head .lede a:hover,
 .file-id-link:hover {
     color: var(--accent);
 }
@@ -1265,6 +1267,34 @@ main:has(> .home-banner) {
 .col-text {
     max-width: 360px;
     word-break: break-word;
+}
+
+/* The glossary page (spec 0024): the add form opens on a click, and its closed panel has no line under it. */
+.glossary-add > summary {
+    cursor: pointer;
+}
+
+.glossary-add:not([open]) > summary {
+    border-bottom: none;
+}
+
+.glossary-add > summary > h2::before {
+    content: "+" / "";
+    color: var(--accent);
+}
+
+.glossary-add[open] > summary > h2::before {
+    content: "−" / "";
+}
+
+.glossary-table .col-actions .btn + .btn {
+    margin-left: 6px;
+}
+
+/* Whole words, because a name cut in the middle is hard to read; on a phone the table scrolls in its box. */
+.glossary-table .col-text {
+    word-break: normal;
+    overflow-wrap: break-word;
 }
 
 /* The glossary's add form and the change form under a row (spec 0024). */

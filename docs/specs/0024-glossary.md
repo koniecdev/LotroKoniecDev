@@ -1,6 +1,6 @@
 # Spec 0024: The glossary of agreed terms
 
-- **Status:** Agreed
+- **Status:** Implemented
 - **Date:** 2026-12-26
 - **Author:** Claude Opus 5.6, from the owner decisions in #1369 (body, and the comments of 2026-12-09 and
   2026-12-23)
@@ -222,15 +222,15 @@ live one, it took 16 ms with 5,000 entries and 34 ms with 20,000, the matching i
 
 ## Acceptance criteria
 
-- [ ] A reviewer adds an entry, and it shows at once in the editor of every row whose English has the term.
-- [ ] One English term with two entries shows both, each with its note.
-- [ ] A plain translator reads and searches the glossary, gets no link to a change, and a direct write gets
+- [x] A reviewer adds an entry, and it shows at once in the editor of every row whose English has the term.
+- [x] One English term with two entries shows both, each with its note.
+- [x] A plain translator reads and searches the glossary, gets no link to a change, and a direct write gets
   403.
-- [ ] Every add, change and removal leaves a history row with the author, the time, and the text before and
+- [x] Every add, change and removal leaves a history row with the author, the time, and the text before and
   after.
-- [ ] A Polish text without the agreed Polish of a term stops once in the editor and in the list's inline
+- [x] A Polish text without the agreed Polish of a term stops once in the editor and in the list's inline
   form, and „Zapisz mimo to” saves it. This does not hold for a term with its warning off.
-- [ ] The load file has one entry per English name, no entry from „Do ustalenia”, and the warning off for
+- [x] The load file has one entry per English name, no entry from „Do ustalenia”, and the warning off for
   every pattern.
 
 ## Open questions

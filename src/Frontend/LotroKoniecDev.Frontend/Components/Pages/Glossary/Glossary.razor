@@ -103,11 +103,12 @@
 
         @if (entries.Links.HasLink(Rels.Create))
         {
-            <section class="panel">
-                <header class="panel-head">
+            @* Closed, so the list starts on the first screen; a refused add keeps it open with the typed text. *@
+            <details class="panel glossary-add" open="@(_postedFormName == AddFormName)">
+                <summary class="panel-head">
                     <h2>Dodaj termin</h2>
                     <span class="panel-aside">Recenzent lub administrator</span>
-                </header>
+                </summary>
                 <div class="panel-body">
                     <form method="post" class="glossary-form" @formname="@AddFormName" @onsubmit="AddAsync">
                         <AntiforgeryToken/>
@@ -117,7 +118,7 @@
                         </div>
                     </form>
                 </div>
-            </section>
+            </details>
         }
 
         @if (entries.Items.Count is 0)

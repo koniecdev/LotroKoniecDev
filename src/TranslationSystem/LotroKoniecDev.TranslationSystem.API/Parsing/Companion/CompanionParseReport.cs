@@ -31,14 +31,22 @@ internal sealed class CompanionParseReport
 
     public void CountLeftOutRecord(string reason, int did) => Count(_leftOutRecords, reason, did);
 
-    public void CountTextInUnknownPlace(string place, int did) =>
-        Count(_unknownPlaces, $"Text at '{place}' was not read, because this place is unknown.", did);
+    public void CountTextInUnknownPlace(string place, int did)
+    {
+        string message = $"Text at '{place}' was not read, because this place is unknown.";
+
+        // A broken file can hold a million different places, so the ones above the cap are not even kept.
+        if (_unknownPlaces.Count < MaxUnknownPlaces || _unknownPlaces.ContainsKey(message))
+        {
+            Count(_unknownPlaces, message, did);
+        }
+    }
 
     public CompanionParseResult ToResult(IReadOnlyList<CatalogEntry> entries) =>
         _errors.Count > 0
             ? CompanionParseResult.Rejected(_errors)
             : CompanionParseResult.Parsed(
-                entries, [.. _leftOutRecords.Values, .. _unknownPlaces.Values.Take(MaxUnknownPlaces)]);
+                entries, [.. _leftOutRecords.Values, .. _unknownPlaces.Values]);
 
     private static void Count(OrderedDictionary<string, CompanionParseWarning> warnings, string message, int did)
     {

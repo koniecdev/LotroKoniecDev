@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using LotroKoniecDev.TranslationSystem.API.Parsing.Companion;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.CatalogEntryAggregate.Entities;
@@ -426,6 +427,28 @@ public sealed class CompanionFileParserTests
         error.Message.ShouldBe($"The level at '@level' is not a whole number from -2147483648 to 2147483647: '{level}'.");
     }
 
+    [Fact]
+    public async Task ParseAsync_WithNonNumericLevelOnAMachineInAnotherLanguage_ShouldWriteAPlainMinusSign()
+    {
+        // Arrange
+        CultureInfo originalCulture = CultureInfo.CurrentCulture;
+        CompanionParseResult result;
+
+        // Act
+        try
+        {
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("sv-SE");
+            result = await ParseAsync($"<quests>{Quest(Did, attributes: "level=\"x\"")}</quests>");
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = originalCulture;
+        }
+
+        // Assert
+        result.Errors.ShouldHaveSingleItem().Message.ShouldContain("from -2147483648 to 2147483647");
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData("category=\"\"")]
@@ -702,10 +725,11 @@ public sealed class CompanionFileParserTests
         string content = string.Concat(Enumerable.Range(1, 101).Select(number => $"<place{number} note=\"key:1:2\"/>"));
 
         // Act
-        CompanionParseResult result = await ParseAsync($"<quests>{Quest(Did, content)}</quests>");
+        CompanionParseResult result = await ParseAsync($"<quests>{Quest(Did, content)}{Quest(OtherDid, content)}</quests>");
 
         // Assert
         result.Warnings.Count.ShouldBe(100);
+        result.Warnings.ShouldAllBe(warning => warning.Count == 2);
         result.Warnings[^1].Message.ShouldContain("'place100/@note'");
     }
 

@@ -102,7 +102,10 @@ internal sealed class CompanionRecordMapper
             return level;
         }
 
-        AddError(position, $"The level at '@level' is not a whole number from {int.MinValue} to {int.MaxValue}: '{Shorten(value)}'.");
+        // The minus sign of the limit depends on the language of the machine (ADR-0044 §1).
+        AddError(position, string.Create(
+            CultureInfo.InvariantCulture,
+            $"The level at '@level' is not a whole number from {int.MinValue} to {int.MaxValue}: '{Shorten(value)}'."));
         return null;
     }
 

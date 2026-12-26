@@ -126,9 +126,9 @@ catalog entry covers.
   zip never wipes items and vice versa).
 - All-or-nothing: any XML parse failure, a known text place without a well-formed token
   (`key:<int>:<long>`, ASCII digits only), an objective with no readable number, a level that is not a
-  number, a DID that is missing or outside 1879048192 to 2147483647 (ADR-0086), or a record nested far
-  deeper than any real one rejects the whole upload (422, ProblemDetails with collected errors capped
-  like the text import). No partial datasets.
+  number, a DID that is missing or outside 1879048192 to 2147483647 (ADR-0086), or an element whose path
+  inside its record is longer than 200 characters (the longest real one has 75) rejects the whole upload
+  (422, ProblemDetails with collected errors capped like the text import). No partial datasets.
 - Re-upload of the same zip gives the same data with new row ids, so nothing outside the catalog
   stores a `CatalogEntryId` (ADR-0086). Concurrent import requests: the last commit wins; imports are
   admin-only and rare (per game update). The unique index on Did + Kind refuses the second of two

@@ -883,7 +883,7 @@ public sealed partial class SignInSessionTests : EndpointsTestBase
         });
 
     /// <summary>
-    /// Each host protects cookies with its own keys, so a test signs in and authorizes through the same host.
+    /// A test signs in and authorizes through the same host, so its cookie never relies on two hosts sharing keys.
     /// </summary>
     private WebApplicationFactory<Program> CreateHostWithCookieClock(Func<DateTimeOffset> utcNow)
     {

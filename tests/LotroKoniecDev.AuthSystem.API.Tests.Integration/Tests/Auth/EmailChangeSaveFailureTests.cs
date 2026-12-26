@@ -250,7 +250,7 @@ public sealed partial class EmailChangeSaveFailureTests : EndpointsTestBase
     public async Task ConfirmPage_Post_ShouldRefuseAndKeepTheOldAddress_WhenAnotherAccountTakesTheAddressJustBeforeTheSave(
         Spelling spelling)
     {
-        // Arrange: the competitor is created through the suite's main host, whose contexts do not carry
+        // Arrange: the competitor is created through the group's main host, whose contexts do not carry
         // this interceptor, so it commits while our update waits
         (RegisterRequest user, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
             ApiClient, Faker, AccountConfirmationEmailSpy, Password);
@@ -719,7 +719,7 @@ public sealed partial class EmailChangeSaveFailureTests : EndpointsTestBase
             }));
 
     /// <summary>
-    /// Nothing makes two test hosts share a key ring, so the token comes from the host that will check it.
+    /// The token comes from the host that will check it, so no test relies on two hosts sharing a key ring.
     /// </summary>
     private static async Task<string> CreateTokenAsync(
         IServiceProvider services, Guid userId, string provider, string purpose)

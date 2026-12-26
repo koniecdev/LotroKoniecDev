@@ -337,12 +337,13 @@ public class AuthSystemApiFactory : WebApplicationFactory<Program>, IAsyncLifeti
         // Testing included. The suite does not seed on its own, so a host that stopped seeding fails it.
         _ = Services;
 
-        // The start above made the server's first key. Without it in this folder, the groups share keys again,
-        // and a test would fail only now and then.
+        // The start above made the server's first key. If the key is not in this folder, the groups may share
+        // keys again, and a test would fail only now and then.
         if (!Directory.Exists(_keyRingPath) || !Directory.EnumerateFiles(_keyRingPath).Any())
         {
             throw new InvalidOperationException(
-                $"The test server keeps its data protection keys outside its own folder '{_keyRingPath}'.");
+                $"The test server has no data protection key in its own folder '{_keyRingPath}'. Either it did "
+                + "not get the DataProtection:KeyRingPath setting, or it could not write the key there.");
         }
     }
 
@@ -358,11 +359,16 @@ public class AuthSystemApiFactory : WebApplicationFactory<Program>, IAsyncLifeti
         }
         finally
         {
-            await _postgresContainer.DisposeAsync();
-
-            if (Directory.Exists(_keyRingPath))
+            try
             {
-                Directory.Delete(_keyRingPath, recursive: true);
+                await _postgresContainer.DisposeAsync();
+            }
+            finally
+            {
+                if (Directory.Exists(_keyRingPath))
+                {
+                    Directory.Delete(_keyRingPath, recursive: true);
+                }
             }
         }
     }

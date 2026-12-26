@@ -7,6 +7,7 @@
 # are live at that moment, and a word inside a file decides how its part behaves:
 #   CRASH          the part restarts again and again
 #   NEVER_READY    the part runs and never answers that it is ready
+#   READY_LATER    the part is not ready the first time it is asked
 #   NOT_CREATED    `up` stops while it creates the container of the part
 #   INVALID        `alloy validate` refuses the file
 # So a rollback is real here: the old files hold no such word, and only they bring the stack back.
@@ -65,7 +66,8 @@ STUBS="$TMP_ROOT/bin"
 mkdir -p "$STUBS"
 
 # Every stub sources this first. It writes the call to calls.log. When the call matches $STUB_DIE_AT,
-# it kills the script right there, before the command does anything.
+# it kills the script right there, before the command does anything. When it matches $STUB_FAIL_AT, the
+# command fails and does nothing.
 cat > "$STUBS/record" << 'STUB'
 call="${0##*/} $*"
 printf '%s\n' "$call" >> "$BOX/calls.log"
@@ -73,10 +75,14 @@ if [ -n "${STUB_DIE_AT:-}" ] && [[ "$call" == $STUB_DIE_AT ]]; then
     kill -9 "$(< "$BOX/pid")"
     exit 1
 fi
+if [ -n "${STUB_FAIL_AT:-}" ] && [[ "$call" == $STUB_FAIL_AT ]]; then
+    echo 'stub: this call fails' >&2
+    exit 1
+fi
 PATH="$REAL_PATH"
 STUB
 
-for tool in mv rm sync; do
+for tool in cat mv rm sync; do
     cat > "$STUBS/$tool" << STUB
 #!/usr/bin/env bash
 . "\${0%/*}/record"
@@ -130,7 +136,10 @@ run_compose() {
                 *) printf 'services:\n  grafana:\n    environment:\n      PASSWORD: %s\nnetworks:\n  obs:\n    name: box_obs\n    external: true\nvolumes:\n  x:\n    name: other\n' "$SECRET" ;;
             esac
             ;;
-        pull) [ -z "${STUB_PULL_FAIL:-}" ] || { echo 'stub: no such image' >&2; exit 1; } ;;
+        pull)
+            sleep "${STUB_PULL_SECONDS:-0}"
+            [ -z "${STUB_PULL_FAIL:-}" ] || { echo 'stub: no such image' >&2; exit 1; }
+            ;;
         run)
             [ -z "${STUB_PREFLIGHT_ERROR:-}" ] || {
                 printf 'preflight: backend role (all)\n%s\n' "$STUB_PREFLIGHT_ERROR" >&2
@@ -157,7 +166,15 @@ run_compose() {
             ;;
         ps)
             case "$*" in
-                *--format*) for part in $(services); do echo "$part $([ "$part" = tempo ] && echo created || echo running)"; done ;;
+                *--format*)
+                    for part in $(services); do
+                        case "$part" in
+                            preflight) echo 'preflight exited' ;; # it runs once and ends
+                            tempo) echo "tempo ${STUB_TEMPO_STATE:-created}" ;;
+                            *) echo "$part running" ;;
+                        esac
+                    done
+                    ;;
                 *) [ ! -e "$running" ] || echo "id-${!#}" ;;
             esac
             ;;
@@ -212,6 +229,10 @@ case "$part" in
     prometheus) config=prometheus/prometheus.yml ;;
     *) config="$part/$part.yaml" ;;
 esac
+if grep -rqs READY_LATER "$BOX/running/$config" && [ ! -e "$BOX/asked-$part" ]; then
+    touch "$BOX/asked-$part"
+    exit 22
+fi
 ! grep -rqs NEVER_READY "$BOX/running/$config"
 STUB
 chmod +x "$STUBS"/*
@@ -401,11 +422,13 @@ done
 pass 'a changed config, a changed image, a new script and a removed file reach the box'
 
 CASE='only the execute bit changed'
-chmod 644 "$BOX/commit/report/day.sh"
-deploy
-says 'changed: report/day.sh'
-expect_box_runs "$BOX/commit"
-pass 'is a change'
+for mode in 644 755; do
+    chmod "$mode" "$BOX/commit/report/day.sh"
+    deploy
+    says 'changed: report/day.sh'
+    expect_box_runs "$BOX/commit"
+done
+pass 'is a change, in both directions'
 
 CASE='an upload with one file fewer than the last one'
 rm -r "$BOX/commit/report"
@@ -434,6 +457,15 @@ deploy
 says 'changed: loki/loki.yaml'
 expect_box_runs "$BOX/commit"
 pass 'the next deploy takes it back'
+
+CASE='a file that somebody deleted by hand and that the commit drops too'
+new_box backend
+deploy
+rm "$BOX/opt/grafana/dashboards/lotro/services.json" "$BOX/commit/grafana/dashboards/lotro/services.json"
+deploy
+says 'removed: grafana/dashboards/lotro/services.json'
+expect_box_runs "$BOX/commit"
+pass 'leaves the copy of the good files too'
 
 CASE='a copy by hand that nobody started'
 # The files are the new ones, but the stack still runs the old ones.
@@ -476,6 +508,14 @@ deploy
 expect_rolled_back 'this did not work: tempo grafana.'
 pass 'the run stops at the limit and names each part'
 
+CASE='a part that is ready after a while'
+new_box backend
+echo 'tempo: READY_LATER' > "$BOX/commit/tempo/tempo.yaml"
+LIMIT=60 deploy
+expect_success
+expect_box_runs "$BOX/commit"
+pass 'the run waits for it'
+
 CASE='a start that stops half-way'
 new_box backend
 echo 'tempo: NOT_CREATED' > "$BOX/commit/tempo/tempo.yaml"
@@ -500,6 +540,14 @@ expect_box_runs "$BOX/commit"
 expect_grafana_data 'fleet-alerts.yaml guest-alerts.yaml'
 pass 'says so, and the next deploy repairs the box'
 
+CASE='a start that fails while every part runs'
+new_box backend
+echo 'loki: 2' > "$BOX/commit/loki/loki.yaml"
+STUB_UP_FAIL='something else' STUB_TEMPO_STATE=running deploy
+expect_red
+says 'this did not work: docker compose up.'
+pass 'the command is named'
+
 CASE="no copy of Grafana's data"
 new_box backend
 echo 'loki: 2' > "$BOX/commit/loki/loki.yaml"
@@ -508,6 +556,50 @@ expect_rolled_back "this did not work: the copy of Grafana's data"
 [ "$(grep -c ' up -d' "$BOX/calls.log")" -eq 1 ] || fail 'the new files were started without the copy'
 pass 'the new files are never started'
 
+CASE='a step of the change that fails'
+# The call that fails, then the reason in the output. Every other call works.
+while IFS='|' read -r at reason; do
+    new_box backend
+    echo 'loki: 2' > "$BOX/commit/loki/loki.yaml"
+    STUB_FAIL_AT="$at" deploy
+    expect_rolled_back "this did not work: $reason"
+done << 'STEPS'
+sync .deploy/incoming.tar|the deploy script.
+docker compose --project-directory .deploy/new * down *|docker compose down.
+mv -f -- .deploy/new/loki/loki.yaml loki/loki.yaml|the copy of the files to
+STEPS
+pass 'is named, and the old files come back'
+
+CASE='the logs of the failed stack cannot be saved'
+for at in 'docker compose * logs *' 'cat .deploy/last.log'; do
+    new_box backend
+    echo 'loki: CRASH' > "$BOX/commit/loki/loki.yaml"
+    STUB_FAIL_AT="$at" deploy
+    expect_rolled_back 'this did not work: loki.'
+done
+pass 'the old files come back all the same'
+
+CASE='a step that fails in the rollback'
+# The first two calls fail on the way to the new files already.
+while IFS='|' read -r at reason; do
+    new_box backend
+    echo 'tempo: CRASH' > "$BOX/commit/tempo/tempo.yaml"
+    echo 'x' > "$BOX/commit/loki/extra.yaml"
+    STUB_FAIL_AT="$at" deploy
+    expect_red
+    says "it is DOWN. The old files do not start either: $reason"
+    says 'result: DOWN, the old monitoring does not start either'
+    deploy "$BOX/first-commit"
+    expect_success
+    expect_box_runs "$BOX/first-commit"
+    expect_grafana_data 'fleet-alerts.yaml guest-alerts.yaml'
+done << 'STEPS'
+docker volume ls *|the copy of Grafana's data
+docker compose * config --services|the check of the parts.
+rm -f -- loki/extra.yaml|the copy of the files to
+STEPS
+pass 'never counts as a rollback that worked, and the next deploy repairs the box'
+
 CASE='the agent box and an Alloy that crashes'
 new_box agent
 echo 'CRASH' > "$BOX/commit/alloy/config.alloy"
@@ -515,21 +607,40 @@ deploy
 expect_rolled_back 'this did not work: alloy.'
 pass 'rolls back too'
 
-CASE='a run that gets SIGTERM'
-# While `up` runs. bash runs an exit trap with $? = 0 then, so a script that trusts it ends green.
-new_box backend
-echo 'loki: 2' > "$BOX/commit/loki/loki.yaml"
-cp -r "$STUBS" "$BOX/stubs"
-{
-    head -1 "$STUBS/docker"
-    # SC2016: the stub expands these.
-    # shellcheck disable=SC2016
-    echo 'if [[ "$*" == *" up -d" && ! -e "$BOX/sent" ]]; then touch "$BOX/sent"; kill -TERM "$(cat "$BOX/pid")"; fi'
-    tail -n +2 "$STUBS/docker"
-} > "$BOX/stubs/docker"
-STUBS="$BOX/stubs" deploy
-expect_rolled_back 'this did not work: something stopped this run.'
-pass 'puts the old files back and ends red'
+# Sends a signal to the script while `up` runs for the first time. Usage: deploy_with_signal <name>
+deploy_with_signal() {
+    new_box backend
+    echo 'loki: 2' > "$BOX/commit/loki/loki.yaml"
+    cp -r "$STUBS" "$BOX/stubs"
+    {
+        head -1 "$STUBS/docker"
+        printf 'signal=%s\n' "$1"
+        # SC2016: the stub expands these.
+        # shellcheck disable=SC2016
+        echo 'if [[ "$*" == *" up -d" && ! -e "$BOX/sent" ]]; then touch "$BOX/sent"; kill -"$signal" "$(cat "$BOX/pid")"; fi'
+        tail -n +2 "$STUBS/docker"
+    } > "$BOX/stubs/docker"
+    STUBS="$BOX/stubs" deploy
+    [ -e "$BOX/sent" ] || fail "the case never sent SIG$1"
+}
+
+signals='TERM INT'
+# A shell that ignores SIGINT (a background job of a script) passes that on, and no script below it
+# can trap the signal any more.
+[ "$(trap -p INT)" != "trap -- '' SIGINT" ] || signals='TERM'
+for signal in $signals; do
+    CASE="a run that gets SIG$signal"
+    # bash runs an exit trap with $? = 0 then, so a script that trusts it ends green.
+    deploy_with_signal "$signal"
+    expect_rolled_back 'this did not work: something stopped this run.'
+    pass 'puts the old files back and ends red'
+done
+
+CASE='a run that gets SIGHUP'
+deploy_with_signal HUP
+expect_success
+expect_box_runs "$BOX/commit"
+pass 'ends the change as if nothing happened'
 
 # ── refusals: nothing on the box changes ─────────────────────────────────────────────────────────
 # A box and a commit with a change in it. Usage: new_change [agent]
@@ -562,6 +673,12 @@ STUB_PREFLIGHT_ERROR='exec format error' deploy
 expect_refused "is missing or wrong: see $BOX/opt/.deploy/errors.log on the box"
 pass 'is named without its value'
 
+CASE='a check that breaks without a message of its own'
+new_change
+STUB_FAIL_AT='docker compose * config' deploy
+expect_refused 'the deploy script stopped before it changed anything'
+pass 'the run says where the errors are'
+
 CASE='no network'
 new_change
 STUB_NETWORK=another deploy
@@ -573,6 +690,12 @@ new_change
 STUB_PULL_FAIL=1 deploy
 expect_refused 'the images could not be pulled'
 pass 'stops before the stack goes down'
+
+CASE='a registry that does not answer'
+new_change
+STUB_PULL_SECONDS=10 PULL_LIMIT_SECONDS=1 deploy
+expect_refused 'the images could not be pulled'
+pass 'stops the run at the limit'
 
 CASE='an Alloy file that Alloy does not accept'
 for file in config.alloy ship.agent.alloy ship.backend.alloy; do
@@ -594,6 +717,13 @@ mv "$BOX/opt/.env" "$BOX/env-elsewhere"
 remember_files
 deploy
 expect_refused "$BOX/opt/.env is missing"
+pass 'is refused'
+
+CASE='a box without the folder'
+new_change
+TARGET="$BOX/no-such-folder" deploy
+expect_red
+says "there is no $BOX/no-such-folder on this box"
 pass 'is refused'
 
 CASE='a box that was never set up'
@@ -634,6 +764,11 @@ pack "$BOX/commit" > "$BOX/whole-upload"
 head -c 3000 "$BOX/whole-upload" > "$BOX/upload"
 run_script
 expect_refused 'the upload is not complete'
+# Inside the compose file: a part of it is there, so only the error of tar shows the cut.
+compose_at="$(grep -abo 'name: obs' "$BOX/whole-upload" | cut -d: -f1)"
+head -c $((compose_at + 40)) "$BOX/whole-upload" > "$BOX/upload"
+run_script
+expect_refused 'the upload is not complete'
 pass 'deletes nothing'
 
 CASE='two deploys at once'
@@ -649,12 +784,17 @@ expect_success
 pass 'the second one is refused'
 
 CASE='a damaged copy of the good files'
-for damage in empty text without-the-compose-file; do
+for damage in empty text cut without-the-compose-file; do
     new_change
     mkdir -p "$BOX/opt/.deploy"
     case "$damage" in
         empty) : > "$BOX/opt/.deploy/good.tar" ;;
         text) echo 'not a tar' > "$BOX/opt/.deploy/good.tar" ;;
+        cut) # after the compose file, so only the error of tar shows it
+            tar -cf "$BOX/whole.tar" -C "$BOX/first-commit" compose.observability.yaml loki/loki.yaml
+            loki_at="$(grep -abo 'loki: 1' "$BOX/whole.tar" | cut -d: -f1)"
+            head -c $((loki_at + 3)) "$BOX/whole.tar" > "$BOX/opt/.deploy/good.tar"
+            ;;
         *) tar -cf "$BOX/opt/.deploy/good.tar" -C "$BOX/commit" loki ;;
     esac
     deploy
@@ -684,6 +824,16 @@ PATH="$STUBS:$PATH" OBS_DIR="$BOX/opt" HEALTH_LIMIT_SECONDS=0 HEALTH_RETRY_SECON
 expect_box_runs "$BOX/commit"
 pass 'a cancelled CD job does not stop the change in the middle'
 
+CASE='a run that fails and that nobody listens to'
+new_change
+echo 'loki: CRASH' > "$BOX/commit/loki/loki.yaml"
+pack "$BOX/commit" > "$BOX/upload"
+PATH="$STUBS:$PATH" OBS_DIR="$BOX/opt" HEALTH_LIMIT_SECONDS=0 HEALTH_RETRY_SECONDS=0 \
+    bash "$SCRIPT" < "$BOX/upload" 2> /dev/null | true || true
+expect_box_runs "$BOX/first-commit"
+expect_grafana_data 'fleet-alerts.yaml guest-alerts.yaml'
+pass 'a cancelled CD job does not stop the rollback either'
+
 # ── a run that dies ──────────────────────────────────────────────────────────────────────────────
 # The script is killed right before the command that matches. After it comes the same commit again, a
 # commit that takes the change back, or a run that is refused. `crashes`: the commit holds a broken
@@ -705,6 +855,7 @@ death() {
     STUB_DIE_AT="$at" deploy
     expect_death
     deploy
+    says 'An earlier deploy did not finish here, so this one starts the monitoring again.'
     if [ "$kind" = works ]; then
         expect_success
         expect_box_runs "$BOX/commit"
@@ -779,6 +930,29 @@ says 'result: nothing to do, the monitoring was not restarted'
 expect_box_runs "$BOX/commit"
 pass 'the next run has nothing to do and deletes the old copy'
 
+CASE='a cut upload after a run that died'
+# The refusal comes before the script can put anything back, so it must not say that it did.
+new_commit_for_a_death works
+STUB_DIE_AT='docker compose -f compose.observability.yaml up*' deploy
+expect_death
+remember_files
+: > "$BOX/upload"
+run_script
+expect_refused 'the upload is not complete'
+deploy
+expect_success
+expect_box_runs "$BOX/commit"
+pass 'changes nothing, and the next deploy still repairs the box'
+
+CASE='the files that go before the stack stops'
+# The old stack still runs then, and it reads its files from the box.
+new_commit_for_a_death works
+STUB_DIE_AT='sync .deploy/incoming.tar' deploy
+expect_death
+kept="$(cd "$BOX/first-commit" && find . -type f ! -path ./grafana/dashboards/lotro/services.json | sort)"
+[ "$(our_live_files)" = "$kept" ] || fail "the running stack has other files than the ones it needs: $(our_live_files)"
+pass 'are only the ones that the new commit does not have'
+
 CASE='two deaths with two different commits'
 new_commit_for_a_death works
 STUB_DIE_AT='docker compose -f compose.observability.yaml up*' deploy
@@ -810,6 +984,21 @@ for service in $real_services; do
         || fail "the script does not ask $service whether it is ready (ready_address)"
 done
 pass 'the script checks every part of the real stack'
+
+CASE='the ports of the real parts'
+# The stub of curl answers on every port, so the real config has to say where each part listens. A
+# wrong port here would roll every deploy back.
+while read -r service port; do
+    [ -n "$port" ] || fail "the port of $service cannot be read from the real files"
+    called "http://$service.address:$port/" || fail "the script does not ask $service on port $port (ready_address)"
+done << PORTS
+alloy $(sed -nE 's/^ *- --server\.http\.listen-addr=.*:([0-9]+)$/\1/p' "$REAL_COMPOSE")
+prometheus $(sed -nE 's/^ *- --web\.listen-address=.*:([0-9]+)$/\1/p' "$REAL_COMPOSE")
+grafana $(sed -nE 's/^ *- "127\.0\.0\.1:.*:([0-9]+)"$/\1/p' "$REAL_COMPOSE")
+loki $(sed -nE 's/^ *http_listen_port: ([0-9]+)$/\1/p' "$REAL_FILES/loki/loki.yaml")
+tempo $(sed -nE 's/^ *http_listen_port: ([0-9]+)$/\1/p' "$REAL_FILES/tempo/tempo.yaml")
+PORTS
+pass 'the script asks each part on the port it listens on'
 
 CASE='the networks of the real parts'
 # The script asks a part under the one address it has. A part on two networks would have two.
@@ -915,6 +1104,22 @@ expect_box_runs "$BOX/good-commit"
 summary_has '- ❌ Monitoring: this did not work: loki.'
 summary_has '- **rolled back, the old monitoring runs again'
 pass 'after a failure, the step is red and the summary names the part'
+
+CASE='the step without a place for its summary'
+# The summary is only a report, so a good deploy stays green without it.
+new_checkout
+for summary in none "$BOX/no-such-folder/summary.md"; do
+    LAST_STATUS=0
+    LAST_OUTPUT="$(
+        cd "$BOX/checkout"
+        unset GITHUB_STEP_SUMMARY
+        [ "$summary" = none ] || export GITHUB_STEP_SUMMARY="$summary"
+        PATH="$STUBS:$PATH" OBS_DIR="$BOX/opt" ENVIRONMENT=staging bash -c "$step" 2>&1
+    )" || LAST_STATUS=$?
+    expect_success
+    says 'result: nothing to do, the monitoring was not restarted'
+done
+pass 'the step stays green'
 
 CASE='the step and a script that dies'
 new_checkout

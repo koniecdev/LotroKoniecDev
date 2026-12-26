@@ -31,11 +31,12 @@ Log.Logger = new LoggerConfiguration()
     .WriteTo.Console(formatProvider: CultureInfo.InvariantCulture)
     .CreateLogger();
 
+StartMode startMode = StartArguments.Read(args);
+
 try
 {
     Log.Information("Starting TranslationSystem");
 
-    StartMode startMode = StartArguments.Read(args);
     if (startMode is StartMode.Refused)
     {
         Log.Error(
@@ -397,6 +398,14 @@ try
 catch (Exception ex)
 {
     Log.Fatal(ex, "TranslationSystem terminated unexpectedly");
+
+    // A person reads the step's exit code and starts it again. Thrown on, the error would abort the process, and
+    // every failed run would leave a core dump.
+    if (startMode is StartMode.MarkNothingToTranslate)
+    {
+        return 1;
+    }
+
     throw;
 }
 #pragma warning restore S2139

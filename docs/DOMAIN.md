@@ -247,7 +247,7 @@ własną notatką.
 
 | Właściwość | Typ | Rola |
 |---|---|---|
-| `EnglishTerm` / `PolishTerm` | `GlossaryEnglishTerm` / `GlossaryPolishTerm` (VO) | termin i jego uzgodniony polski |
+| `EnglishTerm` / `PolishTerm` | `GlossaryEnglishTerm` / `GlossaryPolishTerm` (VO) | termin, zapisany znakami gry (`GlossaryTermText.Flatten`), i jego uzgodniony polski |
 | `Note` | `GlossaryNote?` (VO) | kiedy go używać |
 | `OtherPolishForms` | `GlossaryOtherPolishForms` (VO) | inne poprawne formy, które ostrzeżenie też przyjmuje |
 | `WarnsWhenMissing` | `bool` | czy zapis bez tego terminu zatrzymuje się na ostrzeżeniu |

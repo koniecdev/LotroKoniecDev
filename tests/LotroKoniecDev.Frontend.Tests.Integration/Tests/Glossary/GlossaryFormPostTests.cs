@@ -471,11 +471,14 @@ public sealed class GlossaryFormPostTests : IClassFixture<ProductionFrontendFact
     }
 
     [Theory]
-    [InlineData("add-term", "/glossary")]
-    [InlineData("import-terms", "/glossary")]
-    [InlineData("change-term", $"/glossary?edit={EntryId}")]
-    [InlineData("remove-term", $"/glossary?confirm-delete={EntryId}")]
-    public async Task Post_ByACallerWhoMayNoLongerChangeTheGlossary_SaysWhyAndNotThatTheTermIsGone(string formName, string address)
+    [InlineData("add-term", "/glossary", "Nie możesz już zmieniać glosariusza.")]
+    [InlineData("import-terms", "/glossary", "Nie możesz już wczytywać terminów z pliku.")]
+    [InlineData("change-term", $"/glossary?edit={EntryId}", "Nie możesz już zmieniać glosariusza.")]
+    [InlineData("remove-term", $"/glossary?confirm-delete={EntryId}", "Nie możesz już zmieniać glosariusza.")]
+    public async Task Post_ByACallerWhoMayNoLongerChangeTheGlossary_SaysWhyAndNotThatTheTermIsGone(
+        string formName,
+        string address,
+        string reason)
     {
         // Arrange: the role went away after the page was shown, and the term is still in the fresh list.
         StubTranslationSystem translationSystem = new() { CallerMayWrite = false };
@@ -490,7 +493,7 @@ public sealed class GlossaryFormPostTests : IClassFixture<ProductionFrontendFact
         // Assert
         string page = WebUtility.HtmlDecode(await posted.Content.ReadAsStringAsync());
         page.ShouldContain("Niczego nie zmieniono.");
-        page.ShouldContain("Nie możesz już zmieniać glosariusza.");
+        page.ShouldContain(reason);
         page.ShouldNotContain("Tego terminu nie ma już na tej stronie glosariusza.");
     }
 

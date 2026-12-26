@@ -3,6 +3,7 @@ using LotroKoniecDev.Tests.Shared;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.CatalogEntryAggregate.ValueObjects;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.CompanionDatasetAggregate.ValueObjects;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.GameVersionAggregate.ValueObjects;
+using LotroKoniecDev.TranslationSystem.Domain.Aggregates.GlossaryEntryAggregate.ValueObjects;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.ValueObjects;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslatorAggregate.ValueObjects;
@@ -44,6 +45,15 @@ public sealed class NaughtyStringValueObjectTests
     {
         // Act & Assert: a regex, the classic place for hostile input to blow up.
         Should.NotThrow(() => Email.Create(naughty));
+    }
+
+    [Theory]
+    [MemberData(nameof(NaughtyStringCases.All), MemberType = typeof(NaughtyStringCases))]
+    public void GlossaryEntryTextCreate_NaughtyInput_ShouldAnswerWithAResultInsteadOfThrowing(string naughty)
+    {
+        // Act & Assert: a reviewer types or pastes every part.
+        Should.NotThrow(() => GlossaryEntryText.Create(naughty, "Szeryf", null, [], warnsWhenMissing: true));
+        Should.NotThrow(() => GlossaryEntryText.Create("Shirriff", naughty, naughty, [naughty], warnsWhenMissing: true));
     }
 
     /// <summary>

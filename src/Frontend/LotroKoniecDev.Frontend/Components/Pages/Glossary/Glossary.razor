@@ -1,0 +1,709 @@
+@page "/glossary"
+@attribute [Authorize]
+@using System.Globalization
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Mvc
+@using Microsoft.AspNetCore.WebUtilities
+@using LotroKoniecDev.Frontend.Infrastructure.Errors
+@using LotroKoniecDev.Frontend.Infrastructure.Forms
+@using LotroKoniecDev.Frontend.Infrastructure.Hateoas
+@using LotroKoniecDev.Frontend.Infrastructure.HttpClients
+@using LotroKoniecDev.Hateoas.Abstractions
+@using LotroKoniecDev.TranslationSystem.Contracts.Common
+@using LotroKoniecDev.TranslationSystem.Contracts.Glossary
+@using LotroKoniecDev.TranslationSystem.Contracts.Hateoas
+@using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.GlossaryEntryAggregate
+@inject GlossaryLoader Loader
+@inject NavigationManager Navigation
+
+<PageTitle>Glosariusz — lotro-translator.pl</PageTitle>
+
+<section class="container page-head">
+    <div>
+        <h1>Glosariusz</h1>
+        <p class="lede">
+            Uzgodnione polskie nazwy ludów, klas, miejsc i frakcji. Edytor pokazuje je przy tekście, w którym
+            występują. Terminy, które dopiero ustalamy, są na wiki:
+            <a href="@ExternalLinks.GlossaryWiki" target="_blank" rel="noopener">Słownik</a>.
+        </p>
+    </div>
+    <div class="head-actions">
+        <a class="btn btn-ghost" href="@GlossaryHistory.PagePath">Historia zmian</a>
+    </div>
+</section>
+
+<section class="filter-wrap">
+    <div class="container">
+        <form class="filter" method="get">
+            <div class="field">
+                <label for="search">Wyszukaj</label>
+                <input id="search" name="@SearchParameter" type="search" value="@Search"
+                       placeholder="Termin angielski, polski albo notatka…" autocomplete="off"/>
+            </div>
+            <div class="filter-actions">
+                <button type="submit" class="btn btn-primary">Szukaj</button>
+                @if (!string.IsNullOrWhiteSpace(Search))
+                {
+                    <a class="btn btn-ghost" href="@PagePath">Wyczyść</a>
+                }
+            </div>
+        </form>
+    </div>
+</section>
+
+<section class="container content-wrap">
+    @if (_entriesProblem is not null)
+    {
+        <div class="error-message" role="alert">
+            <span class="em-ico" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z"/>
+                    <path d="M12 9v4"/><path d="M12 17h.01"/>
+                </svg>
+            </span>
+            <div class="em-body">
+                <ApiProblemAlert Problem="@_entriesProblem"
+                                 Fallback="Nie udało się wczytać glosariusza."
+                                 HeadlineClass="t"/>
+            </div>
+        </div>
+
+        <PostedFormTarget IsPageForm="IsOwnForm"/>
+    }
+
+    @if (_actionProblem is not null)
+    {
+        <div class="status-message status-error" role="alert">
+            <ApiProblemAlert Problem="@_actionProblem" Fallback="Operacja nie powiodła się."/>
+            @if (_changedMeanwhile)
+            {
+                @* A fresh address, because the form keeps the version it was opened with. *@
+                <p><a href="@UriWith(EditParameter, Edit)">Otwórz termin jeszcze raz</a></p>
+            }
+            @if (_missingTerm is { } missingTerm)
+            {
+                <p><a href="@GlossaryHistory.UriOf(missingTerm)">Historia terminu</a></p>
+            }
+        </div>
+    }
+    else if (_actionMessage is not null)
+    {
+        <div class="status-message status-success" role="status">
+            <p>@_actionMessage</p>
+        </div>
+    }
+
+    @if (_postedFormName is AddFormName or ChangeFormName && !DrawsPostedForm())
+    {
+        @* The page draws no form that could keep the typed text, and the next page view would lose it. *@
+        <section class="panel">
+            <header class="panel-head">
+                <h2>Wpisany termin</h2>
+            </header>
+            <div class="panel-body">
+                <p class="lede">Strona nie wysłała teraz tego tekstu. Skopiuj go, jeśli jest jeszcze potrzebny.</p>
+                <div class="glossary-form">
+                    @TermFields(PostedTerm(), "typed")
+                </div>
+            </div>
+        </section>
+    }
+
+    @if (_entries is null && _entriesProblem is null)
+    {
+        <div class="loading-indicator">
+            <span class="li-spin"></span> Wczytywanie glosariusza…
+        </div>
+    }
+    else if (_entries is { } entries)
+    {
+        @* A double click, a stale tab or a term somebody removed posts a form this list does not draw. This lets
+           the post find a form, so the page shows the fresh list instead of Blazor's blank 400 (#1122). *@
+        <PostedFormTarget IsPageForm="IsOwnFormThePageDoesNotDraw"/>
+
+        @if (entries.Links.HasLink(Rels.Create))
+        {
+            @* Closed, so the list starts on the first screen; a refused add keeps it open with the typed text. *@
+            <details class="panel glossary-add" open="@(_postedFormName == AddFormName)">
+                <summary class="panel-head">
+                    <h2>Dodaj termin</h2>
+                    <span class="panel-aside">Recenzent lub administrator</span>
+                </summary>
+                <div class="panel-body">
+                    <form method="post" class="glossary-form" @formname="@AddFormName" @onsubmit="AddAsync">
+                        <AntiforgeryToken/>
+                        @TermFields(_addForm, "new")
+                        <div class="editor-actions">
+                            <button type="submit" class="btn btn-primary">Dodaj termin</button>
+                        </div>
+                    </form>
+                </div>
+            </details>
+        }
+
+        @if (entries.Items.Count is 0)
+        {
+            <div class="empty">
+                <h2>Brak terminów</h2>
+                <p>
+                    @(string.IsNullOrWhiteSpace(Search)
+                        ? "Na tej stronie glosariusza nie ma żadnego terminu."
+                        : "Żaden termin nie pasuje do wyszukiwania.")
+                </p>
+            </div>
+        }
+        else
+        {
+            <div class="results-meta">
+                <span class="count">Terminy: <strong>@entries.TotalCount.ToString(CultureInfo.InvariantCulture)</strong></span>
+            </div>
+            <div class="table-wrap">
+                <table class="data-table glossary-table">
+                    <thead>
+                        <tr>
+                            <th scope="col">Angielski</th>
+                            <th scope="col">Polski</th>
+                            <th scope="col">Kiedy używać</th>
+                            <th scope="col" class="col-actions"><span class="visually-hidden">Akcje</span></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (GlossaryEntryResponse entry in entries.Items)
+                        {
+                            @* The server decides who may change an entry (ADR-0040). *@
+                            LinkDto? updateLink = entry.Links.FindLink(Rels.Update);
+                            LinkDto? deleteLink = entry.Links.FindLink(Rels.Delete);
+                            LinkDto? openUpdateLink = IsNamedBy(Edit, entry.Id) ? updateLink : null;
+                            LinkDto? confirmedDeleteLink = IsNamedBy(ConfirmDelete, entry.Id) ? deleteLink : null;
+                            <tr id="@RowElementId(entry.Id)" data-testid="glossary-entry"
+                                class="@(confirmedDeleteLink is not null ? "has-delete-question" : null)">
+                                <td class="col-text">@entry.EnglishTerm</td>
+                                <td class="col-text">
+                                    <strong>@entry.PolishTerm</strong>
+                                    @if (entry.OtherPolishForms.Count > 0)
+                                    {
+                                        <span class="glossary-forms">Też: @string.Join(", ", entry.OtherPolishForms)</span>
+                                    }
+                                    @if (!entry.WarnsWhenMissing)
+                                    {
+                                        <span class="badge badge-neutral">Bez ostrzeżenia</span>
+                                    }
+                                </td>
+                                <td class="col-text">@entry.Note</td>
+                                <td class="col-actions">
+                                    <a class="btn btn-ghost btn-sm" href="@GlossaryHistory.UriOf(entry.Id)">Historia</a>
+                                    @if (openUpdateLink is not null)
+                                    {
+                                        @* Inert, with the link's classes, so the second click of a double click lands
+                                           on nothing (#549). *@
+                                        <span class="btn btn-ghost btn-sm is-disabled" role="link" aria-disabled="true">Zmień</span>
+                                    }
+                                    else if (updateLink is not null)
+                                    {
+                                        <a class="btn btn-ghost btn-sm" href="@RowUri(EditParameter, entry.Id)">Zmień</a>
+                                    }
+                                    @if (confirmedDeleteLink is not null)
+                                    {
+                                        <span class="btn btn-ghost btn-sm is-disabled" role="link" aria-disabled="true">Usuń</span>
+                                    }
+                                    else if (deleteLink is not null)
+                                    {
+                                        <a class="btn btn-ghost btn-sm" href="@RowUri(ConfirmDeleteParameter, entry.Id)">Usuń</a>
+                                    }
+                                </td>
+                            </tr>
+                            @if (openUpdateLink is not null)
+                            {
+                                TermFormModel shown = _postedFormName == ChangeFormName ? PostedTerm() : TermFormModel.Of(entry);
+                                @* The form sets no action, so Blazor writes this address, which draws the form again
+                                   on the post (#1122). *@
+                                <tr class="glossary-edit">
+                                    <td colspan="4">
+                                        <form method="post" class="glossary-form" @formname="@ChangeFormName"
+                                              @onsubmit="() => ChangeAsync(openUpdateLink.Href, entry.Id)">
+                                            <AntiforgeryToken/>
+                                            @* The version the person saw. A refused form keeps it, so a second press never
+                                               overwrites a change made in between. *@
+                                            <input type="hidden" name="TermInput.LatestChangeId" value="@shown.LatestChangeId"/>
+                                            @TermFields(shown, "edit")
+                                            <div class="editor-actions">
+                                                <button type="submit" class="btn btn-primary">Zapisz zmianę</button>
+                                                <a class="btn btn-ghost" href="@UriWith(null, null)">Anuluj</a>
+                                            </div>
+                                        </form>
+                                    </td>
+                                </tr>
+                            }
+                            @if (confirmedDeleteLink is not null)
+                            {
+                                <tr class="version-delete-question">
+                                    <td colspan="4">
+                                        <div class="version-delete-confirm">
+                                            <span role="status">Na pewno usunąć termin „@entry.EnglishTerm” → „@entry.PolishTerm”?</span>
+                                            <form method="post" @formname="@RemoveFormName"
+                                                  @onsubmit="() => RemoveAsync(confirmedDeleteLink.Href)">
+                                                <AntiforgeryToken/>
+                                                <button type="submit" class="btn btn-danger btn-sm">Tak, usuń</button>
+                                            </form>
+                                            <a class="btn btn-ghost btn-sm" href="@UriWith(null, null)">Anuluj</a>
+                                        </div>
+                                    </td>
+                                </tr>
+                            }
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+
+        @* The pager follows the server's links, never the counts (#158). *@
+        @if (entries.Links.HasLink(Rels.PreviousPage) || entries.Links.HasLink(Rels.NextPage))
+        {
+            <nav class="pager" aria-label="Stronicowanie">
+                @if (entries.Links.HasLink(Rels.PreviousPage))
+                {
+                    <a class="btn btn-ghost" href="@ListUri(entries.Page - 1)" rel="prev">← Poprzednia</a>
+                }
+                else
+                {
+                    <span class="btn btn-ghost is-disabled" aria-disabled="true">← Poprzednia</span>
+                }
+
+                <span class="pager-status">Strona @entries.Page z @entries.TotalPages</span>
+
+                @if (entries.Links.HasLink(Rels.NextPage))
+                {
+                    <a class="btn btn-ghost" href="@ListUri(entries.Page + 1)" rel="next">Następna →</a>
+                }
+                else
+                {
+                    <span class="btn btn-ghost is-disabled" aria-disabled="true">Następna →</span>
+                }
+            </nav>
+        }
+
+        @if (entries.Links.HasLink(Rels.Import))
+        {
+            <section class="panel">
+                <header class="panel-head">
+                    <h2>Wczytaj terminy z pliku</h2>
+                    <span class="panel-aside">Operacja administratora</span>
+                </header>
+                <div class="panel-body">
+                    <p class="lede">
+                        Plik JSON z listą terminów. Termin, który glosariusz już ma, zostaje bez zmian. Jeden błędny
+                        termin odrzuca cały plik.
+                    </p>
+                    @* EditForm adds the antiforgery token itself. A manual <AntiforgeryToken/> would write it twice,
+                       and the middleware reads the two as an invalid token. *@
+                    <EditForm Model="ImportInput" OnValidSubmit="ImportAsync"
+                              FormName="@ImportFormName" method="post" enctype="multipart/form-data">
+                        <div class="form-row">
+                            <div class="field">
+                                <label for="terms-file">Plik z terminami</label>
+                                <input id="terms-file" name="ImportInput.File" type="file" accept=".json"/>
+                            </div>
+                            <div class="filter-actions">
+                                <button type="submit" class="btn btn-primary">Wczytaj</button>
+                            </div>
+                        </div>
+                    </EditForm>
+                </div>
+            </section>
+        }
+    }
+</section>
+
+@code
+{
+    /// <summary>
+    /// They repeat the server's limits, which the Frontend cannot reference. Only a convenience: the server's
+    /// checks still decide.
+    /// </summary>
+    private const int MaxTermLength = 100;
+
+    private const int MaxNoteLength = 500;
+
+    private const string PagePath = "/glossary";
+    private const string AddFormName = "add-term";
+    private const string ChangeFormName = "change-term";
+    private const string RemoveFormName = "remove-term";
+    private const string ImportFormName = "import-terms";
+
+    private const string SearchParameter = "search";
+    private const string PageParameter = "page";
+    private const string EditParameter = "edit";
+    private const string ConfirmDeleteParameter = "confirm-delete";
+    private const string DoneParameter = "done";
+    private const string AddedValue = "added";
+    private const string ChangedValue = "changed";
+    private const string RemovedValue = "removed";
+    private const string ImportedCountParameter = "added";
+    private const string AlreadyPresentCountParameter = "alreadyPresent";
+
+    private PaginationResponse<GlossaryEntryResponse>? _entries;
+    private ProblemDetails? _entriesProblem;
+    private ProblemDetails? _actionProblem;
+    private bool _changedMeanwhile;
+    private GlossaryEntryId? _missingTerm;
+    private string? _actionMessage;
+    private string? _postedFormName;
+    private TermFormModel _addForm = new();
+
+    [CascadingParameter]
+    private HttpContext? HttpContext { get; set; }
+
+    /// <summary>
+    /// No form name, because the add form and the change form both send it. A post of any other form leaves it
+    /// empty, so <see cref="_postedFormName"/> says whose text it is.
+    /// </summary>
+    [SupplyParameterFromForm]
+    private TermFormModel? TermInput { get; set; }
+
+    [SupplyParameterFromForm(FormName = ImportFormName)]
+    private ImportFormModel? ImportInput { get; set; }
+
+    [SupplyParameterFromQuery(Name = SearchParameter)]
+    private string? Search { get; set; }
+
+    /// <summary>
+    /// Read as text, like the other parameters below, so a value that cannot be read shows the page instead of
+    /// failing it (#1356).
+    /// </summary>
+    [SupplyParameterFromQuery(Name = PageParameter)]
+    private string? Page { get; set; }
+
+    /// <summary>The entry whose form is open.</summary>
+    [SupplyParameterFromQuery(Name = EditParameter)]
+    private string? Edit { get; set; }
+
+    /// <summary>The entry whose removal waits for the second click (#549).</summary>
+    [SupplyParameterFromQuery(Name = ConfirmDeleteParameter)]
+    private string? ConfirmDelete { get; set; }
+
+    /// <summary>
+    /// Set by the redirect after a change, so the message needs no per-user state on the server. A manual
+    /// reload shows it again, which is harmless.
+    /// </summary>
+    [SupplyParameterFromQuery(Name = DoneParameter)]
+    private string? Done { get; set; }
+
+    [SupplyParameterFromQuery(Name = ImportedCountParameter)]
+    private string? ImportedCount { get; set; }
+
+    [SupplyParameterFromQuery(Name = AlreadyPresentCountParameter)]
+    private string? AlreadyPresentCount { get; set; }
+
+    private int CurrentPage => ReadCount(Page) is { } page && page > 1 ? page : 1;
+
+    protected override async Task OnInitializedAsync()
+    {
+        // A property initializer is rejected for a [SupplyParameterFromForm] model (BL0008).
+        ImportInput ??= new ImportFormModel();
+        _postedFormName = PostedForm.NameOf(HttpContext);
+        _addForm = _postedFormName == AddFormName ? PostedTerm() : new TermFormModel { WarnsWhenMissing = true };
+
+        // A post keeps the flags only because the address still has them, so it shows none (#1122).
+        if (_postedFormName is null)
+        {
+            _actionMessage = MessageOfTheRedirect();
+        }
+
+        await LoadEntriesAsync();
+
+        if (_entries is not null && _postedFormName is { } formName && IsOwnFormThePageDoesNotDraw(formName))
+        {
+            ExplainThePostedForm(formName);
+        }
+    }
+
+    /// <summary>
+    /// Why the posted form did nothing. A term that is not listed can be the one the first click of a double
+    /// click changed or removed, so that text never says that nothing changed.
+    /// </summary>
+    private void ExplainThePostedForm(string formName)
+    {
+        string? postedParameter = formName switch
+        {
+            ChangeFormName => Edit,
+            RemoveFormName => ConfirmDelete,
+            _ => null
+        };
+
+        if (formName is ChangeFormName or RemoveFormName && !IsListed(postedParameter))
+        {
+            _missingTerm = Guid.TryParse(postedParameter, out Guid id) && id != Guid.Empty ? GlossaryEntryId.Create(id) : null;
+            _actionProblem = ApiProblemCopy.FrontendAuthored(
+                "Tego terminu nie ma już na tej stronie glosariusza.",
+                "Mógł zostać zmieniony albo usunięty. Historia pokazuje, co się z nim stało i czy Twoja zmiana się zapisała.");
+            return;
+        }
+
+        // A reviewer who was an admin still changes terms, but loads no file.
+        _actionProblem = ApiProblemCopy.FrontendAuthored(
+            "Niczego nie zmieniono.",
+            formName is ImportFormName
+                ? "Nie możesz już wczytywać terminów z pliku. Twoje uprawnienia zmieniły się po wczytaniu strony."
+                : "Nie możesz już zmieniać glosariusza. Twoje uprawnienia zmieniły się po wczytaniu strony.");
+    }
+
+    private async Task LoadEntriesAsync()
+    {
+        ApiResult<PaginationResponse<GlossaryEntryResponse>> result =
+            await Loader.ListAsync(new ListGlossaryEntriesRequest(Search, CurrentPage), CancellationToken.None);
+        if (result.IsSuccess)
+        {
+            _entries = result.Value;
+            _entriesProblem = null;
+        }
+        else
+        {
+            _entries = null;
+            _entriesProblem = result.ProblemDetails;
+        }
+    }
+
+    private async Task AddAsync()
+    {
+        if (_entries?.Links.FindLink(Rels.Create) is not { } createLink)
+        {
+            return;
+        }
+
+        ApiResult<GlossaryEntryResponse> result = await Loader.CreateAsync(
+            createLink.Href,
+            new CreateGlossaryEntryRequest(
+                _addForm.EnglishTerm ?? string.Empty,
+                _addForm.PolishTerm ?? string.Empty,
+                _addForm.Note,
+                _addForm.OtherFormLines(),
+                _addForm.WarnsWhenMissing),
+            CancellationToken.None);
+        if (result.IsSuccess)
+        {
+            // The list opens at the new term, which can belong to any page of it.
+            Navigation.NavigateTo(QueryHelpers.AddQueryString(PagePath, new Dictionary<string, string?>
+            {
+                [SearchParameter] = result.Value.EnglishTerm,
+                [DoneParameter] = AddedValue
+            }));
+            return;
+        }
+
+        _actionProblem = result.ProblemDetails;
+    }
+
+    private async Task ChangeAsync(string updateHref, GlossaryEntryId id)
+    {
+        TermFormModel posted = PostedTerm();
+        ApiResult<GlossaryEntryResponse> result = await Loader.UpdateAsync(
+            updateHref,
+            new UpdateGlossaryEntryRequest(
+                posted.EnglishTerm ?? string.Empty,
+                posted.PolishTerm ?? string.Empty,
+                posted.Note,
+                posted.OtherFormLines(),
+                posted.WarnsWhenMissing,
+                Guid.TryParse(posted.LatestChangeId, out Guid seenChangeId) ? seenChangeId : Guid.Empty),
+            CancellationToken.None);
+        if (result.IsSuccess)
+        {
+            Navigation.NavigateTo($"{UriWith(DoneParameter, ChangedValue)}#{RowElementId(id)}");
+            return;
+        }
+
+        // A refusal does not redirect, so the typed text and the error stay on screen.
+        _actionProblem = result.ProblemDetails;
+        _changedMeanwhile = result.ProblemDetails is { } problem
+                            && ApiProblemCopy.ReadErrorCode(problem) == ApiProblemCopy.GlossaryEntryChangedMeanwhileCode;
+    }
+
+    private async Task RemoveAsync(string deleteHref)
+    {
+        ApiResult result = await Loader.RemoveAsync(deleteHref, CancellationToken.None);
+        if (result.IsSuccess)
+        {
+            Navigation.NavigateTo(UriWith(DoneParameter, RemovedValue));
+            return;
+        }
+
+        _actionProblem = result.ProblemDetails;
+    }
+
+    private async Task ImportAsync()
+    {
+        if (_entries?.Links.FindLink(Rels.Import) is not { } importLink)
+        {
+            return;
+        }
+
+        ApiResult<ImportGlossaryEntriesRequest> file =
+            await GlossaryFileReader.ReadAsync(ImportInput?.File, CancellationToken.None);
+        if (file.IsFailure)
+        {
+            _actionProblem = file.ProblemDetails;
+            return;
+        }
+
+        ApiResult<ImportGlossaryEntriesResponse> result =
+            await Loader.ImportAsync(importLink.Href, file.Value, CancellationToken.None);
+        if (result.IsSuccess)
+        {
+            Navigation.NavigateTo(string.Create(
+                CultureInfo.InvariantCulture,
+                $"{PagePath}?{ImportedCountParameter}={result.Value.Added}&{AlreadyPresentCountParameter}={result.Value.AlreadyPresent}"));
+            return;
+        }
+
+        _actionProblem = result.ProblemDetails;
+    }
+
+    private string? MessageOfTheRedirect() =>
+        ReadCount(ImportedCount) is { } added && ReadCount(AlreadyPresentCount) is { } alreadyPresent
+            ? string.Create(
+                CultureInfo.InvariantCulture,
+                $"Wczytano plik. Dodane terminy: {added}. Terminy, które glosariusz już miał: {alreadyPresent}.")
+            : Done switch
+            {
+                AddedValue => "Dodano termin.",
+                ChangedValue => "Zapisano zmianę terminu.",
+                RemovedValue => "Usunięto termin.",
+                _ => null
+            };
+
+    private TermFormModel PostedTerm() => TermInput ?? new TermFormModel();
+
+    private static int? ReadCount(string? value) =>
+        int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out int count) ? count : null;
+
+    private static bool IsNamedBy(string? parameter, GlossaryEntryId id) =>
+        Guid.TryParse(parameter, out Guid named) && named == id.Value;
+
+    private static string RowElementId(GlossaryEntryId id) =>
+        string.Create(CultureInfo.InvariantCulture, $"term-{id.Value}");
+
+    private string RowUri(string parameter, GlossaryEntryId id) =>
+        $"{UriWith(parameter, id.Value.ToString())}#{RowElementId(id)}";
+
+    private string ListUri(int page) => UriOf(page, null, null);
+
+    /// <summary>This page of the list with one more parameter, and without the flags of an older redirect.</summary>
+    private string UriWith(string? parameter, string? value) => UriOf(CurrentPage, parameter, value);
+
+    private string UriOf(int page, string? parameter, string? value)
+    {
+        Dictionary<string, string?> parameters = [];
+        if (!string.IsNullOrWhiteSpace(Search))
+        {
+            parameters[SearchParameter] = Search;
+        }
+
+        if (page > 1)
+        {
+            parameters[PageParameter] = page.ToString(CultureInfo.InvariantCulture);
+        }
+
+        if (parameter is not null)
+        {
+            parameters[parameter] = value;
+        }
+
+        return QueryHelpers.AddQueryString(PagePath, parameters);
+    }
+
+    private static bool IsOwnForm(string formName) =>
+        formName is AddFormName or ChangeFormName or RemoveFormName or ImportFormName;
+
+    private bool IsOwnFormThePageDoesNotDraw(string formName) => IsOwnForm(formName) && !DrawsPostedForm();
+
+    private bool IsListed(string? parameter) =>
+        _entries is not null && _entries.Items.Any(entry => IsNamedBy(parameter, entry.Id));
+
+    private bool DrawsPostedForm() =>
+        _entries is { } entries && _postedFormName switch
+        {
+            AddFormName => entries.Links.HasLink(Rels.Create),
+            ImportFormName => entries.Links.HasLink(Rels.Import),
+            ChangeFormName => entries.Items.Any(entry => IsNamedBy(Edit, entry.Id) && entry.Links.HasLink(Rels.Update)),
+            RemoveFormName => entries.Items.Any(entry => IsNamedBy(ConfirmDelete, entry.Id) && entry.Links.HasLink(Rels.Delete)),
+            _ => false
+        };
+
+    /// <param name="idPrefix">Keeps the field ids apart when the add form and the change form are both open.</param>
+    private static RenderFragment TermFields(TermFormModel term, string idPrefix) =>
+        @<text>
+            <div class="form-row">
+                <div class="field">
+                    <label for="@(idPrefix)-english">Termin angielski</label>
+                    <input id="@(idPrefix)-english" name="TermInput.EnglishTerm" type="text" required
+                           maxlength="@MaxTermLength" value="@term.EnglishTerm" autocomplete="off"
+                           aria-describedby="@(idPrefix)-english-hint"/>
+                    <p id="@(idPrefix)-english-hint" class="field-hint">
+                        Trzy kropki na początku lub na końcu znaczą „dowolne słowa”, na przykład „… Trainer”.
+                    </p>
+                </div>
+                <div class="field">
+                    <label for="@(idPrefix)-polish">Uzgodniony polski</label>
+                    <input id="@(idPrefix)-polish" name="TermInput.PolishTerm" type="text" required
+                           maxlength="@MaxTermLength" value="@term.PolishTerm" autocomplete="off"/>
+                </div>
+            </div>
+            <div class="field">
+                <label for="@(idPrefix)-note">Kiedy używać (notatka)</label>
+                <input id="@(idPrefix)-note" name="TermInput.Note" type="text"
+                       maxlength="@MaxNoteLength" value="@term.Note" autocomplete="off"/>
+            </div>
+            <div class="field">
+                <label for="@(idPrefix)-forms">Inne poprawne formy (każda w osobnej linii)</label>
+                <textarea id="@(idPrefix)-forms" name="TermInput.OtherPolishForms" class="editor-textarea" rows="3">@term.OtherPolishForms</textarea>
+            </div>
+            <label class="checkbox">
+                <input name="TermInput.WarnsWhenMissing" type="checkbox" value="true" checked="@term.WarnsWhenMissing"/>
+                <span class="box">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M20 6 9 17l-5-5"/>
+                    </svg>
+                </span>
+                <span>Ostrzegaj, gdy w tłumaczeniu brakuje tego terminu</span>
+            </label>
+        </text>;
+
+    private sealed class TermFormModel
+    {
+        public string? EnglishTerm { get; set; }
+
+        public string? PolishTerm { get; set; }
+
+        public string? Note { get; set; }
+
+        public string? OtherPolishForms { get; set; }
+
+        /// <summary>A browser sends no field for an empty checkbox, so a missing one binds as false.</summary>
+        public bool WarnsWhenMissing { get; set; }
+
+        /// <summary>Text, so a value that is not an id gets the API's refusal instead of a failed page.</summary>
+        public string? LatestChangeId { get; set; }
+
+        public string[] OtherFormLines() =>
+            (OtherPolishForms ?? string.Empty)
+                .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+        public static TermFormModel Of(GlossaryEntryResponse entry) => new()
+        {
+            EnglishTerm = entry.EnglishTerm,
+            PolishTerm = entry.PolishTerm,
+            Note = entry.Note,
+            OtherPolishForms = string.Join('\n', entry.OtherPolishForms),
+            WarnsWhenMissing = entry.WarnsWhenMissing,
+            LatestChangeId = entry.LatestChangeId.Value.ToString()
+        };
+    }
+
+    /// <summary>
+    /// Static SSR binds an <see cref="IFormFile"/> only as a property of a <c>[SupplyParameterFromForm]</c> model.
+    /// </summary>
+    private sealed class ImportFormModel
+    {
+        public IFormFile? File { get; set; }
+    }
+}

@@ -11,6 +11,7 @@ public static class Rels
     public const string Translations = "translations";
     public const string TranslationStats = "translation-stats";
     public const string GameVersions = "game-versions";
+    public const string Glossary = "glossary";
 
     /// <summary>
     /// Also the frontend's signed-in marker: its target needs only a login, so when
@@ -44,6 +45,16 @@ public static class Rels
     public const string Register = "register";
     public const string Delete = "delete";
     public const string Import = "import";
+
+    // Glossary actions. An entry also has Delete, and the list has Import.
+    public const string Create = "create";
+    public const string Update = "update";
+
+    /// <summary>
+    /// What was saved before, newest first. On the glossary: every change of it, and on an entry the changes
+    /// of that entry (#1369).
+    /// </summary>
+    public const string History = "history";
 
     // Collection / pagination navigation
     public const string FirstPage = "first-page";

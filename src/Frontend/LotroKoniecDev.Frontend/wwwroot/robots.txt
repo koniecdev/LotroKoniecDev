@@ -9,5 +9,6 @@ Disallow: /translations
 Disallow: /editor/
 Disallow: /import-export
 Disallow: /game-versions
+Disallow: /glossary
 Disallow: /account
 Disallow: /auth/

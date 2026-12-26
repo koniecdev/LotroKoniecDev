@@ -17,6 +17,7 @@
    - [4. TranslationProposal (encja w agregacie Translation)](#4-translationproposal--encja-w-agregacie-translation-spec-0014-adr-0078)
    - [5. CatalogEntry](#5-catalogentry--wpis-katalogu-ze-swoimi-tekstami-spec-0008-adr-0086)
    - [6. CompanionDataset](#6-companiondataset--zapis-jednego-importu-spec-0008-adr-0086)
+   - [7. GlossaryEntry](#7-glossaryentry--uzgodniony-termin-ze-swoją-historią-spec-0024-adr-0090)
 3. [Maszyna stanów Translation — cykl aktualizacji](#maszyna-stanów-translation--cykl-aktualizacji-spec-0001)
 4. [Obiekty wartości (Value Objects)](#obiekty-wartości-value-objects)
 5. [Serwisy domenowe](#serwisy-domenowe)
@@ -57,8 +58,9 @@ API  ─▶  Domain  ─▶  Primitives        (Persistence / ReadModels(+EF) / 
         (ReadModels ─▶ Primitives — read modele nie znają Domain; ADR-0007 „read projections are not aggregates")
 ```
 
-Pięć agregatów (`Translation` z encją `TranslationProposal` w środku, `GameVersion`, `Translator`,
-`CatalogEntry` ze swoimi tekstami `CatalogTextSlot` i `CompanionDataset`) i jedna **projekcja**
+Sześć agregatów (`Translation` z encją `TranslationProposal` w środku, `GameVersion`, `Translator`,
+`CatalogEntry` ze swoimi tekstami `CatalogTextSlot`, `CompanionDataset` i `GlossaryEntry` z historią w
+encjach `GlossaryChange`) i jedna **projekcja**
 (`PrecomputedTranslationFile`): gotowy do pobrania plik `polish.txt`, który nie jest agregatem
 (ADR-0007).
 
@@ -236,6 +238,28 @@ Kto (`ImportedById`), kiedy (`ImportedAt`), pod jaką etykietą (`Label`) i ile 
 `CompanionKindCounts` na rodzaj). Wierszy tylko przybywa. Import ma co najmniej jeden rodzaj, rodzaj występuje
 raz, ma co najmniej jeden wpis i co najmniej tyle tekstów co wpisów. Po `Create` listy nie da się zmienić.
 
+### 7. GlossaryEntry — uzgodniony termin ze swoją historią (spec 0024, ADR-0090)
+
+`src/TranslationSystem/…Domain/Aggregates/GlossaryEntryAggregate/Entities/GlossaryEntry.cs`
+
+Jedno ustalone tłumaczenie jednego angielskiego terminu. Termin z dwoma znaczeniami to dwa wpisy, każdy z
+własną notatką.
+
+| Właściwość | Typ | Rola |
+|---|---|---|
+| `EnglishTerm` / `PolishTerm` | `GlossaryEnglishTerm` / `GlossaryPolishTerm` (VO) | termin, zapisany znakami gry (`GlossaryTermText.Flatten`), i jego uzgodniony polski |
+| `Note` | `GlossaryNote?` (VO) | kiedy go używać |
+| `OtherPolishForms` | `GlossaryOtherPolishForms` (VO) | inne poprawne formy, które ostrzeżenie też przyjmuje |
+| `WarnsWhenMissing` | `bool` | czy zapis bez tego terminu zatrzymuje się na ostrzeżeniu |
+| `MatchText` | `string` | co musi być w angielskim tekście (`GlossaryTermText.LiteralOf`); zapisana kopia tej reguły |
+| `IsRemoved` | `bool` | wpis usunięty zostaje w tabeli dla historii |
+| `LatestChangeId` / `LatestChange` | `GlossaryChangeId` / `GlossaryChange` | ostatnia zmiana; jej id to też wersja, którą widział formularz |
+
+`Create`, `Change` i `Remove` same dodają wpis historii (`GlossaryChange`: kto, kiedy, tekst przed i po),
+więc żaden handler nie może o nim zapomnieć. `Change` odmawia (409), gdy ktoś zmienił termin po otwarciu
+formularza, a ten sam tekst jeszcze raz to sukces bez zapisu. Starszych zmian nie wczytuje żadne
+załadowanie, bo żadna reguła ich nie czyta.
+
 ---
 
 ## Maszyna stanów Translation — cykl aktualizacji (spec 0001)
@@ -306,6 +330,10 @@ walidują w `Create(...)` przez `Result` i są niezmienne.
 | `CatalogTextRole` | `…CatalogEntryAggregate/ValueObjects/CatalogTextRole.cs` | do czego jest tekst; niepuste, ≤ **50** znaków (po trim) |
 | `CompanionDatasetLabel` | `…CompanionDatasetAggregate/ValueObjects/CompanionDatasetLabel.cs` | niepuste, ≤ **100** znaków (po trim) |
 | `CompanionKindCounts` | `…CompanionDatasetAggregate/ValueObjects/CompanionKindCounts.cs` | liczby importu dla jednego rodzaju; brakujące teksty liczy sam; nazwy właściwości są kluczami JSON w bazie |
+| `GlossaryEnglishTerm` / `GlossaryPolishTerm` | `…GlossaryEntryAggregate/ValueObjects/` | w jednej linii, max 100 znaków, co najmniej jedna litera lub cyfra (angielski: bez zewnętrznych `…`) |
+| `GlossaryNote` | `…GlossaryEntryAggregate/ValueObjects/GlossaryNote.cs` | w jednej linii, max 500 znaków; pusta notatka to `null` na wpisie |
+| `GlossaryOtherPolishForms` | `…GlossaryEntryAggregate/ValueObjects/GlossaryOtherPolishForms.cs` | do 20 form, każda max 100 znaków i z literą lub cyfrą, bez powtórek; zapisane jako jeden tekst, forma na linię |
+| `GlossaryEntryText` | `…GlossaryEntryAggregate/ValueObjects/GlossaryEntryText.cs` | wszystko, co człowiek wpisuje w terminie; historia trzyma to przed zmianą i po niej |
 
 Teksty katalogu (nazwa, kategoria, rola, etykieta) są najpierw czyszczone ze znaków, których gra nie używa, a dopiero
 potem sprawdzane.
@@ -341,7 +369,8 @@ która tylko kopiuje istniejący tekst (np. ponowne zatwierdzenie wiersza `Needs
 rzucać: po imporcie taki wiersz może słusznie mieć inną liczbę.
 
 Strongly-typed ID (`TranslationId`, `TranslationProposalId`, `GameVersionId`, `TranslatorId`,
-`PrecomputedTranslationFileId`, `CatalogEntryId`, `CatalogTextSlotId`, `CompanionDatasetId`) leżą w `TranslationSystem.Primitives`; `IdentityId` (wspólny z Auth) leży w
+`PrecomputedTranslationFileId`, `CatalogEntryId`, `CatalogTextSlotId`, `CompanionDatasetId`,
+`GlossaryEntryId`, `GlossaryChangeId`) leżą w `TranslationSystem.Primitives`; `IdentityId` (wspólny z Auth) leży w
 `SharedKernel/StronglyTypedIds`. To ręcznie pisane `readonly record struct` z interfejsem
 `IStronglyTypedId<T>`, bez pakietu ani generatora (ADR-0010). Nowe ID to **GUID v7**
 (`Guid.CreateVersion7()`, uporządkowane w czasie). W JSON są **gołym stringiem GUID**
@@ -415,7 +444,8 @@ Strona odczytu (`PrecomputedTranslationFileReadModel`) i typ zapisu mapują się
 
 - `IRepository<TAggregateRoot, TId>` (`SharedKernel/BuildingBlocks/IRepository.cs`) jest **tylko dla
   agregatów** (`where TAggregateRoot : AggregateRoot<TId>`). Konkretnie: `ITranslationRepository`
-  (wczytuje wiersz z obiema propozycjami, ADR-0078), `IGameVersionRepository`, `ITranslatorRepository` (interfejsy w Domain, implementacje w
+  (wczytuje wiersz z obiema propozycjami, ADR-0078), `IGameVersionRepository`, `ITranslatorRepository`,
+  `IGlossaryEntryRepository` (interfejsy w Domain, implementacje w
   `…Persistence/DomainRepositories/` nad `GenericRepository`). `CatalogEntry` i `CompanionDataset` jeszcze go nie
   mają: import dojdzie w #366.
 - Metoda repozytorium nigdy nie wymienia `Include`: części agregatu wczytuje model kontekstu zapisu

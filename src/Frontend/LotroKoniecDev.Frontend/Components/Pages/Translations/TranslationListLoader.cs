@@ -63,17 +63,14 @@ internal sealed class TranslationListLoader
     }
 
     /// <summary>
-    /// A row's save from the list (#1493). The list is not loaded on that post, so the row is read first and
-    /// the save follows the <c>upsert</c> href it offers (#1588). A row that cannot be read gives its load
-    /// problem, and a row with no link the refusal its status calls for; neither sends a save.
+    /// The row a save from the list is for (#1493). The list is not loaded on that post. Only the row offers
+    /// its save address (#1588), and it carries the English and the glossary terms for the check before the
+    /// save (spec 0024).
     /// </summary>
-    public async Task<ApiResult<TranslationDetailResponse>> SaveAsync(
+    public async Task<ApiResult<TranslationDetailResponse>> LoadRowAsync(
         TranslationId id,
-        string translatedText,
         CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(translatedText);
-
         ApiResult<string> collectionHref = await _discoveryCache.ResolveTranslationSystemHrefAsync(
             Rels.Translations,
             cancellationToken);
@@ -82,17 +79,26 @@ internal sealed class TranslationListLoader
             return ApiResult.Failure<TranslationDetailResponse>(collectionHref.ProblemDetails!);
         }
 
-        ApiResult<TranslationDetailResponse> row = await _client.GetApiResultAsync<TranslationDetailResponse>(
+        return await _client.GetApiResultAsync<TranslationDetailResponse>(
             TranslationDetailUri.For(collectionHref.Value, id),
             cancellationToken);
-        if (row.IsFailure)
-        {
-            return row;
-        }
+    }
 
-        if (row.Value.Links.FindLink(Rels.Upsert) is not { } upsertLink)
+    /// <summary>
+    /// Follows the <c>upsert</c> href the row offers (#1588). A row with no link gives the refusal its status
+    /// calls for and sends nothing.
+    /// </summary>
+    public async Task<ApiResult<TranslationDetailResponse>> SaveAsync(
+        TranslationDetailResponse row,
+        string translatedText,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        ArgumentNullException.ThrowIfNull(translatedText);
+
+        if (row.Links.FindLink(Rels.Upsert) is not { } upsertLink)
         {
-            return ApiResult.Failure<TranslationDetailResponse>(ApiProblemCopy.ReadOnlyRowRefusal(row.Value.Status));
+            return ApiResult.Failure<TranslationDetailResponse>(ApiProblemCopy.ReadOnlyRowRefusal(row.Status));
         }
 
         return await _client.PutApiResultAsync<TranslationDetailResponse>(

@@ -5,8 +5,10 @@ using System.Text.RegularExpressions;
 using LotroKoniecDev.Frontend.Tests.Integration.Shared;
 using LotroKoniecDev.Hateoas.Abstractions;
 using LotroKoniecDev.TranslationSystem.Contracts.Discovery;
+using LotroKoniecDev.TranslationSystem.Contracts.Glossary;
 using LotroKoniecDev.TranslationSystem.Contracts.Hateoas;
 using LotroKoniecDev.TranslationSystem.Contracts.Translations;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.GlossaryEntryAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslatorAggregate;
@@ -37,11 +39,17 @@ public sealed partial class EditorSlipWarningTests : IClassFixture<ProductionFro
     private const string StoredTranslatedText = "Cześć.";
 
     private const string StopLine = "Tekst nie jest jeszcze zapisany. Popraw go albo zapisz mimo to.";
+    private const string MissingTermWarning =
+        "W angielskim jest termin „Shirriff”, a w tłumaczeniu brakuje ustalonego „Szeryf”.";
     private const string SaverLine = "Zapisane przez: Bilbo";
 
     /// <summary>The names ASP.NET Core gives the typed clients, which are internal to the Frontend.</summary>
     private const string TranslationSystemClientName = "ITranslationSystemClient";
     private const string AuthSystemClientName = "IAuthSystemClient";
+
+    /// <summary>A glossary term of the row's English, whose agreed Polish „Cześć.” and „Witaj.” do not have.</summary>
+    private static readonly GlossaryTermResponse Shirriff = new(
+        GlossaryEntryId.Create(), "Shirriff", "Szeryf", Note: null, OtherPolishForms: [], WarnsWhenMissing: true);
 
     private static readonly Uri UpsertHref = new($"{TmsOrigin}/advertised/upsert");
     private static readonly Uri RowHref = new($"{TmsOrigin}/advertised/translations/{RowId}");
@@ -117,6 +125,55 @@ public sealed partial class EditorSlipWarningTests : IClassFixture<ProductionFro
         savesAfterTheStop.ShouldBe(0);
         saved.StatusCode.ShouldBe(HttpStatusCode.Redirect);
         translationSystem.Upserts.ShouldBe([new SaveTranslatedTextRequest(typed)]);
+    }
+
+    [Fact]
+    public async Task Post_SaveForm_WithoutTheAgreedPolishOfATerm_StopsOnceAndMimoToSavesIt()
+    {
+        // Arrange
+        StubTranslationSystem translationSystem = new()
+        {
+            UpsertAnswer = HttpStatusCode.OK,
+            RowAnswer = Row() with { GlossaryTerms = [Shirriff] }
+        };
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+
+        // Act
+        using HttpResponseMessage stopped = await browser.SendAsync(SavePost(antiforgeryToken, "Witaj, stróżu."));
+        int savesAfterTheStop = translationSystem.Upserts.Count;
+        using HttpResponseMessage saved = await browser.SendAsync(SavePost(antiforgeryToken, "Witaj, stróżu.", saveAction: "save-anyway"));
+
+        // Assert
+        string page = WebUtility.HtmlDecode(await stopped.Content.ReadAsStringAsync());
+        WarningStop().Match(page).Groups["line"].Value.ShouldBe(StopLine);
+        page.ShouldContain(MissingTermWarning);
+        page.ShouldContain("Terminy z glosariusza");
+        savesAfterTheStop.ShouldBe(0);
+        saved.StatusCode.ShouldBe(HttpStatusCode.Redirect);
+        translationSystem.Upserts.ShouldBe([new SaveTranslatedTextRequest("Witaj, stróżu.")]);
+    }
+
+    [Fact]
+    public async Task Post_SaveForm_WithTheAgreedPolishOfATerm_SavesAtOnce()
+    {
+        // Arrange
+        StubTranslationSystem translationSystem = new()
+        {
+            UpsertAnswer = HttpStatusCode.OK,
+            RowAnswer = Row() with { GlossaryTerms = [Shirriff] }
+        };
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(SavePost(antiforgeryToken, "Witaj, szeryfie."));
+
+        // Assert
+        posted.StatusCode.ShouldBe(HttpStatusCode.Redirect);
+        translationSystem.Upserts.ShouldBe([new SaveTranslatedTextRequest("Witaj, szeryfie.")]);
     }
 
     [Fact]

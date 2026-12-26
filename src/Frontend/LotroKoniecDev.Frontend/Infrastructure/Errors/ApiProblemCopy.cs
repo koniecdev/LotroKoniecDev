@@ -79,6 +79,12 @@ internal static partial class ApiProblemCopy
     internal const string CannotEditNothingToTranslateCode = "TranslationEntity.CannotEditNothingToTranslate";
 
     /// <summary>
+    /// Somebody changed the glossary entry after the form was opened (spec 0024). The glossary page adds a
+    /// link that opens the entry again.
+    /// </summary>
+    internal const string GlossaryEntryChangedMeanwhileCode = "GlossaryEntry.ChangedMeanwhile";
+
+    /// <summary>
     /// The last resort, for a code with no text here and a status with none either. Reaching it means
     /// <see cref="PolishByErrorCode"/> is missing an entry; <see cref="ReportUnmappedErrorCode"/> logs it.
     /// </summary>
@@ -157,6 +163,40 @@ internal static partial class ApiProblemCopy
                 + "Teksty bez tłumaczenia możesz tłumaczyć dalej.",
             ["Translations.UnknownSearchMatch"] =
                 "Nieznany sposób dopasowania wyszukiwania. Wybierz „Zawiera”, „Całe słowo” albo „Cały tekst”.",
+
+            // ── TMS · glossary (spec 0024) ─────────────────────────────────────────────────────
+            ["GlossaryEntry.NotFound"] =
+                "Tego terminu nie ma już w glosariuszu.",
+            ["GlossaryEntry.AlreadyExists"] =
+                "Glosariusz ma już ten termin z tym samym polskim odpowiednikiem.",
+            [GlossaryEntryChangedMeanwhileCode] =
+                "Ktoś zmienił ten termin po otwarciu formularza. Otwórz go jeszcze raz, żeby zobaczyć obecną treść.",
+            ["GlossaryEntry.EnglishTerm.NullOrEmpty"] =
+                "Podaj termin angielski.",
+            ["GlossaryEntry.EnglishTerm.LongerThanAllowed"] =
+                "Termin angielski jest za długi. Może mieć najwyżej 100 znaków.",
+            ["GlossaryEntry.EnglishTerm.NoLetterOrDigit"] =
+                "Termin angielski musi mieć co najmniej jedną literę lub cyfrę.",
+            ["GlossaryEntry.PolishTerm.NullOrEmpty"] =
+                "Podaj uzgodniony polski odpowiednik.",
+            ["GlossaryEntry.PolishTerm.LongerThanAllowed"] =
+                "Polski odpowiednik jest za długi. Może mieć najwyżej 100 znaków.",
+            ["GlossaryEntry.PolishTerm.NoLetterOrDigit"] =
+                "Polski odpowiednik musi mieć co najmniej jedną literę lub cyfrę.",
+            ["GlossaryEntry.Note.Blank"] =
+                "Notatka nie może być pusta.",
+            ["GlossaryEntry.Note.LongerThanAllowed"] =
+                "Notatka jest za długa. Może mieć najwyżej 500 znaków.",
+            ["GlossaryEntry.OtherPolishForms.TooMany"] =
+                "Termin może mieć najwyżej 20 innych form.",
+            ["GlossaryEntry.OtherPolishForms.LongerThanAllowed"] =
+                "Jedna z innych form jest za długa. Forma może mieć najwyżej 100 znaków.",
+            ["GlossaryEntry.OtherPolishForms.NoLetterOrDigit"] =
+                "Każda inna forma musi mieć co najmniej jedną literę lub cyfrę.",
+            ["Glossary.Validation"] =
+                "Podane dane glosariusza są nieprawidłowe.",
+            ["Glossary.InvalidImportEntry"] =
+                "Plik ma termin, którego nie można dodać. Nie dodano żadnego terminu.",
 
             // ── TMS · translation file ─────────────────────────────────────────────────────────
             ["TranslationFiles.NotFound"] =
@@ -303,7 +343,7 @@ internal static partial class ApiProblemCopy
 
     /// <summary>
     /// The mapped codes whose English message carries data the Polish text cannot: a line number, a row
-    /// key, a duplicate fragment key, the removal counters. Only for those is the API wording shown
+    /// key, a duplicate fragment key, the removal counters, the place of a glossary entry in its file. Only for those is the API wording shown
     /// (ADR-0044 §4, #703); elsewhere it only restates the Polish headline.
     /// <para>
     /// A few other codes carry a runtime message too (the Identity failures behind <c>Auth.*Failed</c>,
@@ -317,7 +357,8 @@ internal static partial class ApiProblemCopy
             "Import.ParseFailed",
             "Import.InvalidRow",
             "Import.DuplicateFragmentKey",
-            "Import.MassRemovalBlocked"
+            "Import.MassRemovalBlocked",
+            "Glossary.InvalidImportEntry"
         ], StringComparer.Ordinal);
 
     /// <summary>

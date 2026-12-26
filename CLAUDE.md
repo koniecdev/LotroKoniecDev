@@ -124,6 +124,7 @@ The order is fixed (precedent #726 → #728):
 | Touch a save, an approve, a fill or anything that reads the Polish text of a row | `docs/specs/0014-translation-review-flow.md` + **ADR-0078**: every save is a waiting proposal inside the row's aggregate, the row keeps the live text, and every load brings the row with its two proposals (EF auto-includes them, the import's load too) |
 | Touch update-day behaviour on the client (sentinel, orchestrator, any new DAT write path) | `docs/specs/0012-update-resilience.md` (Tier 0/1 rules as amended 2026-08-17) + **ADR-0047**: every write of a text goes through the per-row source guard; the no-masking invariant has no path exceptions. A font number is no text and has its own rule and step (**ADR-0083**) |
 | Touch the game-content catalog (CatalogEntry/TextSlot, Companion zip import, catalog browser, memberships) | `docs/specs/0008-game-content-catalog-layer.md` + **ADR-0086** (`CatalogEntry` is an aggregate with its texts; a DID is unique only with its kind) + `docs/knowledge-base/lotro-companion-data-model.md` (the verified `key:<FileId>:<GossipId>` join; never join on text). Naming rule: the concept is **never called "entity"** |
+| Touch the glossary (an entry, its history, how a term is found, the warning before a save) | `docs/specs/0024-glossary.md` + **ADR-0090**: the entry writes its own history, `EnglishTerm` and `MatchText` store the rule of `GlossaryTermText` (a change of it needs a backfill of both), and a row's terms come only from `TranslationDetailReader` |
 | Implement a feature whose business rules are fuzzy | **`/spec`** first (seed → questions → agreed spec in `docs/specs/`) |
 | Plan any ticket's fix, or act on a negative claim, a cause outside the repo, or a ticket's own conclusion | the **`ticket-triage`** agent writes the verdict and the plan, then **`/buddy`** with its design challenge, before the verdict is posted, on every ticket (no `/buddy` → its fallback agent): `/ticket` step 2 |
 | Review a finished change | the reviewers that `/ticket` step 7 names ("Who reviews each round") on every diff, small ones too, fresh ones per round until the review ends as that block says (no round limit, #1556), then `/code-review` as the second pass; before each round with an Opus reviewer a **`test-gap-hunter`** on the session's model tries one mutant on every changed branch and drafts the missing tests (#1747); the whole suite runs once per commit in a **`gate-runner`** run in its own throwaway worktree, for every round and every push that no green gate report covers yet (`/ticket` steps 7 and 8) |
@@ -820,7 +821,7 @@ this repo's settings and their reasons are in `docs/claude-loop.md`.
   handlers + the same TMS auto-download the CLI ships. Every new text is Polish (ADR-0033
   amendment). The MVP is Windows-only, but the framework keeps the Steam Deck/Proton path open (WPF
   would close it).
-- **Post-MVP backlog (cut from MVP):** glossary, `TranslationHistory`, bulk operations, keyboard
+- **Post-MVP backlog (cut from MVP):** `TranslationHistory`, bulk operations, keyboard
   shortcuts, AI review, Discord notifications, public API versioning, crowdsourced game-version
   reports, per-language roles, Companion data auto-fetch from GitHub. **Epic TP-00 (#377)** parks
   the post-M7 productivity/ecosystem pack with its evidence and promotion order (TP-01/TP-10 are

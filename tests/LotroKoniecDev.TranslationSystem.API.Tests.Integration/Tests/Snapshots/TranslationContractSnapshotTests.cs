@@ -4,6 +4,8 @@ using LotroKoniecDev.SharedKernel.Authorization;
 using LotroKoniecDev.SharedKernel.StronglyTypedIds;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.GameVersionAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.GameVersionAggregate.ValueObjects;
+using LotroKoniecDev.TranslationSystem.Domain.Aggregates.GlossaryEntryAggregate.Entities;
+using LotroKoniecDev.TranslationSystem.Domain.Aggregates.GlossaryEntryAggregate.ValueObjects;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.ValueObjects;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslatorAggregate.Entities;
@@ -66,6 +68,11 @@ public sealed class TranslationContractSnapshotTests : IAsyncLifetime
             draft,
             Untranslated(gossipId: 2, "The road goes ever on."),
             Untranslated(gossipId: 3, "Not all those who wander are lost."));
+        // A term of the draft's English, so the detail's snapshot pins the shape of one.
+        dbContext.GlossaryEntries.Add(GlossaryEntry.Create(
+            GlossaryEntryText.Create("Middle-earth", "Śródziemie", "nazwa krainy", ["Śródziemiu"], warnsWhenMissing: true).Value,
+            _translatorId,
+            Now));
         await dbContext.SaveChangesAsync();
 
         await dbContext.SeedProposalAsync(draft, SeededPolish, _translatorId, Now);

@@ -1,0 +1,86 @@
+﻿{
+  "items": [
+    {
+      "id": "Guid_1",
+      "englishTerm": "Auctioneer",
+      "polishTerm": "Licytator",
+      "note": "zawód",
+      "otherPolishForms": [
+        "Licytatorka"
+      ],
+      "warnsWhenMissing": false,
+      "latestChangeId": "Guid_2",
+      "links": [
+        {
+          "href": "http://localhost/api/v1/glossary/changes?entryId=Guid_1&page=1&pageSize=50",
+          "rel": "history",
+          "method": "GET"
+        },
+        {
+          "href": "http://localhost/api/v1/glossary/Guid_1",
+          "rel": "update",
+          "method": "PUT"
+        },
+        {
+          "href": "http://localhost/api/v1/glossary/Guid_1",
+          "rel": "delete",
+          "method": "DELETE"
+        }
+      ]
+    },
+    {
+      "id": "Guid_3",
+      "englishTerm": "Shirriff",
+      "polishTerm": "Szeryf",
+      "note": null,
+      "otherPolishForms": [],
+      "warnsWhenMissing": true,
+      "latestChangeId": "Guid_4",
+      "links": [
+        {
+          "href": "http://localhost/api/v1/glossary/changes?entryId=Guid_3&page=1&pageSize=50",
+          "rel": "history",
+          "method": "GET"
+        },
+        {
+          "href": "http://localhost/api/v1/glossary/Guid_3",
+          "rel": "update",
+          "method": "PUT"
+        },
+        {
+          "href": "http://localhost/api/v1/glossary/Guid_3",
+          "rel": "delete",
+          "method": "DELETE"
+        }
+      ]
+    }
+  ],
+  "page": 1,
+  "pageSize": 100,
+  "totalCount": 2,
+  "totalPages": 1,
+  "hasNextPage": false,
+  "hasPreviousPage": false,
+  "links": [
+    {
+      "href": "http://localhost/api/v1/glossary?page=1&pageSize=100",
+      "rel": "self",
+      "method": "GET"
+    },
+    {
+      "href": "http://localhost/api/v1/glossary/changes",
+      "rel": "history",
+      "method": "GET"
+    },
+    {
+      "href": "http://localhost/api/v1/glossary",
+      "rel": "create",
+      "method": "POST"
+    },
+    {
+      "href": "http://localhost/api/v1/glossary/import",
+      "rel": "import",
+      "method": "POST"
+    }
+  ]
+}

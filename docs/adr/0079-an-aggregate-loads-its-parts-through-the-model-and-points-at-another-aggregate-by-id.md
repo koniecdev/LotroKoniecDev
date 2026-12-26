@@ -1,6 +1,6 @@
 # ADR-0079: An aggregate loads its parts through the model and points at another aggregate by id
 
-**Status:** Accepted (amended 2026-12-24, #363)
+**Status:** Accepted (amended 2026-12-24, #363; 2026-12-26, #1369)
 **Date:** 2026-11-29
 **Decision-makers:** Solo maintainer (owner decisions of 2026-11-29, written in #1607)
 **Related:** ADR-0078 (§1, §2, §3, §6, alternatives A, D, E, H); ADR-0004 (local translator
@@ -30,6 +30,20 @@ It loads with the row like any other column. First case: the DID, the name and t
   its private field. EF Core 10 needs a list that it can fill there, and a public one could be changed.
 
 `CatalogAggregateLoadTests` pins both.
+
+## Amendment (2026-12-26, #1369): a change of a glossary entry names its entry without a foreign key
+
+`GlossaryEntry` is the sixth aggregate (ADR-0090), and §1 to §5 cover it. One key is an exception to §2.
+`GlossaryChange.EntryId` names the entry the change belongs to. Both tables are in one `DbContext` and the
+entry always exists, so §2 asks for a foreign key, as `TranslationProposal.TranslationId` has. This key is a
+plain column with an index. The entry points at its newest change with a foreign key (`LatestChangeId`), and a
+new entry is saved together with its first change. With a key in both directions, EF Core refuses that insert
+as a circular dependency. A translation does not have this problem, because its row exists before its first
+proposal. The history cannot be a collection of the entry instead (§5).
+
+The price: the database does not refuse a change whose entry does not exist. Only `GlossaryEntry` creates
+changes, no code deletes an entry, and an integration test checks that every change names an existing entry.
+Any other key to a row that always exists keeps its foreign key.
 
 ## Context
 

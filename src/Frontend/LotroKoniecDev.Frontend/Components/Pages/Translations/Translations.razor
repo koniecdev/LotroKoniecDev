@@ -333,7 +333,6 @@
                                                 <AntiforgeryToken/>
                                                 <input type="hidden" name="InlineFileId" value="@item.FileId"/>
                                                 <input type="hidden" name="InlineGossipId" value="@item.GossipId"/>
-                                                <input type="hidden" name="InlineSourceText" value="@item.SourceText"/>
                                                 @if (rowAbove is { } above)
                                                 {
                                                     <input type="hidden" name="InlineSavedAfter" value="@above.Value"/>
@@ -351,7 +350,7 @@
                                                     <div class="status-message status-error" role="alert">
                                                         <ApiProblemAlert Problem="@_inlineProblem" Fallback="@SaveFailedMessage"/>
                                                     </div>
-                                                    @SlipWarnings(TranslationSlipChecker.Check(item.SourceText, _inlineText))
+                                                    @SlipWarnings(RefusedTextWarnings(item))
                                                 }
                                                 <div class="inline-edit-actions">
                                                     <button type="submit" class="btn btn-primary btn-sm">Zapisz</button>
@@ -369,7 +368,12 @@
                                             <div class="status-message status-success" role="status">
                                                 <p>Tłumaczenie zapisano.</p>
                                             </div>
+                                            @* The list's row has no glossary terms, so for those the note points to the editor. *@
                                             @SlipWarnings(TranslationSlipChecker.Check(item.SourceText, ShownText(item)))
+                                            @if (_savedSlips)
+                                            {
+                                                @EditorShowsWarnings(EditorHref(item))
+                                            }
                                         </div>
                                     }
                                 </td>
@@ -402,7 +406,7 @@
                                         <div class="inline-recovery">@InlineRecoveryForm(item.Id)</div>
                                         @if (!_inlineStopped)
                                         {
-                                            @SlipWarnings(TranslationSlipChecker.Check(item.SourceText, _inlineText))
+                                            @SlipWarnings(RefusedTextWarnings(item))
                                         }
                                     </td>
                                 </tr>
@@ -491,10 +495,14 @@
 
     private bool _inlineRefused;
 
-    /// <summary>The posted text had slips, so the save sent nothing (#1571).</summary>
+    /// <summary>The posted text had slips or missed a glossary term, so the save sent nothing (#1571).</summary>
     private bool _inlineStopped;
 
     private IReadOnlyList<TranslationSlip> _inlineSlips = [];
+
+    /// <summary>The row read on an inline save, with its English and glossary terms. Null when it did not load.</summary>
+    private TranslationDetailResponse? _inlineRow;
+
     private ProblemDetails? _inlineProblem;
     private string? _inlineText;
 
@@ -607,13 +615,6 @@
     [SupplyParameterFromForm]
     private string? InlineSavedAfter { get; set; }
 
-    /// <summary>
-    /// The English the form showed, so the slip check before the save needs no request (#1571). An empty
-    /// English binds as an empty string; only a form with no such field, drawn before it existed, binds null.
-    /// </summary>
-    [SupplyParameterFromForm]
-    private string? InlineSourceText { get; set; }
-
     [SupplyParameterFromForm]
     private string? InlineSaveAction { get; set; }
 
@@ -706,10 +707,22 @@
     {
         string text = InlineText ?? string.Empty;
 
-        // A post with no English (a page drawn before the field existed) saves unchecked.
+        // The form's name carries the row's id, so the post never names the row to save in its fields (#1588).
+        // Blazor runs this handler only for a form drawn with that name.
+        TranslationId rowId = _inlineSaveId
+            ?? throw new InvalidOperationException("An inline save always comes from a form that names its row.");
+
+        // The save needs the row anyway, for its address, so the check reads the English and the glossary
+        // terms from it and a good save costs no extra request (#1571).
+        ApiResult<TranslationDetailResponse> row = await Loader.LoadRowAsync(rowId, CancellationToken.None);
+        _inlineRow = row.IsSuccess ? row.Value : null;
+
+        // A row that did not load has nothing to check against, and one that offers no save takes no „mimo to”.
+        // Neither gets a stop, as in the editor: the refusal below says why nothing was saved.
         if (InlineSaveAction != InlineSaveAnywayAction
-            && InlineSourceText is { } sourceText
-            && TranslationSlipChecker.Check(sourceText, text) is { Count: > 0 } slips)
+            && _inlineRow is not null
+            && _inlineRow.Links.HasLink(Rels.Upsert)
+            && TranslationWarnings.For(_inlineRow, text) is { Count: > 0 } slips)
         {
             // Nothing is sent. The stop draws the row as a refusal does, so the list loads before the flags
             // are set, and the posted form stays on the page in every streamed render (#1122).
@@ -720,19 +733,16 @@
             return;
         }
 
-        // The form's name carries the row's id, so the post never names the row to save in its fields (#1588).
-        // Blazor runs this handler only for a form drawn with that name.
-        TranslationId rowId = _inlineSaveId
-            ?? throw new InvalidOperationException("An inline save always comes from a form that names its row.");
-
-        ApiResult<TranslationDetailResponse> result = await Loader.SaveAsync(rowId, text, CancellationToken.None);
+        ApiResult<TranslationDetailResponse> result = _inlineRow is null
+            ? row
+            : await Loader.SaveAsync(_inlineRow, text, CancellationToken.None);
 
         if (result.IsSuccess)
         {
             // Redirect after post (#321). The page is streamed, so after a slow save blazor.web.js follows
             // the redirect, and the browser still scrolls to its fragment.
             TranslationDetailResponse saved = result.Value;
-            bool hasSlips = TranslationSlipChecker.Check(saved.SourceText, saved.WaitingProposal?.Text ?? saved.TranslatedText).Count > 0;
+            bool hasSlips = TranslationWarnings.For(saved, saved.WaitingProposal?.Text ?? saved.TranslatedText).Count > 0;
             Navigation.NavigateTo(
                 _query.ToPageRelativeUriWithSavedRow(saved.Id, ParseRowId(InlineSavedAfter), hasSlips));
             return;
@@ -819,6 +829,15 @@
         Guid.TryParse(value, out Guid id) ? TranslationId.FromValue(id) : null;
 
     /// <summary>
+    /// The warnings of a text that was not saved, against the row read on the post. A row that did not load
+    /// leaves only the English the list shows.
+    /// </summary>
+    private IReadOnlyList<TranslationSlip> RefusedTextWarnings(TranslationListItemResponse item) =>
+        _inlineRow is not null
+            ? TranslationWarnings.For(_inlineRow, _inlineText)
+            : TranslationSlipChecker.Check(item.SourceText, _inlineText);
+
+    /// <summary>
     /// The note in the saved row's place when the save took it off this page, for example out of a status
     /// filter. A message needs both texts, so for slips the note only points to the editor.
     /// </summary>
@@ -829,14 +848,17 @@
             </div>
             @if (_savedSlips)
             {
-                <div class="status-message status-warning" role="status">
-                    <p>
-                        Edytor pokazuje uwagi do tego tekstu.
-                        <a href="@_query.ToEditorRelativeUri(savedRow)">Otwórz w edytorze</a>
-                    </p>
-                </div>
+                @EditorShowsWarnings(_query.ToEditorRelativeUri(savedRow))
             }
         </text>;
+
+    private static RenderFragment EditorShowsWarnings(string editorHref) =>
+        @<div class="status-message status-warning" role="status">
+            <p>
+                Edytor pokazuje uwagi do tego tekstu.
+                <a href="@editorHref">Otwórz w edytorze</a>
+            </p>
+        </div>;
 
     /// <summary>
     /// Shown in every branch, an empty page and a failed load included, so a save is never left without a sign.
@@ -854,7 +876,7 @@
     /// <summary>
     /// The kept text of a row whose own form is not drawn: the row left the list, the list did not load, or
     /// the row no longer offers its save. The key fields come from the post and only name the row in the label;
-    /// the save takes the row from the form's name (#1588). The English the slip check reads comes from the post.
+    /// the save takes the row from the form's name (#1588).
     /// </summary>
     private RenderFragment InlineRecoveryForm(TranslationId postedRowId) =>
         @<text>
@@ -873,10 +895,6 @@
                 <AntiforgeryToken/>
                 <input type="hidden" name="InlineFileId" value="@InlineFileId"/>
                 <input type="hidden" name="InlineGossipId" value="@InlineGossipId"/>
-                @if (InlineSourceText is not null)
-                {
-                    <input type="hidden" name="InlineSourceText" value="@InlineSourceText"/>
-                }
                 @if (ParseRowId(InlineSavedAfter) is { } rowAbove)
                 {
                     <input type="hidden" name="InlineSavedAfter" value="@rowAbove.Value"/>
@@ -913,7 +931,7 @@
 
     /// <summary>
     /// The stop before a save (#1571): a warning, never an error, because one more click saves. The slips are
-    /// the ones that stopped the save, judged against the English the form showed.
+    /// the ones that stopped the save, judged against the row as it was read on this post.
     /// </summary>
     private RenderFragment InlineStop() =>
         @<text>

@@ -128,7 +128,7 @@ public sealed class NavMenuTests : BunitContext
 
         navTargets.ShouldBe(
         [
-            "/", "/translations", "/import-export", "/game-versions", "/dashboard", "/account"
+            "/", "/translations", "/glossary", "/import-export", "/game-versions", "/dashboard", "/account"
         ]);
     }
 

@@ -2,6 +2,7 @@ using LotroKoniecDev.Hateoas.Abstractions;
 using LotroKoniecDev.Hateoas.LinkFactories;
 using LotroKoniecDev.TranslationSystem.API.Common;
 using LotroKoniecDev.TranslationSystem.API.Features.GameVersions;
+using LotroKoniecDev.TranslationSystem.API.Features.Glossary;
 using LotroKoniecDev.TranslationSystem.API.Features.Progress;
 using LotroKoniecDev.TranslationSystem.API.Features.TranslationFiles;
 using LotroKoniecDev.TranslationSystem.API.Features.Translations;
@@ -68,6 +69,11 @@ internal sealed class DiscoveryLinkFactory : IDiscoveryLinkFactory
             endpoint: nameof(RegisterGameVersion),
             rel: Rels.Register,
             method: HttpMethods.Post));
+
+        links.AddIfPresent(await _linkFactory.CreateAsync(
+            endpoint: nameof(ListGlossaryEntries),
+            rel: Rels.Glossary,
+            method: HttpMethods.Get));
 
         links.AddIfPresent(await _linkFactory.CreateAsync(
             endpoint: nameof(ExportMyContributionData),

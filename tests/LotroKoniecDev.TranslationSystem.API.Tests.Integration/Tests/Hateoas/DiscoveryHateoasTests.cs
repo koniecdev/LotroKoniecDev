@@ -30,6 +30,7 @@ public sealed class DiscoveryHateoasTests
     [
         Rels.TranslationStats,
         Rels.GameVersions,
+        Rels.Glossary,
         Rels.ContributionDataExport
     ];
 

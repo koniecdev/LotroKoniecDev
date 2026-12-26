@@ -6,12 +6,15 @@ using LotroKoniecDev.SharedKernel.StronglyTypedIds;
 using LotroKoniecDev.TranslationSystem.Contracts.Translators;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.GameVersionAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.GameVersionAggregate.ValueObjects;
+using LotroKoniecDev.TranslationSystem.Domain.Aggregates.GlossaryEntryAggregate.Entities;
+using LotroKoniecDev.TranslationSystem.Domain.Aggregates.GlossaryEntryAggregate.ValueObjects;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.ValueObjects;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslatorAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslatorAggregate.ValueObjects;
 using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.WriteDbContexts;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.GameVersionAggregate;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.GlossaryEntryAggregate.Enums;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslatorAggregate;
@@ -123,6 +126,43 @@ public sealed class ExportMyContributionDataTests : IAsyncLifetime
         export.Contributions.SubmittedRows.Select(row => row.GossipId).ShouldBe([1001L, 1002L]);
         export.Contributions.ApprovedRows.Select(row => row.GossipId).ShouldBe([1003L]);
         export.Contributions.SubmittedRows.ShouldAllBe(row => row.FileId == FileId);
+    }
+
+    [Fact]
+    public async Task Export_ShouldListOnlyTheGlossaryChangesTheCallerMadeOldestFirst()
+    {
+        // Arrange
+        GlossaryEntry entry = GlossaryEntry.Create(
+            GlossaryEntryText.Create("Shirriff", "Stróż", null, [], warnsWhenMissing: true).Value, _callerId, Now);
+        GlossaryChange created = entry.LatestChange;
+        await InWriteContextAsync(dbContext => dbContext.GlossaryEntries.Add(entry));
+        GlossaryChange changedByTheOther = null!;
+        await InWriteContextAsync(dbContext =>
+        {
+            GlossaryEntry loaded = dbContext.GlossaryEntries.Single();
+            loaded.Change(
+                GlossaryEntryText.Create("Shirriff", "Szeryf", null, [], warnsWhenMissing: true).Value,
+                _otherId, loaded.LatestChangeId, Now.AddHours(1));
+            changedByTheOther = loaded.LatestChange;
+        });
+        GlossaryChange removed = null!;
+        await InWriteContextAsync(dbContext =>
+        {
+            GlossaryEntry loaded = dbContext.GlossaryEntries.Single();
+            loaded.Remove(_callerId, Now.AddHours(2));
+            removed = loaded.LatestChange;
+        });
+
+        // Act
+        TranslatorDataExportResponse export = await ExportAsync();
+
+        // Assert
+        export.Contributions.GlossaryChanges.ShouldBe(
+        [
+            new ContributionGlossaryChangeDto(created.Id, entry.Id, GlossaryChangeKind.Created, Now),
+            new ContributionGlossaryChangeDto(removed.Id, entry.Id, GlossaryChangeKind.Removed, Now.AddHours(2)),
+        ]);
+        export.Contributions.GlossaryChanges.ShouldNotContain(change => change.ChangeId == changedByTheOther.Id);
     }
 
     [Fact]
@@ -268,6 +308,14 @@ public sealed class ExportMyContributionDataTests : IAsyncLifetime
         // Assert
         export.Contributions.SubmittedTotal.ShouldBe(1);
         export.Contributions.SubmittedRows.Single().GossipId.ShouldBe(1001L);
+    }
+
+    private async Task InWriteContextAsync(Action<ApplicationWriteDbContext> work)
+    {
+        using IServiceScope scope = _factory.Services.CreateScope();
+        ApplicationWriteDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
+        work(dbContext);
+        await dbContext.SaveChangesAsync();
     }
 
     private async Task<TranslatorDataExportResponse> ExportAsync()

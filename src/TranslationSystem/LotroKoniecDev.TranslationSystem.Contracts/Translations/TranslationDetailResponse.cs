@@ -1,4 +1,5 @@
 using LotroKoniecDev.Hateoas.Abstractions;
+using LotroKoniecDev.TranslationSystem.Contracts.Glossary;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums;
 
@@ -29,6 +30,12 @@ public sealed record TranslationDetailResponse(
     public TranslationProposalResponse? LiveProposal { get; init; }
 
     public TranslationProposalResponse? WaitingProposal { get; init; }
+
+    /// <summary>
+    /// The glossary terms in <see cref="SourceText"/>, in their order in the text (spec 0024). They come with
+    /// the row, so the editor and the list check the Polish with no request of their own.
+    /// </summary>
+    public IReadOnlyList<GlossaryTermResponse> GlossaryTerms { get; init; } = [];
 
     public IReadOnlyCollection<LinkDto> Links { get; set; } = [];
 }

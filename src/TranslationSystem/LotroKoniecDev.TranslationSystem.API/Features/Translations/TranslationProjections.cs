@@ -11,56 +11,6 @@ namespace LotroKoniecDev.TranslationSystem.API.Features.Translations;
 /// </summary>
 internal static class TranslationProjections
 {
-    public static readonly Expression<Func<TranslationReadModel, TranslationDetailRow>> ToDetailRow =
-        translation => new TranslationDetailRow(
-            new TranslationDetailResponse(
-                translation.Id,
-                translation.FileId,
-                translation.GossipId,
-                translation.SourceText,
-                translation.ArgsOrder,
-                translation.ArgsId,
-                translation.TranslatedText,
-                translation.PreviousSourceText,
-                translation.SubmittedBy == null
-                    ? null
-                    : new TranslatorSummaryResponse(translation.SubmittedBy.Id, translation.SubmittedBy.DisplayName),
-                translation.ApprovedBy == null
-                    ? null
-                    : new TranslatorSummaryResponse(translation.ApprovedBy.Id, translation.ApprovedBy.DisplayName),
-                translation.Status,
-                translation.CreatedAt,
-                translation.UpdatedAt),
-            translation.LiveProposal == null
-                ? null
-                : new TranslationProposalResponse(
-                    translation.LiveProposal.Id,
-                    translation.LiveProposal.Text,
-                    new TranslatorSummaryResponse(translation.LiveProposal.Author!.Id, translation.LiveProposal.Author.DisplayName),
-                    translation.LiveProposal.Origin,
-                    translation.LiveProposal.CopiedFromProposalId,
-                    translation.LiveProposal.Outcome,
-                    translation.LiveProposal.CreatedAt,
-                    translation.LiveProposal.DecidedBy == null
-                        ? null
-                        : new TranslatorSummaryResponse(
-                            translation.LiveProposal.DecidedBy.Id, translation.LiveProposal.DecidedBy.DisplayName),
-                    translation.LiveProposal.DecidedAt),
-            translation.WaitingProposal == null
-                ? null
-                : new TranslationProposalResponse(
-                    translation.WaitingProposal.Id,
-                    translation.WaitingProposal.Text,
-                    new TranslatorSummaryResponse(
-                        translation.WaitingProposal.Author!.Id, translation.WaitingProposal.Author.DisplayName),
-                    translation.WaitingProposal.Origin,
-                    translation.WaitingProposal.CopiedFromProposalId,
-                    translation.WaitingProposal.Outcome,
-                    translation.WaitingProposal.CreatedAt,
-                    null,
-                    null),
-            translation.RemovedInVersion != null);
-
     public static readonly Expression<Func<TranslationReadModel, TranslationListRow>> ToListRow =
         translation => new TranslationListRow(
             new TranslationListItemResponse(

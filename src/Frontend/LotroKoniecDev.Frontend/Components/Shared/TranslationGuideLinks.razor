@@ -2,6 +2,8 @@
 <p class="guide-links">
     Przed tłumaczeniem przeczytaj:
     <a href="@ExternalLinks.TranslationRulesWiki" target="_blank" rel="noopener">Zasady tłumaczenia</a>
-    @* The no-break space keeps the dot with "Słownik" when the line wraps on a phone. *@
-    <span aria-hidden="true"> ·&nbsp;</span><a href="@ExternalLinks.GlossaryWiki" target="_blank" rel="noopener">Słownik</a>
+    @* The no-break space keeps the dot with the last link when the line wraps on a phone. A visitor cannot open
+       the glossary page, so they get the wiki's list. A new tab for our own page too: the line stands under the
+       editor's form, whose text is not saved yet. *@
+    <span aria-hidden="true"> ·&nbsp;</span><AuthorizeView><Authorized><a href="/glossary" target="_blank" rel="noopener">Glosariusz</a></Authorized><NotAuthorized><a href="@ExternalLinks.GlossaryWiki" target="_blank" rel="noopener">Słownik</a></NotAuthorized></AuthorizeView>
 </p>

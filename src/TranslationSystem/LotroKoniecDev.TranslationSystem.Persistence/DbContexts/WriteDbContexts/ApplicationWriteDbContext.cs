@@ -3,6 +3,7 @@ using System.Reflection;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.CatalogEntryAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.CompanionDatasetAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.GameVersionAggregate.Entities;
+using LotroKoniecDev.TranslationSystem.Domain.Aggregates.GlossaryEntryAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslatorAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Persistence.Converters;
@@ -33,6 +34,10 @@ internal sealed class ApplicationWriteDbContext : DbContext, IUnitOfWork
     public DbSet<CatalogTextSlot> CatalogTextSlots => Set<CatalogTextSlot>();
 
     public DbSet<CompanionDataset> CompanionDatasets => Set<CompanionDataset>();
+
+    public DbSet<GlossaryEntry> GlossaryEntries => Set<GlossaryEntry>();
+
+    public DbSet<GlossaryChange> GlossaryChanges => Set<GlossaryChange>();
 
     public ApplicationWriteDbContext(DbContextOptions<ApplicationWriteDbContext> options) : base(options)
     {

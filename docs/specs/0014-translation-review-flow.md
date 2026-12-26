@@ -121,7 +121,7 @@ back.
 
 ## Out of scope
 
-- Glossary (#1369).
+- Glossary (#1369, now spec 0024).
 - E-mail or other push notifications. The translator learns about a rejection in the app only
   (Q3).
 - Discussion threads. A rejection carries one reason; there are no replies.

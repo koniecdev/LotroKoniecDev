@@ -38,6 +38,7 @@ public sealed class GlossaryTermMatcherTests
     [InlineData("Bounderss", "Bounder")]
     [InlineData("myhunter", "Hunter")]
     [InlineData("Hunter2", "Hunter")]
+    [InlineData("2Hunter", "Hunter")]
     [InlineData("the eel", "Elf")]
     [InlineData("", "Hunter")]
     [InlineData("<--DO_NOT_TOUCH!--> wolves", "Touch")]

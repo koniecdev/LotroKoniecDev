@@ -11,6 +11,7 @@ using LotroKoniecDev.TranslationSystem.Contracts.Glossary;
 using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.ReadDbContexts;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.GlossaryEntryAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
+using LotroKoniecDev.TranslationSystem.Primitives.Texts;
 using LotroKoniecDev.TranslationSystem.ReadModels.Aggregates.GlossaryEntryAggregate;
 using Microsoft.EntityFrameworkCore;
 
@@ -40,8 +41,8 @@ internal sealed class ListGlossaryEntries : IEndpoint
             IQueryable<GlossaryEntryReadModel> filtered = _readDbContext.GlossaryEntries
                 .Where(entry => !entry.IsRemoved);
 
-            // PostgreSQL refuses a NUL in any text, and no glossary text holds one.
-            string search = UnsupportedCharacters.RemoveFrom(query.Search ?? string.Empty).Trim();
+            // Cleaned as the stored texts are. PostgreSQL refuses a NUL in any text.
+            string search = OneLineText.From(UnsupportedCharacters.RemoveFrom(query.Search ?? string.Empty));
             string flatSearch = GlossaryTermText.Flatten(search);
             if (flatSearch.Length > 0)
             {

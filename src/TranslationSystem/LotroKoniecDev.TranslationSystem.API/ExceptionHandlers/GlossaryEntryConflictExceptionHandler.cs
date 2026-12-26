@@ -8,8 +8,9 @@ using Npgsql;
 namespace LotroKoniecDev.TranslationSystem.API.ExceptionHandlers;
 
 /// <summary>
-/// Two people add the same glossary pair at once: both handlers find no pair, and the unique index refuses
-/// the second one (spec 0024). Only that one index: any other unique violation is a bug and stays a 500.
+/// Two requests add the same glossary pair at once, two people or a double click: both handlers find no pair,
+/// and the unique index refuses the second one (spec 0024). The answer has the code of a pair that is there
+/// already, because that is what happened. Any other unique violation is a bug and stays a 500.
 /// </summary>
 internal sealed partial class GlossaryEntryConflictExceptionHandler : IExceptionHandler
 {
@@ -38,9 +39,9 @@ internal sealed partial class GlossaryEntryConflictExceptionHandler : IException
         {
             Status = StatusCodes.Status409Conflict,
             Type = "https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/409",
-            Title = "Concurrency conflict",
-            Detail = "The resource was modified by another request. Please refresh and try again.",
-            Extensions = { ["errorCode"] = "Db.ConcurrencyConflict" }
+            Title = "Conflict",
+            Detail = "The glossary already has this pair.",
+            Extensions = { ["errorCode"] = "GlossaryEntry.AlreadyExists" }
         };
 
         if (_environment.IsDevelopment() || _environment.IsTesting())

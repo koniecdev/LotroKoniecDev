@@ -34,8 +34,7 @@ internal sealed class ImportGlossaryEntries : IEndpoint
     {
         public Validator()
         {
-            // One problem for the whole list: one for each element would let a small request grow into a huge
-            // answer.
+            // One problem for the whole list, never one for each element: a request can hold millions.
             RuleFor(command => command.Entries)
                 .Cascade(CascadeMode.Stop)
                 .NotEmpty()
@@ -146,7 +145,7 @@ internal sealed class ImportGlossaryEntries : IEndpoint
                 {
                     return Result.Failure<List<GlossaryEntryText>>(new Error(
                         "Glossary.InvalidImportEntry",
-                        $"Entry {texts.Count + 1} ('{entry.EnglishTerm}'): {textResult.Error.Message}",
+                        $"Entry {texts.Count + 1} ('{StartOf(entry.EnglishTerm)}'): {textResult.Error.Message}",
                         TypeOfError.Validation));
                 }
 
@@ -155,6 +154,10 @@ internal sealed class ImportGlossaryEntries : IEndpoint
 
             return Result.Success(texts);
         }
+
+        /// <summary>A missing quote in the file can put the rest of it into one term, and the page shows this text.</summary>
+        private static string? StartOf(string? term) =>
+            term is { Length: > GlossaryEnglishTerm.MaxLength } ? $"{term[..GlossaryEnglishTerm.MaxLength]}…" : term;
     }
 
     public void MapEndpoint(IEndpointRouteBuilder endpointRouteBuilder)

@@ -17,7 +17,7 @@ namespace LotroKoniecDev.TranslationSystem.API.Tests.Unit.Tests.ExceptionHandler
 public sealed class GlossaryEntryConflictExceptionHandlerTests
 {
     [Fact]
-    public async Task TryHandleAsync_ForAUniqueViolationOnThePairIndex_ShouldReturn409()
+    public async Task TryHandleAsync_ForAUniqueViolationOnThePairIndex_ShouldReturn409AndSayThatThePairIsThere()
     {
         // Arrange
         DbUpdateException exception = WithPostgresError(
@@ -30,7 +30,7 @@ public sealed class GlossaryEntryConflictExceptionHandlerTests
         handled.ShouldBeTrue();
         context.Response.StatusCode.ShouldBe(StatusCodes.Status409Conflict);
         problemDetails.ShouldNotBeNull().Status.ShouldBe(StatusCodes.Status409Conflict);
-        problemDetails.Extensions["errorCode"].ShouldBe("Db.ConcurrencyConflict");
+        problemDetails.Extensions["errorCode"].ShouldBe("GlossaryEntry.AlreadyExists");
     }
 
     [Theory]
@@ -67,7 +67,7 @@ public sealed class GlossaryEntryConflictExceptionHandlerTests
     }
 
     [Theory]
-    [InlineData("Production", "The resource was modified by another request. Please refresh and try again.")]
+    [InlineData("Production", "The glossary already has this pair.")]
     [InlineData("Development", "duplicate key")]
     [InlineData("Testing", "duplicate key")]
     public async Task TryHandleAsync_ForAUniqueViolationOnThePairIndex_ShouldNotShowTheDatabasesTextInProduction(

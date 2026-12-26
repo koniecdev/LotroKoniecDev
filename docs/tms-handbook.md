@@ -954,7 +954,8 @@ stamps `ApprovedById`, points `LiveProposalId` at the proposal, clears `Previous
 
 **Bulk approving (spec 0007).** The list page lets an admin tick checkboxes and approve up to
 **100 rows** (one page) in one `POST /api/v1/translations/approve`, each with the proposal and the
-`updatedAt` the list showed. Every row a single approve would take is approved; the rest are counted
+`updatedAt` the list showed. Every row a single approve would take is approved, except an older version:
+a bulk approve never restores one (#50). The rest are counted
 as skipped — one out-of-date row never blocks the batch. Response: `{requested, approved, skipped}`. One
 transaction, and one rebuild scheduled when a row was approved or a repeat was skipped.
 

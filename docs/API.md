@@ -513,8 +513,9 @@ response does not wait for it, so a download can trail the commit for a moment.
 
 **`POST /translations/approve`** — bulk approve (#322), body `BulkApproveTranslationsRequest`:
 `{ items: [{ id, proposalId, updatedAt }, ...] }` (1–100 items, the list's largest page; only the
-first item for a row counts). Each item is decided as a single approve would decide it, and every
-item it would refuse (and a repeat) is skipped, so one out-of-date row never fails the batch, and
+first item for a row counts). Each item is decided as a single approve would decide it, with one
+difference: a bulk approve never puts an older version back, so it skips an older approved proposal (#50).
+Every item a single approve would refuse (and a repeat) is skipped too, so one out-of-date row never fails the batch, and
 there is no 404/409/422 for a single row. The batch is one transaction: another write that changes a
 row this batch approves, after the request read it, fails the whole batch with **409**
 (`Db.ConcurrencyConflict`, ADR-0078 §6). A row the batch skips is not written, so a write to it does

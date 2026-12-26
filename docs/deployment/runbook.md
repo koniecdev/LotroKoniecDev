@@ -3052,7 +3052,9 @@ times.
      AND "UpdatedAt" > '<a time you trust>';
    -- The account's own acts, with their exact times (a save on a row with a live text keeps the row's author):
    SELECT min("CreatedAt") FROM translation."TranslationProposals"
-   WHERE "AuthorId" = '<profile id>' AND "Origin" <> 'Backfill' AND "CreatedAt" > '<a time you trust>';
+   WHERE "AuthorId" = '<profile id>' AND "CreatedAt" > '<a time you trust>'
+     -- A restore and an approval again name the author of the old text, but somebody else made them.
+     AND "Origin" NOT IN ('Backfill', 'OlderVersionPutBack', 'ApprovedAgain');
    SELECT min("DecidedAt") FROM translation."TranslationProposals"
    WHERE "DecidedById" = '<profile id>' AND "Outcome" = 'Approved' AND "DecidedAt" > '<a time you trust>';
    ```

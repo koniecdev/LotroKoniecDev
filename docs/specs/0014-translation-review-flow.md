@@ -755,6 +755,11 @@ The owner decisions made after 13 November, and the gaps the reviews of this spe
 - **„W grze” means the game file.** The history and the editor call the live text „W grze” only on an
   approved row that the game still has. On a row in "Do ponownego sprawdzenia" and on a removed row it is
   „Poza grą”. The website tells a removed row by the `upsert` link it no longer has.
+- **No button on the version that is back.** After a restore, the version whose copy is in the game gets no
+  restore button in the editor: a click could change nothing. The API still links it, by the rule above.
+- **A restore and an approval again copy the stored text as it is.** They do not remove a trailing line break
+  or a character no text of the game uses: every path that stored the text did that already (#1476, ADR-0043
+  amendment of 2026-12-13), and prod held no such text when it was measured.
 - **What a restore cannot bring back.** Only a text that was approved once. A waiting text that a newer
   save replaced was never in the game: it stays in the history as "replaced", and a translator copies
   it from there and saves it again.

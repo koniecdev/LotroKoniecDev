@@ -550,6 +550,7 @@ jobs:
           {
             echo "### Monitoring on ${ENVIRONMENT}"
             echo ""
+            # shellcheck disable=SC2016 # the backquotes are Markdown
             sed -nE -e 's/^(changed|removed): (.*)$/- \1 `\2`/p' -e 's/^result: (.*)$/- **\1**/p' \
               -e 's/^::error::(.*)$/- ❌ \1/p' monitoring-output.log
             grep -q '^result: ' monitoring-output.log || echo "- ❌ The run ended without a result. Read the log of this step."

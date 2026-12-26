@@ -147,13 +147,15 @@ The agent works through this step's checks up to the verdict. This session spawn
 
 - **A ticket that waits for Fable skips this step and goes on at step 7** (#1899). It waits when
   its branch has no PR (step 0) and a comment on the issue, by the repo owner's login, says that
-  the review waits for Fable and names the branch's head on GitHub. Three things send the run
-  through this step as usual: a later comment with an `Owner decision` (the test below) or a new
-  case, a ticket body that asks for something the acceptance criteria in that comment do not hold,
-  and new work that the user's words ask for. Any other comment does not. Otherwise take the branch
-  (step 5), delete `HANDOFF.md`, and start step 7 from its first bullet as a new review: round 1,
-  with both reviewers. The briefs and the final report take the first run's part from that comment.
-  The rest of this step is for every other ticket.
+  the review waits for Fable and names the branch's head on GitHub. Delete `HANDOFF.md` when the
+  worktree holds one. Three things send the run through this step as usual: a later comment with an
+  `Owner decision` (the test below) or a new case, a ticket body edited after that comment, and new
+  work that the user's words ask for. Nothing else does. This prints the time of the body's last
+  edit, or nothing when nobody edited it:
+  `gh api graphql -f query='{repository(owner:"koniecdev",name:"LotroKoniecDev"){issue(number:<n>){lastEditedAt}}}' --jq .data.repository.issue.lastEditedAt`.
+  Otherwise take the branch (step 5) and start step 7 from its first bullet as a new review:
+  round 1, with both reviewers. The briefs and the final report take the first run's part from that
+  comment. The rest of this step is for every other ticket.
 - **Spawn the triage, on every ticket.** One fresh `ticket-triage`, in the foreground. Never pass
   `name` (a named agent's report never reaches you), and never `model` or `effort`: either
   replaces the session's model or effort that the agent follows. Its brief: the ticket number, the
@@ -557,7 +559,7 @@ rebase brings them.
         from round 1, with both reviewers. Before the Ticket report it adds what the next briefs
         need: step 2's acceptance criteria, what the gate's answers and the user's own words add to
         the issue, the reason for each alternative not taken, and each finding left alone, with its
-        reason.
+        reason. Re-read the issue right before you post it, as step 8 does before `gh pr create`.
       - **`HANDOFF.md`** in the worktree's root (gitignored) holds the same text, after this first
         line: "To go on, run `/ticket <n>`."
 

@@ -9,10 +9,6 @@ namespace LotroKoniecDev.TranslationSystem.Persistence.DomainRepositories;
 
 internal sealed class GlossaryEntryRepository : GenericRepository<GlossaryEntry, GlossaryEntryId>, IGlossaryEntryRepository
 {
-    public GlossaryEntryRepository(ApplicationWriteDbContext db) : base(db)
-    {
-    }
-
     public async Task<bool> ExistsPairAsync(
         GlossaryEnglishTerm englishTerm,
         GlossaryPolishTerm polishTerm,
@@ -33,5 +29,9 @@ internal sealed class GlossaryEntryRepository : GenericRepository<GlossaryEntry,
                 cancellationToken);
 
         return exists;
+    }
+
+    public GlossaryEntryRepository(ApplicationWriteDbContext db) : base(db)
+    {
     }
 }

@@ -20,12 +20,6 @@ internal sealed class GlossaryLoader
     private readonly IDiscoveryCache _discoveryCache;
     private readonly ITranslationSystemClient _client;
 
-    public GlossaryLoader(IDiscoveryCache discoveryCache, ITranslationSystemClient client)
-    {
-        _discoveryCache = discoveryCache;
-        _client = client;
-    }
-
     public async Task<ApiResult<PaginationResponse<GlossaryEntryResponse>>> ListAsync(
         ListGlossaryEntriesRequest request,
         CancellationToken cancellationToken = default)
@@ -109,5 +103,11 @@ internal sealed class GlossaryLoader
         ArgumentNullException.ThrowIfNull(request);
 
         return _client.PostApiResultAsync<ImportGlossaryEntriesResponse>(importHref, request, cancellationToken);
+    }
+
+    public GlossaryLoader(IDiscoveryCache discoveryCache, ITranslationSystemClient client)
+    {
+        _discoveryCache = discoveryCache;
+        _client = client;
     }
 }

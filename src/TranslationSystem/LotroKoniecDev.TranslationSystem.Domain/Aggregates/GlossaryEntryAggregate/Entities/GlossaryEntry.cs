@@ -1,6 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
 using LotroKoniecDev.SharedKernel.BuildingBlocks;
-using LotroKoniecDev.SharedKernel.Guards;
 using LotroKoniecDev.SharedKernel.Monads;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.GlossaryEntryAggregate.ValueObjects;
 using LotroKoniecDev.TranslationSystem.Domain.Core.Errors;

@@ -529,6 +529,18 @@ public sealed class CompanionFileParserTests
             [(2, null), (3, Did), (3, Did), (3, Did), (5, OtherDid)]);
     }
 
+    [Fact]
+    public async Task ParseAsync_WithErrorsOnLaterLinesOfARecord_ShouldNameTheLineWhereTheRecordStarts()
+    {
+        // Act
+        CompanionParseResult result = await ParseAsync(
+            $"<quests>\n<quest id=\"{Did}\" name=\"A quest\" rawName=\"{NameToken}\">\n<objectives>\n"
+            + "<objective index=\"first\" text=\"plain\"/>\n</objectives>\n<endDialog text=\"plain\"/>\n</quest>\n</quests>");
+
+        // Assert
+        result.Errors.Select(error => error.LineNumber).ShouldBe([2, 2, 2]);
+    }
+
     [Theory]
     [InlineData(99, 99)]
     [InlineData(100, 100)]

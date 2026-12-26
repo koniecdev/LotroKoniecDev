@@ -2,6 +2,7 @@ using LotroKoniecDev.TranslationSystem.Persistence.Converters;
 using LotroKoniecDev.TranslationSystem.ReadModels.Aggregates.CatalogEntryAggregate;
 using LotroKoniecDev.TranslationSystem.ReadModels.Aggregates.CompanionDatasetAggregate;
 using LotroKoniecDev.TranslationSystem.ReadModels.Aggregates.GameVersionAggregate;
+using LotroKoniecDev.TranslationSystem.ReadModels.Aggregates.GlossaryEntryAggregate;
 using LotroKoniecDev.TranslationSystem.ReadModels.Aggregates.TranslationAggregate;
 using LotroKoniecDev.TranslationSystem.ReadModels.Aggregates.TranslatorAggregate;
 using LotroKoniecDev.TranslationSystem.ReadModels.EntityFramework;
@@ -27,6 +28,10 @@ internal sealed class ApplicationReadDbContext : DbContext, IApplicationReadDbCo
     public DbSet<CatalogTextSlotReadModel> CatalogTextSlots => Set<CatalogTextSlotReadModel>();
 
     public DbSet<CompanionDatasetReadModel> CompanionDatasets => Set<CompanionDatasetReadModel>();
+
+    public DbSet<GlossaryEntryReadModel> GlossaryEntries => Set<GlossaryEntryReadModel>();
+
+    public DbSet<GlossaryChangeReadModel> GlossaryChanges => Set<GlossaryChangeReadModel>();
 
     public ApplicationReadDbContext(DbContextOptions<ApplicationReadDbContext> options) : base(options)
     {

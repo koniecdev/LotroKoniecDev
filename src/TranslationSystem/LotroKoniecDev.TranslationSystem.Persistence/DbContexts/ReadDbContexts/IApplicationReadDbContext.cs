@@ -1,6 +1,7 @@
 using LotroKoniecDev.TranslationSystem.ReadModels.Aggregates.CatalogEntryAggregate;
 using LotroKoniecDev.TranslationSystem.ReadModels.Aggregates.CompanionDatasetAggregate;
 using LotroKoniecDev.TranslationSystem.ReadModels.Aggregates.GameVersionAggregate;
+using LotroKoniecDev.TranslationSystem.ReadModels.Aggregates.GlossaryEntryAggregate;
 using LotroKoniecDev.TranslationSystem.ReadModels.Aggregates.TranslationAggregate;
 using LotroKoniecDev.TranslationSystem.ReadModels.Aggregates.TranslatorAggregate;
 using LotroKoniecDev.TranslationSystem.ReadModels.Projections;
@@ -25,4 +26,8 @@ public interface IApplicationReadDbContext
     DbSet<CatalogTextSlotReadModel> CatalogTextSlots { get; }
 
     DbSet<CompanionDatasetReadModel> CompanionDatasets { get; }
+
+    DbSet<GlossaryEntryReadModel> GlossaryEntries { get; }
+
+    DbSet<GlossaryChangeReadModel> GlossaryChanges { get; }
 }

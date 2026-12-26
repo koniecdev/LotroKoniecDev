@@ -587,6 +587,29 @@ public sealed class ImportExportedTextsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Import_WhenALowerVersionIsAlreadySuperseded_ShouldNotCountItAsSkippedAgain()
+    {
+        // Arrange: the import into 48.1 skipped 48.0.
+        GameVersionId skippedVersion = await SeedVersionAsync("48.0");
+        GameVersionId firstVersion = await SeedVersionAsync("48.1");
+        GameVersionId secondVersion = await SeedVersionAsync("48.2");
+        using HttpClient client = AdminClient();
+        await client.PostAsync(ImportRoute(firstVersion), ExportContent(Line(1, "Alpha")));
+        (await GetVersionStatusAsync(skippedVersion)).ShouldBe(GameVersionStatus.Superseded);
+
+        // Act
+        HttpResponseMessage response = await client.PostAsync(ImportRoute(secondVersion), ExportContent(Line(1, "Alpha")));
+        ImportSummary? summary = await response.Content.ReadFromJsonAsync<ImportSummary>();
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        summary.ShouldNotBeNull();
+        summary.Warnings.ShouldNotContain(warning => warning.Contains("older unprocessed version"));
+        (await GetVersionStatusAsync(skippedVersion)).ShouldBe(GameVersionStatus.Superseded);
+        (await GetVersionStatusAsync(secondVersion)).ShouldBe(GameVersionStatus.Processed);
+    }
+
+    [Fact]
     public async Task Import_TruncatedFile_ShouldReturn422()
     {
         // Arrange

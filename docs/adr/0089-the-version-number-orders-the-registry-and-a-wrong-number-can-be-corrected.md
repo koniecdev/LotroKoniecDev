@@ -95,7 +95,9 @@ has no state rule (ADR-0040). The name is frozen once it ships (ADR-0041).
 
 - **The same number twice.** The unique index refuses the second write with a 500, as before. The website
   repeats the request and then gets the 422.
-- **A correction and a delete.** The one that comes second gets the existing 409.
+- **A correction and a delete.** A correction that loses to a delete gets the existing 409. A delete that
+  comes after a correction still removes the version. Only a version with no import can be deleted, so
+  nothing is lost.
 - **A correction while an import is being saved.** The correction waits until the import commits. The
   import's rows point at the version, and the number has a unique index, so PostgreSQL takes a stronger
   row lock for the change. When the website gives up first, the API cancels the waiting change, so

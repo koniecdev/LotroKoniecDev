@@ -423,7 +423,8 @@ registered after it. Otherwise **422** (`GameVersionEntity.LotroNotationVersion.
 `GameVersionEntity.NotHigherThanEarlierVersions` / `GameVersionEntity.NotLowerThanLaterVersions`). Sending
 the number the version already has is a **200** that changes nothing, so a repeated request is safe. Nothing
 else is written: translations point at the version by its id. `GET /progress` shows the new number within
-30 s. A correction sent while an import is being saved waits until that import commits.
+30 s. A correction sent while an import is being saved waits until that import commits. When another request
+deletes the version meanwhile, the answer is **409** (`Db.ConcurrencyConflict`).
 
 **`DELETE /game-versions/{id}`** (#209) removes a version that was registered by mistake. A
 `Processed` version is never deleted, because an import ran against it. An `Unprocessed` or

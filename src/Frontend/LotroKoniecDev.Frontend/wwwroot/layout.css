@@ -1222,6 +1222,11 @@ main:has(> .home-banner) {
     text-align: right;
 }
 
+/* The page writes no space between the controls. */
+.col-actions .btn + .btn {
+    margin-left: 8px;
+}
+
 /* "Zapisane przez" (#1544). A username is one word with no place to break, so a long one is cut instead of
    widening the table, and its title keeps it whole. The limit is a length: a percent would not cap the
    column of a table that sizes itself to its content. */

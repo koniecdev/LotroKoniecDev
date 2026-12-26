@@ -13,6 +13,7 @@ using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.GameVersionAggregat
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.GameVersionAggregate.Enums;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
 
 namespace LotroKoniecDev.TranslationSystem.API.Tests.Integration.Tests.GameVersions;
 
@@ -115,6 +116,29 @@ public sealed class RenumberGameVersionTests : IAsyncLifetime
 
         // Assert
         response.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task Renumber_WhenAnotherRequestDeletesTheVersionMeanwhile_ShouldReturn409()
+    {
+        // Arrange: the delete is not committed yet, so the correction still reads the row and then waits for
+        // its lock.
+        using HttpClient admin = ClientForRole(AuthConstants.Roles.Admin);
+        GameVersionId id = await SeedVersionAsync("50", Now);
+        await using NpgsqlConnection otherRequest = await OpenConnectionAsync();
+        await using NpgsqlTransaction delete = await otherRequest.BeginTransactionAsync();
+        await using NpgsqlCommand command = new("DELETE FROM translation.\"GameVersions\"", otherRequest, delete);
+        await command.ExecuteNonQueryAsync();
+
+        // Act
+        Task<HttpResponseMessage> correction = RenumberAsync(admin, id.Value, "49.2");
+        await WaitUntilAStatementWaitsForALockAsync();
+        await delete.CommitAsync();
+        HttpResponseMessage response = await correction;
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        (await ReadErrorCodeAsync(response)).ShouldBe("Db.ConcurrencyConflict");
     }
 
     [Fact]
@@ -247,6 +271,30 @@ public sealed class RenumberGameVersionTests : IAsyncLifetime
         await dbContext.SaveChangesAsync();
 
         return gameVersion.Id;
+    }
+
+    private async Task WaitUntilAStatementWaitsForALockAsync()
+    {
+        await using NpgsqlConnection watcher = await OpenConnectionAsync();
+        await using NpgsqlCommand command =
+            new(
+                "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock')",
+                watcher);
+
+        using CancellationTokenSource limit = new(TimeSpan.FromSeconds(20));
+        while (await command.ExecuteScalarAsync(limit.Token) is not true)
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(50), limit.Token);
+        }
+    }
+
+    private async Task<NpgsqlConnection> OpenConnectionAsync()
+    {
+        using IServiceScope scope = _factory.Services.CreateScope();
+        ApplicationWriteDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
+        NpgsqlConnection connection = new(dbContext.Database.GetConnectionString());
+        await connection.OpenAsync();
+        return connection;
     }
 
     private HttpClient ClientForRole(string role)

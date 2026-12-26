@@ -130,7 +130,10 @@ One test class per flow, in `Flows/`:
   shows that page; an approved row that starts with a line break, passed with no edit, stays approved
   and the press ends on the list after the last row (#1490); "Następny" on an empty untranslated row
   opens the next row, and the skipped row is still untranslated on the list (#1585).
-- Both list flows, `EditorLayoutTests` and `EditorSaveAndNextTests` get their rows from `TranslationRowsSeed`
+- `GlossaryTests`: the admin adds a term, the editor lists it next to the English, a text without its
+  Polish stops the save once and „Zapisz mimo to” saves it, and a text with the Polish saves at once; on a
+  phone the glossary page never scrolls sideways (#1369).
+- Both list flows, `EditorLayoutTests`, `EditorSaveAndNextTests` and `GlossaryTests` get their rows from `TranslationRowsSeed`
   (`PlaywrightStackFixture.TranslationRows`):
   the first flow that needs them signs in as the admin the auth host seeds
   (`PlaywrightStackFixture.Admin`), registers a game version and uploads one `exported.txt` built in

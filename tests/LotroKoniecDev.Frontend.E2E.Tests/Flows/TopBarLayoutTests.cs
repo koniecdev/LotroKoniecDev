@@ -92,7 +92,7 @@ public sealed class TopBarLayoutTests : E2ETestBase
     [Fact]
     public async Task Signed_in_links_that_do_not_fit_take_a_second_row_at_its_start()
     {
-        // Arrange: with the test admin's name the links need about 1177 px next to the logo and the pill
+        // Arrange: with the test admin's name the links do not fit next to the logo and the pill at this width
         await OpenHomeAsync(1024, 900, signedIn: true);
         LocatorBoundingBoxResult brand = await Brand.RequireBoundingBoxAsync();
         LocatorBoundingBoxResult pill = await Pill.RequireBoundingBoxAsync();

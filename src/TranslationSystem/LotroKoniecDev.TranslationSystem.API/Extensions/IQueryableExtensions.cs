@@ -1,5 +1,6 @@
 using System.Linq.Expressions;
 using LotroKoniecDev.TranslationSystem.API.QueriesSorting;
+using Microsoft.EntityFrameworkCore.Query;
 
 namespace LotroKoniecDev.TranslationSystem.API.Extensions;
 
@@ -27,16 +28,21 @@ internal static class IQueryableExtensions
             Expression<Func<TAggregate, object>> tiebreaker,
             params Expression<Func<TAggregate, object>>[] additionalTiebreakers)
         {
-            List<SortItem> sortItems = SortParser.Parse(sort).ToList();
+            // A second key for the same column never changes the order, so each column goes into the query once.
+            List<(Expression<Func<TAggregate, object>> Property, bool Ascending)> sortKeys = SortParser.Parse(sort)
+                .Select(sortItem => (
+                    Property: propertySelector(sortItem.PropertyName),
+                    Ascending: sortItem.Operand is SortOperand.Asc))
+                .DistinctBy(sortKey => sortKey.Property, ExpressionEqualityComparer.Instance)
+                .ToList();
 
-            for (int i = 0; i < sortItems.Count; i++)
+            for (int i = 0; i < sortKeys.Count; i++)
             {
-                SortItem sortItem = sortItems[i];
-                Expression<Func<TAggregate, object>> sortExpression = propertySelector(sortItem.PropertyName);
+                (Expression<Func<TAggregate, object>> property, bool ascending) = sortKeys[i];
 
                 query = i == 0
-                    ? query.ApplySorting(sortExpression, sortItem.Operand is SortOperand.Asc)
-                    : query.ApplyThenSorting(sortExpression, sortItem.Operand is SortOperand.Asc);
+                    ? query.ApplySorting(property, ascending)
+                    : query.ApplyThenSorting(property, ascending);
             }
 
             foreach (Expression<Func<TAggregate, object>> uniqueKey in additionalTiebreakers.Prepend(tiebreaker))

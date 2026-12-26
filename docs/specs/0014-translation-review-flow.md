@@ -315,8 +315,8 @@ back.
   stored. The editor posts the proposal id and `updatedAt` it rendered as form fields (the date in
   the round-trip format); after its reload it takes only the href from the fresh data, never these
   two values, or the check would compare the current row with itself. When the posted proposal is
-  already the live text of an approved row, or the live text is a copy of it that an approval again or a
-  restore made (a double click, another admin), the editor redirects as approved, or as restored after a
+  already the live text of an approved row that the game still has, or that live text is a copy of it that
+  an approval again or a restore made (a double click, another admin), the editor redirects as approved, or as restored after a
   restore, and sends nothing. So each proposal in the
   detail names the proposal it copies (`copiedFromProposalId`). When the fresh data has no `approve` link any more, it says so („Ten
   wiersz nie ma już nic do zatwierdzenia.”), never a blank page (#1384). The

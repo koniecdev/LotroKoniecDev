@@ -1,0 +1,54 @@
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.GlossaryEntryAggregate;
+
+namespace LotroKoniecDev.TranslationSystem.Domain.Tests.Unit.Tests.Primitives;
+
+public sealed class GlossaryTermTextTests
+{
+    [Theory]
+    [InlineData("Shirriff", "Shirriff")]
+    [InlineData(@"Welcome!\nHunter", "Welcome! Hunter")]
+    [InlineData(@"\qHunter\q", "Hunter")]
+    [InlineData("Order of\r\nthe  Eye\t", "Order of the Eye")]
+    [InlineData("", "")]
+    [InlineData(@"\n\n", "")]
+    public void Flatten_TypedSignsAndWhiteSpace_ShouldBecomeOneSpace(string text, string expected)
+    {
+        // Act
+        string flat = GlossaryTermText.Flatten(text);
+
+        // Assert
+        flat.ShouldBe(expected);
+    }
+
+    [Theory]
+    [InlineData("Shirriff", "shirriff")]
+    [InlineData("… Trainer", "trainer")]
+    [InlineData("Critter …", "critter")]
+    [InlineData("… of the …", "of the")]
+    [InlineData("…", "")]
+    [InlineData("Book … 4", "book … 4")]
+    public void LiteralOf_ATerm_ShouldLeaveOutTheOuterPatternSignsAndIgnoreLetterCase(string term, string expected)
+    {
+        // Act
+        string literal = GlossaryTermText.LiteralOf(term);
+
+        // Assert
+        literal.ShouldBe(expected);
+    }
+
+    [Theory]
+    [InlineData("Szeryf", true)]
+    [InlineData("7", true)]
+    [InlineData("ł", true)]
+    [InlineData("-", false)]
+    [InlineData("… —", false)]
+    [InlineData("", false)]
+    public void HasWord_ShouldAskForALetterOrADigit(string text, bool expected)
+    {
+        // Act
+        bool hasWord = GlossaryTermText.HasWord(text);
+
+        // Assert
+        hasWord.ShouldBe(expected);
+    }
+}

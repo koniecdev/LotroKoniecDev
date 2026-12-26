@@ -103,8 +103,9 @@ endpoint without its own metadata returns **401** to an anonymous caller. Public
 |---|---|---|
 | (fallback) | authenticated user | every endpoint without its own metadata |
 | `RequireAuthenticatedUser` | authenticated user, any role | `GET /api/v1/translators/me/data-export` |
-| `RequireTranslatorRole` | role `Admin` **or** `Translator` | translation detail and stats, game-version reads, translation save |
-| `RequireAdminRole` | role `Admin` | approve, bulk approve, register and delete a game version, import |
+| `RequireTranslatorRole` | role `Admin` **or** `Translator` | translation detail and stats, game-version reads, translation save, glossary reads |
+| `RequireReviewerRole` | role `Admin` **or** `Reviewer` | add, change and remove a glossary entry (#1369) |
+| `RequireAdminRole` | role `Admin` | approve, bulk approve, register and delete a game version, import, the glossary's file upload |
 | `ApiScope` / `RequireServiceScope` | `scope` contains `api` / `service` | defined for service paths, used by no endpoint today |
 
 Anonymous by explicit opt-out: the discovery document `GET /` (ADR-0040), `GET /api/v1/translation-files/{lang}`,
@@ -117,8 +118,8 @@ middleware creates the caller's TMS `Translator` profile if it is missing (ADR-0
 
 **Roles** (`AuthConstants.Roles`): `Admin` (approves, imports, registers versions), `Translator`
 (edits Polish) and `Reviewer` (Recenzent, #1488: a trusted translator, always next to `Translator`;
-for now it only lifts the limits — 300 requests a minute per account and no daily save budget — and
-cannot approve until #1368). A self-registered user gets **`Translator`**; the seeded admin gets
+it keeps the glossary (#1369) and lifts the limits — 300 requests a minute per account and no daily save
+budget — and cannot approve until #1368). A self-registered user gets **`Translator`**; the seeded admin gets
 `Admin`; only the admin gives or takes away `Reviewer` (§7.2). **Scopes** (`AuthConstants.Scopes`):
 `api`, `service` (plus the OIDC `openid email profile roles offline_access`).
 
@@ -203,6 +204,7 @@ ids use the `:guid` constraint.
 - **`TranslationStatus`**: `Untranslated`, `Draft`, `Approved`, `NeedsReview`,
   `NothingToTranslate` (plus `Unset`, never sent). See [DOMAIN.md §state machine](DOMAIN.md#maszyna-stanów-translation--cykl-aktualizacji-spec-0001).
 - **`GameVersionStatus`**: `Unprocessed`, `Processed`, `Superseded` (plus `Unset`, never sent).
+- **`GlossaryChangeKind`**: `Created`, `Changed`, `Removed` (plus `Unset`, never sent).
 
 ---
 
@@ -538,9 +540,17 @@ repeat was skipped (the first attempt may have stopped before its rebuild).
     "author": { "id": "0190...", "displayName": "Aragorn" },
     "origin": "Save", "copiedFromProposalId": null, "outcome": "Waiting", "createdAt": "2026-06-19T08:30:00+00:00",
     "decidedBy": null, "decidedAt": null
-  }
+  },
+  "glossaryTerms": [
+    { "entryId": "0194...", "englishTerm": "Middle-earth", "polishTerm": "Śródziemie",
+      "note": null, "otherPolishForms": [], "warnsWhenMissing": true }
+  ]
 }
 ```
+
+`glossaryTerms` are the glossary entries whose term is in `sourceText`, in their order in the text (spec 0024).
+The website checks the Polish against them with no request of its own, so the save and the copy into identical
+rows answer with them too. The API never refuses a text for a missing term.
 
 `translatedText` is the live text, or the waiting text on a row with nothing live (spec 0014).
 `liveProposal` and `waitingProposal` are the proposals behind them. A copy names the proposal it copies in `copiedFromProposalId`, so the
@@ -696,10 +706,44 @@ The TMS half of the GDPR Art. 15 export (LEGAL-07, ADR-0032): the caller's trans
 the texts. It also lists the proposals they wrote (`proposals`) and the ones they decided
 (`decidedProposals`), each with its row, origin, outcome, `writtenAt` and `decidedAt` (spec 0014). A
 backfill proposal has no times, and a copy of one has no `writtenAt`, because those times are the
-row's last change, not the person's act (ADR-0032). Soft-removed rows are included. No role is needed, because access to your own data must not
+row's last change, not the person's act (ADR-0032). `glossaryChanges` lists every change of the glossary they
+made: the change, the entry, the kind and the time, never the terms (#1369). Soft-removed rows are included. No role is needed, because access to your own data must not
 depend on your role. It asks for no password; the frontend calls it only after `auth-api` accepted the
 password for the Art. 15 file (ADR-0052). Its rel `contribution-data-export` is also what the frontend
 uses to detect a token that never reached the API — see the warning on `Rels.ContributionDataExport`.
+
+### 8.7 Glossary
+
+| Method | Route | Policy | Result |
+|---|---|---|---|
+| `GET` | `/api/v1/glossary` | `RequireTranslatorRole` | **200** `PaginationResponse<GlossaryEntryResponse>` |
+| `POST` | `/api/v1/glossary` | `RequireReviewerRole` | **201** `GlossaryEntryResponse` (no `Location`: an entry has no address to read) · **400** · **403** · **409** · **422** |
+| `PUT` | `/api/v1/glossary/{id:guid}` | `RequireReviewerRole` | **200** `GlossaryEntryResponse` · **400** · **403** · **404** · **409** · **422** |
+| `DELETE` | `/api/v1/glossary/{id:guid}` | `RequireReviewerRole` | **204** · **400** · **403** · **404** · **409** |
+| `GET` | `/api/v1/glossary/changes` | `RequireTranslatorRole` | **200** `PaginationResponse<GlossaryChangeResponse>` |
+| `POST` | `/api/v1/glossary/import` | `RequireAdminRole` | **200** `{ added, alreadyPresent }` · **400** · **403** · **409** |
+
+The agreed Polish of the names that come back in many texts (#1369; the rules are in spec 0024, the shape of
+the data in ADR-0090).
+
+- **`GET /glossary`** takes `search`, `page` and `pageSize` (default and most: 100). The search ignores letter
+  case and looks in the English, the Polish, the other forms and the note. The order is alphabetical by the
+  English term. Removed entries never come back.
+- **An entry:** `{ id, englishTerm, polishTerm, note, otherPolishForms, warnsWhenMissing, latestChangeId }`.
+- **`POST /glossary`** takes `{ englishTerm, polishTerm, note, otherPolishForms, warnsWhenMissing }`; only the
+  two terms are required, and `warnsWhenMissing` is `true` when it is left out. A pair that is there already
+  gives **422** `GlossaryEntry.AlreadyExists`.
+- **`PUT /glossary/{id}`** takes the whole entry and the `latestChangeId` the caller saw. When somebody
+  changed the entry since, the answer is **409** `GlossaryEntry.ChangedMeanwhile`. The same text sent again is
+  a **200** that writes nothing.
+- **`DELETE`** keeps the entry for the history. A second one is a **204** that writes nothing.
+- **`GET /glossary/changes`** takes `entryId`, `page` and `pageSize` (50 by default, 100 at most), newest
+  first. Each change is `{ id, entryId, kind, author, changedAt, before, after }`. `before` is `null` for a new
+  entry and `after` for a removed one.
+- **`POST /glossary/import`** takes `{ entries: [ … ] }` with 1 to 1,000 entries in the shape of
+  `POST /glossary`, and adds all new pairs or none. One bad entry gives **400** `Glossary.InvalidImportEntry`,
+  and the message names its place in the list.
+- **409** `Db.ConcurrencyConflict` also answers two writes at the same moment.
 
 ---
 
@@ -753,6 +797,7 @@ Entry points in the discovery document `GET /` (each shown only to a caller who 
 | `bulk-approve` | POST | `/api/v1/translations/approve` |
 | `game-versions` | GET | `/api/v1/game-versions` |
 | `register` | POST | `/api/v1/game-versions` |
+| `glossary` | GET | `/api/v1/glossary` |
 | `contribution-data-export` | GET | `/api/v1/translators/me/data-export` |
 
 Rels on resources and collections:
@@ -768,6 +813,10 @@ Rels on resources and collections:
 | `register` | POST | `/api/v1/game-versions` | on the game-versions collection, caller is `Admin` |
 | `delete` | DELETE | `/api/v1/game-versions/{id}` | caller is `Admin` **and** the version is not `Processed` (#624) |
 | `import` | POST | `/api/v1/game-versions/{id}/import` | caller is `Admin` **and** the version is not `Superseded` |
+| `import` | POST | `/api/v1/glossary/import` | on the glossary, caller is `Admin` |
+| `create` | POST | `/api/v1/glossary` | on the glossary, caller is `Reviewer`/`Admin` |
+| `update` / `delete` | PUT / DELETE | `/api/v1/glossary/{id}` | on a glossary entry, caller is `Reviewer`/`Admin` |
+| `history` | GET | `/api/v1/glossary/changes` | on the glossary, and on an entry with its `entryId`: every caller who may read them |
 | `previous-page` / `next-page` | GET | the list page | that neighbouring page exists |
 | `first-page` / `last-page` | GET | the list page | the target page exists **and is not the current one** (#545); both stay on an out-of-range page, so the caller can get back, and on a translations answer to `after`, which is on no numbered page (ADR-0077) |
 

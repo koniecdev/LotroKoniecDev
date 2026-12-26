@@ -38,6 +38,7 @@
 11. [AuthSystem — uwierzytelnianie](#11-authsystem--uwierzytelnianie)
 12. [Rozbieżności i rzeczy warte uwagi](#12-rozbieżności-i-rzeczy-warte-uwagi)
 13. [Katalog treści gry](#13-katalog-treści-gry)
+14. [Glosariusz](#14-glosariusz)
 
 ---
 
@@ -48,7 +49,7 @@
 | INV-0.1 | 🟢 Błędy biznesowe są **wartościami**, nie wyjątkami | Reguła, która może zawieść dla użytkownika, zwraca `Result.Failure(Error)`/`Maybe.None`. `Ensure.*` / `ArgumentNullException` / `ArgumentException` rzucają — tylko na błędy programisty. | całe Domain |
 | INV-0.2 | 🟢 Brak prymitywnej obsesji | Koncept z ograniczeniem lub tożsamością to `ValueObject` albo strongly-typed ID (`FragmentKey`, `TranslationSource`, `LotroNotationVersion`, `DisplayName`, `Email`, `CatalogEntryDid`, `CatalogEntryName`, `*Id`). | `Domain/Aggregates/**/ValueObjects` |
 | INV-0.3 | 🟢 Walidacja string-VO: **pustość → trim → długość → format** | Najpierw `IsNullOrWhiteSpace` na surowej wartości, potem `Trim()`, potem długość, potem regex lub gramatyka (`LotroNotationVersion` sprawdza jeszcze liczbę członów przed długością). Teksty katalogu mają przed tym jeszcze czyszczenie znaków (INV-13.4). Skutek: same spacje dają `NullOrEmpty`/`InvalidFormat` (a przy `CatalogEntryCategory`, która jest opcjonalna, `Blank`), nigdy `LongerThanAllowed`. | `LotroNotationVersion.cs`, `DisplayName.cs`, `Email.cs`, VO katalogu |
-| INV-0.4 | 🟢 Strongly-typed ID to **GUID v7** | Wszystkie `*Id` (`TranslationId`, `TranslationProposalId`, `GameVersionId`, `TranslatorId`, `PrecomputedTranslationFileId`, `CatalogEntryId`, `CatalogTextSlotId`, `CompanionDatasetId`, `IdentityId`) powstają przez `Guid.CreateVersion7()` (uporządkowane w czasie) i w JSON są gołym stringiem GUID (ADR-0010). | `Primitives/**`, `SharedKernel/StronglyTypedIds` |
+| INV-0.4 | 🟢 Strongly-typed ID to **GUID v7** | Wszystkie `*Id` (`TranslationId`, `TranslationProposalId`, `GameVersionId`, `TranslatorId`, `PrecomputedTranslationFileId`, `CatalogEntryId`, `CatalogTextSlotId`, `CompanionDatasetId`, `GlossaryEntryId`, `GlossaryChangeId`, `IdentityId`) powstają przez `Guid.CreateVersion7()` (uporządkowane w czasie) i w JSON są gołym stringiem GUID (ADR-0010). | `Primitives/**`, `SharedKernel/StronglyTypedIds` |
 | INV-0.5 | 🟢 Zmiany encji ze znacznikiem czasu stemplują `UpdatedAt`/`GeneratedAt` | Metody zachowań ustawiają `now` z `TimeProvider` (projekcja: `TryRefreshAsync` w store stempluje `GeneratedAt`). `Translation.UpdatedAt` nigdy się nie cofa: zapis z czasem wcześniejszym niż zapisany przesuwa go o mikrosekundę do przodu, bo import bierze czas przed długą transakcją, a powtórka zatwierdzenia (INV-1.11) tego wymaga (spec 0014, „Retries”). Ten sam czas dostaje każda propozycja, którą zapis dodaje, zastępuje albo zatwierdza. `Translator` nie ma znacznika zmian — tylko niezmienny `ProvisionedAt`. | `Translation.cs`, `IPrecomputedTranslationFileStore.cs` |
 | INV-0.6 | 🔵 Endpointy są **autoryzowane domyślnie** | Fallback policy wymaga zalogowanego użytkownika. Publiczne endpointy mają jawne `AllowAnonymous`: dokument usług `GET /`, pobranie pliku, `GET /progress` i lista tłumaczeń tylko do odczytu (#309). Autor zmiany jest brany z tokena, nigdy z body. | `ApiDependencyInjection.cs` (`AddAuthorizationPolicies`) |
 | INV-0.7 | 🔵 ⚠️ Odpowiedź API tłumaczeń dla callera bez użytkownika **nie zawiera nazwy ani id żadnej osoby** | Caller bez użytkownika to brak tokena albo odrzucony (np. wygasły) token (decyzja właściciela w #1543), a także token usługi: jego `sub` to id klienta, nie GUID, więc nie wskazuje użytkownika. Lista tłumaczeń daje mu każdy wiersz z `submitter: null` i `proposalToApprove.author: null` (#1544), a zalogowany użytkownik dowolnej roli widzi autora. Regulamin udostępnia tłumaczenie bez oznaczania autorstwa fragmentów. Reguła dotyczy API tłumaczeń: serwer logowania celowo mówi gościowi, że nazwa użytkownika jest zajęta. Nowy anonimowy endpoint też jej przestrzega. | `ListTranslations.cs`, `TranslationProjections.cs` (`ToVisitorListRow`) |
@@ -323,3 +324,28 @@ API zostają przy tekście (ADR-0086 §7). `Unset` i wartość spoza listy rzuca
 | INV-13.4 | 🟢 ⚠️ Teksty są czyszczone, nie odrzucane | Znaki, których gra nie używa, znikają z każdego tekstu, ale znak, który łamie linię, staje się spacją, a U+001E łącznikiem (`UnsupportedCharacters`, jak w INV-8.1b). Nazwa i kategoria z nową linią trafiają do jednej linii. | cztery tekstowe VO wyżej |
 | INV-13.5 | 🟢 Zapis importu ma co najmniej jeden rodzaj, a rodzaj występuje **raz** | Po `Create` listy nie da się zmienić. Inaczej wyjątek. | `CompanionDataset.cs` |
 | INV-13.6 | 🔵 Unikalna para DID + rodzaj | Pilnuje jej indeks w bazie, bo dotyczy wielu wpisów naraz. | `CatalogEntryConfiguration.cs` |
+
+---
+
+## 14. Glosariusz
+
+Agregat `GlossaryEntry` ze swoją historią (`GlossaryChange`). Zasady: spec 0024, kształt danych: ADR-0090.
+
+| Value Object | Reguła | Dokładna wartość | Błąd |
+|--------------|--------|------------------|------|
+| **GlossaryEnglishTerm** | niepusty, w jednej linii, z literą lub cyfrą poza zewnętrznymi `…` | ≤ **100** znaków | `GlossaryEntry.EnglishTerm.NullOrEmpty` / `.LongerThanAllowed` / `.NoLetterOrDigit` |
+| **GlossaryPolishTerm** | niepusty, w jednej linii, z literą lub cyfrą | ≤ **100** znaków | `GlossaryEntry.PolishTerm.*`, jak wyżej |
+| **GlossaryNote** | w jednej linii; pusta notatka to brak notatki | ≤ **500** znaków | `GlossaryEntry.Note.LongerThanAllowed` |
+| **GlossaryOtherPolishForms** | każda forma z literą lub cyfrą; powtórka liczy się raz | ≤ **20** form po ≤ **100** znaków | `GlossaryEntry.OtherPolishForms.TooMany` / `.LongerThanAllowed` / `.NoLetterOrDigit` |
+
+| # | Invariant | Reguła | Lokalizacja / błąd |
+|---|-----------|--------|--------------------|
+| INV-14.1 | 🟢 Każda zmiana terminu ma swój wpis historii | Dodaje go sam agregat w `Create`, `Change` i `Remove`: autor, czas, tekst przed i po. Wpisu nikt nie zmienia ani nie kasuje. | `GlossaryEntry.cs`, `GlossaryChange.cs` |
+| INV-14.2 | 🟢 ⚠️ Ten sam tekst jeszcze raz to sukces bez zapisu, sprawdzany **przed** wersją formularza | Strona ponawia PUT, gdy odpowiedź zginie, a wtedy wersja jest już stara. | `GlossaryEntry.Change` |
+| INV-14.3 | 🟢 Zmiana z nieaktualną wersją → 409 | Wersją jest id ostatniej zmiany, nie czas. Dwa zapisy naraz łapie `xmin`. | `GlossaryEntry.ChangedMeanwhile`, `Db.ConcurrencyConflict` |
+| INV-14.4 | 🔵 Para angielski + polski jest jedna wśród nieusuniętych wpisów | Angielski bez wielkości liter i zewnętrznych `…`, polski dokładnie. Handler → 422, indeks unikalny przy dwóch zapisach naraz → 409. | `GlossaryEntry.AlreadyExists`, `GlossaryEntryConfiguration.cs` |
+| INV-14.5 | 🔵 ⚠️ `EntryId` w historii nie ma klucza obcego | Jedyny wyjątek od ADR-0079 §2. Test sprawdza, że każda zmiana wskazuje istniejący wpis. | `GlossaryChangeConfiguration.cs`, `ListGlossaryChangesTests` |
+| INV-14.6 | 🔵 Usunięty termin znika z listy, wyszukiwania i edytora, ale nie z historii | Każde zapytanie samo pomija `IsRemoved`. | `ListGlossaryEntries.cs`, `GlossaryTermFinder.cs` |
+| INV-14.7 | 🔵 Każda odpowiedź ze szczegółami wiersza niesie terminy z jego angielskiego | Jeden czytnik dla odczytu, zapisu i kopii do identycznych wierszy. | `TranslationDetailReader.cs` |
+| INV-14.8 | 🔵 Brak terminu nigdy nie odrzuca zapisu | Strona zatrzymuje zapis raz, „Zapisz mimo to” zapisuje (decyzja właściciela, 2026-12-09). API niczego nie sprawdza. | `GlossaryTermChecker.cs` (Frontend) |
+| INV-14.9 | 🔵 Wczytanie pliku to wszystko albo nic | 1–1000 wpisów; para, która już jest, zostaje bez zmian, więc ten sam plik można wysłać dwa razy. | `Glossary.InvalidImportEntry` (`ImportGlossaryEntries.cs`) |

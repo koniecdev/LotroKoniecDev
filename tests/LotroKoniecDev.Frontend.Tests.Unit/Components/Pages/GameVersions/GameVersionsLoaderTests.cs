@@ -173,6 +173,22 @@ public sealed class GameVersionsLoaderTests
         result.ProblemDetails!.Status.ShouldBe(422);
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("  ")]
+    public async Task RenumberGameVersionAsync_WithNoHref_ThrowsAndSendsNothing(string? renumberHref)
+    {
+        GameVersionsLoader loader = CreateLoader(
+            HttpStatusCode.OK,
+            JsonSerializer.Serialize(VersionFixture(), ApiJsonOptions),
+            out StubHttpMessageHandler handler);
+
+        await Should.ThrowAsync<ArgumentException>(() => loader.RenumberGameVersionAsync(renumberHref!, "49.2"));
+
+        handler.LastRequest.ShouldBeNull();
+    }
+
     [Fact]
     public async Task DeleteGameVersionAsync_WhenGivenTheRowsDeleteHref_SendsDeleteToIt()
     {

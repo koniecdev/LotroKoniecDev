@@ -294,7 +294,7 @@ internal sealed partial class ImportExportedTexts : IEndpoint
             // catalog from an old export: a later import against one fails instead of rolling the catalog
             // back. The repository returns only unprocessed versions, so a failure here is a bug.
             IReadOnlyList<GameVersion> olderUnprocessedVersions =
-                await _gameVersionRepository.GetUnprocessedDetectedBeforeAsync(processedVersion.DetectedAt, cancellationToken);
+                await _gameVersionRepository.GetUnprocessedOlderThanAsync(processedVersion.LotroNotationVersion, cancellationToken);
             foreach (GameVersion olderVersion in olderUnprocessedVersions)
             {
                 Result markSupersededResult = olderVersion.MarkSuperseded();

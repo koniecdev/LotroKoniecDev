@@ -15,6 +15,22 @@ public static partial class DomainErrors
         public static Error VersionAlreadyRegistered(string version)
             => AlreadyHasBeenTaken(nameof(GameVersionEntity), nameof(GameVersion.LotroNotationVersion), version);
 
+        public static Error NotHigherThanEarlierVersions(
+            LotroNotationVersion version,
+            LotroNotationVersion highestEarlierVersion)
+            => InvalidOperation(
+                nameof(GameVersionEntity),
+                $"Game version '{version.Value}' must be higher than '{highestEarlierVersion.Value}', which was registered earlier.",
+                "NotHigherThanEarlierVersions");
+
+        public static Error NotLowerThanLaterVersions(
+            LotroNotationVersion version,
+            LotroNotationVersion lowestLaterVersion)
+            => InvalidOperation(
+                nameof(GameVersionEntity),
+                $"Game version '{version.Value}' must be lower than '{lowestLaterVersion.Value}', which was registered later.",
+                "NotLowerThanLaterVersions");
+
         public static Error SupersededCannotBeProcessed(GameVersionId id)
             => InvalidOperation(
                 nameof(GameVersionEntity),

@@ -232,6 +232,11 @@ internal static class ApiDependencyInjection
                 ICommandHandler<RegisterGameVersion.Command, Result<GameVersionResponse>>,
                 RegisterGameVersion.Handler>();
 
+            services.AddScoped<IValidator<RenumberGameVersion.Command>, RenumberGameVersion.Validator>();
+            services.AddScoped<
+                ICommandHandler<RenumberGameVersion.Command, Result<GameVersionResponse>>,
+                RenumberGameVersion.Handler>();
+
             services.AddScoped<IValidator<DeleteGameVersion.Command>, DeleteGameVersion.Validator>();
             services.AddScoped<ICommandHandler<DeleteGameVersion.Command, Result>, DeleteGameVersion.Handler>();
         }

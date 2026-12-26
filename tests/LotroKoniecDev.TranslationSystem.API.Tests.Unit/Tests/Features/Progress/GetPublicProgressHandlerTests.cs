@@ -45,6 +45,37 @@ public sealed class GetPublicProgressHandlerTests
         progress.CurrentGameVersion.ShouldBe("48.1");
     }
 
+    [Theory]
+    [InlineData("50", "49.2")]
+    [InlineData("48.10", "48.9")]
+    [InlineData("100", "49")]
+    public async Task Handle_WhenTheHigherNumberWasRegisteredFirst_ShouldStillReportIt(string higher, string lower)
+    {
+        // Arrange
+        GivenVersion(higher, Now.AddDays(-1), GameVersionStatus.Processed);
+        GivenVersion(lower, Now, GameVersionStatus.Processed);
+
+        // Act
+        PublicProgressResponse progress = await HandleAsync();
+
+        // Assert
+        progress.CurrentGameVersion.ShouldBe(higher);
+    }
+
+    [Fact]
+    public async Task Handle_WithNoProcessedVersion_ShouldReportNoVersion()
+    {
+        // Arrange
+        GivenVersion("48.1", Now.AddDays(-1), GameVersionStatus.Superseded);
+        GivenVersion("48.2", Now, GameVersionStatus.Unprocessed);
+
+        // Act
+        PublicProgressResponse progress = await HandleAsync();
+
+        // Assert
+        progress.CurrentGameVersion.ShouldBeNull();
+    }
+
     [Fact]
     public async Task Handle_SecondCallWithinTtl_ShouldServeTheSnapshotFromCacheWithoutRequerying()
     {

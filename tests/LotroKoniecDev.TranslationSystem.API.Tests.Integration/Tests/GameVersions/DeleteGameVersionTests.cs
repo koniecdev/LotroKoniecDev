@@ -156,17 +156,14 @@ public sealed class DeleteGameVersionTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task MistypedVersion_AfterBeingSuperseded_CanBeDeletedAndItsNumberReusedForTheRealUpdate()
+    public async Task MistypedVersion_SupersededUnderTheOldDateOrder_CanBeDeletedAndItsNumberReusedForTheRealUpdate()
     {
-        // Arrange: the trap of #624 over the public endpoints: a typo "50" is superseded when the real
-        // "49.2" is imported, which must not seal the number for good.
+        // Arrange: the trap of #624. A typo "50" was skipped when the real "49.2" was imported, which must
+        // not seal the number for good. Only rows from before the forward rule look like this (#722), so
+        // they are seeded.
         using HttpClient admin = AdminClient();
-
-        // Separate calls, so the typo's DetectedAt is always older under the sweep's strict `<`.
-        Guid mistypedId = await RegisterVersionAsync(admin, "50");
-        Guid realId = await RegisterVersionAsync(admin, "49.2");
-        (await ImportAsync(admin, realId, Line(1, "Alpha"))).StatusCode.ShouldBe(HttpStatusCode.OK);
-        (await GetVersionAsync(admin, mistypedId)).Status.ShouldBe(GameVersionStatus.Superseded);
+        Guid mistypedId = (await SeedVersionAsync("50", GameVersionStatus.Superseded)).Value;
+        await SeedVersionAsync("49.2", GameVersionStatus.Processed);
 
         // Re-registering stays a conflict while the wrong row exists; deleting it is the way back.
         HttpResponseMessage blockedRegister =
@@ -183,6 +180,25 @@ public sealed class DeleteGameVersionTests : IAsyncLifetime
         import.StatusCode.ShouldBe(HttpStatusCode.OK);
         (await GetVersionAsync(admin, reRegisteredId)).Status.ShouldBe(GameVersionStatus.Processed);
         (await ListVersionStringsAsync(admin)).ShouldBe(["50", "49.2"], ignoreOrder: true);
+    }
+
+    [Fact]
+    public async Task MistypedVersion_WithNoImport_BlocksTheRealNumberUntilItIsDeleted()
+    {
+        // Arrange
+        using HttpClient admin = AdminClient();
+        Guid mistypedId = await RegisterVersionAsync(admin, "50");
+        HttpResponseMessage blockedRegister =
+            await admin.PostAsJsonAsync(Route, new RegisterGameVersionRequest("49.2"));
+
+        // Act
+        HttpResponseMessage delete = await admin.DeleteAsync($"{Route}/{mistypedId}");
+        await RegisterVersionAsync(admin, "49.2");
+
+        // Assert
+        blockedRegister.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+        delete.StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        (await ListVersionStringsAsync(admin)).ShouldBe(["49.2"]);
     }
 
     private async Task<Guid> RegisterVersionAsync(HttpClient admin, string version)
@@ -233,7 +249,7 @@ public sealed class DeleteGameVersionTests : IAsyncLifetime
         using IServiceScope scope = _factory.Services.CreateScope();
         ApplicationWriteDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
 
-        GameVersion gameVersion = GameVersion.Create(LotroNotationVersion.Create(version).Value, Now).Value;
+        GameVersion gameVersion = GameVersion.Create(LotroNotationVersion.Create(version).Value, Now, []).Value;
         switch (status)
         {
             case GameVersionStatus.Processed:

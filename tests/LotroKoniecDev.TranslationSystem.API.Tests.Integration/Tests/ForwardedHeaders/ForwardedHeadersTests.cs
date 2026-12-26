@@ -150,7 +150,7 @@ public sealed class ForwardedHeadersTests : IAsyncLifetime
         using IServiceScope scope = _factory.Services.CreateScope();
         ApplicationWriteDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
 
-        GameVersion gameVersion = GameVersion.Create(LotroNotationVersion.Create(version).Value, Now).Value;
+        GameVersion gameVersion = GameVersion.Create(LotroNotationVersion.Create(version).Value, Now, []).Value;
         dbContext.GameVersions.Add(gameVersion);
         await dbContext.SaveChangesAsync();
 

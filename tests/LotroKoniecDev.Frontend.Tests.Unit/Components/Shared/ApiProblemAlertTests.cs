@@ -35,7 +35,7 @@ public sealed class ApiProblemAlertTests : BunitContext
             .Add(alert => alert.Fallback, "Operacja nie powiodła się."));
 
         component.Find(".problem-headline").TextContent
-            .ShouldBe("Taka wersja gry jest już zarejestrowana.");
+            .ShouldBe("Taka wersja gry jest już zarejestrowana. Jeśli tamten wpis ma błędny numer, popraw go najpierw.");
         component.Find(".problem-headline").TextContent.ShouldNotContain("already taken");
     }
 

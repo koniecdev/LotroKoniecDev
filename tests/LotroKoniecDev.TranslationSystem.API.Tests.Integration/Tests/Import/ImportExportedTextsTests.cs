@@ -507,7 +507,7 @@ public sealed class ImportExportedTextsTests : IAsyncLifetime
     [Fact]
     public async Task Import_WhileOlderVersionUnprocessed_ShouldSupersedeItInTheSameTransaction()
     {
-        // Arrange: the admin skips the older version (spec 0001). Explicit times make "older" clear.
+        // Arrange: the admin skips the older version (spec 0001).
         GameVersionId olderVersion = await SeedVersionAsync("48.0", new DateTimeOffset(2026, 6, 1, 0, 0, 0, TimeSpan.Zero));
         GameVersionId newerVersion = await SeedVersionAsync("48.1", new DateTimeOffset(2026, 6, 8, 0, 0, 0, TimeSpan.Zero));
         using HttpClient client = AdminClient();
@@ -565,6 +565,48 @@ public sealed class ImportExportedTextsTests : IAsyncLifetime
         (await GetVersionStatusAsync(targetVersion)).ShouldBe(GameVersionStatus.Processed);
         (await GetVersionStatusAsync(olderVersion)).ShouldBe(GameVersionStatus.Superseded);
         (await GetVersionStatusAsync(newerVersion)).ShouldBe(GameVersionStatus.Unprocessed);
+    }
+
+    [Fact]
+    public async Task Import_WhenTheDatesDisagreeWithTheNumbers_ShouldSupersedeOnlyTheLowerNumber()
+    {
+        // Arrange: 48.10 is higher than 48.9, although it was registered first and is lower as text.
+        using HttpClient admin = AdminClient();
+        GameVersionId higherVersion = await SeedVersionAsync("48.11", new DateTimeOffset(2026, 6, 1, 0, 0, 0, TimeSpan.Zero));
+        GameVersionId targetVersion = await SeedVersionAsync("48.10", new DateTimeOffset(2026, 6, 8, 0, 0, 0, TimeSpan.Zero));
+        GameVersionId lowerVersion = await SeedVersionAsync("48.9", new DateTimeOffset(2026, 6, 15, 0, 0, 0, TimeSpan.Zero));
+
+        // Act
+        HttpResponseMessage response = await admin.PostAsync(ImportRoute(targetVersion), ExportContent(Line(1, "Alpha")));
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await GetVersionStatusAsync(targetVersion)).ShouldBe(GameVersionStatus.Processed);
+        (await GetVersionStatusAsync(lowerVersion)).ShouldBe(GameVersionStatus.Superseded);
+        (await GetVersionStatusAsync(higherVersion)).ShouldBe(GameVersionStatus.Unprocessed);
+    }
+
+    [Fact]
+    public async Task Import_WhenALowerVersionIsAlreadySuperseded_ShouldNotCountItAsSkippedAgain()
+    {
+        // Arrange: the import into 48.1 skipped 48.0.
+        GameVersionId skippedVersion = await SeedVersionAsync("48.0");
+        GameVersionId firstVersion = await SeedVersionAsync("48.1");
+        GameVersionId secondVersion = await SeedVersionAsync("48.2");
+        using HttpClient client = AdminClient();
+        await client.PostAsync(ImportRoute(firstVersion), ExportContent(Line(1, "Alpha")));
+        (await GetVersionStatusAsync(skippedVersion)).ShouldBe(GameVersionStatus.Superseded);
+
+        // Act
+        HttpResponseMessage response = await client.PostAsync(ImportRoute(secondVersion), ExportContent(Line(1, "Alpha")));
+        ImportSummary? summary = await response.Content.ReadFromJsonAsync<ImportSummary>();
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        summary.ShouldNotBeNull();
+        summary.Warnings.ShouldNotContain(warning => warning.Contains("older unprocessed version"));
+        (await GetVersionStatusAsync(skippedVersion)).ShouldBe(GameVersionStatus.Superseded);
+        (await GetVersionStatusAsync(secondVersion)).ShouldBe(GameVersionStatus.Processed);
     }
 
     [Fact]
@@ -1090,7 +1132,7 @@ public sealed class ImportExportedTextsTests : IAsyncLifetime
     {
         using IServiceScope scope = _factory.Services.CreateScope();
         ApplicationWriteDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
-        GameVersion gameVersion = GameVersion.Create(LotroNotationVersion.Create(version).Value, detectedAt).Value;
+        GameVersion gameVersion = GameVersion.Create(LotroNotationVersion.Create(version).Value, detectedAt, []).Value;
         dbContext.GameVersions.Add(gameVersion);
         await dbContext.SaveChangesAsync();
         return gameVersion.Id;

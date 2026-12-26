@@ -85,7 +85,7 @@ public sealed partial class GameVersionsDeleteConfirmationTests : IClassFixture<
     public async Task Get_TheConfirmAddress_DrawsTheDeleteFormPostingBackToThatAddressWithItsToken()
     {
         // Arrange: the form sets no action, so Blazor writes the address it was drawn at. Only that address
-        // draws the form again on the post; anything else gets Blazor's blank 400.
+        // draws the form again on the post; any other one shows the list and deletes nothing.
         StubTranslationSystem translationSystem = new();
         using WebApplicationFactory<Program> host = CreateHost(translationSystem);
         using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
@@ -144,9 +144,9 @@ public sealed partial class GameVersionsDeleteConfirmationTests : IClassFixture<
     }
 
     [Fact]
-    public async Task Post_TheDeleteFormToThePlainAddress_SendsNoDelete()
+    public async Task Post_TheDeleteFormToThePlainAddress_ShowsTheListAndSendsNoDelete()
     {
-        // Arrange: the plain page never draws the form. What such a post gets back is #1164's to decide.
+        // Arrange: the plain page never draws the form.
         StubTranslationSystem translationSystem = new();
         using WebApplicationFactory<Program> host = CreateHost(translationSystem);
         using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
@@ -156,7 +156,32 @@ public sealed partial class GameVersionsDeleteConfirmationTests : IClassFixture<
         using HttpResponseMessage posted = await browser.SendAsync(FormPost("/game-versions", DeleteFormName, antiforgeryToken));
 
         // Assert
+        posted.StatusCode.ShouldBe(HttpStatusCode.OK);
+        string page = WebUtility.HtmlDecode(await posted.Content.ReadAsStringAsync());
+        page.ShouldContain("<td class=\"mono\">48.0</td>");
         translationSystem.Deletes.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Post_TheConfirmForm_WhenTheRowLostItsDeleteLink_ShowsTheListAndSendsNoDelete()
+    {
+        // Arrange: an import ran into the version while the question was open, so its row offers no delete.
+        StubTranslationSystem translationSystem = new();
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(FormPost(
+            $"/game-versions?confirm-delete={ProcessedVersionId}",
+            $"delete-{ProcessedVersionId}",
+            antiforgeryToken));
+
+        // Assert
+        posted.StatusCode.ShouldBe(HttpStatusCode.OK);
+        string page = WebUtility.HtmlDecode(await posted.Content.ReadAsStringAsync());
+        page.ShouldContain("<td class=\"mono\">47.2</td>");
+        translationSystem.Writes.ShouldBe(0);
     }
 
     [Fact]

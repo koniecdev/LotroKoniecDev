@@ -104,7 +104,7 @@ endpoint without its own metadata returns **401** to an anonymous caller. Public
 | (fallback) | authenticated user | every endpoint without its own metadata |
 | `RequireAuthenticatedUser` | authenticated user, any role | `GET /api/v1/translators/me/data-export` |
 | `RequireTranslatorRole` | role `Admin` **or** `Translator` | translation detail and stats, game-version reads, translation save |
-| `RequireAdminRole` | role `Admin` | approve, bulk approve, register and delete a game version, import |
+| `RequireAdminRole` | role `Admin` | approve, bulk approve, register, renumber and delete a game version, import |
 | `ApiScope` / `RequireServiceScope` | `scope` contains `api` / `service` | defined for service paths, used by no endpoint today |
 
 Anonymous by explicit opt-out: the discovery document `GET /` (ADR-0040), `GET /api/v1/translation-files/{lang}`,
@@ -291,7 +291,8 @@ Both list endpoints take an optional multi-field **`?sort=`** (`SortParser.cs`,
 slice's first default key, ascending (for game versions that is oldest first, the opposite of the
 default order), instead of failing, and a unique key is always added at the end, so the
 order is total. Without `sort`, translations order by `(FileId, GossipId)` (with `mine=true`: the
-shown proposal newest written first, then `FileId`, then `GossipId`, #1491, #1384) and game versions by `DetectedAt` descending.
+shown proposal newest written first, then `FileId`, then `GossipId`, #1491, #1384) and game versions by
+version number, the highest first (ADR-0089).
 Only these two default translation orders give each row a `place` and take `after` (ADR-0077); with a
 `sort`, `place` is `null` and `after` is refused.
 
@@ -403,7 +404,8 @@ name (ADR-0041).
 |---|---|---|---|
 | `GET` | `/api/v1/game-versions` | `RequireTranslatorRole` | **200** `CollectionResponse<GameVersionResponse>`, newest first (optional `?sort=`, §6) |
 | `GET` | `/api/v1/game-versions/{id:guid}` | `RequireTranslatorRole` | **200** `GameVersionResponse` · **404** |
-| `POST` | `/api/v1/game-versions` | `RequireAdminRole` | **201** `GameVersionResponse` (`Location: /api/v1/game-versions/{id}`) · **400** · **422** (version already registered) |
+| `POST` | `/api/v1/game-versions` | `RequireAdminRole` | **201** `GameVersionResponse` (`Location: /api/v1/game-versions/{id}`) · **400** · **422** (version already registered, or not higher than every registered one) |
+| `PUT` | `/api/v1/game-versions/{id:guid}/version` | `RequireAdminRole` | **200** `GameVersionResponse` · **400** · **404** · **409** · **422** — see below |
 | `DELETE` | `/api/v1/game-versions/{id:guid}` | `RequireAdminRole` | **204** · **400** · **404** · **422** — see below |
 | `POST` | `/api/v1/game-versions/{id:guid}/import` | `RequireAdminRole` | **200** `ImportSummary` · **404** (unknown version) · **413** (upload too large) · **422** (parse / empty / duplicate / mass removal / superseded) — see §8.3 |
 
@@ -411,12 +413,27 @@ name (ADR-0041).
 `{ version }` (dotted notation, e.g. `"48.0"`, ≤ 11 chars, one to three segments; canonicalized —
 `48` = `48.0`).
 
+**The number moves forward** (#722, ADR-0089). `POST` refuses a number that is not higher than every
+registered one, whatever their status or date: **422** `GameVersionEntity.NotHigherThanEarlierVersions`.
+
+**`PUT /game-versions/{id}/version`** (#722) corrects a number that was typed wrong, on a version of any
+status, also after an import. `RenumberGameVersionRequest`: `{ version }`, with the same format rules. The
+new number must be free, higher than every version registered before this one and lower than every version
+registered after it. Otherwise **422** (`GameVersionEntity.LotroNotationVersion.AlreadyTaken` /
+`GameVersionEntity.NotHigherThanEarlierVersions` / `GameVersionEntity.NotLowerThanLaterVersions`). Sending
+the number the version already has is a **200** that changes nothing, so a repeated request is safe. Nothing
+else is written: translations point at the version by its id. `GET /progress` shows the new number within
+30 s. A correction sent while an import is being saved waits until that import commits. When another request
+deletes the version meanwhile, the answer is **409** (`Db.ConcurrencyConflict`).
+
 **`DELETE /game-versions/{id}`** (#209) removes a version that was registered by mistake. A
 `Processed` version is never deleted, because an import ran against it. An `Unprocessed` or
 `Superseded` version with **no translation pointing at it** may be deleted, which frees its version
-number (#624). Otherwise **422** (`GameVersionEntity.ProcessedCannotBeDeleted` /
+number (#624); it can be registered again only while it is higher than every number left. Otherwise
+**422** (`GameVersionEntity.ProcessedCannotBeDeleted` /
 `GameVersionEntity.CannotDeleteReferencedVersion`); an unknown id is **404**. The duplicate check on
-`POST` ignores status: deleting the wrong row is the way back, not a second row with the same version.
+`POST` ignores status: correcting or deleting the wrong row is the way back, not a second row with the
+same version.
 
 ### 8.2 Translations
 
@@ -616,8 +633,8 @@ The handler reads the upload **twice** (spec 0006). The first pass validates the
 with the stored sources by `(FileId, GossipId)`, hash to hash, without writing anything, so the
 mass-removal guard sees the full plan first. The second pass applies the five outcomes (added — with
 binary `COPY` — / source-changed / removed / restored / unchanged) and sets the version to `Processed`
-in **one atomic transaction**. In the same transaction every older version that is still `Unprocessed`
-becomes `Superseded`; a later import against one of them fails with
+in **one atomic transaction**. In the same transaction every version with a lower number that is still
+`Unprocessed` becomes `Superseded`; a later import against one of them fails with
 `GameVersionEntity.SupersededCannotBeProcessed` (**422**). After the commit a background rebuild of the
 file is scheduled (ADR-0021). Importing again into a `Processed` version is allowed and idempotent.
 Response `ImportSummary` (`echoed` counts rows whose "source" was our own Polish from a patched game,
@@ -679,8 +696,8 @@ a fragment, so Polish approved for an older English never lands over a changed t
 
 The landing page's public numbers (#309): `{ total, translated, approved, currentGameVersion }` over
 the active catalog — the same grouping as `/translations/stats`, so `total` leaves out the rows with
-nothing to translate (#1421) — plus the newest **Processed** game version (`null` until the first
-import). A separate public contract with totals only, from a **30 s
+nothing to translate (#1421) — plus the **Processed** game version with the highest number (`null` until
+the first import). A separate public contract with totals only, from a **30 s
 server-side cache** (`HybridCache`).
 
 ### 8.6 Contribution data export (`GET /translators/me/data-export`)
@@ -764,6 +781,7 @@ Rels on resources and collections:
 | `fill-identical` | POST | `/api/v1/translations/{id}/fill-identical` | on the `same-source-text` answer: the caller passes the endpoint's policy **and** at least one other live row still to translate has the same text and args (#1587, ADR-0040 amendment) |
 | `bulk-approve` | POST | `/api/v1/translations/approve` | on the translations collection, caller is `Admin` |
 | `register` | POST | `/api/v1/game-versions` | on the game-versions collection, caller is `Admin` |
+| `renumber` | PUT | `/api/v1/game-versions/{id}/version` | caller is `Admin`, on a version of any status (#722) |
 | `delete` | DELETE | `/api/v1/game-versions/{id}` | caller is `Admin` **and** the version is not `Processed` (#624) |
 | `import` | POST | `/api/v1/game-versions/{id}/import` | caller is `Admin` **and** the version is not `Superseded` |
 | `previous-page` / `next-page` | GET | the list page | that neighbouring page exists |

@@ -1222,6 +1222,11 @@ main:has(> .home-banner) {
     text-align: right;
 }
 
+/* The page writes no space between the controls. */
+.col-actions .btn + .btn {
+    margin-left: 8px;
+}
+
 /* "Zapisane przez" (#1544). A username is one word with no place to break, so a long one is cut instead of
    widening the table, and its title keeps it whole. The limit is a length: a percent would not cap the
    column of a table that sizes itself to its content. */
@@ -1238,19 +1243,24 @@ main:has(> .home-banner) {
     white-space: nowrap;
 }
 
-/* The delete question sits in its own row under the version (#549). It wraps instead of widening the
-   table, and its controls end at the right edge, under the actions column. */
-.data-table tbody tr.has-delete-question td {
+/* The delete question (#549) and the form for a wrong number (#722) sit in their own row under the
+   version. They wrap instead of widening the table, and their controls end at the right edge, under the
+   actions column. */
+.data-table tbody tr.has-delete-question td,
+.data-table tbody tr.has-renumber-form td {
     border-bottom: none;
 }
 
-.data-table tbody tr.version-delete-question td {
+.data-table tbody tr.version-delete-question td,
+.data-table tbody tr.version-renumber-row td {
     padding-top: 0;
 }
 
-/* The version row and its question light up together, as one row. */
+/* The version row and the row below it light up together, as one row. */
 .data-table tbody tr.has-delete-question:hover + tr.version-delete-question,
-.data-table tbody tr.has-delete-question:has(+ tr.version-delete-question:hover) {
+.data-table tbody tr.has-delete-question:has(+ tr.version-delete-question:hover),
+.data-table tbody tr.has-renumber-form:hover + tr.version-renumber-row,
+.data-table tbody tr.has-renumber-form:has(+ tr.version-renumber-row:hover) {
     background: var(--surface-hi);
 }
 
@@ -1260,6 +1270,14 @@ main:has(> .home-banner) {
     align-items: center;
     justify-content: flex-end;
     gap: 8px;
+}
+
+.version-renumber {
+    justify-content: flex-end;
+}
+
+.version-renumber .field {
+    flex: 0 1 220px;
 }
 
 .col-text {

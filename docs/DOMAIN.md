@@ -131,13 +131,14 @@ agregatu.
 `src/TranslationSystem/…Domain/Aggregates/GameVersionAggregate/Entities/GameVersion.cs`
 
 Wersja gry rejestrowana ręcznie przez admina (watcher forum M2-18/#85 przesunięty po MVP, ADR-0030).
-Identyfikator wersji to `LotroNotationVersion` (VO w postaci kanonicznej). Status:
+Tożsamością jest `GameVersionId`. `LotroNotationVersion` (VO w postaci kanonicznej) to unikalny numer,
+który ustala porządek wersji i który admin może poprawić (ADR-0089). Status:
 `Unprocessed → Processed`, z boczną ścieżką `Superseded`.
 
 | Właściwość | Typ | Rola |
 |---|---|---|
 | `LotroNotationVersion` | `LotroNotationVersion` (VO) | kanoniczna notacja kropkowa, np. `48.0` |
-| `DetectedAt` | `DateTimeOffset` | czas rejestracji = porządek wersji (**bez porównywania numerów**) |
+| `DetectedAt` | `DateTimeOffset` | kiedy admin wpisał wersję; **nie** ustala porządku wersji (ADR-0089) |
 | `Status` | `GameVersionStatus` | `Unprocessed · Processed · Superseded` |
 
 **Zachowania** (zwracają `Result` i bronią przejść stanu):
@@ -145,11 +146,15 @@ Identyfikator wersji to `LotroNotationVersion` (VO w postaci kanonicznej). Statu
 - `MarkAsProcessed()` — `Superseded` nie może zostać przetworzony. Każdy inny status → `Processed`.
   Ponowny import do wersji już przetworzonej jest dozwolony i nic nie zmienia.
 - `MarkSuperseded()` — `Processed` nie może przejść w `Superseded` (zrobionej pracy nie cofamy).
-  Starsze nieprzetworzone wersje są oznaczane hurtem, gdy nowsza zostaje przetworzona.
+  Nieprzetworzone wersje z niższym numerem są oznaczane hurtem, gdy wersja z wyższym zostaje
+  przetworzona.
 - `EnsureCanBeDeleted()` — usunąć nie można tylko wersji `Processed`, bo tylko do niej był import
   i wskazują na nią tłumaczenia. `Unprocessed` i `Superseded` można usunąć, co zwalnia ich numer
   (#624). Warunek „żadne tłumaczenie nie wskazuje na wersję" sprawdza handler `DeleteGameVersion`.
-- `Create(version, detectedAt)` — fabryka; nowa wersja jest `Unprocessed`.
+- `Renumber(version, registeredVersions)` — poprawia błędny numer w każdym statusie i nic poza nim. Nowy
+  numer musi być wolny, wyższy od wersji zarejestrowanych wcześniej i niższy od zarejestrowanych później.
+- `Create(version, detectedAt, registeredVersions)` — fabryka; nowa wersja jest `Unprocessed`, a jej numer
+  musi być wyższy od każdego zarejestrowanego. Obie metody dostają cały rejestr tylko do porównania.
 
 ### 3. Translator (ADR-0004)
 

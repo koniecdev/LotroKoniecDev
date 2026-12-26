@@ -10,7 +10,7 @@ namespace LotroKoniecDev.TranslationSystem.Domain.Aggregates.GameVersionAggregat
 
 public sealed class GameVersion : AggregateRoot<GameVersionId>
 {
-    public LotroNotationVersion LotroNotationVersion { get; }
+    public LotroNotationVersion LotroNotationVersion { get; private set; }
     public DateTimeOffset DetectedAt { get; }
     public GameVersionStatus Status { get; private set; }
 
@@ -64,12 +64,63 @@ public sealed class GameVersion : AggregateRoot<GameVersionId>
         return Result.Success();
     }
 
+    /// <summary>
+    /// Corrects a number that was typed wrong, on a version of any status (ADR-0089). Nothing else has to
+    /// change, because translations point at this version by its id. The registration dates show where the
+    /// version belongs, because its own number cannot.
+    /// </summary>
+    public Result Renumber(
+        LotroNotationVersion version,
+        IReadOnlyCollection<GameVersion> registeredVersions)
+    {
+        ArgumentNullException.ThrowIfNull(version);
+        ArgumentNullException.ThrowIfNull(registeredVersions);
+
+        // A repeated request sends the number this version already has.
+        if (version == LotroNotationVersion)
+        {
+            return Result.Success();
+        }
+
+        // This version is in the registry too, but it is neither earlier nor later than itself.
+        Result fitResult = EnsureNumberFits(
+            version,
+            registeredVersions,
+            earlierVersions: registeredVersions.Where(registered => registered.DetectedAt < DetectedAt),
+            laterVersions: registeredVersions.Where(registered => registered.DetectedAt > DetectedAt));
+        if (fitResult.IsFailure)
+        {
+            return fitResult;
+        }
+
+        LotroNotationVersion = version;
+
+        return Result.Success();
+    }
+
+    /// <summary>
+    /// Game versions only move forward, so a new number must be higher than every registered one
+    /// (ADR-0089). The caller passes the whole registry: with an empty list there is nothing to compare
+    /// with, and any number is accepted.
+    /// </summary>
     public static Result<GameVersion> Create(
         LotroNotationVersion version,
-        DateTimeOffset detectedAt)
+        DateTimeOffset detectedAt,
+        IReadOnlyCollection<GameVersion> registeredVersions)
     {
         ArgumentNullException.ThrowIfNull(version);
         Ensure.NotEmpty(detectedAt);
+        ArgumentNullException.ThrowIfNull(registeredVersions);
+
+        Result fitResult = EnsureNumberFits(
+            version,
+            registeredVersions,
+            earlierVersions: registeredVersions,
+            laterVersions: []);
+        if (fitResult.IsFailure)
+        {
+            return Result.Failure<GameVersion>(fitResult.Error);
+        }
 
         GameVersion instance = new(GameVersionId.Create(), version, detectedAt);
 
@@ -89,5 +140,33 @@ public sealed class GameVersion : AggregateRoot<GameVersionId>
     private GameVersion()
     {
         LotroNotationVersion = null!;
+    }
+
+    private static Result EnsureNumberFits(
+        LotroNotationVersion version,
+        IReadOnlyCollection<GameVersion> registeredVersions,
+        IEnumerable<GameVersion> earlierVersions,
+        IEnumerable<GameVersion> laterVersions)
+    {
+        if (registeredVersions.Any(registered => registered.LotroNotationVersion == version))
+        {
+            return Result.Failure(DomainErrors.GameVersionEntity.VersionAlreadyRegistered(version.Value));
+        }
+
+        LotroNotationVersion? highestEarlier = earlierVersions.Max(earlier => earlier.LotroNotationVersion);
+        if (highestEarlier is not null && version < highestEarlier)
+        {
+            return Result.Failure(
+                DomainErrors.GameVersionEntity.NotHigherThanEarlierVersions(version, highestEarlier));
+        }
+
+        LotroNotationVersion? lowestLater = laterVersions.Min(later => later.LotroNotationVersion);
+        if (lowestLater is not null && version > lowestLater)
+        {
+            return Result.Failure(
+                DomainErrors.GameVersionEntity.NotLowerThanLaterVersions(version, lowestLater));
+        }
+
+        return Result.Success();
     }
 }

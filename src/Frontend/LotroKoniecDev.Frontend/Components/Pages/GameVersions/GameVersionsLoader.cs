@@ -8,9 +8,9 @@ using LotroKoniecDev.TranslationSystem.Contracts.Hateoas;
 namespace LotroKoniecDev.Frontend.Components.Pages.GameVersions;
 
 /// <summary>
-/// The game-versions page's calls to the TMS. The <c>register</c> and <c>delete</c> rels are both the
-/// permission and the URL to call (#158). A thin class, so a bUnit test can drive the page through a
-/// substituted loader.
+/// The game-versions page's calls to the TMS. The <c>register</c>, <c>renumber</c> and <c>delete</c> rels
+/// are both the permission and the URL to call (#158). A thin class, so a bUnit test can drive the page
+/// through a substituted loader.
 /// </summary>
 internal sealed class GameVersionsLoader
 {
@@ -49,6 +49,19 @@ internal sealed class GameVersionsLoader
         return _client.PostApiResultAsync<GameVersionResponse>(
             registerHref,
             new RegisterGameVersionRequest(version),
+            cancellationToken);
+    }
+
+    public Task<ApiResult<GameVersionResponse>> RenumberGameVersionAsync(
+        string renumberHref,
+        string version,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(renumberHref);
+
+        return _client.PutApiResultAsync<GameVersionResponse>(
+            renumberHref,
+            new RenumberGameVersionRequest(version),
             cancellationToken);
     }
 

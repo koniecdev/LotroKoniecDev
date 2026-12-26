@@ -11,6 +11,7 @@ using LotroKoniecDev.TranslationSystem.API.Extensions;
 using LotroKoniecDev.TranslationSystem.API.Hateoas.GameVersionAggregateFactories;
 using LotroKoniecDev.TranslationSystem.Contracts.Common;
 using LotroKoniecDev.TranslationSystem.Contracts.GameVersions;
+using LotroKoniecDev.TranslationSystem.Domain.Aggregates.GameVersionAggregate.ValueObjects;
 using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.ReadDbContexts;
 using LotroKoniecDev.TranslationSystem.ReadModels.Aggregates.GameVersionAggregate;
 using Microsoft.EntityFrameworkCore;
@@ -18,7 +19,7 @@ using Microsoft.EntityFrameworkCore;
 namespace LotroKoniecDev.TranslationSystem.API.Features.GameVersions;
 
 /// <summary>
-/// Newest first (spec 0001). One row per game update, so it is not paged.
+/// Newest first, by version number (spec 0001, ADR-0089). One row per game update, so it is not paged.
 /// </summary>
 internal sealed class ListGameVersions : IEndpoint
 {
@@ -35,20 +36,28 @@ internal sealed class ListGameVersions : IEndpoint
 
         public async ValueTask<Result<IReadOnlyList<GameVersionResponse>>> Handle(Query query, CancellationToken cancellationToken)
         {
-            IQueryable<GameVersionReadModel> ordered = string.IsNullOrWhiteSpace(query.Sort)
-                ? _readDbContext.GameVersions.OrderByDescending(gameVersion => gameVersion.DetectedAt)
+            bool usesDefaultOrder = string.IsNullOrWhiteSpace(query.Sort);
+
+            IQueryable<GameVersionReadModel> gameVersions = usesDefaultOrder
+                ? _readDbContext.GameVersions
                 : _readDbContext.GameVersions.ApplyMultipleSorting(
-                    query.Sort,
+                    query.Sort!,
                     GetSortProperty,
                     gameVersion => gameVersion.Id);
 
-            List<GameVersionResponse> items = await ordered
+            List<GameVersionResponse> items = await gameVersions
                 .Select(gameVersion => new GameVersionResponse(
                     gameVersion.Id,
                     gameVersion.LotroNotationVersion,
                     gameVersion.DetectedAt,
                     gameVersion.Status))
                 .ToListAsync(cancellationToken);
+
+            if (usesDefaultOrder)
+            {
+                // In memory, because the column is text and SQL would put 48.10 before 48.9.
+                items = [.. items.OrderByDescending(item => LotroNotationVersion.Create(item.Version).Value)];
+            }
 
             return Result.Success<IReadOnlyList<GameVersionResponse>>(items);
         }

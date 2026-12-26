@@ -107,11 +107,17 @@ internal static partial class ApiProblemCopy
             ["GameVersionEntity.NotFound"] =
                 "Nie znaleziono wskazanej wersji gry.",
             ["GameVersionEntity.LotroNotationVersion.AlreadyTaken"] =
-                "Taka wersja gry jest już zarejestrowana.",
+                "Taka wersja gry jest już zarejestrowana. Jeśli tamten wpis ma błędny numer, popraw go najpierw.",
+            ["GameVersionEntity.NotHigherThanEarlierVersions"] =
+                "Numer musi być wyższy niż numery wersji zarejestrowanych wcześniej. Jeśli któryś z nich jest błędny, popraw go najpierw.",
+            ["GameVersionEntity.NotLowerThanLaterVersions"] =
+                "Numer musi być niższy niż numery wersji zarejestrowanych później. Jeśli któryś z nich jest błędny, popraw go najpierw.",
             ["GameVersionEntity.LotroNotationVersion.NullOrEmpty"] =
                 "Podaj numer wersji gry.",
             ["GameVersionEntity.LotroNotationVersion.LongerThanAllowed"] =
                 "Numer wersji gry jest za długi.",
+            ["GameVersionEntity.LotroNotationVersion.MoreSegmentsThanAllowed"] =
+                "Numer wersji gry może mieć najwyżej trzy człony, na przykład „47.1.1”.",
             ["GameVersionEntity.LotroNotationVersion.InvalidFormat"] =
                 "Numer wersji gry musi składać się z liczb rozdzielonych kropkami, na przykład „48.0” albo „47.1.1”.",
             ["GameVersionEntity.SupersededCannotBeProcessed"] =

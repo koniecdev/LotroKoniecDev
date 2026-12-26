@@ -21,6 +21,12 @@
 set -euo pipefail
 export LC_ALL=C
 
+# The script runs only on a server. It needs flock and GNU tar, and macOS has neither.
+if [ "$(uname -s)" != Linux ]; then
+    echo 'not run: this suite needs Linux (flock, GNU tar)'
+    exit 0
+fi
+
 # With CDPATH set, `cd` to a relative path may print the folder, and that text would end up here (#1048).
 SCRIPTS_DIR="$(CDPATH='' cd -- "$(dirname "$0")/.." && pwd)"
 REPO_ROOT="$(cd "$SCRIPTS_DIR/.." && pwd)"
@@ -139,6 +145,10 @@ run_compose() {
         config)
             if [ -n "${STUB_CONFIG_ERROR:-}" ] && [[ "$file" == .deploy/new/* ]]; then
                 printf '%s\n' "$STUB_CONFIG_ERROR" >&2
+                exit 1
+            fi
+            if [ -n "${STUB_OLD_CONFIG_ERROR:-}" ] && [[ "$file" == .deploy/good/* ]]; then
+                printf '%s\n' "$STUB_OLD_CONFIG_ERROR" >&2
                 exit 1
             fi
             case "${1:-}" in
@@ -306,8 +316,7 @@ guest_state() {
     local file
     for file in "$GUEST_DASHBOARD" "$GUEST_RULES"; do
         [ -e "$BOX/opt/$file" ] || { echo "$file is gone"; continue; }
-        # GNU stat FIRST: `stat -f` means "filesystem status" on coreutils.
-        stat -c '%n %a %Y %i' "$BOX/opt/$file" 2> /dev/null || stat -f '%N %Lp %m %i' "$BOX/opt/$file"
+        stat -c '%n %a %Y %i' "$BOX/opt/$file"
         cat "$BOX/opt/$file"
     done
 }
@@ -619,8 +628,21 @@ umask 077
 run_script
 umask "$before_umask"
 expect_success
-[ "$(stat -c '%a' "$BOX/opt/report" 2> /dev/null || stat -f '%Lp' "$BOX/opt/report")" = 755 ] || fail 'the parts cannot read the new folder'
+[ "$(stat -c '%a' "$BOX/opt/report")" = 755 ] || fail 'the parts cannot read the new folder'
 pass 'still gives the parts a folder that they can read'
+
+CASE='an upload from a checkout with private files'
+new_box backend
+mkdir "$BOX/commit/report"
+echo 'numbers' > "$BOX/commit/report/day.sh"
+chmod 700 "$BOX/commit/report" "$BOX/commit/report/day.sh"
+echo 'loki: 2' > "$BOX/commit/loki/loki.yaml"
+chmod 600 "$BOX/commit/loki/loki.yaml"
+deploy
+expect_success
+[ "$(stat -c '%a' "$BOX/opt/report" "$BOX/opt/report/day.sh" "$BOX/opt/loki/loki.yaml" | paste -sd ' ' -)" = '755 755 644' ] \
+    || fail 'the parts cannot read the files'
+pass 'gives the parts files that they can read'
 
 CASE='a copy by hand that nobody started'
 # The files are the new ones, but the stack still runs the old ones.
@@ -870,6 +892,15 @@ new_change
 STUB_CONFIG_ERROR="error while interpolating services.alloy: required variable OBS_NEW is missing a value: not $SECRET" deploy
 expect_refused "a setting is missing in $BOX/opt/.env: OBS_NEW"
 pass 'is named, and nothing changes'
+
+CASE='a setting that only the old files need'
+# Somebody renamed it in the env file before the merge. The new files are fine, but no rollback could work.
+new_change
+STUB_OLD_CONFIG_ERROR='required variable OBS_OLD is missing a value' deploy
+expect_refused 'Put the old setting back until this deploy is green: OBS_OLD'
+STUB_OLD_CONFIG_ERROR="invalid hostPort: $SECRET" deploy
+expect_refused "until this deploy is green: see $BOX/opt/.deploy/errors.log on the box"
+pass 'is named before the stack goes down'
 
 CASE='a value that compose cannot read'
 new_change
@@ -1494,7 +1525,7 @@ summary_has '- changed `loki/loki.yaml`'
 # shellcheck disable=SC2016
 summary_has '- removed `grafana/dashboards/lotro/services.json`'
 summary_has '- **deployed, every part of the monitoring is ready**'
-[ "$(stat -c '%a' "$BOX/opt/.deploy" 2> /dev/null || stat -f '%Lp' "$BOX/opt/.deploy")" = 700 ] \
+[ "$(stat -c '%a' "$BOX/opt/.deploy")" = 700 ] \
     || fail 'other users can read the folder with the errors'
 pass 'after a change, the summary lists the files'
 
@@ -1529,8 +1560,17 @@ new_checkout
 echo 'exit 137' > "$BOX/checkout/scripts/hetzner/deploy-observability.sh"
 run_step
 expect_red
-summary_has '- ❌ The run ended without a result.'
+summary_has '- ❌ The step ended without a result.'
 pass 'the summary says that there is no result'
+
+CASE='the step and a copy of the script that fails'
+new_checkout
+rm "$BOX/checkout/scripts/hetzner/deploy-observability.sh"
+run_step
+expect_red
+summary_has '### Monitoring on staging'
+summary_has '- ❌ The step ended without a result.'
+pass 'the summary still has the part about the monitoring'
 
 if [ "$(id -u)" -ne 0 ]; then # root writes everywhere
     CASE='the step and a folder of another owner'
@@ -1540,7 +1580,8 @@ if [ "$(id -u)" -ne 0 ]; then # root writes everywhere
     chmod 755 "$BOX/opt"
     expect_red
     says 'ensure_stack_directories'
-    pass 'names the repair'
+    summary_has '- ❌ Monitoring: the deploy user cannot write to'
+    pass 'names the repair, in the summary too'
 fi
 
 CASE='the place of the step'

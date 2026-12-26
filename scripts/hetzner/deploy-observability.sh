@@ -1,10 +1,8 @@
 #!/usr/bin/env bash
 # Bring the monitoring stack in /opt/obs to the files of one commit (ADR-0050 §2, #1910). Runs ON a
 # Hetzner box as the `deploy` user: CD (.github/workflows/deploy.yml) copies this file to the box and
-# sends the monitoring files to its stdin as a tar, compose.observability.yaml last.
-#
-#   tar -cf - -C "$PWD/.docker/observability" . -C "$PWD" compose.observability.yaml \
-#       | ssh lotro-staging 'bash /opt/obs/.deploy/deploy-observability.sh'
+# sends the monitoring files to its stdin as a tar, compose.observability.yaml last. The runbook has the
+# commands for a run by hand (The observability stack, "By hand").
 #
 # What it does, in order:
 #   1. compares the files with the ones the last healthy stack ran. No difference: it ends here, and
@@ -291,6 +289,8 @@ exec < /dev/null
 if ! unpack incoming.tar new || [ ! -f "$STATE/new/$COMPOSE_FILE" ]; then
     refuse 'the upload is not complete.'
 fi
+# tar keeps the modes of the sender, and the parts read these files as their own users.
+chmod -R a+rX "$STATE/new"
 # git ignores a .env, so CD never sends one. A run by hand from a checkout that holds one would replace
 # the settings of the box, and a rollback would then delete them.
 if [ -e "$STATE/new/.env" ] || [ -e "$STATE/new/$STATE" ]; then
@@ -345,6 +345,11 @@ if ! quiet compose_in new config --quiet; then
     setting="$(wrong_setting)"
     [ -z "$setting" ] || refuse "a setting is missing in $OBS_DIR/.env: $setting"
     refuse "compose cannot read the new compose file with the settings of this box. The error is in $OBS_DIR/$ERRORS on the box."
+fi
+# The way back needs the old file to render too, and a setting that only the old one needs can be gone.
+if ! quiet compose_in good config --quiet; then
+    setting="$(wrong_setting)"
+    refuse "a rollback would fail, because the old compose file does not work with $OBS_DIR/.env any more. Put the old setting back until this deploy is green: ${setting:-see $OBS_DIR/$ERRORS on the box}"
 fi
 # Without the network the stack would go down and not come back, the old one included. `rendered` holds
 # the values of .env, so nothing prints it.

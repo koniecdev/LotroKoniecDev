@@ -9,6 +9,7 @@ using LotroKoniecDev.TranslationSystem.API.Hateoas.PaginationLinkFactories;
 using LotroKoniecDev.TranslationSystem.Contracts.Common;
 using LotroKoniecDev.TranslationSystem.Contracts.Glossary;
 using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.ReadDbContexts;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
 using LotroKoniecDev.TranslationSystem.ReadModels.Aggregates.GlossaryEntryAggregate;
 using Microsoft.EntityFrameworkCore;
 
@@ -31,11 +32,6 @@ internal sealed class ListGlossaryEntries : IEndpoint
     {
         private readonly IApplicationReadDbContext _readDbContext;
 
-        public Handler(IApplicationReadDbContext readDbContext)
-        {
-            _readDbContext = readDbContext;
-        }
-
         public async ValueTask<Result<PaginationResponse<GlossaryEntryResponse>>> Handle(
             Query query,
             CancellationToken cancellationToken)
@@ -43,9 +39,11 @@ internal sealed class ListGlossaryEntries : IEndpoint
             IQueryable<GlossaryEntryReadModel> filtered = _readDbContext.GlossaryEntries
                 .Where(entry => !entry.IsRemoved);
 
-            if (!string.IsNullOrWhiteSpace(query.Search))
+            // PostgreSQL refuses a NUL in any text, and no glossary text holds one.
+            string search = UnsupportedCharacters.RemoveFrom(query.Search ?? string.Empty).Trim();
+            if (search.Length > 0)
             {
-                string pattern = LikePattern.Containing(query.Search.Trim());
+                string pattern = LikePattern.Containing(search);
                 filtered = filtered.Where(entry =>
                     EF.Functions.ILike(entry.EnglishTerm, pattern, LikePattern.EscapeCharacter)
                     || EF.Functions.ILike(entry.PolishTerm, pattern, LikePattern.EscapeCharacter)
@@ -70,6 +68,11 @@ internal sealed class ListGlossaryEntries : IEndpoint
                 PageSize = query.PageSize,
                 TotalCount = totalCount
             });
+        }
+
+        public Handler(IApplicationReadDbContext readDbContext)
+        {
+            _readDbContext = readDbContext;
         }
     }
 

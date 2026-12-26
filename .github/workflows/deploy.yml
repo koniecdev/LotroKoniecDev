@@ -33,6 +33,9 @@ name: Deploy (reusable rollout)
 #      because `GET / -> 200` proves nothing), and roll the box back if anything above went red. The
 #      config is always restored; the images only when the previous tag passes the same provenance
 #      check (#1336).
+#   6. bring the monitoring in /opt/obs to the deployed commit (ADR-0050 §2, #1910):
+#      scripts/hetzner/deploy-observability.sh. It restarts the monitoring only when its files differ
+#      from the box, and it puts the old files back by itself. It never touches the app.
 #
 # What is deliberately GONE versus the ACA rollout: the 0%-traffic candidate revision, its label FQDN
 # smoke and the one-active-revision sweep. A 4 GB box cannot hold a second live set of three apps, so
@@ -73,6 +76,8 @@ env:
   IMAGE_NAMESPACE: ${{ github.repository_owner }}
   # Every stack file lives here on the box, owned by the deploy user (runbook → "Filesystem layout").
   STACK_DIR: /opt/lotro
+  # The monitoring is a compose project of its own (ADR-0050 §2).
+  OBS_DIR: /opt/obs
 
 jobs:
   deploy:
@@ -312,12 +317,17 @@ jobs:
           # migration that already proved good), so the old migr04-pre-* branches go BEFORE the new one.
           neon_api="https://console.neon.tech/api/v2"
           snapshot_row="skipped (not configured)"
+          kept=''
           if [ -n "${NEON_API_KEY:-}" ] && [ -n "${NEON_PROJECT_ID:-}" ]; then
             snapshot_name="migr04-pre-${SHORT_SHA}-$(date -u +%Y%m%dT%H%M%SZ)"
             if branches_json=$(curl -fsS --max-time 30 -H "Authorization: Bearer $NEON_API_KEY" \
                   "${neon_api}/projects/${NEON_PROJECT_ID}/branches"); then
+              # A re-run finds the migration of this commit already done. Then the branch of the first run
+              # is the only one from before it, so that branch stays and no new one is made (#1910).
+              kept=$(printf '%s' "$branches_json" | jq -r --arg prefix "migr04-pre-${SHORT_SHA}-" \
+                '[.branches[] | select(.name | startswith($prefix))] | sort_by(.name) | .[0] // empty | "\(.id) \(.name)"') || kept=''
               printf '%s' "$branches_json" \
-                | jq -r '.branches[] | select(.name | startswith("migr04-pre-")) | .id' \
+                | jq -r --arg kept "${kept%% *}" '.branches[] | select((.name | startswith("migr04-pre-")) and .id != $kept) | .id' \
                 | while IFS= read -r old_id; do
                     [ -n "$old_id" ] || continue
                     echo "Neon: deleting previous snapshot branch ${old_id} (retention: max 1 per project)"
@@ -329,7 +339,10 @@ jobs:
             else
               echo "::warning::Neon: could not list branches for the retention sweep (non-blocking)"
             fi
-            if create_json=$(curl -fsS --max-time 30 -X POST \
+            if [ -n "$kept" ]; then
+              snapshot_row="\`${kept#* }\` (\`${kept%% *}\`), kept from an earlier run of this commit. The migration may have run since then, so restore from this branch, not to the time above"
+              echo "Neon: kept the pre-migration snapshot branch of an earlier run of this commit: ${kept#* } (${kept%% *})"
+            elif create_json=$(curl -fsS --max-time 30 -X POST \
                   -H "Authorization: Bearer $NEON_API_KEY" -H "Content-Type: application/json" \
                   -d "{\"branch\": {\"name\": \"${snapshot_name}\"}}" \
                   "${neon_api}/projects/${NEON_PROJECT_ID}/branches"); then
@@ -515,3 +528,42 @@ jobs:
             echo ""
             echo "Smoke green on the public origins (health, FE fingerprint, OIDC token, token accepted, distribution)."
           } >> "${GITHUB_STEP_SUMMARY:-/dev/null}" || true
+
+      # The monitoring follows the same commit (ADR-0050 §2, #1910). This step stands below the
+      # rollback, so a monitoring that does not start never rolls the app back. It has no `if:`, so it
+      # runs only after a green app deploy. It is a step and not a job of its own, because a second job
+      # on `production` would ask for a second approval.
+      - name: Deploy the monitoring
+        run: |
+          set -euo pipefail
+          : > monitoring-output.log
+          # On every way out, so that a step that fails early is in the summary too.
+          summarize() {
+            {
+              echo "### Monitoring on ${ENVIRONMENT}"
+              echo ""
+              # shellcheck disable=SC2016 # the backquotes are Markdown
+              sed -nE -e 's/^(changed|removed): (.*)$/- \1 `\2`/p' -e 's/^result: (.*)$/- **\1**/p' \
+                -e 's/^::error::(.*)$/- ❌ \1/p' monitoring-output.log
+              grep -q '^result: ' monitoring-output.log || echo "- ❌ The step ended without a result. Read its log."
+            } >> "${GITHUB_STEP_SUMMARY:-/dev/null}" || true
+          }
+          trap summarize EXIT
+          # SC2029 (every ssh line here): the RUNNER must expand ${OBS_DIR}, as in the sync step above.
+          # shellcheck disable=SC2029
+          ssh box "
+            if [ ! -w ${OBS_DIR} ]; then
+              echo '::error::Monitoring: the deploy user cannot write to ${OBS_DIR}. Run the ensure_stack_directories leg of scripts/hetzner/bootstrap.sh on this box (runbook, Gotchas).'
+              exit 1
+            fi
+            mkdir -p -m 700 ${OBS_DIR}/.deploy
+          " | tee -a monitoring-output.log
+          # Renamed into place, because bash reads a script while it runs.
+          scp scripts/hetzner/deploy-observability.sh "box:${OBS_DIR}/.deploy/deploy-observability.sh.new"
+          # shellcheck disable=SC2029
+          ssh box "mv -f ${OBS_DIR}/.deploy/deploy-observability.sh.new ${OBS_DIR}/.deploy/deploy-observability.sh"
+          # The compose file comes last: the script takes its presence as the proof that the upload is
+          # complete. Both -C paths are absolute, because tar counts a relative one from the one before.
+          # shellcheck disable=SC2029
+          tar -cf - -C "$PWD/.docker/observability" . -C "$PWD" compose.observability.yaml \
+            | ssh box "bash ${OBS_DIR}/.deploy/deploy-observability.sh" 2>&1 | tee -a monitoring-output.log

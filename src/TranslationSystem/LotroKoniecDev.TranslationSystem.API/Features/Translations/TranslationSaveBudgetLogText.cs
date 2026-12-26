@@ -1,8 +1,8 @@
 namespace LotroKoniecDev.TranslationSystem.API.Features.Translations;
 
 /// <summary>
-/// The Grafana rules on the box match these prefixes (ADR-0072). CD does not carry the rule file, so
-/// a change here also needs the <c>/opt/obs</c> sync (runbook, Observability).
+/// Grafana rules match these prefixes (ADR-0072). The rules change at the merge and watch prod too, so
+/// they must match the old text until prod runs the new one (runbook, Observability).
 /// </summary>
 internal static class TranslationSaveBudgetLogText
 {

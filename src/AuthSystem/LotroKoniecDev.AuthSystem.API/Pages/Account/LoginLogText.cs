@@ -1,8 +1,9 @@
 namespace LotroKoniecDev.AuthSystem.API.Pages.Account;
 
 /// <summary>
-/// The Grafana rule <c>lotro-unconfirmed-sign-in</c> on the box matches this prefix (#1510). CD does not
-/// carry the rule file, so a change here also needs the <c>/opt/obs</c> sync (runbook, Observability).
+/// The Grafana rule <c>lotro-unconfirmed-sign-in</c> matches this prefix (#1510). The rule changes at the
+/// merge and watches prod too, so it must match the old text until prod runs the new one (runbook,
+/// Observability).
 /// </summary>
 internal static class LoginLogText
 {

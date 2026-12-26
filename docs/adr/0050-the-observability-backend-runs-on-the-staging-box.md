@@ -1,6 +1,6 @@
 # ADR-0050: The observability backend runs on the staging box, and every box pushes to it
 
-**Status:** Accepted
+**Status:** Accepted (amended 2026-09-08, #755; 2026-11-14, #779; 2026-12-26, #1910: CD deploys the stack, see the amendment below)
 **Date:** 2026-08-22
 **Decision-makers:** Solo maintainer
 **Related:** #709 (OBS-02, this decision), epic #707 (OBS-00), #708 (swap — landed), #710/#711/#712/#713/#714 (the children this constrains), koniecdev/TheKittySaver#508 (sister epic), ADR-0034 + its #506 amendment (two segregated networks, Caddy is the only shared component), ADR-0027 (daily health ping), `compose.hetzner.yaml`, `.docker/hetzner/Caddyfile`, `scripts/hetzner/deploy.sh`
@@ -101,6 +101,10 @@ new idea.
 > instead; the prod route made that untenable, because Caddy has to reach the backend containers, and
 > a CD artifact cannot join a hand-deployed project's network without an ordering hazard on every
 > fresh box.
+
+> **Amended 2026-12-26 (#1910).** The project stays separate, and an app rollout still never restarts
+> it. But it is no longer deployed by hand: the last step of CD's deploy job brings it to the deployed
+> commit. See "Amendment: CD deploys the stack" below.
 
 ### 3. Caddy stays the only component on more than one network
 
@@ -282,8 +286,9 @@ bigger box.
   §7 code change first.
 - **Losing the staging box loses telemetry history.** Accepted — telemetry is not a source of truth,
   and the DR table's "every box is fully disposable" line survives with a new row saying exactly this.
-- **The observability stack is a second thing to deploy**, outside CD, with its own bring-up steps in
-  the runbook. That is the price of not coupling it to the app rollout.
+- **The observability stack is a second thing to deploy**, with its own bring-up steps in the runbook.
+  That is the price of not coupling it to the app rollout. (Until 2026-12-26 a person did it by hand;
+  since #1910 CD does it.)
 
 ## Alternatives Considered
 
@@ -366,6 +371,68 @@ express a backend on one box only.
 - Ticket edits this ADR forces: #707 and #712 acceptance criteria (traces out of the first cut),
   #710 (separate compose project, not a profile), #711 (no app-container scraping; Caddy access log
   as the 5xx source), and the epic's ordering.
+
+## Amendment: CD deploys the stack (2026-12-26, #1910)
+
+**Supersedes:** the hand deploy in §2 and in the consequences. The separate project, its network and
+everything else in §2 stay.
+
+**Why.** The files changed 17 times on `main` between 1 November and 26 December 2026, and each change
+waited until somebody copied it to both boxes. Until then a new alert did not work and a patched image
+did not run, although the ticket was closed. Nothing compared a box with `main`, so a forgotten copy
+looked like finished work. §2 gives a good reason for a project of its own. It gives none for a copy by
+hand, and this ADR never compared the two.
+
+**Owner decisions (2026-12-26, on the issue).** The monitoring gets a deploy of its own, which runs only
+when its files changed and does not touch the app. Staging gets a change after the merge. Prod gets it
+with the approval of the release, with no second click. A check follows, and when a part does not start,
+the old files go back and the run reports the error.
+
+**How.** The last step of `deploy.yml` sends the files of the deployed commit to the box, and
+`scripts/hetzner/deploy-observability.sh` does the rest there:
+
+- It compares the files with the ones the last healthy stack ran, not with the last commit. A release
+  holds many merges and an earlier run can fail, so only the box knows what is missing there.
+- `good.tar`, in `/opt/obs/.deploy`, holds our files as the last healthy stack ran them. It is the list
+  of the files that are ours, the record of what runs, and the source of a rollback. So the script
+  never touches a file of the guest stack, and it can still delete one that we removed.
+- `changing.tar` marks a change that is neither proven nor undone. A run that dies leaves it, and the
+  next run repairs the box from there.
+- Grafana keeps its alert rules in its database, so old files alone do not bring the old rules back.
+  Every change copies Grafana's data first, and a rollback puts it back.
+- It asks each part from the box whether it is ready, because the images of Grafana and Alloy have no
+  tool for a container health check.
+- No docker output reaches the run's log, because compose can print a value of `.env` in an error and
+  the logs of this repo are public.
+
+**Accepted.**
+
+- A red monitoring step makes the run red, so on staging it blocks releases until it is fixed or
+  reverted (ADR-0018), and CD's own app rollback with them. A release would carry the same files.
+- On prod it leaves the release without a successful deployment record. The daily image scan and the
+  N-1 gate then read the commit before it until the next green release. The runbook has the way out.
+- Any changed file restarts the whole stack, also a changed comment. That is about a minute without
+  telemetry.
+- "Ready" does not mean that telemetry arrives. A wrong push password on prod still passes.
+- A rollback restores only Grafana's data. When a new Loki, Tempo or Prometheus has already changed its
+  own data, the old version may not start on it, and the run then says that the monitoring is down.
+
+**Rejected.**
+
+- *A job of its own.* On prod it would ask for a second approval, or need a copy of the ssh key that no
+  reviewer protects. A second job in the same lock can also cancel a queued deploy.
+- *A small extra job that only reports the failure*, so the app's deployment record stays green. On
+  staging the run would then wait for the prod approval, and a newer run cancels it, so nobody might
+  see the failure.
+- *One restart command, `up --force-recreate`.* When a start fails while compose creates the
+  containers, the same command with the old files fails too, on the names the failed start left
+  behind. `down` and then `up` works.
+- *A folder per commit and a link to the live one.* The cleanest rollback, but the guest stack writes
+  into the same folders, so its repo would have to change too.
+- *Each box pulls `main` itself.* Prod would change without the release approval.
+- *Config checks for Loki, Prometheus and Tempo before the change.* They read files that hardly ever
+  change, a broken one fails within seconds on staging, and the old stack comes back. Only Alloy gets
+  one, because one of its files runs only on prod.
 
 ## References
 

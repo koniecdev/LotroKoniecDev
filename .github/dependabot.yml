@@ -148,14 +148,13 @@ updates:
     # One pull request each for Caddy, RabbitMQ, postgres and git, plus the observability group, can
     # be open at once, so the default limit of 5 would hold the next one back.
     open-pull-requests-limit: 10
-    # A new Caddy first serves traffic on staging after the merge (#988), and a new observability image only
-    # after the owner's hand deploy (ADR-0050 §2). CI starts a fresh broker, never the servers' broker
-    # with its data, and a CD rollback after a RabbitMQ minor update would downgrade it, which
-    # RabbitMQ does not support. The backup's images first run in the night after the deploy. So
-    # every pull request of this entry carries `on-hold`, and /merge-train skips it: the owner reads
-    # it, removes the label, then runs /merge-train (owner decision on #1739). These names replace
-    # Dependabot's default labels, and a name that does not exist in the repo is dropped without a
-    # warning, so each one must exist.
+    # A new Caddy and a new observability image first run on staging after the merge (#988, #1910). CI
+    # starts a fresh broker, never the servers' broker with its data, and a CD rollback after a RabbitMQ
+    # minor update would downgrade it, which RabbitMQ does not support. The backup's images first run in
+    # the night after the deploy. So every pull request of this entry carries `on-hold`, and
+    # /merge-train skips it: the owner reads it, removes the label, then runs /merge-train (owner
+    # decision on #1739). These names replace Dependabot's default labels, and a name that does not exist in the
+    # repo is dropped without a warning, so each one must exist.
     labels: ["dependencies", "docker", "on-hold"]
     allow:
       - dependency-name: "caddy"
@@ -199,7 +198,7 @@ updates:
         update-types: ["version-update:semver-major"]
       # A major of an observability component changes its config format, so it comes in a PR of our
       # own, with the config moved and booted locally. A minor can break config too (Alloy lists
-      # breaking changes in minors), so the group's PR is booted locally before the hand deploy
+      # breaking changes in minors), so the group's PR is booted locally before the merge
       # (runbook → "The observability stack").
       - dependency-name: "grafana/*"
         update-types: ["version-update:semver-major"]

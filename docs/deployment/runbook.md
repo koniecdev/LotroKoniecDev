@@ -54,7 +54,7 @@ staging.
 | Registry | Our four images on **ghcr.io**, Caddy and RabbitMQ on Docker Hub: all **public**, pulled without a login. `bootstrap.sh` stores no registry login, and `deploy.sh` ignores `deploy`'s Docker config (#1330, see [Gotchas](#gotchas)) |
 | DB | none on the box — **Neon** is the database for prod AND staging (ADR-0034 §2) |
 | Ingress | **Caddy**, one vhost per app, automatic Let's Encrypt certificates |
-| Networks | **Two segregated Docker networks per box** (#506): `${project}_default` (`10.60.0.0/24`, our stack) and `${project}_tks` (`10.61.0.0/24`, the guest TheKittySaver stack). **Caddy is the only container on both** (static IPs `10.60.0.100` / `10.61.0.100`). The apps trust `X-Forwarded-*` from Caddy's `10.60.0.100/32` only, so keep that /32 in step with Caddy's `ipv4_address`. A third network, `${project}_obs`, carries the hand-deployed observability project (ADR-0050 §2): Caddy is on it too, with no pinned address, only so the ingest vhost can reach the backend containers (#755) |
+| Networks | **Two segregated Docker networks per box** (#506): `${project}_default` (`10.60.0.0/24`, our stack) and `${project}_tks` (`10.61.0.0/24`, the guest TheKittySaver stack). **Caddy is the only container on both** (static IPs `10.60.0.100` / `10.61.0.100`). The apps trust `X-Forwarded-*` from Caddy's `10.60.0.100/32` only, so keep that /32 in step with Caddy's `ipv4_address`. A third network, `${project}_obs`, carries the observability project (ADR-0050 §2): Caddy is on it too, with no pinned address, only so the ingest vhost can reach the backend containers (#755) |
 
 Images are `linux/amd64` only (no multi-arch buildx), because the boxes are amd64. Never "fix" a pull
 error by enabling emulation.
@@ -66,7 +66,7 @@ error by enabling emulation.
 | `/opt/lotro` | LotroKoniecDev stack: `compose.hetzner.yaml`, `.docker/hetzner/Caddyfile`, `.env` (`chmod 600`, never committed — template: `.env.hetzner.example`), `deploy.sh`, `.previous/` (the last-good config snapshot) | `deploy` |
 | `/opt/tks` | TheKittySaver stack (its own epic; joins the same Caddy through its own vhosts) | `deploy` |
 | `/opt/actions-runner` · `/home/ci-runner` | **Staging box only — a guest.** TheKittySaver's self-hosted GitHub Actions runner (koniecdev/TheKittySaver#831, its ADR-0047): user `ci-runner` (in `docker` — its integration suite uses Testcontainers), unit `tks-ci-runner.service`, the .NET SDK and NuGet cache under its home. Disk: 4.8 GB after its first job (2026-10-02), about 7–9 GB once a full Release build tree sits in `_work`. One job at a time; registered to the **private** TKS repo only — never register a runner on these boxes to this public repo. To uninstall, delete the runner on the TKS side first, then follow TheKittySaver `docs/deployment/runbook.md` → "CI runner on the staging box" → Uninstall | `ci-runner` (TKS) |
-| `/opt/obs` | The observability stack: `compose.observability.yaml`, the Alloy/Loki/Prometheus/Tempo configs, Grafana provisioning, `.env` (`chmod 600` — template: `.env.observability.example`). Its **own** compose project, deployed by hand, never by CD (ADR-0050 §2) | `deploy` |
+| `/opt/obs` | The observability stack: `compose.observability.yaml`, the Alloy/Loki/Prometheus/Tempo configs, Grafana provisioning, `.env` (`chmod 600` — template: `.env.observability.example`). Its **own** compose project, brought to the deployed commit by the last step of every CD deploy (ADR-0050 §2). `.deploy/` holds the state of that step | `deploy` |
 
 ## Services & the container contract
 
@@ -159,9 +159,11 @@ a missing one: `scripts/ci/check-stack-files.sh` only checks that the compose fi
 file without the value still does. On the prod box the default `0` puts the new container in the
 **product** tier, better protected than the agent.
 
-A change takes **two different deploys**: `/opt/lotro` is a CD artifact (it lands with the next
-`deploy.sh`), and `/opt/obs` is deployed by hand (ADR-0050 §2). A changed value recreates the
-container on `up -d`, so the observability half costs a short telemetry gap.
+A change lands in **two steps of the same CD run**: `/opt/lotro` first, with `deploy.sh`, and then
+`/opt/obs`, with its own script (ADR-0050 §2). That covers the compose files. A changed value in a
+box's `.env`, such as `OBS_ALLOY_OOM_SCORE_ADJ`, reaches the monitoring only when you restart it by hand
+([The observability stack](#the-observability-stack)). Either way the observability half costs a short
+telemetry gap.
 
 **Do not restore symmetry between the boxes because it looks tidier.** A "consistent" order means
 one of the two boxes is ordered backwards.
@@ -1136,7 +1138,7 @@ cancels any CD run left `waiting` at the `production` gate for more than 24 hour
 04:25 UTC; on demand: `gh workflow run cd-janitor.yml`). Nothing is lost: every newer green-CI merge
 produces a fresh candidate, and any older commit built on `main` can still be deployed: dispatch
 `cd.yml` from `main` with `image_tag=sha-<short>`. That run ships main's current compose file,
-Caddyfile and `deploy.sh` with the older images.
+Caddyfile, `deploy.sh` and monitoring files with the older images.
 
 **Cancelling a `waiting` run by hand:** the UI *Cancel* button and `gh run cancel` do **not** work on
 approval-gated runs. They only file a cancellation request no runner ever picks up, so the run stays
@@ -1153,7 +1155,9 @@ span since that release touches `Migrations/`, it re-runs the ADR-0024 proof aga
 different red verdicts, with two different fixes:
 
 - **`RED`: the batch's schema breaks the release prod is running right now. Do not retry.** Approve a
-  candidate that contains only the expand, let it serve, then promote the contract.
+  candidate that contains only the expand, let it serve, then promote the contract. One case is a
+  false alarm: the last release of the app went well, but its monitoring step was red
+  ([The observability stack](#the-observability-stack) → "A red monitoring step on prod").
 - **`COULD NOT RUN`: nothing ran against the schema, so the batch is unjudged, not proven bad.** That
   covers the proof's own setup (script generation, the worktree, the seam), and a serving release
   that no longer restores or builds with today's toolchain: an old tree is not judged again by
@@ -1200,6 +1204,11 @@ digests go to the box (`scripts/ci/rollback-to-previous-tag.sh`). If the tag can
 its digests cannot be looked up), only the config is restored, the run summary says **Not rolled
 back**, and the box keeps the release that just failed: roll back by hand
 ([Deploy or roll back by hand](#deploy-or-roll-back-by-hand)).
+
+After a green smoke, the last step brings the monitoring in `/opt/obs` to the same commit
+(`scripts/hetzner/deploy-observability.sh`, [The observability stack](#the-observability-stack)). It
+restarts nothing when the monitoring files did not change. When a part of the monitoring does not
+start, the step puts the old monitoring back and the job is red, but the app keeps its new version.
 
 > ⚠️ **Never fold the migration gate back into `up -d`.** `compose.hetzner.yaml` declares
 > `depends_on: { migrator: { condition: service_completed_successfully } }`, and it is tempting to let
@@ -1445,8 +1454,10 @@ again, or every deploy fails at the ssh step (that failure is the pin working, n
 
 ### Deploy or roll back by hand
 
-The same script CD runs, so a hand run and a CD run leave the box in the same state. Check the tag
-first, on your own machine, with the check CD uses (it needs `gh` signed in and `docker buildx`; run
+The same script CD runs, so a hand run and a CD run leave the app in the same state. A hand run does not
+touch the monitoring in `/opt/obs`, and CD does: when the commit changes it, for example a log text
+together with its alert rule, also run the commands under "By hand" in
+[The observability stack](#the-observability-stack). Check the tag first, on your own machine, with the check CD uses (it needs `gh` signed in and `docker buildx`; run
 `docker login ghcr.io` first if the packages are private):
 
 ```bash
@@ -1493,8 +1504,8 @@ page `Wersje-systemu` says what the number means and what 1.0 needs. No workflow
 or the release: cutting one builds nothing and deploys nothing, and the images of a release are the
 `:sha-<short>` images of its commit. To deploy or roll back to a release, run CD by hand from `main`
 with that `image_tag` (mind the build first, in "Two edges worth knowing" above). Such a run puts
-the release's images next to the config of the tip of `main` (the compose file, the Caddyfile and
-`deploy.sh`), and it skips the N-1 gate with a warning. Before you approve it, check that neither
+the release's images next to the config of the tip of `main` (the compose file, the Caddyfile,
+`deploy.sh` and the monitoring files), and it skips the N-1 gate with a warning. Before you approve it, check that neither
 the config nor the schema changed in a way the older images cannot run with (#1434).
 
 ### Cutting a release
@@ -2416,6 +2427,8 @@ deploy deletes every older `migr04-pre-*` branch: every branch pins history (bil
 the Free plan's storage cap on staging), and by the time deploy N+1 runs, deploy N's migration has proven
 itself. So **the snapshot protects the latest deploy only**; an older bad migration falls back to
 PITR (inside the history window), the nightly dump, or the risk boundary above.
+A re-run of the same commit keeps the branch of its first run and makes no new one: the migration has
+already run then, and only that branch is from before it.
 
 **Restore procedure**: the same as the [PITR procedure](#procedure) except step 3. Restore the
 default branch **from the snapshot branch's head** instead of from its own history. With
@@ -2555,9 +2568,9 @@ the R2 steps; the second place has its own, in [B2 wiring](#b2-wiring-once-prod-
    ```
 
    01:00 UTC keeps the run clear of the prod box's reboot window (02:30 UTC, ssh closed from 02:25).
-7. Redeploy the observability stack on **both** boxes ([The observability stack](#the-observability-stack)):
-   the prod box for the agent's `textfile` collector, the staging box for the alert rule. Then
-   Grafana → **Explore**: `lotro_backup_last_success_timestamp_seconds{box="lotro-prod"}` has a value.
+7. Check that both boxes run the current monitoring ([The observability stack](#the-observability-stack)):
+   the prod box for the agent's `textfile` collector, the staging box for the alert rule. The deploy
+   brings it. Then Grafana → **Explore**: `lotro_backup_last_success_timestamp_seconds{box="lotro-prod"}` has a value.
    The rule arms itself on that first value.
 8. Run the [restore drill](#restore-drill) once on a real dump.
 
@@ -2728,7 +2741,7 @@ run without the B2 keys.
    retype the encryption key from it once to prove the copy (the [restore drill](#restore-drill)
    does that with the password-manager copy).
 8. **After the merge**, in this order:
-   - Redeploy the observability stack on the **staging** box for the new rule
+   - Check that the deploy to staging brought the new rule
      ([The observability stack](#the-observability-stack)).
    - Pick a day you can send the users' e-mail (the PR of #1595 holds its text) before 01:00 UTC:
      the first dump goes to B2 that night.
@@ -3654,7 +3667,8 @@ names an environment"). To drop a waiting run, choose *Reject* in the same dialo
   check, required or not, so a red leg stops the merge. Read it, then:
   - every check green → remove `on-hold` and run `/merge-train` (no self-assign for Dependabot).
     CD deploys staging; prod gets it with the next promotion, and the daily scan turns green the
-    day after that deploy. An observability pin also needs the hand deploy below;
+    day after that deploy. The scan reads an observability pin on `main`, so that leg turns green the
+    day after the merge, also while prod still runs the older image;
   - a red `(proposed)` leg → keep `on-hold` and wait: Dependabot replaces the pull request when the
     next build is out. A finding that no build will fix gets its exception (step 3 below) in a pull
     request of its own to `main`; then comment `@dependabot rebase` on the Dependabot pull request,
@@ -3674,8 +3688,8 @@ names an environment"). To drop a waiting run, choose *Reject* in the same dialo
      amendment of 2026-12-15, "What this rests on"). `created` with no pull request means a branch
      with the same name is still there: see the Dependabot branch sweep (below). No create call at
      all means Dependabot stopped proposing same-tag builds: file a ticket for an automatic
-     replacement. Either way, do not move the pin by hand. After the merge, CD deploys `compose.hetzner.yaml` and
-     `compose.backup.yaml`; the observability stack needs the hand deploy (below).
+     replacement. Either way, do not move the pin by hand. After the merge, CD deploys
+     `compose.hetzner.yaml`, `compose.backup.yaml` and the observability stack.
   2. Only prod is red: the fix may already be on staging and need a promotion.
   3. No release fixes it yet: add an entry to that image's exception file,
      `.github/trivy/<repository, / written as ->.trivyignore.yaml` (create it when missing; it is
@@ -3770,9 +3784,9 @@ names an environment"). To drop a waiting run, choose *Reject* in the same dialo
 ### The observability stack
 
 Grafana, Loki, Prometheus, Tempo and Alloy, deployed from `compose.observability.yaml` as its **own
-compose project** in `/opt/obs`. It stays outside CD, because CD overwrites `compose.hetzner.yaml`
-and recreates every service in it on each rollout, and monitoring must not share the lifetime of the
-thing it monitors (ADR-0050 §2).
+compose project** in `/opt/obs`. It is not part of `compose.hetzner.yaml`, because CD recreates every
+service in that file on each rollout, and monitoring must not share the lifetime of the thing it
+monitors. CD deploys it in a step of its own, only when its files changed (ADR-0050 §2).
 
 **Every command against this project carries `-f compose.observability.yaml`.** The file is not one
 of the names compose looks for on its own, so a bare `docker compose …` in `/opt/obs` exits with
@@ -3791,9 +3805,79 @@ in step.
 | The other box | pushes over **`obs.lotro-translator.pl`**: a Caddy vhost on the backend box with three ingest paths (the Loki push, the Prometheus remote-write, the OTLP trace gRPC method), each admitted only from the prod box's public `/32` **and** with one basic-auth credential. Everything else answers 404, and Grafana is not behind it (ADR-0050 §4, #755). Agent side: `alloy/ship.agent.alloy` (TLS + the credential) versus `alloy/ship.backend.alloy` (the containers next door), picked by `COMPOSE_PROFILES` |
 | Dashboards & alerts | provisioned as code: ours from `.docker/observability/`, TheKittySaver's from its own repo into `/opt/obs/grafana/dashboards/tks/` |
 
-**Deploying a change** to the configs, dashboards or alert rules (staging box shown; the prod box
-takes the same two `rsync` lines). `--chown=deploy:deploy` gives every copied file to `deploy`, also
-when the ssh alias logs in as root. Without it, a root login leaves files that `deploy` cannot use
+**Deploying a change.** Merge it. The last step of every deploy, "Deploy the monitoring", compares
+the monitoring files on the box with the files of the deployed commit (#1910). Staging gets a change
+right after the merge, and prod gets it with the next release, under the approval you give for that
+release.
+
+- **No difference:** nothing restarts.
+- **A difference:** `scripts/hetzner/deploy-observability.sh` checks the new files with the box's own
+  `.env`, stops the stack, copies Grafana's data, puts the files in, starts the stack and asks every
+  part whether it is ready. All parts together have 5 minutes. A good deploy costs about a minute of
+  telemetry.
+- **A part does not get ready:** the old files and Grafana's old data go back, and the job is red with
+  the name of the part. The app keeps its new version.
+- **A setting is missing in `/opt/obs/.env`, or something else is wrong before the start:** the step
+  stops before it changes anything, and names the setting.
+
+The run's summary lists the changed files for each box. The full errors are on the box, in
+`/opt/obs/.deploy/errors.log`, until the next run that has a change to make. They can hold a value of
+`.env`, so never paste that file into a ticket.
+
+What the deploy cannot do for you:
+
+- **A new required setting** goes into `/opt/obs/.env` on **both** boxes before the merge. If you
+  forgot it, add it and use **Re-run failed jobs** (on prod this asks for the approval again).
+- **A setting that the change no longer needs** stays in `/opt/obs/.env` until the deploy is green on
+  both boxes, because a rollback still needs it. The deploy refuses to start without it.
+- **A changed value in `/opt/obs/.env`** reaches no container, because the deploy compares only files.
+  Restart the stack with the last line under "By hand" below.
+- **A removed alert rule stays in Grafana's database** and keeps firing. In the same change, name it
+  in one of the alert files, and drop the entry later:
+
+  ```yaml
+  deleteRules:
+    - orgId: 1
+      uid: <the uid of the rule>
+  ```
+
+- **A change by hand lasts only until the next deploy**, which puts the files of its commit back.
+
+**A red monitoring step on staging blocks releases.** A release needs a green staging run (ADR-0018),
+so a broken monitoring change holds back every release, and also a rollback of the app through CD.
+Fix or revert the change. When the app cannot wait, approve an older run that is green on staging and
+still waits, or [deploy or roll back by hand](#deploy-or-roll-back-by-hand).
+
+**A red monitoring step on prod** leaves the release without a successful deployment record, although
+the app runs it. Two things follow until the next green release: the daily image scan reads the older
+record, and the N-1 gate compares the next release with the older commit. So the gate can block a
+contract migration whose expand prod already runs. Only when it does: wait until the monitoring fix is
+on `main`, then dispatch `cd.yml` with the `image_tag` that prod already runs (`IMAGE_TAG` in
+`/opt/lotro/.env`). The next release is then compared with the right commit. That run puts these older
+images on staging first, and on both boxes it puts them next to the config of the tip of `main`, so
+check first that they can run with it (#1434, [Releases](#releases)). It also replaces the database
+snapshot from before that release
+([Restore from the auto-snapshot](#restore-from-the-auto-snapshot-migr-04)).
+
+**"It is DOWN"** means that the old files do not start either, so the change is probably not the
+reason. Look at the errors on the box, at the box itself (memory, disk), and at the other project's
+files in the same folders. The next deploy tries the whole change again. If you repair the stack by
+hand first, also delete `/opt/obs/.deploy/changing.tar`: with that file there, the next deploy puts
+Grafana's data from before the failed change back, and newer silences are lost.
+
+**By hand**, when CD cannot run. This is the script that CD runs, so a run by hand has the same checks
+and the same way back. Run both commands from a checkout of the commit, once for each box. The box needs
+an earlier CD deploy. The ssh alias logs in as root here, and `runuser` runs the script as `deploy`:
+
+```bash
+rsync -az --chown=deploy:deploy scripts/hetzner/deploy-observability.sh lotro-staging:/opt/obs/.deploy/
+tar -cf - -C "$PWD/.docker/observability" . -C "$PWD" compose.observability.yaml \
+  | ssh lotro-staging 'runuser -u deploy -- bash /opt/obs/.deploy/deploy-observability.sh'
+```
+
+When that script itself is the problem, or on a box that has no monitoring yet, copy the files and
+start the stack yourself. `--chown=deploy:deploy` gives every copied file to `deploy`, also when the
+ssh alias logs in as root. Without it, a root login leaves files that `deploy` cannot use
 ([Gotchas](#gotchas)):
 
 ```bash
@@ -3804,7 +3888,7 @@ ssh lotro-staging 'cd /opt/obs && docker compose -f compose.observability.yaml u
 
 `--force-recreate` is needed: each config file is a bind mount, `rsync` replaces the file, and
 compose does not look inside a mounted file, so a plain `up -d` leaves every container on its old
-config (the same reason `deploy.sh` reloads Caddy). It costs about a minute of telemetry.
+config (the same reason `deploy.sh` reloads Caddy).
 
 **New image versions arrive the same way.** Every image in `compose.observability.yaml` is pinned by
 tag and digest, and Dependabot proposes new versions in one `observability` pull request with the
@@ -3816,33 +3900,41 @@ read each changelog against the files under `.docker/observability/`, and boot t
 them on your machine: copy that folder and `compose.observability.yaml` into a scratch folder,
 write a `.env` from `.env.observability.example` with placeholders and `OBS_NETWORK` set to a
 network you create, and run `docker compose -f compose.observability.yaml up -d` once with
-`COMPOSE_PROFILES=backend` and once with it empty. No CI job boots this stack. After the merge,
-nothing changes on a box until the deploy above runs on **both** boxes (`lotro-staging` with the
-backend, `lotro-prod` with the agent only). The daily image scan reads the pins on `main`, not
-what a box runs, so it is green for a box that missed this deploy (ADR-0076). Check what a box runs:
+`COMPOSE_PROFILES=backend` and once with it empty. No CI job boots this stack. The second run matters
+most: only prod loads `alloy/ship.agent.alloy`, so a green staging does not prove that file. The
+deploy runs `alloy validate` on it on both boxes, but some errors show up only at the start.
+
+After the merge, staging runs the new images at once and prod after the next release. The daily image
+scan reads the pins on `main`, not what a box runs, so it is green while prod still runs an older
+Alloy (ADR-0076). Check what a box runs:
 `ssh lotro-prod 'docker ps --filter label=com.docker.compose.project=obs --format "{{.Names}} {{.Image}}"'`.
 
-**Before a new Grafana minor, copy Grafana's volume.** The new version changes the database in it at
-its first start. Run this before the deploy above:
+**Before you merge a new Grafana minor, copy Grafana's volume.** The new version changes the database
+in it at its first start. The deploy makes a copy too, but it deletes that copy as soon as the new
+version is ready:
 
 ```bash
-ssh lotro-staging 'cd /opt/obs && docker compose -f compose.observability.yaml stop grafana && docker run --rm -v obs_grafana-data:/from:ro -v obs_grafana-data-before:/to alpine cp -a /from/. /to/'
+ssh lotro-staging 'cd /opt/obs && docker compose -f compose.observability.yaml stop grafana && docker run --rm -v obs_grafana-data:/from:ro -v obs_grafana-data-before:/to alpine cp -a /from/. /to/; rc=$?; docker start obs-grafana; exit $rc'
 ```
 
-To go back, deploy the old pin again. If the old version does not start on the changed volume, stop
-Grafana, empty `obs_grafana-data`, and copy the other way. When the new version works, run
+When it ends with an error, there is no good copy: do not merge yet.
+
+To go back, revert the pin on `main`. If the old version does not start on the changed volume, the
+deploy puts the new one back. Then stop Grafana, empty `obs_grafana-data`, copy the other way, and
+re-run the failed deploy. When the new version works, run
 `ssh lotro-staging docker volume rm obs_grafana-data-before`.
 
-The deploy above carries our half only. TheKittySaver's dashboard and alert rules live in its own repo
-and land in the same tree, so run its two lines from a TheKittySaver checkout in the same sitting, or the box
-keeps whatever version it had (`docs/observability/README.md` there):
+The deploy carries our half only, and it never touches the other one. TheKittySaver's dashboards and
+alert rules live in its own repo and land in the same tree. When they change, run its two lines from a
+TheKittySaver checkout (`docs/observability/README.md` there):
 
 ```bash
 rsync -az --chown=deploy:deploy docs/observability/dashboards/ lotro-staging:/opt/obs/grafana/dashboards/tks/
 rsync -az --chown=deploy:deploy docs/observability/alerting/  lotro-staging:/opt/obs/grafana/provisioning/alerting/
 ```
 
-Run `docker restart obs-grafana` after TheKittySaver's two lines, so Grafana reads its new provisioning.
+Run `docker restart obs-grafana` after them, so Grafana reads its new provisioning. A broken file there
+stops Grafana at its next start, and that can be our next deploy.
 
 **The Grafana container has no shell and no `wget`** (ADR-0076, amendment of 2026-12-24), so
 `docker exec obs-grafana sh …` and `docker exec obs-grafana wget …` fail
@@ -3881,12 +3973,15 @@ Alert mail uses the same sender as account mail, so never unsubscribe from it: B
 | Fleet | memory > 85% · swapping hard or waiting for memory · swap > 70% full · CPU > 85% · disk < 20% · disk < 10% · a box has gone silent · a container above 85% of its own `mem_limit` |
 | TheKittySaver | its own set (that repo's #511 and later additions) |
 
+**A rule that matches a log text or a metric name watches both environments.** It changes on the
+staging box at the merge, while prod runs the old code until its next release. So when such a text
+changes, the rule file changes in the same commit, and it matches the old text too until prod runs the
+new one.
+
 **The two translation save rules (#687, ADR-0072).** Both read tms-api's log lines, so they work only
-while the box ships its logs to Loki, and only after `/opt/obs` is synced (above). Each matches the
-template text in the JSON line (`"@mt":"Translation save budget:` and `"@mt":"Translation
+while the box ships its logs to Loki. Each matches the template text in the JSON line (`"@mt":"Translation save budget:` and `"@mt":"Translation
 overwritten:`), never the bare text, because a caller's header or request path also lands in tms-api's
-log lines. A unit test (`TranslationSaveBudgetLogRuleTests`) ties the rule file to the C# text; when the
-text changes, the rule file changes with it and needs the sync too.
+log lines. A unit test (`TranslationSaveBudgetLogRuleTests`) ties the rule file to the C# text.
 
 - **A translator account reached its save budget** (`lotro-translation-save-budget`, warning): one alert
   per account, budget (`Saves` or `Overwrites`) and outcome (`AlertThreshold` or `Refused`). The first
@@ -3908,12 +4003,11 @@ log.
 
 **The unconfirmed sign-in rule (#1510).** `lotro-unconfirmed-sign-in` (warning) reads auth-api's log
 line 2624, which the sign-in page writes when the right password meets an account whose e-mail is not
-confirmed. Like the save rules, it works only while the box ships its logs to Loki and after
-`/opt/obs` is synced. It matches the template text in the JSON line
+confirmed. Like the save rules, it works only while the box ships its logs to Loki. It matches the
+template text in the JSON line
 (`"@mt":"Failed login: email not confirmed.`), never the bare text and never the log level, so moving
 the line to Information under the Warning rule (#977) does not break it. A unit test
-(`UnconfirmedSignInLogRuleTests`) ties the rule file to the C# text in `LoginLogText`; when the text
-changes, the rule file changes with it and needs the sync too. There is no threshold (the owner's
+(`UnconfirmedSignInLogRuleTests`) ties the rule file to the C# text in `LoginLogText`. There is no threshold (the owner's
 decision on #1510): one alert per account and environment, so one attempt sends about two mails. The
 alert comes within about 90 seconds, or up to 5 minutes when another account's alert already fired
 on the same environment, and that mail then lists both accounts. A "resolved" mail follows about an hour after the account's
@@ -3946,9 +4040,8 @@ themselves: every 30 seconds each one reports whether it is attached to its queu
 (`lotro_broker_consumer_attached`) and how many messages wait in its parking queue
 (`lotro_broker_parked_messages`). In the same look it declares its queues, exchanges and bindings again,
 so one that somebody deleted by hand comes back on its own. The third rule reads log lines. All three
-work only while the box sends its telemetry, and only after `/opt/obs` is synced (above). Unit tests tie
-the names and the log texts in the rule file to the code (`AccountConsumerAlertRuleTests`,
-`EmailConsumerAlertRuleTests`); when one changes, the rule file changes with it and needs the sync too.
+work only while the box sends its telemetry. Unit tests tie the names and the log texts in the rule file
+to the code (`AccountConsumerAlertRuleTests`, `EmailConsumerAlertRuleTests`).
 
 - **A message is parked and waits for a person** (`lotro-parked-message`): `emails.send.dlq` or
   `tms.account-erased.dlq` holds a message. The mail comes within about 3 minutes and says how many
@@ -4174,8 +4267,8 @@ step 4 interrupts anything (telemetry, for about a minute).
    bare `-p 8899:8899` would get past ufw and be held back only by the `DOCKER-USER` leg (see
    [Gotchas](#gotchas)).
 
-4. **Staging box, `/opt/obs` on the `lotro-staging_obs` network**: about a minute without
-   telemetry; the volumes, and the history in them, survive a `down` without `-v`. **Check that the
+4. **Staging box, `/opt/obs` on the `lotro-staging_obs` network**, by hand for this first set-up; CD
+   carries every later change. About a minute without telemetry; the volumes, and the history in them, survive a `down` without `-v`. **Check that the
    network exists before you take the stack down**: step 3's rollout creates it, and a `down` followed
    by an `up -d` that cannot find it leaves the whole backend, and all alerting for both environments,
    off until someone notices.
@@ -4188,7 +4281,7 @@ step 4 interrupts anything (telemetry, for about a minute).
    ```
    The network check is a separate command on purpose: on one `&&` chain, a failure anywhere after
    the `down` would leave the backend stopped and the rest not run. Run TheKittySaver's two `rsync`
-   lines from [Deploying a change](#the-observability-stack) in the same sitting.
+   lines from [The observability stack](#the-observability-stack) in the same sitting.
 5. **Prod box, `/opt/obs`** (`bootstrap.sh` created it and gave it to `deploy`; on a box
    bootstrapped before #1623, run its stack-folder leg first, as [Gotchas](#gotchas) shows): the
    same two `rsync` lines as above pointed at `lotro-prod`, and, **as `deploy`** (a new file that
@@ -4307,7 +4400,9 @@ Recovery = **new VPS → `bootstrap.sh` → copy the stack files → restore or 
 `IMAGE_TAG=<the tag the box ran> bash /opt/lotro/deploy.sh` as `deploy` → on the prod box, the
 backup's crontab line ([Database backups](#database-backups) → Wiring, step 6) → re-point the DNS A records →
 re-pin `HETZNER_SSH_KNOWN_HOSTS` → bring `/opt/obs` back**: as `deploy`, restore its `.env`, then
-run the commands under [Deploying a change](#the-observability-stack). On a rebuilt prod box follow
+copy the files and start the stack with the `rsync` commands under "By hand" in
+[The observability stack](#the-observability-stack). Until then every CD deploy to this box ends red at
+the monitoring step, after the app is deployed. On a rebuilt prod box follow
 [the prod agent](#bringing-up-the-prod-agent-the-agent-only-role) steps 5–6, plus steps 1 and 3 when
 its public IP changed (the staging Caddy admits pushes only from `OBS_ALLOWED_PUSH_IP`). Use
 `deploy.sh`, not a plain `up -d`: the broker volume is new, and `deploy.sh` is what sets its policy for
@@ -4337,9 +4432,8 @@ works for `up` too. It does not.
     pulls anything and prints the owner, the mode and the fix (for `.env`:
     `chown deploy:deploy /opt/lotro/.env && chmod 600 /opt/lotro/.env`).
   - `bootstrap.sh` gives `/opt/tks` and `/opt/obs` to `deploy` as well.
-  - Nothing checks `/opt/obs` the way `deploy.sh` checks `/opt/lotro`, because CD never deploys
-    there. A file or folder there that does not belong to `deploy` shows up only at the next hand
-    deploy, as *"open /opt/obs/.env: permission denied"* or a failed `scp` or `rsync`. Any new file
+  - The monitoring step checks `/opt/obs` before it changes anything: it stops when `deploy` cannot
+    write to one of its folders or cannot read its `.env`, and names the leg below (#1910). Any new file
     that a root login creates belongs to root: an `scp`, a `cp`, a shell redirect, or a `mv` of an
     edited copy over the old file. An `rsync -a` to a root login without `--chown` keeps the owner
     and group of the source files: by name when the box has that name, by number when it does not.
@@ -4591,13 +4685,13 @@ revisions). ADR-0025 (DB-free readiness probes) **still applies**: Neon still sc
   what each container reads.
 - [`.env.hetzner.example`](../../.env.hetzner.example) — the box env template (every key, placeholder values).
 - [`compose.observability.yaml`](../../compose.observability.yaml) / [`.env.observability.example`](../../.env.observability.example)
-  — the hand-deployed observability project and its env template.
+  — the observability project, which CD deploys in a step of its own, and its env template.
 - [`.env.example`](../../.env.example) / [`.env.prod.example`](../../.env.prod.example) — the dev-compose
   and production-parity env templates.
 - [`compose.yaml`](../../compose.yaml) / [`compose.prod.yaml`](../../compose.prod.yaml) — the dev and
   production-parity stacks.
 - [`scripts/hetzner/`](../../scripts/hetzner/) — `bootstrap.sh` (provision a box) + `deploy.sh` (the
-  rollout script CD runs).
+  rollout script CD runs) + `deploy-observability.sh` (the same for the monitoring).
 - [ADR-0034](../adr/0034-hetzner-vps-instead-of-azure-container-apps.md) — the Hetzner decision.
 - [ADR-0008](../adr/0008-cloud-agnostic-deployment-and-environment-strategy.md) — the provider-neutral
   container contract this runbook puts into practice.

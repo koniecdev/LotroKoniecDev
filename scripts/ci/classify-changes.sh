@@ -86,7 +86,10 @@ INERT='^[^/]*\.md$|(^|/)(README|CLAUDE)\.md$|^scripts/.*\.(md|sh|ps1)$|^scripts/
 # (/etc/fstab) and its DOCKER-USER leg is the firewall in front of every published container port,
 # and their self-tests are the only things that see those edits before a box does (OBS-01, #808);
 # backup.sh because the prod box runs it every night, and its self-test is the only check that a
-# failed or half-uploaded dump never passes as a good one (#688); list-third-party-images.sh
+# failed or half-uploaded dump never passes as a good one (#688); deploy-observability.sh because CD
+# runs it on both boxes, and its self-test is the only check of its way back to the old monitoring;
+# the files in .docker/observability/ because that self-test reads them, and CD puts them on staging
+# right after the merge (#1910); list-third-party-images.sh
 # because that self-test also runs it, to check that every container backup.sh starts is on the
 # daily scan's list (#1595); every root compose file, the Caddyfiles and the root env templates because
 # check-stack-files.sh reads them, and nothing else checks them all before the merge (#1005).
@@ -112,8 +115,10 @@ INERT='^[^/]*\.md$|(^|/)(README|CLAUDE)\.md$|^scripts/.*\.(md|sh|ps1)$|^scripts/
 # .github/workflows/desktop-release.yml is here because desktop-release-check.tests.sh reads its re-run
 # rules and where its write token goes, and the release job that uses them runs only on release day (#1709).
 # .github/workflows/deploy.yml is here because hetzner-bootstrap-log-retention.tests.sh runs its step
-# that copies the stack files, and only a real deploy runs that step otherwise (#1072).
-GUARD_INPUTS='^scripts/tests/|^scripts/run-script-checks\.sh$|^scripts/check-ssr-purity\.(sh|ps1)$|^scripts/smoke\.(sh|ps1)$|^scripts/check-client-hypermedia\.(sh|ps1)$|^scripts/check-dockerfile-restore-graph\.(sh|ps1)$|^scripts/hetzner/(deploy|bootstrap|backup)\.sh$|^compose[^/]*\.ya?ml$|^\.docker/[^/]+/Caddyfile$|^\.env[^/]*\.example$|^scripts/ci/(check-stack-files|resolve-prod-baseline|n1-promotion-gate|resolve-verified-digests|rollback-to-previous-tag|cd-gate|desktop-release-check|desktop-release-cleanup|delete-merged-dependabot-branches|list-third-party-images)\.sh$|^scripts/sign-desktop-release\.sh$|^scripts/n1-compat\.sh$|(^|/)Dockerfile[^/]*$|^\.github/workflows/(pr-verify|ci|desktop-release|deploy)\.yml$'
+# that copies the stack files (#1072), hetzner-deploy-observability.tests.sh its step for the
+# monitoring and deploy-neon-snapshot.tests.sh its step for the database snapshot (#1910), and only a
+# real deploy runs those steps otherwise.
+GUARD_INPUTS='^scripts/tests/|^scripts/run-script-checks\.sh$|^scripts/check-ssr-purity\.(sh|ps1)$|^scripts/smoke\.(sh|ps1)$|^scripts/check-client-hypermedia\.(sh|ps1)$|^scripts/check-dockerfile-restore-graph\.(sh|ps1)$|^scripts/hetzner/(deploy|deploy-observability|bootstrap|backup)\.sh$|^\.docker/observability/|^compose[^/]*\.ya?ml$|^\.docker/[^/]+/Caddyfile$|^\.env[^/]*\.example$|^scripts/ci/(check-stack-files|resolve-prod-baseline|n1-promotion-gate|resolve-verified-digests|rollback-to-previous-tag|cd-gate|desktop-release-check|desktop-release-cleanup|delete-merged-dependabot-branches|list-third-party-images)\.sh$|^scripts/sign-desktop-release\.sh$|^scripts/n1-compat\.sh$|(^|/)Dockerfile[^/]*$|^\.github/workflows/(pr-verify|ci|desktop-release|deploy)\.yml$'
 
 # Build-relevant despite matching INERT:
 #   * the two workflows that DEFINE the .NET gate;

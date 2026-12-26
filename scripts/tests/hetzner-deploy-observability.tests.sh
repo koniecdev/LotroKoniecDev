@@ -1282,6 +1282,32 @@ expect_box_runs "$BOX/first-commit"
 expect_grafana_data 'fleet-alerts.yaml guest-alerts.yaml'
 pass 'is not forgotten: the run is red, and the next one deletes the file'
 
+CASE='a file that only a dead run added, and a commit without it'
+# The file is on the box and in changing.tar. Neither good.tar nor the commit has it.
+new_box backend
+deploy
+echo 'rules: new' > "$BOX/commit/grafana/provisioning/alerting/new-alerts.yaml"
+STUB_DIE_AT='docker compose -f compose.observability.yaml up*' deploy
+expect_death
+deploy "$BOX/first-commit"
+expect_success
+says 'removed: grafana/provisioning/alerting/new-alerts.yaml'
+expect_box_runs "$BOX/first-commit"
+pass 'is in the list of the run that takes it away'
+
+CASE='what the stubs cannot judge'
+# The stubs answer the same whatever these arguments say, so the calls themselves are the check.
+new_box backend
+echo 'tempo: CRASH' > "$BOX/commit/tempo/tempo.yaml"
+deploy
+expect_rolled_back 'this did not work: tempo.'
+called 'curl -fs -o /dev/null ' || fail 'without -f, a part that answers 503 counts as ready'
+called "docker volume ls --quiet --filter name=^obs_grafana-data\$" || fail 'the filter does not name exactly one volume, so the data may not be copied'
+called ' alpine:3@sha256:e tar -cf - -C /data .' || fail 'the data is copied with another image than the one of the compose file'
+called ' alpine:3@sha256:e sh -ec find /data -mindepth 1 -delete; tar -xpf - -C /data' || fail 'the data of the new version stays next to the old data'
+called ' grafana/alloy:v1@sha256:a validate /etc/alloy' || fail 'the Alloy files are checked with another image than the one of the compose file'
+pass 'the calls carry the right arguments'
+
 CASE='half a copy that a dead run left'
 new_commit_for_a_death works
 STUB_DIE_AT='sync .deploy/grafana-data.tar.new' deploy

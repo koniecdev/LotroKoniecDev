@@ -81,6 +81,20 @@ expect_code() {
     fi
 }
 
+# expect_guards <description> <path>  — this file MUST face the bash guards, whatever its other verdicts.
+expect_guards() {
+    local description="$1" path="$2"
+    local actual
+    actual="$(printf '%s\n' "$path" | "$CLASSIFY" --files 2>/dev/null | grep '^guards=')"
+    cases=$((cases + 1))
+    if [ "$actual" = 'guards=true' ]; then
+        printf 'PASS  %s\n' "$description"
+    else
+        printf 'FAIL  %s\n        expected: guards=true\n        actual:   %s\n' "$description" "$actual"
+        failures=$((failures + 1))
+    fi
+}
+
 # The base commit every git case starts from, built once and copied per case. It holds the files
 # named at the top of this script.
 BASE_REPO="$TMP_ROOT/base"
@@ -178,9 +192,6 @@ echo '── inert: nothing runs ───────────────�
 expect 'code=false guards=false images=false' 'agent config under .claude/'   '.claude/agents/code-reviewer.md' '.claude/settings.json'
 expect 'code=false guards=false images=false' 'project memory + docs'         'CLAUDE.md' 'docs/claude-loop.md'
 expect 'code=false guards=false images=false' 'another workflow'              '.github/workflows/codeql.yml'
-expect 'code=false guards=false images=false' 'the dev compose stack'         'compose.yaml'
-expect 'code=false guards=false images=false' 'the parity and observability stacks' 'compose.prod.yaml' 'compose.observability.yaml'
-expect 'code=false guards=false images=false' 'an env example'                '.env.example'
 expect 'code=false guards=false images=false' 'docs inside tests/ and scripts/' 'tests/CLAUDE.md' 'tests/LotroKoniecDev.Tests.E2E/README.md' 'scripts/claude/README.md'
 expect 'code=false guards=false images=false' 'a CLAUDE.md in a project folder' 'src/Patcher/LotroKoniecDev.Cli/CLAUDE.md'
 expect 'code=false guards=false images=false' 'a script CI does not run'      'scripts/up.sh' 'scripts/up.ps1'
@@ -244,6 +255,20 @@ expect 'code=false guards=true images=false' 'a helper in a subfolder of the sel
 expect 'code=true guards=true images=false'   'the desktop installer script (unknown path)' 'installer/LotroPoPolsku.iss'
 expect 'code=false guards=true images=false' 'the desktop release workflow'               '.github/workflows/desktop-release.yml'
 expect 'code=false guards=true images=false' 'the deploy workflow (a self-test runs one of its steps)' '.github/workflows/deploy.yml'
+# check-stack-files.sh renders every root compose file with its env template and validates both
+# Caddyfiles (#1005).
+expect 'code=false guards=true images=false' 'the compose and Caddyfile check'            'scripts/ci/check-stack-files.sh'
+expect 'code=false guards=true images=false' 'the dev compose stack'                      'compose.yaml'
+expect 'code=false guards=true images=false' 'the parity stack'                           'compose.prod.yaml'
+expect 'code=false guards=true images=false' 'the observability stack'                    'compose.observability.yaml'
+expect 'code=false guards=true images=false' 'a new compose file'                         'compose.brand-new.yml'
+expect 'code=false guards=true images=false' 'the dev env template'                       '.env.example'
+expect 'code=false guards=true images=false' 'the server env template'                    '.env.hetzner.example'
+expect 'code=false guards=true images=false' 'the parity env template'                    '.env.prod.example'
+expect 'code=false guards=true images=false' 'the observability env template'             '.env.observability.example'
+expect_guards 'the server Caddyfile' '.docker/hetzner/Caddyfile'
+expect_guards 'the parity Caddyfile' '.docker/caddy/Caddyfile'
+expect_guards 'a Caddyfile in a new folder' '.docker/brand-new/Caddyfile'
 
 echo
 echo '── read by an integration test: the .NET gate runs too (#1163) ──────────────────────────────'

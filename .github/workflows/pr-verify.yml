@@ -137,6 +137,13 @@ jobs:
         if: steps.diff.outputs.guards != 'false'
         run: ./scripts/check-dockerfile-restore-graph.sh
 
+      # The files that compose and Caddy read: every root compose file and both Caddyfiles
+      # (#1005). Without this step a typo there is found first by the deploy on the server, after the
+      # merge. It needs Docker, and it pulls the Caddy image that the stacks pin.
+      - name: Compose and Caddyfile check
+        if: steps.diff.outputs.guards != 'false'
+        run: ./scripts/ci/check-stack-files.sh
+
       # scripts/claude/ is a copy of the maintainer's shared loop engine, whose own CI runs the
       # loop's suites, the provenance gate's included (ADR-0026 amendment). This check fails when the
       # copy is not exactly the engine version its stamp names, or when the loop settings do not fit

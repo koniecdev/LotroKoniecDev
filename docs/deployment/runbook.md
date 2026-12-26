@@ -155,8 +155,9 @@ On prod the agent ranks above even the host's own `user@.service` (734), which o
 can achieve.
 
 **A service added to either compose file gets its `oom_score_adj` in the same commit.** CI cannot see
-a missing one (`scripts/ci/classify-changes.sh` treats compose files as inert), and on the prod box
-the default `0` puts the new container in the **product** tier, better protected than the agent.
+a missing one: `scripts/ci/check-stack-files.sh` only checks that the compose files render, and a
+file without the value still does. On the prod box the default `0` puts the new container in the
+**product** tier, better protected than the agent.
 
 A change takes **two different deploys**: `/opt/lotro` is a CD artifact (it lands with the next
 `deploy.sh`), and `/opt/obs` is deployed by hand (ADR-0050 §2). A changed value recreates the

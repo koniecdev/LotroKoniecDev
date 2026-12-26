@@ -78,6 +78,9 @@ jobs:
       - name: Docker restore-graph guard
         run: ./scripts/check-dockerfile-restore-graph.sh
 
+      - name: Compose and Caddyfile check
+        run: ./scripts/ci/check-stack-files.sh
+
       # Same copy check as pr-verify (ADR-0026 amendment) — backstops direct pushes to main.
       - name: Backlog-loop copy check
         run: ./scripts/claude/verify-copy.sh

@@ -5,8 +5,8 @@
 #   code=…    the .NET gate — restore + Release build (the repo-wide zero-warning gate)
 #             + unit tests + integration tests (every *.Tests.Integration project). Minutes.
 #   guards=…  the cheap bash gates CI EXECUTES — SSR purity, client hypermedia, Dockerfile restore
-#             graph (each with its self-test) and the box scripts' self-tests.
-#             Seconds.
+#             graph, the compose files and both Caddyfiles (each with its self-test) and the box
+#             scripts' self-tests. Seconds.
 #   images=…  the four shipped OCI images — build + Trivy scan.
 #
 # The backlog-loop copy check (scripts/claude/verify-copy.sh) needs no verdict: it takes a second
@@ -86,10 +86,12 @@ INERT='^[^/]*\.md$|(^|/)(README|CLAUDE)\.md$|^scripts/.*\.(md|sh|ps1)$|^scripts/
 # (/etc/fstab) and its DOCKER-USER leg is the firewall in front of every published container port,
 # and their self-tests are the only things that see those edits before a box does (OBS-01, #808);
 # backup.sh because the prod box runs it every night, and its self-test is the only check that a
-# failed or half-uploaded dump never passes as a good one (#688); compose.backup.yaml because backup.sh
-# reads its image pins from it, and that self-test runs the real file (#1739); list-third-party-images.sh
+# failed or half-uploaded dump never passes as a good one (#688); list-third-party-images.sh
 # because that self-test also runs it, to check that every container backup.sh starts is on the
-# daily scan's list (#1595);
+# daily scan's list (#1595); every root compose file, the Caddyfiles and the root env templates because
+# check-stack-files.sh reads them, and nothing else checks them all before the merge (#1005).
+# compose.backup.yaml has a second reason: backup.sh reads its image pins from it, and the backup's
+# self-test runs the real file (#1739);
 # the two scripts/ci/ halves of the N-1 promotion gate because CD's prod leg runs them (#534) and
 # their self-tests are the only pre-deploy check they face; resolve-verified-digests.sh,
 # rollback-to-previous-tag.sh and cd-gate.sh because CD runs them as its provenance gate, its
@@ -111,7 +113,7 @@ INERT='^[^/]*\.md$|(^|/)(README|CLAUDE)\.md$|^scripts/.*\.(md|sh|ps1)$|^scripts/
 # rules and where its write token goes, and the release job that uses them runs only on release day (#1709).
 # .github/workflows/deploy.yml is here because hetzner-bootstrap-log-retention.tests.sh runs its step
 # that copies the stack files, and only a real deploy runs that step otherwise (#1072).
-GUARD_INPUTS='^scripts/tests/|^scripts/run-script-checks\.sh$|^scripts/check-ssr-purity\.(sh|ps1)$|^scripts/smoke\.(sh|ps1)$|^scripts/check-client-hypermedia\.(sh|ps1)$|^scripts/check-dockerfile-restore-graph\.(sh|ps1)$|^scripts/hetzner/(deploy|bootstrap|backup)\.sh$|^compose\.backup\.yaml$|^scripts/ci/(resolve-prod-baseline|n1-promotion-gate|resolve-verified-digests|rollback-to-previous-tag|cd-gate|desktop-release-check|desktop-release-cleanup|delete-merged-dependabot-branches|list-third-party-images)\.sh$|^scripts/sign-desktop-release\.sh$|^scripts/n1-compat\.sh$|(^|/)Dockerfile[^/]*$|^\.github/workflows/(pr-verify|ci|desktop-release|deploy)\.yml$'
+GUARD_INPUTS='^scripts/tests/|^scripts/run-script-checks\.sh$|^scripts/check-ssr-purity\.(sh|ps1)$|^scripts/smoke\.(sh|ps1)$|^scripts/check-client-hypermedia\.(sh|ps1)$|^scripts/check-dockerfile-restore-graph\.(sh|ps1)$|^scripts/hetzner/(deploy|bootstrap|backup)\.sh$|^compose[^/]*\.ya?ml$|^\.docker/[^/]+/Caddyfile$|^\.env[^/]*\.example$|^scripts/ci/(check-stack-files|resolve-prod-baseline|n1-promotion-gate|resolve-verified-digests|rollback-to-previous-tag|cd-gate|desktop-release-check|desktop-release-cleanup|delete-merged-dependabot-branches|list-third-party-images)\.sh$|^scripts/sign-desktop-release\.sh$|^scripts/n1-compat\.sh$|(^|/)Dockerfile[^/]*$|^\.github/workflows/(pr-verify|ci|desktop-release|deploy)\.yml$'
 
 # Build-relevant despite matching INERT:
 #   * the two workflows that DEFINE the .NET gate;

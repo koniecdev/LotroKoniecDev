@@ -421,7 +421,8 @@ services:
       frontend:
         condition: service_started
 
-  # The Caddyfile syntax gate that scripts/hetzner/deploy.sh runs BEFORE it touches anything. It is a
+  # The Caddyfile syntax gate that scripts/hetzner/deploy.sh runs BEFORE it touches anything. CI runs
+  # it on a pull request too, through scripts/ci/check-stack-files.sh (#1005). It is a
   # separate service and not `compose run caddy` on purpose: a one-off container inherits the whole
   # service definition, including the static IPs the `caddy` service pins (#506) — which the RUNNING
   # Caddy already holds. The first deploy would pass (no Caddy up yet) and every deploy after it would

@@ -532,7 +532,10 @@ simplified hash-check → patch → launch flow is validated. Re-investigating a
   (#1162), so a pattern for a space that C#, Razor or Docker reads uses `[^!-~]`, except in a
   pattern that allows a line or ends a scan, which keeps `[[:space:]]` unless nothing valid can stand
   in that place; a guard change is proven on Linux with `LANG=C.UTF-8`. On a PC, run a guard
-  or a self-test through `scripts/run-script-checks.sh <paths>` (#1473). A self-test never shares a
+  or a self-test through `scripts/run-script-checks.sh <paths>` (#1473).
+  `scripts/ci/check-stack-files.sh` is the one exception (#1005): it needs Docker itself, so run it
+  directly on Linux and macOS. On Windows only CI runs it, and its missing run there neither turns a
+  gate red nor holds back the PR. A self-test never shares a
   fixed path, port or container name with another one. A self-test that runs a git command that
   writes to a repo (`commit`, `merge`, `rebase`, `am`, `fetch`) points `GIT_CONFIG_GLOBAL` at a file
   in its own temp folder that sets `maintenance.auto = false` (#1631). In every bash script under

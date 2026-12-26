@@ -179,7 +179,9 @@ public sealed class RenumberGameVersionTests : IAsyncLifetime
         GameVersionId versionOfTheRow = await GetIntroducedInVersionAsync(gossipId: 1);
         PublicProgressResponse? progress =
             await _factory.CreateClient().GetFromJsonAsync<PublicProgressResponse>("/api/v1/progress", JsonOptions);
-        Guid realId = await RegisterVersionAsync(admin, "50");
+        HttpResponseMessage registration = await admin.PostAsJsonAsync(Route, new RegisterGameVersionRequest("50"));
+        GameVersionResponse? real = await registration.Content.ReadFromJsonAsync<GameVersionResponse>(JsonOptions);
+        Guid realId = real.ShouldNotBeNull().Id.Value;
         HttpResponseMessage import = await ImportAsync(admin, realId, Line(1, "Alpha"), Line(2, "Beta"));
 
         // Assert: the row still points at the same version, which now has the right number.
@@ -187,6 +189,7 @@ public sealed class RenumberGameVersionTests : IAsyncLifetime
         versionOfTheRow.Value.ShouldBe(mistypedId);
         (await GetVersionAsync(admin, mistypedId)).Version.ShouldBe("49.2");
         progress.ShouldNotBeNull().CurrentGameVersion.ShouldBe("49.2");
+        registration.StatusCode.ShouldBe(HttpStatusCode.Created);
         import.StatusCode.ShouldBe(HttpStatusCode.OK);
         (await GetVersionAsync(admin, realId)).Status.ShouldBe(GameVersionStatus.Processed);
         (await GetIntroducedInVersionAsync(gossipId: 2)).Value.ShouldBe(realId);

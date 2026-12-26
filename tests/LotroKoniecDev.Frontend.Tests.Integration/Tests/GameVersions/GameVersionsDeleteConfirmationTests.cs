@@ -85,7 +85,7 @@ public sealed partial class GameVersionsDeleteConfirmationTests : IClassFixture<
     public async Task Get_TheConfirmAddress_DrawsTheDeleteFormPostingBackToThatAddressWithItsToken()
     {
         // Arrange: the form sets no action, so Blazor writes the address it was drawn at. Only that address
-        // draws the form again on the post; anything else gets Blazor's blank 400.
+        // draws the form again on the post; any other one shows the list and deletes nothing.
         StubTranslationSystem translationSystem = new();
         using WebApplicationFactory<Program> host = CreateHost(translationSystem);
         using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);

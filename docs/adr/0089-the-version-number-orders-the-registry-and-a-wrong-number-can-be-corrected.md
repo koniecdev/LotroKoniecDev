@@ -131,6 +131,12 @@ argument, that string order drops real versions (`48.10` after `48.9`), ended wi
 - Older versions cannot be added to complete the history.
 - `GET /api/v1/progress` shows a corrected number up to 30 seconds late, because its answer is cached.
 - `?sort=version` still sorts by the stored text.
+- The three conditions of §3 trust the dates. A registry that was out of order before this change could
+  hold two `Processed` versions that block each other's correction, or an `Unprocessed` one below a
+  `Processed` one. No such rows exist: production (48.7, 50.3) and staging (48.7, 49.1, 49.2, 49.4, 50.3)
+  were in the same order by number and by date on 2026-12-26, and §2 keeps it that way, except for the race
+  in §6. #744 (open) plans to refuse an export from an older game state by what is in the file, whatever
+  version it goes into.
 - **If #562 lands, a correction has to rebuild the translation file.** From then on the file carries the
   version, so the number stops being local to us.
 

@@ -38,7 +38,8 @@ Code facts that constrain the choice:
 - **Version ordering is domain knowledge the TMS already owns.** `LotroNotationVersion` is the
   constrained-string VO for LOTRO's notation, and the import slice already reasons about version
   precedence — `ImportExportedTexts` supersedes older unprocessed versions by `DetectedAt`
-  (`:321`–`:333`). A shipped CLI cannot be redeployed when that notation surprises us.
+  (`:321`–`:333`; by the version number since ADR-0089, 2026-12-26). A shipped CLI cannot be redeployed
+  when that notation surprises us.
 - **No local signal substitutes for the version.** DAT vnum is empirically useless as a content
   version — 112/3 unchanged across 45.x→49.1, six cycles including two majors
   (`docs/knowledge-base/`).
@@ -149,8 +150,9 @@ Two constraints on this:
 Detection provenance (manual vs watcher) and dismissal do not belong in `GameVersionStatus`. That
 enum models one question — has this version's export been imported — and every existing invariant
 hangs off it (`EnsureCanBeDeleted` refuses `Processed`, `MarkSuperseded` refuses `Processed`, the
-import sweep queries `GetUnprocessedDetectedBeforeAsync`). A fourth state would thread through all
-of them. Provenance and dismissal are orthogonal fields on the aggregate.
+import sweep queries `GetUnprocessedDetectedBeforeAsync`, which is `GetUnprocessedOlderThanAsync` since
+ADR-0089). A fourth state would thread through all of them. Provenance and dismissal are orthogonal fields
+on the aggregate.
 
 ### 7. The preflight update check reads the TMS
 

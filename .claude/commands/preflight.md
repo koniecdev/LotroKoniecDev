@@ -21,7 +21,8 @@ run; a false premise caught here costs a few tool calls instead of a whole imple
 - This command runs no agents, so it runs on the model the session started with. Run it as the
   first prompt: a mid-session `/model` switch re-reads the whole conversation uncached. Its verdict
   is a cheap first sort, never the final word: `/ticket` and
-  `/work-ticket` still run their `ticket-triage` agent on every ticket (#1318).
+  `/work-ticket` still run their `ticket-triage` agent on every ticket (#1318), except one that
+  waits for Fable (the first bullet of `/ticket` step 2).
 - Budget ≈ 10 tool calls per ticket. If a verdict needs more than that, the verdict is
   CLARIFY with "needs a deeper look" — do not silently turn triage into an investigation.
 - Batch: pull all tickets in as few `gh` calls as possible; group greps across tickets where the

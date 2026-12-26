@@ -311,7 +311,7 @@ you cloned the repo and wondered what those files are, they split cleanly in two
 
 - **For anyone working on the code** — [`CLAUDE.md`](CLAUDE.md) (conventions, layer rules, house
   style; the detail of a rule for one area is in `.claude/rules/`), `.claude/commands/` (`/spec`,
-  `/feature`, `/ticket`, `/adr` and a few more) and
+  `/feature`, `/ticket`, which needs access to Claude Fable, `/adr` and a few more) and
   `.claude/agents/dat-format-expert.md`, which writes down the DAT binary format and the
   `datexport.dll` call surface. The first and the last are worth reading as plain documentation
   even if you never run an AI tool.

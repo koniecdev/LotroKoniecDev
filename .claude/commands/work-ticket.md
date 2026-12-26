@@ -5,7 +5,7 @@ argument-hint: <issue number>
 
 > **Maintainer-only.** Spawned per ticket by `scripts/claude/work-ticket.sh` as part of the
 > autonomous loop; it commits, pushes and opens a PR against this repository. Contributors working
-> an issue by hand want `/ticket`, which opens the PR the same way.
+> an issue by hand want `/ticket`, which opens the PR the same way and needs access to Claude Fable.
 > See [`scripts/claude/README.md`](../../scripts/claude/README.md).
 
 Work GitHub ticket **#$ARGUMENTS** end-to-end in THIS session. You are the loop's per-ticket
@@ -233,9 +233,10 @@ nothing).
    - **A round with no verdict, because there is no Fable** (`/ticket` step 7, "Nothing takes the
      place of the Fable reviewer"): do what that bullet says, push the branch, and end with
      `STATUS: BLOCKED` (category: fable-unavailable). That bullet's comment text, the Ticket report
-     included, goes under `QUESTIONS`. It also says that there is nothing to answer. When the ticket
-     has no PR, it adds that the owner names the ticket in a loop run again, or runs `/ticket <n>`,
-     when Fable is back. Post no comment of your own and write no `HANDOFF.md`.
+     included, goes under `QUESTIONS`. It also says that there is nothing to answer, unless it holds
+     a question. When the ticket has no PR, it adds that the owner names the ticket in a loop run
+     again, or runs `/ticket <n>`, when Fable is back. Post no comment of your own and write no
+     `HANDOFF.md`.
    - **A ticket you file for a finding** (`/ticket` step 7's sort, or step 8's gate Minor; a new
      one, or an open ticket that gets a case added) gets the `audit` label as well:
      nobody checked the case live, and the owner triages it before the loop may pick it up.

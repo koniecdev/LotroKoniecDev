@@ -97,7 +97,8 @@ Run this before anything else, even before reading the ticket:
     `git rev-parse --show-toplevel` must print that folder; anything else is a half-removed
     worktree: **STOP** and report it. When `git status --porcelain` prints anything, **STOP** and
     report it: the user decides what happens to it. No stash, no auto-commit, no salvage branch. A
-    clean one is an earlier run of this ticket. On the branch the check above picked, step 5 takes
+    clean one is an earlier run of this ticket. When it holds a `HANDOFF.md` (gitignored), read it
+    and delete it. On the branch the check above picked, step 5 takes
     it from there. Detached, or on any other branch (a closed PR's), `git switch --detach
     origin/main`, so steps 1–4 read today's code.
   - No such folder → `git worktree add --detach <main checkout>/.claude/worktrees/ticket-<n>
@@ -147,11 +148,11 @@ The agent works through this step's checks up to the verdict. This session spawn
 
 - **A ticket that waits for Fable skips this step and goes on at step 7** (#1899). It waits when
   its branch has no PR (step 0) and a comment on the issue, by the repo owner's login, says that
-  the review waits for Fable and names the branch's head on GitHub. Delete `HANDOFF.md` when the
-  worktree holds one. Three things send the run through this step as usual: a later comment with an
-  `Owner decision` (the test below) or a new case, a ticket body edited after that comment, and new
-  work that the user's words ask for. Nothing else does. This prints the time of the body's last
-  edit, or nothing when nobody edited it:
+  the review waits for Fable and names the branch's head on GitHub. Four things still send the run
+  through this step as usual: that comment says that the ticket changed during its run, a later
+  comment decides something or asks for something (with or without `Owner decision`), the ticket's
+  body was edited after that comment, or the user's words ask for new work. This prints the time of
+  the body's last edit, or nothing when nobody edited it:
   `gh api graphql -f query='{repository(owner:"koniecdev",name:"LotroKoniecDev"){issue(number:<n>){lastEditedAt}}}' --jq .data.repository.issue.lastEditedAt`.
   Otherwise take the branch (step 5) and start step 7 from its first bullet as a new review:
   round 1, with both reviewers. The briefs and the final report take the first run's part from that
@@ -559,7 +560,9 @@ rebase brings them.
         from round 1, with both reviewers. Before the Ticket report it adds what the next briefs
         need: step 2's acceptance criteria, what the gate's answers and the user's own words add to
         the issue, the reason for each alternative not taken, and each finding left alone, with its
-        reason. Re-read the issue right before you post it, as step 8 does before `gh pr create`.
+        reason. A security finding that stays private appears only as the second pass's bucket 2
+        says. Re-read the issue right before you post the comment: when its body changed, or a new
+        comment decides or asks for something, since you read it, the comment says so.
       - **`HANDOFF.md`** in the worktree's root (gitignored) holds the same text, after this first
         line: "To go on, run `/ticket <n>`."
 

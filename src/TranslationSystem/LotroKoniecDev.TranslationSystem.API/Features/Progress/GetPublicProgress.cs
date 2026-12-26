@@ -14,9 +14,10 @@ namespace LotroKoniecDev.TranslationSystem.API.Features.Progress;
 
 /// <summary>
 /// The public landing-page numbers (#309): the grouping of <see cref="Translations.GetTranslationStats"/>
-/// plus the processed game version with the highest number (ADR-0089). A separate anonymous endpoint, not the dashboard one opened
-/// up, so the public contract stays fixed and only totals are exposed. Cached because it is the least
-/// protected endpoint (AUDIT-EF-04, #354); the HTTP <c>no-store</c> header still applies.
+/// plus the processed game version with the highest number (ADR-0089). A separate anonymous endpoint, not
+/// the dashboard one opened up, so the public contract stays fixed and only totals are exposed. Cached
+/// because it is the least protected endpoint (AUDIT-EF-04, #354); the HTTP <c>no-store</c> header still
+/// applies.
 /// </summary>
 internal sealed class GetPublicProgress : IEndpoint
 {

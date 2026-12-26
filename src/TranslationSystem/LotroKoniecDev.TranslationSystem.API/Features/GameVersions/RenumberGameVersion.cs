@@ -46,16 +46,6 @@ internal sealed class RenumberGameVersion : IEndpoint
         private readonly IGameVersionRepository _gameVersionRepository;
         private readonly IUnitOfWork _unitOfWork;
 
-        public Handler(
-            IValidator<Command> validator,
-            IGameVersionRepository gameVersionRepository,
-            IUnitOfWork unitOfWork)
-        {
-            _validator = validator;
-            _gameVersionRepository = gameVersionRepository;
-            _unitOfWork = unitOfWork;
-        }
-
         public async ValueTask<Result<GameVersionResponse>> Handle(Command command, CancellationToken cancellationToken)
         {
             ValidationResult validationResult = await _validator.ValidateAsync(command, cancellationToken);
@@ -94,6 +84,16 @@ internal sealed class RenumberGameVersion : IEndpoint
                 gameVersion.LotroNotationVersion.Value,
                 gameVersion.DetectedAt,
                 gameVersion.Status));
+        }
+
+        public Handler(
+            IValidator<Command> validator,
+            IGameVersionRepository gameVersionRepository,
+            IUnitOfWork unitOfWork)
+        {
+            _validator = validator;
+            _gameVersionRepository = gameVersionRepository;
+            _unitOfWork = unitOfWork;
         }
     }
 

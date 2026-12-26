@@ -45,6 +45,8 @@ public sealed class GlossaryTermCheckerTests
     [InlineData("Kmieć", "ziemia kmieci")]
     [InlineData("Wąż", "przy Wa\u0328z\u0307u")]
     [InlineData("Dąb", "dwa dęby")]
+    [InlineData("Hale Thorina", "do Hal Thorina")]
+    [InlineData("Góry Szare", "z Gór Szarych")]
     [InlineData("Unik", "uni\u0328k")]
     [InlineData("Szeryf", "\u0328Szeryf")]
     public void Check_TheAgreedPolishInAnyCase_ShouldNotWarn(string forms, string polish)
@@ -105,6 +107,8 @@ public sealed class GlossaryTermCheckerTests
     [InlineData("Wiek", "Witaj, wielki wojowniku")]
     [InlineData("Sieć", "siedem miesięcy")]
     [InlineData("Kmieć", "km")]
+    [InlineData("Drużyna", "drużba pana młodego")]
+    [InlineData("Kapitan", "kapiszon")]
     [InlineData("Księga 4", "Księga 5")]
     public void Check_OtherPolish_ShouldWarn(string forms, string polish)
     {

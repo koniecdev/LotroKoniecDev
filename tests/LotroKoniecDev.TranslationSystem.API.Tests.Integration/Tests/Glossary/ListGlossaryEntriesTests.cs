@@ -89,6 +89,26 @@ public sealed class ListGlossaryEntriesTests : IAsyncLifetime
         terms.Items.ShouldHaveSingleItem().EnglishTerm.ShouldBe(expectedTerm);
     }
 
+    [Theory]
+    [InlineData("Trener ...")]
+    [InlineData("Dom Huntera’s")]
+    [InlineData("tylko w mowie...")]
+    public async Task List_WithASearchForPolishTypedWithOtherSigns_ShouldFindItAsItIsWritten(string text)
+    {
+        // Arrange: only the English is stored in the signs of the game.
+        using HttpClient reviewer = _factory.ReviewerClient();
+        await reviewer.AddTermAsync("Alpha", text);
+        await reviewer.AddTermAsync("Beta", "termin", note: text);
+        await reviewer.AddTermAsync("Gamma", "termin", otherPolishForms: [text]);
+
+        // Act
+        PaginationResponse<GlossaryEntryResponse> terms =
+            await _factory.TranslatorClient().GetTermsAsync($"?search={Uri.EscapeDataString(text)}");
+
+        // Assert
+        terms.Items.Select(term => term.EnglishTerm).ShouldBe(["Alpha", "Beta", "Gamma"]);
+    }
+
     [Fact]
     public async Task List_WithASearchThatMatchesNothing_ShouldReturnAnEmptyPage()
     {

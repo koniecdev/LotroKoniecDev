@@ -58,6 +58,18 @@ public sealed class GlossaryOtherPolishFormsTests
         result.Error.Code.ShouldBe(succeeds ? string.Empty : "GlossaryEntry.OtherPolishForms.TooMany");
     }
 
+    [Fact]
+    public void Create_TheMostFormsAndOneOfThemTwice_ShouldTakeThem()
+    {
+        // Act: a form that is there twice counts once.
+        Result<GlossaryOtherPolishForms> result = GlossaryOtherPolishForms.Create(
+            Enumerable.Range(0, 20).Select(number => $"forma {number}").Append("forma 0"));
+
+        // Assert
+        result.IsSuccess.ShouldBeTrue();
+        result.Value.Forms.Count.ShouldBe(20);
+    }
+
     [Theory]
     [InlineData(100, true)]
     [InlineData(101, false)]

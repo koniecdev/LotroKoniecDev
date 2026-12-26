@@ -1,0 +1,203 @@
+@page "/glossary/history"
+@attribute [Authorize]
+@using System.Globalization
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Mvc
+@using LotroKoniecDev.Frontend.Infrastructure.Errors
+@using LotroKoniecDev.Frontend.Infrastructure.Formatting
+@using LotroKoniecDev.Frontend.Infrastructure.Hateoas
+@using LotroKoniecDev.Frontend.Infrastructure.HttpClients
+@using LotroKoniecDev.TranslationSystem.Contracts.Common
+@using LotroKoniecDev.TranslationSystem.Contracts.Glossary
+@using LotroKoniecDev.TranslationSystem.Contracts.Hateoas
+@using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.GlossaryEntryAggregate
+@using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.GlossaryEntryAggregate.Enums
+@inject GlossaryLoader Loader
+
+<PageTitle>Historia glosariusza — lotro-translator.pl</PageTitle>
+
+<section class="container page-head">
+    <div>
+        <h1>Historia glosariusza</h1>
+        <p class="lede">
+            @(EntryId is null
+                ? "Każda zmiana terminu, od najnowszej. Są tu też terminy usunięte."
+                : "Zmiany jednego terminu, od najnowszej.")
+        </p>
+    </div>
+    <div class="head-actions">
+        @if (EntryId is not null)
+        {
+            <a class="btn btn-ghost" href="@PagePath">Historia wszystkich terminów</a>
+        }
+        <a class="btn btn-ghost" href="/glossary">← Wróć do glosariusza</a>
+    </div>
+</section>
+
+<section class="container content-wrap">
+    @if (_changesProblem is not null)
+    {
+        <div class="error-message" role="alert">
+            <span class="em-ico" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z"/>
+                    <path d="M12 9v4"/><path d="M12 17h.01"/>
+                </svg>
+            </span>
+            <div class="em-body">
+                <ApiProblemAlert Problem="@_changesProblem"
+                                 Fallback="Nie udało się wczytać historii glosariusza."
+                                 HeadlineClass="t"/>
+            </div>
+        </div>
+    }
+    else if (_changes is null)
+    {
+        <div class="loading-indicator">
+            <span class="li-spin"></span> Wczytywanie historii…
+        </div>
+    }
+    else if (_changes.Items.Count is 0)
+    {
+        <div class="empty">
+            <h2>Brak zmian</h2>
+            <p>Na tej stronie nie ma żadnej zmiany glosariusza.</p>
+        </div>
+    }
+    else
+    {
+        <div class="table-wrap">
+            <table class="data-table glossary-table">
+                <thead>
+                    <tr>
+                        <th scope="col">Kiedy</th>
+                        <th scope="col">Kto</th>
+                        <th scope="col">Zmiana</th>
+                        <th scope="col">Przed</th>
+                        <th scope="col">Po</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (GlossaryChangeResponse change in _changes.Items)
+                    {
+                        <tr data-testid="glossary-change">
+                            <td>@change.ChangedAt.ToPolandTimeText()</td>
+                            <td class="col-author">
+                                <span class="author-name" title="@change.Author.DisplayName">@change.Author.DisplayName</span>
+                            </td>
+                            <td>@KindLabel(change.Kind)</td>
+                            <td class="col-text">@EntryText(change.Before)</td>
+                            <td class="col-text">@EntryText(change.After)</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+
+    @* The pager follows the server's links, never the counts (#158). *@
+    @if (_changes is { } changes && (changes.Links.HasLink(Rels.PreviousPage) || changes.Links.HasLink(Rels.NextPage)))
+    {
+        <nav class="pager" aria-label="Stronicowanie">
+            @if (changes.Links.HasLink(Rels.PreviousPage))
+            {
+                <a class="btn btn-ghost" href="@PageUri(changes.Page - 1)" rel="prev">← Poprzednia</a>
+            }
+            else
+            {
+                <span class="btn btn-ghost is-disabled" aria-disabled="true">← Poprzednia</span>
+            }
+
+            <span class="pager-status">Strona @changes.Page z @changes.TotalPages</span>
+
+            @if (changes.Links.HasLink(Rels.NextPage))
+            {
+                <a class="btn btn-ghost" href="@PageUri(changes.Page + 1)" rel="next">Następna →</a>
+            }
+            else
+            {
+                <span class="btn btn-ghost is-disabled" aria-disabled="true">Następna →</span>
+            }
+        </nav>
+    }
+</section>
+
+@code
+{
+    internal const string PagePath = "/glossary/history";
+
+    private const string EntryParameter = "entry";
+
+    private PaginationResponse<GlossaryChangeResponse>? _changes;
+    private ProblemDetails? _changesProblem;
+
+    /// <summary>
+    /// Read as text, like the page, so a value that cannot be read shows the whole history instead of failing
+    /// the page (#1356).
+    /// </summary>
+    [SupplyParameterFromQuery(Name = EntryParameter)]
+    private string? Entry { get; set; }
+
+    [SupplyParameterFromQuery(Name = "page")]
+    private string? Page { get; set; }
+
+    private Guid? EntryId => Guid.TryParse(Entry, out Guid entryId) ? entryId : null;
+
+    private int CurrentPage =>
+        int.TryParse(Page, NumberStyles.None, CultureInfo.InvariantCulture, out int page) && page > 1 ? page : 1;
+
+    internal static string UriOf(GlossaryEntryId entryId) =>
+        string.Create(CultureInfo.InvariantCulture, $"{PagePath}?{EntryParameter}={entryId.Value}");
+
+    protected override async Task OnInitializedAsync()
+    {
+        ApiResult<PaginationResponse<GlossaryChangeResponse>> result = await Loader.ListChangesAsync(
+            new ListGlossaryChangesRequest(EntryId, CurrentPage), CancellationToken.None);
+        if (result.IsSuccess)
+        {
+            _changes = result.Value;
+        }
+        else
+        {
+            _changesProblem = result.ProblemDetails;
+        }
+    }
+
+    private string PageUri(int page) =>
+        EntryId is { } entryId
+            ? string.Create(CultureInfo.InvariantCulture, $"{PagePath}?{EntryParameter}={entryId}&page={page}")
+            : string.Create(CultureInfo.InvariantCulture, $"{PagePath}?page={page}");
+
+    private static string KindLabel(GlossaryChangeKind kind) =>
+        kind switch
+        {
+            GlossaryChangeKind.Created => "Dodano",
+            GlossaryChangeKind.Changed => "Zmieniono",
+            GlossaryChangeKind.Removed => "Usunięto",
+            _ => "—"
+        };
+
+    private static RenderFragment EntryText(GlossaryEntryTextResponse? text) =>
+        @<text>
+            @if (text is null)
+            {
+                <span class="text-dim">—</span>
+            }
+            else
+            {
+                <span>@text.EnglishTerm <span aria-hidden="true">→</span> <strong>@text.PolishTerm</strong></span>
+                @if (text.Note is not null)
+                {
+                    <span class="glossary-note">@text.Note</span>
+                }
+                @if (text.OtherPolishForms.Count > 0)
+                {
+                    <span class="glossary-forms">Też: @string.Join(", ", text.OtherPolishForms)</span>
+                }
+                @if (!text.WarnsWhenMissing)
+                {
+                    <span class="badge badge-neutral">Bez ostrzeżenia</span>
+                }
+            }
+        </text>;
+}

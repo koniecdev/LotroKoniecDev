@@ -21,7 +21,8 @@
 
             <AuthorizeView>
                 <Authorized>
-                    @* These three pages need a login, so an anonymous click only leads to the login page (#523). *@
+                    @* These pages need a login, so an anonymous click only leads to the login page (#523). *@
+                    <NavLink class="nav-link" href="/glossary">Glosariusz</NavLink>
                     <NavLink class="nav-link" href="/import-export">Import / Eksport</NavLink>
                     <NavLink class="nav-link" href="/game-versions">Wersje gry</NavLink>
                     <NavLink class="nav-link" href="/dashboard">Panel</NavLink>

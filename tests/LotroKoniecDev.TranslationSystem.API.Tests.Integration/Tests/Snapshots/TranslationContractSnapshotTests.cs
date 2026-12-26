@@ -10,7 +10,9 @@ using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslatorAggregate.Ent
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslatorAggregate.ValueObjects;
 using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.WriteDbContexts;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.GameVersionAggregate;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslatorAggregate;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace LotroKoniecDev.TranslationSystem.API.Tests.Integration.Tests.Snapshots;
@@ -149,6 +151,24 @@ public sealed class TranslationContractSnapshotTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ListTranslationHistory_AsAdmin_MatchesTheHateoasContract()
+    {
+        // The seeded text approved, a newer text approved over it, and the older one put back: every property
+        // of an entry holds a value at least once, and the two older entries carry the restore's link.
+        using HttpClient client = AdminClient();
+        await SeedARestoreAsync();
+
+        using HttpResponseMessage response =
+            await ApiSnapshot.GetHateoasAsync(client, $"/api/v1/translations/{_draftRowId}/history");
+        string body = await ApiSnapshot.IndentAsync(response);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        response.Content.Headers.ContentType.ShouldNotBeNull().MediaType.ShouldBe(MediaTypes.HateoasJson);
+        await ApiSnapshot.ShouldServeUnescapedUtf8Async(response, SeededPolish);
+        await Verifier.Verify(body, "json");
+    }
+
+    [Fact]
     public async Task ListTranslations_AsPlainJson_MatchesTheLinkLessContract()
     {
         // What a non-hypermedia client sees: links removed entirely, never left as empty arrays.
@@ -161,6 +181,17 @@ public sealed class TranslationContractSnapshotTests : IAsyncLifetime
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
         response.Content.Headers.ContentType.ShouldNotBeNull().MediaType.ShouldBe(MediaTypes.Json);
         await Verifier.Verify(body, "json");
+    }
+
+    private async Task SeedARestoreAsync()
+    {
+        using IServiceScope scope = _factory.Services.CreateScope();
+        ApplicationWriteDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
+        Translation row = await dbContext.Translations.SingleAsync(
+            translation => translation.Id == TranslationId.FromValue(_draftRowId));
+        TranslationProposal older = await dbContext.SeedApprovalAsync(row, _translatorId, Now.AddHours(1));
+        await dbContext.SeedApprovedTextAsync(row, "Witajcie w Śródziemiu!", _translatorId, _translatorId, Now.AddHours(2));
+        await dbContext.SeedRestoreAsync(row, older, _translatorId, Now.AddHours(3));
     }
 
     private Translation Untranslated(int gossipId, string source) =>

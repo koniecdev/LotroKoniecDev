@@ -1210,6 +1210,235 @@ public sealed class TranslationTests
         result.Error.ShouldBe(DomainErrors.TranslationEntity.StaleProposal);
     }
 
+    [Fact]
+    public void Approve_AnOlderApprovedProposal_ShouldMakeACopyOfItTheLiveText()
+    {
+        // Arrange
+        Translation translation = CreateUntranslated();
+        TranslationProposal older = ApproveNew(translation, "Stary", Submitter, Saved, Approved);
+        TranslationProposal newer = ApproveNew(translation, "Nowy", OtherTranslator, Changed, Changed.AddHours(1));
+
+        // Act
+        Result<TranslationApproval> result = translation.Approve(
+            older.Id, translation.UpdatedAt, OtherApprover, Later, older);
+
+        // Assert: the text keeps its author and the time it was written, and names who put it back.
+        result.Value.TookEffectBefore.ShouldBeFalse();
+        TranslationProposal copy = translation.LiveProposal.ShouldNotBeNull();
+        copy.Id.ShouldNotBe(older.Id);
+        copy.TranslationId.ShouldBe(translation.Id);
+        copy.Text.Value.ShouldBe("Stary");
+        copy.Origin.ShouldBe(TranslationProposalOrigin.OlderVersionPutBack);
+        copy.CopiedFromProposalId.ShouldBe(older.Id);
+        copy.AuthorId.ShouldBe(Submitter);
+        copy.WrittenAt.ShouldBe(older.WrittenAt);
+        copy.CreatedAt.ShouldBe(Later);
+        copy.Outcome.ShouldBe(TranslationProposalOutcome.Approved);
+        copy.DecidedById.ShouldBe(OtherApprover);
+        copy.DecidedAt.ShouldBe(Later);
+        translation.LiveProposalId.ShouldBe(copy.Id);
+        translation.TranslatedText.ShouldBe("Stary");
+        translation.SubmittedById.ShouldBe(Submitter);
+        translation.ApprovedById.ShouldBe(OtherApprover);
+        translation.Status.ShouldBe(TranslationStatus.Approved);
+        translation.UpdatedAt.ShouldBe(Later);
+        older.Outcome.ShouldBe(TranslationProposalOutcome.Approved);
+        older.DecidedAt.ShouldBe(Approved);
+        newer.Outcome.ShouldBe(TranslationProposalOutcome.Approved);
+    }
+
+    [Fact]
+    public void Approve_AnOlderApprovedProposalWhileAnotherWaits_ShouldKeepTheWaitingProposal()
+    {
+        // Arrange
+        (Translation translation, TranslationProposal older) = CreateWithAnOlderApprovedText();
+        TranslationProposal waiting = Propose(translation, "Czeka", OtherTranslator, Later);
+
+        // Act
+        Result<TranslationApproval> result = translation.Approve(
+            older.Id, translation.UpdatedAt, Approver, Later.AddHours(1), older);
+
+        // Assert
+        result.IsSuccess.ShouldBeTrue();
+        translation.TranslatedText.ShouldBe("Stary");
+        translation.WaitingProposalId.ShouldBe(waiting.Id);
+        waiting.Outcome.ShouldBe(TranslationProposalOutcome.Waiting);
+    }
+
+    [Fact]
+    public void Approve_AnOlderApprovedProposalOfANeedsReviewRow_ShouldClearTheInvalidation()
+    {
+        // Arrange
+        (Translation translation, TranslationProposal older) = CreateWithAnOlderApprovedText();
+        translation.ApplySourceChange(Source("New English"), ChangeVersion, Later);
+
+        // Act
+        Result<TranslationApproval> result = translation.Approve(
+            older.Id, translation.UpdatedAt, Approver, Later.AddHours(1), older);
+
+        // Assert
+        result.IsSuccess.ShouldBeTrue();
+        translation.Status.ShouldBe(TranslationStatus.Approved);
+        translation.PreviousSourceText.ShouldBeNull();
+        translation.TranslatedText.ShouldBe("Stary");
+    }
+
+    [Fact]
+    public void Approve_AnOlderReplacedProposal_ShouldFailAsStaleAndChangeNothing()
+    {
+        // Arrange: a draft nobody approved was never in the game, so it cannot be put back (spec 0014).
+        Translation translation = CreateUntranslated();
+        TranslationProposal replaced = Propose(translation, "Szkic", Submitter, Saved);
+        TranslationProposal live = ApproveNew(translation, "Nowy", OtherTranslator, Approved, Changed);
+
+        // Act
+        Result<TranslationApproval> result = translation.Approve(
+            replaced.Id, translation.UpdatedAt, Approver, Later, replaced);
+
+        // Assert
+        result.Error.ShouldBe(DomainErrors.TranslationEntity.StaleProposal);
+        translation.LiveProposalId.ShouldBe(live.Id);
+        translation.UpdatedAt.ShouldBe(Changed);
+    }
+
+    [Fact]
+    public void Approve_TheLiveProposalOfAnApprovedRowPassedAsTheOlderOne_ShouldFailAsStale()
+    {
+        // Arrange: a copy of the text that is already in the game would only add an empty step to the history.
+        Translation translation = CreateUntranslated();
+        TranslationProposal live = ApproveNew(translation, "Polski", Submitter, Saved, Approved);
+
+        // Act
+        Result<TranslationApproval> result = translation.Approve(live.Id, translation.UpdatedAt, Approver, Later, live);
+
+        // Assert
+        result.Error.ShouldBe(DomainErrors.TranslationEntity.StaleProposal);
+        translation.LiveProposalId.ShouldBe(live.Id);
+    }
+
+    [Fact]
+    public void Approve_AnOlderApprovedProposalOfAnotherRow_ShouldFailAsStale()
+    {
+        // Arrange
+        (Translation translation, _) = CreateWithAnOlderApprovedText();
+        (_, TranslationProposal olderOfAnotherRow) = CreateWithAnOlderApprovedText();
+
+        // Act
+        Result<TranslationApproval> result = translation.Approve(
+            olderOfAnotherRow.Id, translation.UpdatedAt, Approver, Later, olderOfAnotherRow);
+
+        // Assert
+        result.Error.ShouldBe(DomainErrors.TranslationEntity.StaleProposal);
+        translation.TranslatedText.ShouldBe("Nowy");
+    }
+
+    [Fact]
+    public void Approve_AnOlderApprovedProposalThatIsNotTheNamedOne_ShouldFailAsStale()
+    {
+        // Arrange
+        (Translation translation, TranslationProposal older) = CreateWithAnOlderApprovedText();
+
+        // Act
+        Result<TranslationApproval> result = translation.Approve(
+            TranslationProposalId.Create(), translation.UpdatedAt, Approver, Later, older);
+
+        // Assert
+        result.Error.ShouldBe(DomainErrors.TranslationEntity.StaleProposal);
+        translation.TranslatedText.ShouldBe("Nowy");
+    }
+
+    [Fact]
+    public void Approve_AnOlderApprovedProposalFromAPageLoadedBeforeTheRowChanged_ShouldFailAsStale()
+    {
+        // Arrange: the page showed the row before the newer text was approved.
+        Translation translation = CreateUntranslated();
+        TranslationProposal older = ApproveNew(translation, "Stary", Submitter, Saved, Approved);
+        ApproveNew(translation, "Nowy", OtherTranslator, Changed, Changed.AddHours(1));
+
+        // Act
+        Result<TranslationApproval> result = translation.Approve(older.Id, Changed, OtherApprover, Later, older);
+
+        // Assert
+        result.Error.ShouldBe(DomainErrors.TranslationEntity.StaleProposal);
+        translation.TranslatedText.ShouldBe("Nowy");
+    }
+
+    [Theory]
+    [InlineData("New English with <--DO_NOT_TOUCH!--> now", "Stary", 1, 0)]
+    [InlineData("New English", "Stary <--DO_NOT_TOUCH!-->", 0, 1)]
+    public void Approve_AnOlderApprovedProposalWhoseMarkerCountDiffersFromTheEnglish_ShouldFailAndChangeNothing(
+        string newEnglish, string olderPolish, int englishCount, int polishCount)
+    {
+        // Arrange: the English changed after the older text was approved, and the patcher would skip the row.
+        string oldEnglish = polishCount == 0 ? "Old English" : "Old English with <--DO_NOT_TOUCH!-->";
+        Translation translation = Translation.Create(Key(), Source(oldEnglish), IntroducedVersion, Created).Value;
+        TranslationProposal older = ApproveNew(translation, olderPolish, Submitter, Saved, Approved);
+        translation.ApplySourceChange(Source(newEnglish), ChangeVersion, Changed);
+        string newerPolish = englishCount == 0 ? "Nowy" : "Nowy <--DO_NOT_TOUCH!-->";
+        TranslationProposal newer = ApproveNew(
+            translation, newerPolish, OtherTranslator, Changed.AddHours(1), Changed.AddHours(2));
+
+        // Act
+        Result<TranslationApproval> result = translation.Approve(
+            older.Id, translation.UpdatedAt, OtherApprover, Later, older);
+
+        // Assert
+        result.Error.ShouldBe(
+            DomainErrors.TranslationEntity.TranslatedTextProperty.PlaceholderCountMismatch(englishCount, polishCount));
+        translation.LiveProposalId.ShouldBe(newer.Id);
+        translation.TranslatedText.ShouldBe(newerPolish);
+        translation.UpdatedAt.ShouldBe(Changed.AddHours(2));
+    }
+
+    [Fact]
+    public void Approve_ARepeatOfTheCallersOwnRestore_ShouldSucceedAndAddNoSecondCopy()
+    {
+        // Arrange
+        (Translation translation, TranslationProposal older) = CreateWithAnOlderApprovedText();
+        DateTimeOffset pageShowed = translation.UpdatedAt;
+        translation.Approve(older.Id, pageShowed, OtherApprover, Later, older).IsSuccess.ShouldBeTrue();
+        TranslationProposalId? copyId = translation.LiveProposalId;
+
+        // Act
+        Result<TranslationApproval> repeat = translation.Approve(
+            older.Id, pageShowed, OtherApprover, Later.AddHours(1), older);
+
+        // Assert
+        repeat.Value.TookEffectBefore.ShouldBeTrue();
+        translation.LiveProposalId.ShouldBe(copyId);
+        translation.UpdatedAt.ShouldBe(Later);
+    }
+
+    [Fact]
+    public void Approve_ARepeatOfSomeoneElsesRestore_ShouldFailAsStale()
+    {
+        // Arrange
+        (Translation translation, TranslationProposal older) = CreateWithAnOlderApprovedText();
+        DateTimeOffset pageShowed = translation.UpdatedAt;
+        translation.Approve(older.Id, pageShowed, OtherApprover, Later, older).IsSuccess.ShouldBeTrue();
+
+        // Act
+        Result<TranslationApproval> result = translation.Approve(older.Id, pageShowed, Approver, Later.AddHours(1), older);
+
+        // Assert
+        result.Error.ShouldBe(DomainErrors.TranslationEntity.StaleProposal);
+    }
+
+    [Fact]
+    public void Approve_AnOlderApprovedProposalOfARemovedRow_ShouldFailBeforeAnyOtherCheck()
+    {
+        // Arrange
+        (Translation translation, TranslationProposal older) = CreateWithAnOlderApprovedText();
+        translation.MarkRemoved(ChangeVersion, Later);
+
+        // Act
+        Result<TranslationApproval> result = translation.Approve(older.Id, Changed, Approver, Later.AddHours(1), older);
+
+        // Assert
+        result.Error.ShouldBe(DomainErrors.TranslationEntity.CannotApproveRemoved);
+        translation.TranslatedText.ShouldBe("Nowy");
+    }
+
     private static FragmentKey Key() => FragmentKey.Create(620756992, 1001).Value;
 
     private static TranslationSource Source(string text) => TranslationSource.Create(text, null, null).Value;
@@ -1230,5 +1459,14 @@ public sealed class TranslationTests
         return approval.IsSuccess
             ? proposal
             : throw new InvalidOperationException($"The arrange step could not approve: {approval.Error.Code}.");
+    }
+
+    /// <summary>A row whose live text "Nowy" took the place of the approved text "Stary".</summary>
+    private static (Translation Translation, TranslationProposal Older) CreateWithAnOlderApprovedText()
+    {
+        Translation translation = CreateUntranslated();
+        TranslationProposal older = ApproveNew(translation, "Stary", Submitter, Saved, Approved);
+        ApproveNew(translation, "Nowy", OtherTranslator, Changed, Changed.AddHours(1));
+        return (translation, older);
     }
 }

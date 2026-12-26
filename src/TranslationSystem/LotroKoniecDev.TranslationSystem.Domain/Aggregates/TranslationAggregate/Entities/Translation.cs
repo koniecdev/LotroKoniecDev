@@ -206,18 +206,23 @@ public sealed class Translation : AggregateRoot<TranslationId>
     }
 
     /// <summary>
-    /// Approves the proposal the caller saw, the waiting or the live one; any other id is a stale page (spec
-    /// 0014). The waiting proposal becomes the live text; the live one of a
-    /// <see cref="TranslationStatus.NeedsReview"/> row is approved again as a new copy, and a waiting proposal
-    /// stays waiting. Either way <see cref="PreviousSourceText"/> is cleared. A row that changed since
+    /// Approves the proposal the caller saw; any other id is a stale page (spec 0014). The waiting proposal
+    /// becomes the live text. The live one of a <see cref="TranslationStatus.NeedsReview"/> row (an approval
+    /// again) and an older approved one (a restore) are approved as a new copy, and a waiting proposal stays
+    /// waiting. Each way <see cref="PreviousSourceText"/> is cleared. A row that changed since
     /// <paramref name="seenUpdatedAt"/> is a conflict, except a repeat of the caller's own approve that already
     /// took effect after it (spec 0014, "Retries").
     /// </summary>
+    /// <param name="olderProposal">
+    /// The named proposal when the row holds it neither as waiting nor as live. A load brings only those two,
+    /// so the caller reads it for a restore (ADR-0078 §2).
+    /// </param>
     public Result<TranslationApproval> Approve(
         TranslationProposalId proposalId,
         DateTimeOffset seenUpdatedAt,
         TranslatorId approvedBy,
-        DateTimeOffset now)
+        DateTimeOffset now,
+        TranslationProposal? olderProposal = null)
     {
         Ensure.NotEmpty(approvedBy);
 
@@ -264,7 +269,26 @@ public sealed class Translation : AggregateRoot<TranslationId>
             return Result.Success(new TranslationApproval(false));
         }
 
-        // An older approved proposal is a restore, which comes with #50.
+        if (olderProposal is { Outcome: TranslationProposalOutcome.Approved } older
+            && older.Id == proposalId
+            && older.Id != LiveProposalId
+            && older.TranslationId == Id)
+        {
+            // The English may have changed since this text was approved, and the patcher skips a row whose
+            // marker count differs (owner decision on #1524).
+            Result placeholderCheck = Source.CheckPlaceholderCountOf(older.Text.Value);
+            if (placeholderCheck.IsFailure)
+            {
+                return Result.Failure<TranslationApproval>(placeholderCheck.Error);
+            }
+
+            TranslationProposal copy = TranslationProposal.CreateApprovedCopy(
+                older, TranslationProposalOrigin.OlderVersionPutBack, approvedBy, changedAt);
+            PublishLive(copy, approvedBy, changedAt);
+
+            return Result.Success(new TranslationApproval(false));
+        }
+
         return Result.Failure<TranslationApproval>(DomainErrors.TranslationEntity.StaleProposal);
     }
 
@@ -310,8 +334,9 @@ public sealed class Translation : AggregateRoot<TranslationId>
 
     /// <summary>
     /// The caller's approve already took effect after the page was loaded: the named proposal is live and
-    /// the caller decided it, or the live proposal is the caller's approved-again copy of it. The named
-    /// proposal of such a copy is no longer waiting or live, so only its id is compared. Strictly after,
+    /// the caller decided it, or the live proposal is the caller's copy of it (an approval again or a
+    /// restore). The named proposal of such a copy is no longer waiting or live, so only its id is compared.
+    /// A copy of an identical text does not count: it names a proposal of another row. Strictly after,
     /// because an approval writes one time into its decided-at and <see cref="UpdatedAt"/>, so a page
     /// loaded right after it shows that same time (<see cref="ChangeTime"/>).
     /// </summary>
@@ -326,7 +351,7 @@ public sealed class Translation : AggregateRoot<TranslationId>
         }
 
         bool namedIsLive = proposalId == live.Id;
-        bool liveCopiesNamed = live.Origin is TranslationProposalOrigin.ApprovedAgain
+        bool liveCopiesNamed = live.Origin is TranslationProposalOrigin.ApprovedAgain or TranslationProposalOrigin.OlderVersionPutBack
             && live.CopiedFromProposalId == proposalId;
 
         return (namedIsLive || liveCopiesNamed)

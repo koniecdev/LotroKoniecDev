@@ -41,6 +41,7 @@ public sealed class QueryOptionContractTests
             Mine: true,
             After: "azo2MjA3NTY5OTI6MQ",
             ChangeWaiting: true),
+        new ListTranslationHistoryRequest(Page: 2, PageSize: 25),
         new ImportExportedTextsRequest(AllowMassRemoval: true)
     ];
 

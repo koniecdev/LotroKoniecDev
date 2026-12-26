@@ -132,6 +132,9 @@ internal static class ApiDependencyInjection
             services.AddScoped<
                 IQueryHandler<ListSameSourceTextTranslations.Query, Result<SameSourceTextTranslationsResponse>>,
                 ListSameSourceTextTranslations.Handler>();
+            services.AddScoped<
+                IQueryHandler<ListTranslationHistory.Query, Result<TranslationHistoryPage>>,
+                ListTranslationHistory.Handler>();
 
             // The per-account save budget (ADR-0072).
             services.AddSingleton<IValidator<TranslationSaveBudgetSettings>, TranslationSaveBudgetSettingsValidator>();

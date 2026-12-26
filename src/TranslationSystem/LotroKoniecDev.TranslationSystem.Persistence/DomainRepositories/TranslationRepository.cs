@@ -1,5 +1,6 @@
 using System.Data;
 using System.Runtime.CompilerServices;
+using LotroKoniecDev.SharedKernel.Monads;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Repositories;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Services;
@@ -109,6 +110,20 @@ internal sealed class TranslationRepository : GenericRepository<Translation, Tra
         int count = await EmptyRowsWithSource(source, exceptId).CountAsync(cancellationToken);
 
         return count;
+    }
+
+    public async Task<Maybe<TranslationProposal>> GetProposalAsync(
+        TranslationId translationId,
+        TranslationProposalId proposalId,
+        CancellationToken cancellationToken)
+    {
+        TranslationProposal? proposal = await DbContext.Set<TranslationProposal>()
+            .AsNoTracking()
+            .FirstOrDefaultAsync(
+                proposal => proposal.Id == proposalId && proposal.TranslationId == translationId,
+                cancellationToken);
+
+        return Maybe<TranslationProposal>.From(proposal);
     }
 
     public void InsertRange(IEnumerable<Translation> translations)

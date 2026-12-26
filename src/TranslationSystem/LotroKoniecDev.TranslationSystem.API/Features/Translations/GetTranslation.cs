@@ -78,7 +78,12 @@ internal sealed class GetTranslation : IEndpoint
                     foreach (TranslationProposalResponse proposal in proposals.OfType<TranslationProposalResponse>())
                     {
                         proposal.Links = await translationLinkFactory.CreateProposalLinksAsync(
-                            response.Id, proposal.Outcome, response.Status, row.IsRemoved, callerIsAdmin);
+                            response.Id,
+                            proposal.Outcome,
+                            isLive: proposal.Id == response.LiveProposal?.Id,
+                            response.Status,
+                            row.IsRemoved,
+                            callerIsAdmin);
                     }
                 });
             })

@@ -441,8 +441,14 @@ internal sealed class ListTranslations : IEndpoint
 
                         if (item.ProposalToApprove is { } proposal)
                         {
+                            // The proposal to approve is the waiting one or the live one, never an older one.
                             proposal.Links = await translationLinkFactory.CreateProposalLinksAsync(
-                                item.Id, proposal.Outcome, item.Status, isRemoved: false, callerIsAdmin);
+                                item.Id,
+                                proposal.Outcome,
+                                isLive: proposal.Outcome is TranslationProposalOutcome.Approved,
+                                item.Status,
+                                isRemoved: false,
+                                callerIsAdmin);
                         }
                     }
 

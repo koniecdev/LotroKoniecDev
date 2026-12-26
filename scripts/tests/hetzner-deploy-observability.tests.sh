@@ -8,6 +8,7 @@
 #   CRASH          the part restarts again and again
 #   NEVER_READY    the part runs and never answers that it is ready
 #   READY_LATER    the part is not ready the first time it is asked
+#   HANGS          the part takes the connection and never answers
 #   NOT_CREATED    `up` stops while it creates the container of the part
 #   INVALID        `alloy validate` refuses the file
 # So a rollback is real here: the old files hold no such word, and only they bring the stack back.
@@ -94,6 +95,7 @@ cat > "$STUBS/docker" << 'STUB'
 #!/usr/bin/env bash
 . "${0%/*}/record"
 echo "stub: a warning with $SECRET" >&2
+printf 'config=%s auth=%s\n' "${DOCKER_CONFIG-<unset>}" "${DOCKER_AUTH_CONFIG+set}" >> "$BOX/docker-logins.log"
 file=compose.observability.yaml
 # Every file of the running stack, as `up` took them.
 running="$BOX/running"
@@ -116,14 +118,20 @@ services() {
 }
 
 run_compose() {
-    local verb='' part
+    local verb='' part env_file=''
     while [ $# -gt 0 ]; do
         case "$1" in
             -f) file="$2"; shift 2 ;;
-            --project-directory | --env-file) shift 2 ;;
+            --env-file) env_file="$2"; shift 2 ;;
+            --project-directory) shift 2 ;;
             *) verb="$1"; shift; break ;;
         esac
     done
+    # With a project folder of its own, compose does not find the settings of the box by itself.
+    if [[ "$file" == .deploy/* && "$env_file" != .env ]]; then
+        echo 'stub: this call has no settings' >&2
+        exit 1
+    fi
     case "$verb" in
         config)
             if [ -n "${STUB_CONFIG_ERROR:-}" ] && [[ "$file" == .deploy/new/* ]]; then
@@ -232,6 +240,10 @@ esac
 if grep -rqs READY_LATER "$BOX/running/$config" && [ ! -e "$BOX/asked-$part" ]; then
     touch "$BOX/asked-$part"
     exit 22
+fi
+if grep -rqs HANGS "$BOX/running/$config"; then
+    [[ "$*" == *'--max-time '* ]] || sleep 20
+    exit 28
 fi
 ! grep -rqs NEVER_READY "$BOX/running/$config"
 STUB
@@ -353,7 +365,7 @@ expect_box_runs() {
     done <<< "$files"
     [ ! -e "$BOX/opt/.deploy/changing.tar" ] || fail 'the mark of an unfinished change is still there'
     [ ! -e "$BOX/opt/.deploy/grafana-data.tar" ] || fail "the copy of Grafana's data is still there"
-    kept="$(tar -tf "$BOX/opt/.deploy/good.tar" | sed -e '/\/$/d' -e 's|^\./||' -e 's|^|./|' | sort)"
+    kept="$(tar --quoting-style=literal -tf "$BOX/opt/.deploy/good.tar" | sed -e '/\/$/d' -e 's|^\./||' -e 's|^|./|' | sort)"
     [ "$kept" = "$files" ] || fail "the copy of the good files holds other files: $kept"
 }
 
@@ -467,6 +479,71 @@ says 'removed: grafana/dashboards/lotro/services.json'
 expect_box_runs "$BOX/commit"
 pass 'leaves the copy of the good files too'
 
+CASE='a file that somebody deleted by hand'
+new_box backend
+deploy
+rm "$BOX/opt/loki/loki.yaml"
+remember_files
+STUB_CONFIG_ERROR='required variable OBS_NEW is missing a value' deploy
+expect_refused 'OBS_NEW'
+deploy
+expect_success
+expect_box_runs "$BOX/commit"
+! grep -qF 'An earlier deploy did not finish' <<< "$LAST_OUTPUT" || fail 'the run blames a deploy that ended well'
+pass 'comes back, and does not count as a deploy that died'
+
+CASE='a file name with letters outside ASCII'
+new_box backend
+deploy
+name='grafana/dashboards/lotro/usługi i "cytaty".json'
+for content in 1 2; do
+    echo "$content" > "$BOX/commit/$name"
+    deploy
+    says "changed: $name"
+    expect_box_runs "$BOX/commit"
+done
+rm "$BOX/commit/$name"
+deploy
+says "removed: $name"
+expect_box_runs "$BOX/commit"
+# On its first run a box already has the file.
+new_box backend
+echo 'old' | tee "$BOX/opt/$name" > "$BOX/first-commit/$name"
+echo 'tempo: CRASH' | tee "$BOX/commit/tempo/tempo.yaml" > /dev/null
+echo 'new' > "$BOX/commit/$name"
+deploy
+expect_rolled_back 'this did not work: tempo.'
+pass 'reaches the box, changes there and leaves it'
+
+CASE='a file that becomes a folder'
+new_box backend
+deploy
+rm "$BOX/commit/prometheus/prometheus.yml"
+mkdir "$BOX/commit/prometheus/prometheus.yml"
+echo 'prometheus: 2' > "$BOX/commit/prometheus/prometheus.yml/main.yml"
+STUB_DIE_AT='docker compose -f compose.observability.yaml up*' deploy
+expect_death
+deploy
+expect_success
+expect_box_runs "$BOX/commit"
+deploy "$BOX/first-commit"
+expect_success
+expect_box_runs "$BOX/first-commit"
+pass 'is deployed, also after a run that died, and so is the way back'
+
+CASE='a user whose new files are private'
+new_box backend
+mkdir "$BOX/commit/report"
+echo 'numbers' > "$BOX/commit/report/day.sh"
+pack "$BOX/commit" > "$BOX/upload"
+before_umask="$(umask)"
+umask 077
+run_script
+umask "$before_umask"
+expect_success
+[ "$(stat -c '%a' "$BOX/opt/report" 2> /dev/null || stat -f '%Lp' "$BOX/opt/report")" = 755 ] || fail 'the parts cannot read the new folder'
+pass 'still gives the parts a folder that they can read'
+
 CASE='a copy by hand that nobody started'
 # The files are the new ones, but the stack still runs the old ones.
 new_box backend
@@ -495,10 +572,33 @@ LIMIT=60 deploy
 expect_rolled_back 'this did not work: loki.'
 [ "$(grep -c 'http://alloy.address:' "$BOX/calls.log")" -eq 2 ] || fail 'the run waited for a part that had crashed'
 grep -qF 'stub: the log of the parts' "$BOX/opt/.deploy/errors.log" || fail 'the logs of the failed stack are not on the box'
-log_line="$(grep -n ' logs ' "$BOX/calls.log" | cut -d: -f1)"
-last_down_line="$(grep -n ' down ' "$BOX/calls.log" | tail -1 | cut -d: -f1)"
-[ "$log_line" -lt "$last_down_line" ] || fail 'the containers are deleted before their logs are saved'
+log_line="$(grep -n ' logs ' "$BOX/calls.log" | cut -d: -f1 || true)"
+last_down_line="$(grep -n ' down ' "$BOX/calls.log" | tail -1 | cut -d: -f1 || true)"
+[ -n "$log_line" ] && [ "$log_line" -lt "${last_down_line:-0}" ] || fail 'the containers are deleted before their logs are saved'
 pass 'the part is named at once, and the old files, rules and stack come back'
+
+CASE='the errors after a revert'
+deploy "$BOX/first-commit"
+says 'result: nothing to do, the monitoring was not restarted'
+grep -qF 'stub: the log of the parts' "$BOX/opt/.deploy/errors.log" || fail 'the run with nothing to do deleted the reason of the failure'
+pass 'stay on the box'
+
+CASE='a part that takes the connection and never answers'
+new_box backend
+echo 'loki: HANGS' > "$BOX/commit/loki/loki.yaml"
+started=$SECONDS
+deploy
+expect_rolled_back 'this did not work: loki.'
+[ $((SECONDS - started)) -lt 15 ] || fail 'one question held the run past its limit'
+pass 'cannot hold the run past its limit'
+
+CASE='a stored registry login'
+new_box backend
+echo 'loki: CRASH' > "$BOX/commit/loki/loki.yaml"
+DOCKER_CONFIG="$BOX/login" DOCKER_AUTH_CONFIG=marker deploy
+expect_rolled_back 'this did not work: loki.'
+! grep -vxF 'config=/nonexistent auth=' "$BOX/docker-logins.log" > "$BOX/logins" || fail "a docker call could read the login: $(cat "$BOX/logins")"
+pass 'reaches no docker call'
 
 CASE='a part that never gets ready'
 new_box backend
@@ -554,6 +654,7 @@ echo 'loki: 2' > "$BOX/commit/loki/loki.yaml"
 STUB_DATA_FAIL=1 deploy
 expect_rolled_back "this did not work: the copy of Grafana's data"
 [ "$(grep -c ' up -d' "$BOX/calls.log")" -eq 1 ] || fail 'the new files were started without the copy'
+[ ! -e "$BOX/opt/.deploy/grafana-data.tar.new" ] || fail 'half a copy stays, and after a full disk it holds the last free space'
 pass 'the new files are never started'
 
 CASE='a step of the change that fails'
@@ -564,9 +665,9 @@ while IFS='|' read -r at reason; do
     STUB_FAIL_AT="$at" deploy
     expect_rolled_back "this did not work: $reason"
 done << 'STEPS'
-sync .deploy/incoming.tar|the deploy script.
 docker compose --project-directory .deploy/new * down *|docker compose down.
 mv -f -- .deploy/new/loki/loki.yaml loki/loki.yaml|the copy of the files to
+sync .deploy/changing.tar|the deploy script.
 STEPS
 pass 'is named, and the old files come back'
 
@@ -630,7 +731,6 @@ signals='TERM INT'
 [ "$(trap -p INT)" != "trap -- '' SIGINT" ] || signals='TERM'
 for signal in $signals; do
     CASE="a run that gets SIG$signal"
-    # bash runs an exit trap with $? = 0 then, so a script that trusts it ends green.
     deploy_with_signal "$signal"
     expect_rolled_back 'this did not work: something stopped this run.'
     pass 'puts the old files back and ends red'
@@ -673,10 +773,12 @@ STUB_PREFLIGHT_ERROR='exec format error' deploy
 expect_refused "is missing or wrong: see $BOX/opt/.deploy/errors.log on the box"
 pass 'is named without its value'
 
-CASE='a check that breaks without a message of its own'
-new_change
-STUB_FAIL_AT='docker compose * config' deploy
-expect_refused 'the deploy script stopped before it changed anything'
+CASE='a step before the change that breaks without a message of its own'
+for at in 'docker compose * config' 'sync .deploy/incoming.tar'; do
+    new_change
+    STUB_FAIL_AT="$at" deploy
+    expect_refused 'the deploy script stopped before it changed anything'
+done
 pass 'the run says where the errors are'
 
 CASE='no network'
@@ -743,6 +845,17 @@ if [ "$(id -u)" -ne 0 ]; then # root writes everywhere
     expect_refused "cannot write to $BOX/opt/loki"
     chmod 755 "$BOX/opt/loki"
     pass 'is found before the first change'
+
+    CASE='a live file that the user cannot read'
+    new_change
+    chmod 000 "$BOX/opt/tempo/tempo.yaml"
+    deploy
+    chmod 644 "$BOX/opt/tempo/tempo.yaml"
+    expect_red
+    says 'cannot read one of the files in'
+    says 'result: refused, this run changed nothing on the box'
+    [ ! -e "$BOX/opt/.deploy/good.tar" ] || fail 'a list without that file counts as good'
+    pass 'stops the first run'
 
     CASE='a user who does not own the folder'
     TARGET=/ deploy
@@ -895,7 +1008,6 @@ while IFS='|' read -r kind where at; do
     ) > "$TMP_ROOT/death-$deaths.log" 2>&1 &
     death_pids+=("$!")
 done << 'DEATHS'
-works|after our old files are removed|sync .deploy/incoming.tar
 works|before the stack goes down|docker compose * down --remove-orphans
 works|before the data is copied|docker run * tar -cf - -C /data .
 works|with half a copy of the data|sync .deploy/grafana-data.tar.new
@@ -944,28 +1056,52 @@ expect_success
 expect_box_runs "$BOX/commit"
 pass 'changes nothing, and the next deploy still repairs the box'
 
-CASE='the files that go before the stack stops'
-# The old stack still runs then, and it reads its files from the box.
+CASE='a death before the change'
+# Nothing marks the change yet, so nothing on the box may have changed.
 new_commit_for_a_death works
+remember_files
 STUB_DIE_AT='sync .deploy/incoming.tar' deploy
 expect_death
-kept="$(cd "$BOX/first-commit" && find . -type f ! -path ./grafana/dashboards/lotro/services.json | sort)"
-[ "$(our_live_files)" = "$kept" ] || fail "the running stack has other files than the ones it needs: $(our_live_files)"
-pass 'are only the ones that the new commit does not have'
+STUB_CONFIG_ERROR='required variable OBS_NEW is missing a value' deploy
+expect_refused 'OBS_NEW'
+deploy
+expect_success
+expect_box_runs "$BOX/commit"
+pass 'leaves the files of the running stack alone'
 
 CASE='two deaths with two different commits'
-new_commit_for_a_death works
-STUB_DIE_AT='docker compose -f compose.observability.yaml up*' deploy
-expect_death
-write_commit "$BOX/other-commit"
-echo 'x' > "$BOX/other-commit/tempo/other.yaml"
-STUB_DIE_AT='docker compose -f compose.observability.yaml up*' deploy "$BOX/other-commit"
-expect_death
-deploy "$BOX/first-commit"
-expect_success
-expect_box_runs "$BOX/first-commit"
-expect_grafana_data 'fleet-alerts.yaml guest-alerts.yaml'
+for at in 'rm -f -- grafana/provisioning/alerting/new-alerts.yaml' 'sync .deploy/incoming.tar' 'docker compose -f compose.observability.yaml up*'; do
+    for next in revert refused; do
+        new_commit_for_a_death works
+        STUB_DIE_AT='docker compose -f compose.observability.yaml up*' deploy
+        expect_death
+        rm -rf "$BOX/other-commit"
+        write_commit "$BOX/other-commit"
+        echo 'x' > "$BOX/other-commit/tempo/other.yaml"
+        STUB_DIE_AT="$at" deploy "$BOX/other-commit"
+        expect_death
+        if [ "$next" = revert ]; then
+            deploy "$BOX/first-commit"
+            expect_success
+            says "Grafana gets its data from before that deploy back."
+            expect_box_runs "$BOX/first-commit"
+            expect_grafana_data 'fleet-alerts.yaml guest-alerts.yaml'
+        else
+            STUB_CONFIG_ERROR='required variable OBS_NEW is missing a value' deploy
+            expect_rolled_back 'An earlier deploy did not finish here, so the old files go back.'
+        fi
+    done
+done
 pass 'no file of either one stays'
+
+CASE='half a copy that a dead run left'
+new_commit_for_a_death works
+STUB_DIE_AT='sync .deploy/grafana-data.tar.new' deploy
+expect_death
+STUB_CONFIG_ERROR='required variable OBS_NEW is missing a value' deploy
+expect_rolled_back 'An earlier deploy did not finish here, so the old files go back.'
+[ ! -e "$BOX/opt/.deploy/grafana-data.tar.new" ] || fail 'it stays on the disk'
+pass 'goes with the next run'
 
 # ── the real files ───────────────────────────────────────────────────────────────────────────────
 CASE='the real files'
@@ -984,6 +1120,13 @@ for service in $real_services; do
         || fail "the script does not ask $service whether it is ready (ready_address)"
 done
 pass 'the script checks every part of the real stack'
+
+CASE="the volume of the real Grafana"
+# The script copies the data by the name of the volume. Without such a volume it copies nothing.
+project="$(sed -n 's/^name: //p' "$REAL_COMPOSE")"
+grep -qx '  grafana-data:' "$REAL_COMPOSE" || fail 'the real compose file has no volume grafana-data'
+called "-v ${project}_grafana-data:/data:ro" || fail "the script does not copy the volume ${project}_grafana-data"
+pass 'is the one that the script copies'
 
 CASE='the ports of the real parts'
 # The stub of curl answers on every port, so the real config has to say where each part listens. A

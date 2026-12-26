@@ -35,7 +35,8 @@ umask 022
 
 OBS_DIR="${OBS_DIR:-/opt/obs}"
 GRAFANA_VOLUME="${GRAFANA_VOLUME:-obs_grafana-data}"
-# One clock for all parts together. Tempo answers 503 for about two minutes after a start.
+# One clock for all parts together. After a start, Tempo can answer 503 for about two minutes, and Loki
+# and Tempo answer it for 15 seconds more from the first question on.
 HEALTH_LIMIT_SECONDS="${HEALTH_LIMIT_SECONDS:-300}"
 HEALTH_RETRY_SECONDS="${HEALTH_RETRY_SECONDS:-3}"
 PULL_LIMIT_SECONDS="${PULL_LIMIT_SECONDS:-300}"
@@ -47,7 +48,6 @@ ERRORS="$STATE/errors.log"
 failed=''
 refused=''
 can_roll_back=''
-changing=''
 finished=''
 
 # See deploy.sh: a stored login that the registry refuses would fail the pull of a public image.
@@ -65,7 +65,7 @@ refuse() {
     refused=1
     say "::error::Monitoring: $1"
     # When an earlier run left work behind, end_run puts the old files back and says so instead.
-    if [ -z "$can_roll_back" ] || ! is_unfinished; then
+    if [ -z "$can_roll_back" ] || [ ! -e "$STATE/changing.tar" ]; then
         say 'result: refused, this run changed nothing on the box'
     fi
     exit 1
@@ -97,10 +97,11 @@ wrong_setting() {
 
 unpack() { rm -rf "${STATE:?}/$2" && mkdir "$STATE/$2" && tar -xpf "$STATE/$1" -C "$STATE/$2" --no-same-owner 2>> "$ERRORS"; }
 
-# The files in an archive, one path per line. Nothing when the archive does not exist.
+# The files in an archive, one path per line. Nothing when the archive does not exist. Without
+# `literal`, tar prints a Polish letter as `\305\202`, and that is not the name of any file.
 paths() {
     [ -e "$STATE/$1" ] || return 0
-    tar -tf "$STATE/$1" | sed -e 's|^\./||' -e '/\/$/d' -e '/^$/d' | sort -u
+    tar --quoting-style=literal -tf "$STATE/$1" | sed -e 's|^\./||' -e '/\/$/d' -e '/^$/d' | sort -u
 }
 
 # Every file that is ours, now or in an earlier version.
@@ -114,21 +115,16 @@ same_file() {
 # A rename alone can leave an empty file behind after a power loss, so the content goes to the disk first.
 keep_as() { sync "$STATE/$1" && mv -f "$STATE/$1" "$STATE/$2"; }
 
-# Did an earlier run die in the middle of a change? A file it removed can be the only sign.
-is_unfinished() {
-    local path
-    [ ! -e "$STATE/changing.tar" ] || return 0
-    while IFS= read -r path; do
-        [ -e "$path" ] || return 0
-    done < <(paths good.tar)
-    return 1
-}
-
-# Deletes each of our files that is not in the folder $1, and the folders that this leaves empty.
+# Deletes each of our files that is in none of the given folders of .deploy, and each folder that this
+# leaves empty.
 remove_our_files_missing_in() {
     local path folder
     while IFS= read -r path; do
-        [ ! -e "$STATE/$1/$path" ] || continue
+        for folder in "$@"; do
+            [ ! -f "$STATE/$folder/$path" ] || continue 2
+        done
+        # A folder with the name of our old file belongs to the new files.
+        [ ! -d "$path" ] || continue
         rm -f -- "$path" || return 1
         folder="$(dirname "$path")"
         while [ "$folder" != . ] && rmdir -- "$folder" 2> /dev/null; do
@@ -158,7 +154,11 @@ save_or_restore_grafana_data() {
             sh -ec 'find /data -mindepth 1 -delete; tar -xpf - -C /data' < "$copy" >> "$ERRORS" 2>&1
     elif [ "$1" = new ]; then
         docker run --rm --network none -v "$GRAFANA_VOLUME:/data:ro" "$alpine_image" \
-            tar -cf - -C /data . > "$copy.new" 2>> "$ERRORS" || return 1
+            tar -cf - -C /data . > "$copy.new" 2>> "$ERRORS" || {
+            # After a full disk, this half copy holds the last free space.
+            rm -f "$copy.new"
+            return 1
+        }
         keep_as grafana-data.tar.new grafana-data.tar
     fi
 }
@@ -236,17 +236,17 @@ switch_to() {
     failed=''
 }
 
-# Every way out after the first checks ends here. bash sets $? to 0 in this trap after a signal, so
-# only `finished` says that the run ended well.
+# Every way out after the first checks ends here. changing.tar says whether there is something to put
+# back, from this run or from an earlier one that died.
 end_run() {
     local cause="${failed:-the deploy script}"
     trap - EXIT
     [ -z "$finished" ] || exit 0
-    if [ -z "$changing" ] && ! is_unfinished; then
+    if [ ! -e "$STATE/changing.tar" ]; then
         [ -n "$refused" ] || refuse "the deploy script stopped before it changed anything. Its errors are in $OBS_DIR/$ERRORS on the box."
         exit 1
     fi
-    if [ -n "$changing" ]; then
+    if [ -z "$refused" ]; then
         say "::error::Monitoring: this did not work: ${cause}. The old files go back. The errors are in $OBS_DIR/$ERRORS on the box."
         # `down` deletes the containers, and their logs with them.
         quiet compose logs --no-color --tail=60 || true
@@ -275,7 +275,8 @@ fi
 # A docker command that outlives a killed run keeps the lock until it ends.
 exec 9> "$STATE/lock"
 flock -n 9 || refuse 'another deploy of the monitoring still runs on this box.'
-: > "$ERRORS"
+# A run that died can leave it, and nothing else would delete it.
+rm -f "$STATE/grafana-data.tar.new"
 
 cat > "$STATE/incoming.tar"
 exec < /dev/null
@@ -292,7 +293,8 @@ if [ ! -e "$STATE/good.tar" ]; then
     paths incoming.tar | while IFS= read -r path; do
         if [ -f "$path" ]; then printf '%s\n' "$path"; fi
     done > "$STATE/live-files"
-    tar -cf "$STATE/good.tar.new" -T "$STATE/live-files"
+    tar -cf "$STATE/good.tar.new" --verbatim-files-from -T "$STATE/live-files" 2>> "$ERRORS" \
+        || refuse "$(id -un) cannot read one of the files in $OBS_DIR. Run the ensure_stack_directories leg of bootstrap.sh on the box (runbook, Gotchas)."
     keep_as good.tar.new good.tar
 fi
 if ! unpack good.tar good || [ ! -f "$STATE/good/$COMPOSE_FILE" ]; then
@@ -306,7 +308,7 @@ trap end_run EXIT
 
 changes=''
 while IFS= read -r path; do
-    if [ ! -e "$STATE/new/$path" ]; then
+    if [ ! -f "$STATE/new/$path" ]; then
         if [ -e "$path" ] || [ -e "$STATE/good/$path" ]; then changes+="removed: $path"$'\n'; fi
     elif ! same_file "$STATE/new/$path" "$path" || ! same_file "$STATE/new/$path" "$STATE/good/$path"; then
         changes+="changed: $path"$'\n'
@@ -318,7 +320,8 @@ if [ -z "$changes" ] && [ ! -e "$STATE/changing.tar" ]; then
     exit 0
 fi
 printf '%s' "$changes" || true
-! is_unfinished || say 'An earlier deploy did not finish here, so this one starts the monitoring again.'
+# Only here, so that a run with nothing to do keeps the errors of the last failure.
+: > "$ERRORS"
 
 while IFS= read -r path; do
     folder="$(dirname "$path")"
@@ -350,14 +353,15 @@ for ship_file in "$STATE/new/alloy/"ship.*.alloy; do
         || refuse "Alloy does not accept config.alloy together with $(basename "$ship_file"). The error is in $OBS_DIR/$ERRORS on the box."
 done
 
-changing=1
-# Before the marker: it replaces the list of an earlier run that died, and with it the names of the
-# files that run added.
-remove_our_files_missing_in new
+if [ -e "$STATE/changing.tar" ]; then
+    say 'An earlier deploy did not finish here, so this one starts the monitoring again.'
+    [ ! -e "$STATE/grafana-data.tar" ] || say "Grafana gets its data from before that deploy back."
+    # Only that run's list names the files it added, and this run's list replaces it.
+    remove_our_files_missing_in new good
+fi
 keep_as incoming.tar changing.tar
 switch_to new || exit 1
 keep_as changing.tar good.tar
-changing=''
 finished=1
 rm -f "$STATE/grafana-data.tar"
 say 'result: deployed, every part of the monitoring is ready'

@@ -19,6 +19,7 @@ using LotroKoniecDev.TranslationSystem.API.Auth.Provisioning;
 using LotroKoniecDev.TranslationSystem.API.ExceptionHandlers;
 using LotroKoniecDev.TranslationSystem.API.Extensions;
 using LotroKoniecDev.TranslationSystem.API.Features.GameVersions;
+using LotroKoniecDev.TranslationSystem.API.Features.Glossary;
 using LotroKoniecDev.TranslationSystem.API.Features.Import;
 using LotroKoniecDev.TranslationSystem.API.Features.Progress;
 using LotroKoniecDev.TranslationSystem.API.Features.TranslationFiles;
@@ -26,12 +27,14 @@ using LotroKoniecDev.TranslationSystem.API.Features.Translations;
 using LotroKoniecDev.TranslationSystem.API.Features.Translators;
 using LotroKoniecDev.TranslationSystem.API.Hateoas.DiscoveryFactories;
 using LotroKoniecDev.TranslationSystem.API.Hateoas.GameVersionAggregateFactories;
+using LotroKoniecDev.TranslationSystem.API.Hateoas.GlossaryEntryAggregateFactories;
 using LotroKoniecDev.TranslationSystem.API.Hateoas.PaginationLinkFactories;
 using LotroKoniecDev.TranslationSystem.API.Hateoas.TranslationAggregateFactories;
 using LotroKoniecDev.TranslationSystem.API.Messaging;
 using LotroKoniecDev.TranslationSystem.API.Parsing;
 using LotroKoniecDev.TranslationSystem.Contracts.Common;
 using LotroKoniecDev.TranslationSystem.Contracts.GameVersions;
+using LotroKoniecDev.TranslationSystem.Contracts.Glossary;
 using LotroKoniecDev.TranslationSystem.Contracts.Import;
 using LotroKoniecDev.TranslationSystem.Contracts.Progress;
 using LotroKoniecDev.TranslationSystem.Contracts.Translations;
@@ -48,6 +51,7 @@ internal static class ApiDependencyInjection
             services.AddTransient<IDiscoveryLinkFactory, DiscoveryLinkFactory>();
             services.AddTransient<ITranslationAggregateLinkFactory, TranslationAggregateLinkFactory>();
             services.AddTransient<IGameVersionAggregateLinkFactory, GameVersionAggregateLinkFactory>();
+            services.AddTransient<IGlossaryEntryAggregateLinkFactory, GlossaryEntryAggregateLinkFactory>();
             services.AddTransient<IPaginationLinkFactory, PaginationLinkFactory>();
 
             services.AddExceptionHandler<BadHttpRequestExceptionHandler>();
@@ -55,6 +59,7 @@ internal static class ApiDependencyInjection
             services.AddExceptionHandler<ArgumentExceptionHandler>();
             services.AddExceptionHandler<DbUpdateConcurrencyExceptionHandler>();
             services.AddExceptionHandler<TranslationProposalConflictExceptionHandler>();
+            services.AddExceptionHandler<GlossaryEntryConflictExceptionHandler>();
             services.AddExceptionHandler<GlobalExceptionHandler>();
             services.AddProblemDetails();
 
@@ -87,6 +92,7 @@ internal static class ApiDependencyInjection
             services.AddTranslatorsFeature();
             services.AddTranslationFilesFeature();
             services.AddGameVersionsFeature();
+            services.AddGlossaryFeature();
 
             return services;
         }
@@ -236,6 +242,34 @@ internal static class ApiDependencyInjection
             services.AddScoped<ICommandHandler<DeleteGameVersion.Command, Result>, DeleteGameVersion.Handler>();
         }
 
+        private void AddGlossaryFeature()
+        {
+            services.AddScoped<
+                IQueryHandler<ListGlossaryEntries.Query, Result<PaginationResponse<GlossaryEntryResponse>>>,
+                ListGlossaryEntries.Handler>();
+            services.AddScoped<
+                IQueryHandler<ListGlossaryChanges.Query, Result<PaginationResponse<GlossaryChangeResponse>>>,
+                ListGlossaryChanges.Handler>();
+
+            services.AddScoped<IValidator<CreateGlossaryEntry.Command>, CreateGlossaryEntry.Validator>();
+            services.AddScoped<
+                ICommandHandler<CreateGlossaryEntry.Command, Result<GlossaryEntryResponse>>,
+                CreateGlossaryEntry.Handler>();
+
+            services.AddScoped<IValidator<UpdateGlossaryEntry.Command>, UpdateGlossaryEntry.Validator>();
+            services.AddScoped<
+                ICommandHandler<UpdateGlossaryEntry.Command, Result<GlossaryEntryResponse>>,
+                UpdateGlossaryEntry.Handler>();
+
+            services.AddScoped<IValidator<RemoveGlossaryEntry.Command>, RemoveGlossaryEntry.Validator>();
+            services.AddScoped<ICommandHandler<RemoveGlossaryEntry.Command, Result>, RemoveGlossaryEntry.Handler>();
+
+            services.AddScoped<IValidator<ImportGlossaryEntries.Command>, ImportGlossaryEntries.Validator>();
+            services.AddScoped<
+                ICommandHandler<ImportGlossaryEntries.Command, Result<ImportGlossaryEntriesResponse>>,
+                ImportGlossaryEntries.Handler>();
+        }
+
         public IServiceCollection AddJwtBearerAuthentication(IWebHostEnvironment environment)
         {
             services.AddSingleton<IValidator<AuthSettings>, AuthSettingsValidator>();
@@ -323,6 +357,8 @@ internal static class ApiDependencyInjection
                     policy.RequireRole(AuthConstants.Roles.Admin))
                 .AddPolicy(AuthorizationPolicies.RequireTranslatorRole, policy =>
                     policy.RequireRole(AuthConstants.Roles.Admin, AuthConstants.Roles.Translator))
+                .AddPolicy(AuthorizationPolicies.RequireReviewerRole, policy =>
+                    policy.RequireRole(AuthConstants.Roles.Admin, AuthConstants.Roles.Reviewer))
                 .AddPolicy(AuthorizationPolicies.ApiScope, policy =>
                     policy.RequireAssertion(context =>
                         HasScope(context.User, AuthConstants.Scopes.Api)))

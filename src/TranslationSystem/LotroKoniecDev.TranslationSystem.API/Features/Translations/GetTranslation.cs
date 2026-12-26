@@ -11,7 +11,6 @@ using LotroKoniecDev.TranslationSystem.Contracts.Translations;
 using LotroKoniecDev.TranslationSystem.Domain.Core.Errors;
 using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.ReadDbContexts;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
-using Microsoft.EntityFrameworkCore;
 
 namespace LotroKoniecDev.TranslationSystem.API.Features.Translations;
 
@@ -38,10 +37,7 @@ internal sealed class GetTranslation : IEndpoint
                 return Result.Failure<TranslationDetailRow>(DomainErrors.TranslationEntity.NotFound(query.Id));
             }
 
-            TranslationDetailRow? row = await _readDbContext.Translations
-                .Where(translation => translation.Id == query.Id)
-                .Select(TranslationProjections.ToDetailRow)
-                .FirstOrDefaultAsync(cancellationToken);
+            TranslationDetailRow? row = await TranslationDetailReader.ReadAsync(_readDbContext, query.Id, cancellationToken);
 
             return row is null
                 ? Result.Failure<TranslationDetailRow>(DomainErrors.TranslationEntity.NotFound(query.Id))

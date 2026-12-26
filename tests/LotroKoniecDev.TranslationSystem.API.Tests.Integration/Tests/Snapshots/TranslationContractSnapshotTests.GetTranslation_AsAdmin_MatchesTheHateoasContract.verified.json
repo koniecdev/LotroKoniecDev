@@ -37,6 +37,18 @@
       }
     ]
   },
+  "glossaryTerms": [
+    {
+      "entryId": "Guid_4",
+      "englishTerm": "Middle-earth",
+      "polishTerm": "Śródziemie",
+      "note": "nazwa krainy",
+      "otherPolishForms": [
+        "Śródziemiu"
+      ],
+      "warnsWhenMissing": true
+    }
+  ],
   "links": [
     {
       "href": "http://localhost/api/v1/translations/Guid_1",

@@ -1,0 +1,196 @@
+using LotroKoniecDev.TranslationSystem.Contracts.Common;
+using LotroKoniecDev.TranslationSystem.Contracts.Glossary;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.GlossaryEntryAggregate;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.GlossaryEntryAggregate.Enums;
+
+namespace LotroKoniecDev.TranslationSystem.API.Tests.Integration.Tests.Glossary;
+
+[Collection("TranslationApi")]
+public sealed class UpdateGlossaryEntryTests : IAsyncLifetime
+{
+    private readonly TranslationSystemApiFactory _factory;
+
+    public Task InitializeAsync() => _factory.ResetDatabaseAsync(GlossaryCalls.TruncateSql);
+
+    public Task DisposeAsync() => Task.CompletedTask;
+
+    [Fact]
+    public async Task Update_WithTheChangeIdThatCreateReturned_ShouldSaveAndKeepBothTextsInTheHistory()
+    {
+        // Arrange
+        using HttpClient client = _factory.ReviewerClient();
+        GlossaryEntryResponse entry = await client.AddTermAsync("Bounder", "Strażnik Pogranicza", "zawód");
+
+        // Act
+        HttpResponseMessage response = await client.PutAsJsonAsync(
+            GlossaryCalls.RouteOf(entry.Id),
+            new UpdateGlossaryEntryRequest(
+                "Bounders", "Pogranicznik", Note: null, ["Pograniczniczka"], WarnsWhenMissing: false, entry.LatestChangeId.Value));
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        GlossaryEntryResponse? body =
+            await response.Content.ReadFromJsonAsync<GlossaryEntryResponse>(GlossaryCalls.JsonOptions);
+        body.ShouldNotBeNull();
+        body.Id.ShouldBe(entry.Id);
+        body.EnglishTerm.ShouldBe("Bounders");
+        body.PolishTerm.ShouldBe("Pogranicznik");
+        body.Note.ShouldBeNull();
+        body.OtherPolishForms.ShouldBe(["Pograniczniczka"]);
+        body.WarnsWhenMissing.ShouldBeFalse();
+        body.LatestChangeId.ShouldNotBe(entry.LatestChangeId);
+
+        GlossaryChangeResponse change = (await client.GetChangesAsync()).Items.First();
+        change.Id.ShouldBe(body.LatestChangeId);
+        change.Kind.ShouldBe(GlossaryChangeKind.Changed);
+        change.Before.ShouldNotBeNull();
+        change.Before.EnglishTerm.ShouldBe("Bounder");
+        change.Before.PolishTerm.ShouldBe("Strażnik Pogranicza");
+        change.Before.Note.ShouldBe("zawód");
+        change.After.ShouldNotBeNull();
+        change.After.PolishTerm.ShouldBe("Pogranicznik");
+        change.After.Note.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task Update_SentTwice_ShouldSucceedTwiceAndWriteOneHistoryRow()
+    {
+        // Arrange: the website sends a PUT again when it gets no answer.
+        using HttpClient client = _factory.ReviewerClient();
+        GlossaryEntryResponse entry = await client.AddTermAsync("Bounder", "Strażnik Pogranicza");
+        UpdateGlossaryEntryRequest request = entry.WithPolish("Pogranicznik");
+
+        // Act
+        HttpResponseMessage first = await client.PutAsJsonAsync(GlossaryCalls.RouteOf(entry.Id), request);
+        HttpResponseMessage second = await client.PutAsJsonAsync(GlossaryCalls.RouteOf(entry.Id), request);
+
+        // Assert
+        first.StatusCode.ShouldBe(HttpStatusCode.OK);
+        second.StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await client.GetChangesAsync()).Items
+            .Count(change => change.Kind is GlossaryChangeKind.Changed)
+            .ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Update_AfterSomeoneElseChangedTheEntry_ShouldReturn409AndKeepTheirText()
+    {
+        // Arrange
+        using HttpClient client = _factory.ReviewerClient();
+        GlossaryEntryResponse seen = await client.AddTermAsync("Bounder", "Strażnik Pogranicza");
+        await _factory.AdminClient().PutAsJsonAsync(GlossaryCalls.RouteOf(seen.Id), seen.WithPolish("Pogranicznik"));
+
+        // Act
+        HttpResponseMessage response = await client.PutAsJsonAsync(
+            GlossaryCalls.RouteOf(seen.Id), seen.WithPolish("Graniczny"));
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        (await GlossaryCalls.ReadErrorCodeAsync(response)).ShouldBe("GlossaryEntry.ChangedMeanwhile");
+        (await client.GetTermsAsync()).Items.ShouldHaveSingleItem().PolishTerm.ShouldBe("Pogranicznik");
+    }
+
+    [Fact]
+    public async Task Update_ManyDifferentTextsAtOnceFromOneForm_ShouldKeepOneAndRefuseTheRest()
+    {
+        // Arrange
+        using HttpClient client = _factory.ReviewerClient();
+        GlossaryEntryResponse entry = await client.AddTermAsync("Bounder", "Strażnik Pogranicza");
+
+        // Act
+        HttpResponseMessage[] responses = await Task.WhenAll(Enumerable.Range(0, 8).Select(number =>
+            client.PutAsJsonAsync(GlossaryCalls.RouteOf(entry.Id), entry.WithPolish($"Pogranicznik {number}"))));
+
+        // Assert
+        responses.Count(response => response.StatusCode is HttpStatusCode.OK).ShouldBe(1);
+        responses.Count(response => response.StatusCode is HttpStatusCode.Conflict).ShouldBe(7);
+        (await client.GetChangesAsync()).TotalCount.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task Update_ToAPairAnotherEntryHas_ShouldReturn422AndChangeNothing()
+    {
+        // Arrange
+        using HttpClient client = _factory.ReviewerClient();
+        await client.AddTermAsync("Stout-axe", "Krzepki Topór");
+        GlossaryEntryResponse entry = await client.AddTermAsync("Stout-axe", "mocny topór");
+
+        // Act
+        HttpResponseMessage response = await client.PutAsJsonAsync(
+            GlossaryCalls.RouteOf(entry.Id), entry.WithPolish("Krzepki Topór"));
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+        (await GlossaryCalls.ReadErrorCodeAsync(response)).ShouldBe("GlossaryEntry.AlreadyExists");
+        PaginationResponse<GlossaryEntryResponse> terms = await client.GetTermsAsync();
+        terms.Items.Select(term => term.PolishTerm).ShouldBe(["Krzepki Topór", "mocny topór"], ignoreOrder: true);
+        (await client.GetChangesAsync()).TotalCount.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task Update_OnlyTheNote_ShouldNotCountTheEntryAsItsOwnDuplicate()
+    {
+        // Arrange
+        using HttpClient client = _factory.ReviewerClient();
+        GlossaryEntryResponse entry = await client.AddTermAsync("Shirriff", "Szeryf");
+
+        // Act
+        HttpResponseMessage response = await client.PutAsJsonAsync(
+            GlossaryCalls.RouteOf(entry.Id),
+            new UpdateGlossaryEntryRequest("Shirriff", "Szeryf", "strażnik porządku", [], WarnsWhenMissing: true, entry.LatestChangeId.Value));
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await client.GetTermsAsync()).Items.ShouldHaveSingleItem().Note.ShouldBe("strażnik porządku");
+    }
+
+    [Fact]
+    public async Task Update_ARemovedEntry_ShouldReturn404()
+    {
+        // Arrange
+        using HttpClient client = _factory.ReviewerClient();
+        GlossaryEntryResponse entry = await client.AddTermAsync("Shirriff", "Szeryf");
+        await client.DeleteAsync(GlossaryCalls.RouteOf(entry.Id));
+
+        // Act
+        HttpResponseMessage response = await client.PutAsJsonAsync(
+            GlossaryCalls.RouteOf(entry.Id), entry.WithPolish("Szeryf Shire"));
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (await GlossaryCalls.ReadErrorCodeAsync(response)).ShouldBe("GlossaryEntry.NotFound");
+    }
+
+    [Fact]
+    public async Task Update_AnUnknownEntry_ShouldReturn404()
+    {
+        // Act
+        HttpResponseMessage response = await _factory.ReviewerClient().PutAsJsonAsync(
+            GlossaryCalls.RouteOf(GlossaryEntryId.Create()),
+            new UpdateGlossaryEntryRequest("Shirriff", "Szeryf", null, null, WarnsWhenMissing: true, Guid.NewGuid()));
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task Update_WithNoChangeId_ShouldReturn400()
+    {
+        // Arrange
+        using HttpClient client = _factory.ReviewerClient();
+        GlossaryEntryResponse entry = await client.AddTermAsync("Shirriff", "Szeryf");
+
+        // Act
+        HttpResponseMessage response = await client.PutAsJsonAsync(
+            GlossaryCalls.RouteOf(entry.Id), new { englishTerm = "Shirriff", polishTerm = "Szeryf Shire", warnsWhenMissing = true });
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await GlossaryCalls.ReadErrorCodeAsync(response)).ShouldBe("Glossary.Validation");
+    }
+
+    public UpdateGlossaryEntryTests(TranslationSystemApiFactory factory)
+    {
+        _factory = factory;
+    }
+}

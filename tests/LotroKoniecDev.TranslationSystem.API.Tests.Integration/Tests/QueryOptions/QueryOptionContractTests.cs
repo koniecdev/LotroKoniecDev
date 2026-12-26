@@ -1,5 +1,6 @@
 using System.Reflection;
 using LotroKoniecDev.TranslationSystem.Contracts.GameVersions;
+using LotroKoniecDev.TranslationSystem.Contracts.Glossary;
 using LotroKoniecDev.TranslationSystem.Contracts.Import;
 using LotroKoniecDev.TranslationSystem.Contracts.Translations;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums;
@@ -41,7 +42,9 @@ public sealed class QueryOptionContractTests
             Mine: true,
             After: "azo2MjA3NTY5OTI6MQ",
             ChangeWaiting: true),
-        new ImportExportedTextsRequest(AllowMassRemoval: true)
+        new ImportExportedTextsRequest(AllowMassRemoval: true),
+        new ListGlossaryEntriesRequest(Search: "Stout-axe", Page: 2, PageSize: 25),
+        new ListGlossaryChangesRequest(EntryId: Guid.Parse("3f0c1f8e-6c0a-4f0e-9f61-1f3e3b6f7a10"), Page: 2, PageSize: 25)
     ];
 
     private readonly TranslationSystemApiFactory _factory;

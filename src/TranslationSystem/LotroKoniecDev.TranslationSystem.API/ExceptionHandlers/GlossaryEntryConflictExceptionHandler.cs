@@ -1,0 +1,78 @@
+using LotroKoniecDev.TranslationSystem.API.Extensions;
+using LotroKoniecDev.TranslationSystem.Persistence.Consts;
+using Microsoft.AspNetCore.Diagnostics;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
+
+namespace LotroKoniecDev.TranslationSystem.API.ExceptionHandlers;
+
+/// <summary>
+/// Two people add the same glossary pair at once: both handlers find no pair, and the unique index refuses
+/// the second one (spec 0024). Only that one index: any other unique violation is a bug and stays a 500.
+/// </summary>
+internal sealed partial class GlossaryEntryConflictExceptionHandler : IExceptionHandler
+{
+    private readonly ILogger<GlossaryEntryConflictExceptionHandler> _logger;
+    private readonly IHostEnvironment _environment;
+    private readonly IProblemDetailsService _problemDetailsService;
+
+    public async ValueTask<bool> TryHandleAsync(
+        HttpContext httpContext,
+        Exception exception,
+        CancellationToken cancellationToken)
+    {
+        if (exception is not DbUpdateException
+            {
+                InnerException: PostgresException
+                {
+                    SqlState: PostgresErrorCodes.UniqueViolation,
+                    ConstraintName: GlossaryEntryIndexNames.OneEntryPerPair
+                } postgresException
+            })
+        {
+            return false;
+        }
+
+        ProblemDetails problemDetails = new()
+        {
+            Status = StatusCodes.Status409Conflict,
+            Type = "https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/409",
+            Title = "Concurrency conflict",
+            Detail = "The resource was modified by another request. Please refresh and try again.",
+            Extensions = { ["errorCode"] = "Db.ConcurrencyConflict" }
+        };
+
+        if (_environment.IsDevelopment() || _environment.IsTesting())
+        {
+            problemDetails.Detail = postgresException.MessageText;
+        }
+
+        // Information: a double click on the form is enough to cause it (#977).
+        LogGlossaryConflict(_logger, postgresException.MessageText);
+
+        httpContext.Response.StatusCode = problemDetails.Status!.Value;
+
+        await _problemDetailsService.WriteAsync(new ProblemDetailsContext
+        {
+            HttpContext = httpContext,
+            ProblemDetails = problemDetails
+        });
+
+        return true;
+    }
+
+    public GlossaryEntryConflictExceptionHandler(
+        ILogger<GlossaryEntryConflictExceptionHandler> logger,
+        IHostEnvironment environment,
+        IProblemDetailsService problemDetailsService)
+    {
+        _logger = logger;
+        _environment = environment;
+        _problemDetailsService = problemDetailsService;
+    }
+
+    [LoggerMessage(EventId = EventIds.GlossaryEntryConflict, Level = LogLevel.Information,
+        Message = "A second glossary entry with the same pair was refused: {Message}")]
+    private static partial void LogGlossaryConflict(ILogger logger, string message);
+}

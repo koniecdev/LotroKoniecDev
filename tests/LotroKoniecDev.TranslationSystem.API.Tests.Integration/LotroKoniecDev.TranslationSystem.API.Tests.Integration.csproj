@@ -51,4 +51,9 @@
       <ProjectReference Include="..\..\src\Patcher\LotroKoniecDev.Application\LotroKoniecDev.Application.csproj" />
     </ItemGroup>
 
+    <ItemGroup>
+        <!-- The file the admin uploads once with the first agreed terms (spec 0024). -->
+        <None Include="..\..\scripts\glossary\wiki-terms.json" Link="wiki-terms.json" CopyToOutputDirectory="PreserveNewest" />
+    </ItemGroup>
+
 </Project>

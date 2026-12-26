@@ -996,17 +996,47 @@ death() {
     pass 'the same commit, a revert and a refused run each repair the box'
 }
 
+# Two runs die, with two different commits. Usage: two_deaths <where the second one dies> reverting|refused
+two_deaths() {
+    CASE="a second death at '$1', then a $2 run"
+    new_commit_for_a_death works
+    STUB_DIE_AT='docker compose -f compose.observability.yaml up*' deploy
+    expect_death
+    write_commit "$BOX/other-commit"
+    echo 'x' > "$BOX/other-commit/tempo/other.yaml"
+    STUB_DIE_AT="$1" deploy "$BOX/other-commit"
+    expect_death
+    if [ "$2" = reverting ]; then
+        deploy "$BOX/first-commit"
+        expect_success
+        says 'Grafana gets its data from before that deploy back.'
+        expect_box_runs "$BOX/first-commit"
+        expect_grafana_data 'fleet-alerts.yaml guest-alerts.yaml'
+    else
+        STUB_CONFIG_ERROR='required variable OBS_NEW is missing a value' deploy
+        expect_rolled_back 'An earlier deploy did not finish here, so the old files go back.'
+    fi
+    pass 'no file of either commit stays'
+}
+
 # All of them at the same time: one after another they take most of this suite's time.
 deaths=0
 death_pids=()
-while IFS='|' read -r kind where at; do
+in_background() {
     deaths=$((deaths + 1))
     (
         trap - EXIT
         box_group="death-$deaths"
-        death "$kind" "$where" "$at"
+        "$@"
     ) > "$TMP_ROOT/death-$deaths.log" 2>&1 &
     death_pids+=("$!")
+}
+for at in 'rm -f -- grafana/provisioning/alerting/new-alerts.yaml' 'sync .deploy/incoming.tar' 'docker compose -f compose.observability.yaml up*'; do
+    in_background two_deaths "$at" reverting
+    in_background two_deaths "$at" refused
+done
+while IFS='|' read -r kind where at; do
+    in_background death "$kind" "$where" "$at"
 done << 'DEATHS'
 works|before the stack goes down|docker compose * down --remove-orphans
 works|before the data is copied|docker run * tar -cf - -C /data .
@@ -1068,31 +1098,6 @@ deploy
 expect_success
 expect_box_runs "$BOX/commit"
 pass 'leaves the files of the running stack alone'
-
-CASE='two deaths with two different commits'
-for at in 'rm -f -- grafana/provisioning/alerting/new-alerts.yaml' 'sync .deploy/incoming.tar' 'docker compose -f compose.observability.yaml up*'; do
-    for next in revert refused; do
-        new_commit_for_a_death works
-        STUB_DIE_AT='docker compose -f compose.observability.yaml up*' deploy
-        expect_death
-        rm -rf "$BOX/other-commit"
-        write_commit "$BOX/other-commit"
-        echo 'x' > "$BOX/other-commit/tempo/other.yaml"
-        STUB_DIE_AT="$at" deploy "$BOX/other-commit"
-        expect_death
-        if [ "$next" = revert ]; then
-            deploy "$BOX/first-commit"
-            expect_success
-            says "Grafana gets its data from before that deploy back."
-            expect_box_runs "$BOX/first-commit"
-            expect_grafana_data 'fleet-alerts.yaml guest-alerts.yaml'
-        else
-            STUB_CONFIG_ERROR='required variable OBS_NEW is missing a value' deploy
-            expect_rolled_back 'An earlier deploy did not finish here, so the old files go back.'
-        fi
-    done
-done
-pass 'no file of either one stays'
 
 CASE='half a copy that a dead run left'
 new_commit_for_a_death works

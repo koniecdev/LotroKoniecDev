@@ -14,7 +14,7 @@ namespace LotroKoniecDev.TranslationSystem.API.Features.Translations;
 /// <summary>
 /// Gives <see cref="TranslationStatus.NothingToTranslate"/> to the rows that no import judges again: the ones
 /// stored before #1421, or reset by its rollback statement (#1822). A person starts it with
-/// <see cref="StartArguments.MarkNothingToTranslateWord"/>, never a deploy (ADR-0023 §3).
+/// <see cref="StartArguments.MarkNothingToTranslateWord"/>, never a deploy (ADR-0023, amendment of 2026-12-26).
 /// </summary>
 internal sealed partial class NothingToTranslateMarker
 {
@@ -27,8 +27,8 @@ internal sealed partial class NothingToTranslateMarker
 
     /// <summary>
     /// Every page commits on its own, so a run that stops leaves the earlier pages done and the next run takes
-    /// the rest. A row that somebody else changed after its page was read ends the run with a concurrency
-    /// error, and that person's write stays.
+    /// the rest. A row to mark that somebody else changed after its page was read ends the run with a
+    /// concurrency error, and that person's write stays.
     /// </summary>
     public async Task<NothingToTranslateMarking> MarkAsync(CancellationToken cancellationToken)
     {

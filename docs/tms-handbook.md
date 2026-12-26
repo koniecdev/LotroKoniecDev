@@ -218,14 +218,20 @@ A `GameVersion` also has a small state machine:
   happened for it yet.
 - **Processed** — an import ran against it. Importing again into it is allowed and is
   **idempotent** (running it twice has the same effect as running it once).
-- **Superseded** — a *newer* version was processed while this one was still waiting, so this one
-  will never be processed. Example: versions 48.1 and 48.2 both wait; the admin imports 48.2;
-  48.1 becomes Superseded automatically.
+- **Superseded** — a *newer* version (one with a higher number) was processed while this one was still
+  waiting, so this one will never be processed. Example: versions 48.1 and 48.2 both wait; the admin
+  imports 48.2; 48.1 becomes Superseded automatically.
 
 Forbidden moves are enforced in code: a Processed version never becomes Superseded, and a
 Superseded version is never processed. A Processed version is never deleted, because an import
 ran against it. An Unprocessed or Superseded version that no translation points to may be deleted,
 which frees its version number for the real update (#624).
+
+**The number is the order.** LOTRO only moves forward, so an older version is one with a lower number,
+whatever the registration dates say (ADR-0089). A new version must have a higher number than every
+registered one. A number typed wrong can be corrected on any version, also after an import, as long as it
+stays between the versions registered before and after it. Translations point at the version by its id, so
+nothing else changes.
 
 Game version names are **canonical**: `48`, `48.0` and `48.0.0` are the same version. The system
 removes meaningless trailing zeros before storing or comparing (ADR-0003). A version has one to
@@ -456,7 +462,8 @@ Two details worth quoting in an interview:
 The TMS has exactly **six aggregates**, all small:
 
 1. **`GameVersion`** — the version state machine from Part 2.3. Methods: `MarkAsProcessed()`,
-   `MarkSuperseded()`, `EnsureCanBeDeleted()` — each returns `Result` and refuses illegal moves.
+   `MarkSuperseded()`, `EnsureCanBeDeleted()`, `Renumber(...)` — each returns `Result` and refuses illegal
+   moves. `Create` and `Renumber` get the whole registry, because their rules are about the other versions.
 2. **`Translation`** — the rich one; the state machine from Part 2.2. Methods:
    `Create(...)` (factory), `ApplySourceChange(...)`, `MarkRemoved(...)`,
    `Restore(...)`, `Propose(...)`, `Approve(...)`. `Approve` carries the real guards
@@ -776,14 +783,17 @@ small copy of each user's profile. A visitor who is not signed in never gets the
 
 ### 5.3 Registering a game version
 
-1. Admin opens `/game-versions` on the frontend. The page shows every known version, newest
+1. Admin opens `/game-versions` on the frontend. The page shows every known version, the highest number
    first, with its status.
 2. The register form is visible **only if the API said so**: the collection response carries a
    `register` link only for admins (Part 5.8).
 3. Submitting calls `POST /api/v1/game-versions`. The handler validates the version text,
-   canonicalizes it (`48.0` → `48`), rejects duplicates **after** canonicalization, and stores a
-   new `Unprocessed` version.
-4. A mistyped version can be deleted as long as it is not `Processed` **and** no translation row
+   canonicalizes it (`48.0` → `48`), rejects duplicates **after** canonicalization and any number that is
+   not higher than every registered one, and stores a new `Unprocessed` version.
+4. A wrong number can be corrected with "Popraw numer", on a version of any status (#722): `PUT
+   /api/v1/game-versions/{id}/version`. The page reads the list again after a failure, because a timeout
+   does not say whether the number was saved.
+5. A mistyped version can also be deleted as long as it is not `Processed` **and** no translation row
    references it (#624). Both checks are server-side; the frontend's delete button is only
    rendered when the API sends a `delete` link.
 
@@ -1273,7 +1283,7 @@ writing an ADR first.
 | `/dashboard` | logged in | Progress tiles: total / translated / approved / remaining, and one line with the number of rows with nothing to translate, which the tiles leave out (#1421) |
 | `/glossary` | logged in | "Glosariusz": the agreed terms with a search; a reviewer and the admin add, change and remove them, and the admin loads a file (spec 0024) |
 | `/glossary/history` | logged in | Every change of the glossary, or of one term with `?entry=`: who, when, before and after |
-| `/game-versions` | logged in | Version list; admin-only register form and guarded per-row delete |
+| `/game-versions` | logged in | Version list, the highest number first; admin-only register form, a form per row that corrects a wrong number (#722), and guarded per-row delete |
 | `/import-export` | logged in | Download `polish.txt`; admin-only upload of `exported.txt` with an import summary |
 | `/account` and its sub-pages | logged in | "Moje konto": account data, data export, password change, e-mail change, account deletion (spec 0009, spec 0013) |
 | `/regulamin`, `/terms` | public | Terms of service (spec 0010) |
@@ -1690,7 +1700,7 @@ theme, so you know which one to open.
 | Theme | ADRs |
 |---|---|
 | Architecture and code shape | 0001 (no mediator), 0002 (two bounded contexts; TMS started from an earlier project), 0007 (read projections are not aggregates), 0010 (hand-written strongly-typed IDs), 0021 (background artifact rebuild), 0040 (authorization-aware links, anonymous TMS root), 0041 (no API gateway), 0067 (who checks what) |
-| Domain rules | 0003 (canonical game version, at most three segments), 0004 (lean `Translator`, provisioned lazily), 0030 (export and version registration stay manual), 0045 (the game version reaches clients through our API) |
+| Domain rules | 0003 (canonical game version, at most three segments), 0004 (lean `Translator`, provisioned lazily), 0030 (export and version registration stay manual), 0045 (the game version reaches clients through our API), 0089 (the version number orders the registry; a wrong number can be corrected) |
 | The `\|\|` file and the patcher | 0039 (backslash escape), 0042 (carve the line, never split), 0043 (over-long content refused at the boundaries), 0047 (`source_digest`: stale Polish never lands over changed English) |
 | Data and import | 0011 (COPY for added rows), 0014 (Neon), 0023 (forward-only, N-1 migrations), 0024 (executable N-1 proof), 0064 (translation file served from a disk copy), 0086 (a catalog entry is an aggregate with its texts), 0090 (a glossary entry writes its own history) |
 | Accounts and sign-in | 0022 (email is the login), 0031 (14-day deletion grace period), 0032 (GDPR export with a TMS part), 0046 (unconfirmed-email login answer), 0048 (e-mail change and undo), 0049 (5-minute access token), 0052 (export behind the password), 0053 (password confirmation budget), 0056 (admin seeded without a password), 0059 (time floor on anonymous answers), 0061 (introspection reads only POST), 0062 (sign-in session in the database), 0063 (one-time links), 0065 (account erasure reaches the TMS), 0066 (breached passwords refused), 0068 (account runs on the contract) |

@@ -1,7 +1,8 @@
 # ADR-0003: Canonical form for `LotroNotationVersion` — collapse trailing-zero segments
 
 **Status:** Accepted (amended 2026-08-28, #728: at most three segments; amended 2026-11-13, #721:
-the version is comparable by number; see the amendments below)
+the version is comparable by number; see the amendments below; the number also orders the registry since
+ADR-0089)
 **Date:** 2026-06-14
 **Decision-makers:** Solo maintainer
 **Related:** `TranslationSystem.Domain` GameVersion aggregate, ticket #132 (M2-21), spec 0001
@@ -100,8 +101,8 @@ rejects garbage, the length check rejects the absurd.
 identity/equality only; version ordering would be a separate decision if ever needed.
 
 > **Superseded by the 2026-11-13 amendment below (#721):** `LotroNotationVersion` implements
-> `IComparable<LotroNotationVersion>` and compares version numbers. The registry still orders
-> versions by `DetectedAt`.
+> `IComparable<LotroNotationVersion>` and compares version numbers. Since ADR-0089 (#722) that is also
+> the order of the registry, not `DetectedAt`.
 
 ## Consequences
 
@@ -198,6 +199,9 @@ belongs in the value object, once.
 - No caller uses the comparison yet. #626 and #722 are the first planned callers, and both would
   order the registry by number, against the wiki. The owner rules on that first, in #1361, and the
   ruling goes into the wiki (`CLAUDE.md` → "Source of truth").
+
+  > **Superseded by ADR-0089 (#722).** The owner ruled on 2026-12-02 (#1361) that the number decides the
+  > order. The wiki says so now, and the registry follows it.
 
 **Alternatives considered.**
 

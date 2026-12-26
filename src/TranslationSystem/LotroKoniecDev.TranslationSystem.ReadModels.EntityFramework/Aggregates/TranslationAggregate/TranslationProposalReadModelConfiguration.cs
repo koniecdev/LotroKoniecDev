@@ -27,5 +27,10 @@ public sealed class TranslationProposalReadModelConfiguration : IEntityTypeConfi
         builder.HasOne(proposalReadModel => proposalReadModel.DecidedBy)
             .WithMany()
             .HasForeignKey(proposalReadModel => proposalReadModel.DecidedById);
+
+        // Optional: only a copy names the proposal it copies.
+        builder.HasOne(proposalReadModel => proposalReadModel.CopiedFrom)
+            .WithMany()
+            .HasForeignKey(proposalReadModel => proposalReadModel.CopiedFromProposalId);
     }
 }

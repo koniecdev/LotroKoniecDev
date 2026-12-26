@@ -24,4 +24,7 @@ public sealed record TranslationProposalReadModel(
 
     /// <summary>Who approved or rejected it, joined so the display name can be shown (ADR-0004).</summary>
     public TranslatorReadModel? DecidedBy { get; init; }
+
+    /// <summary>The proposal a copy copies, joined so the history can say which version was put back (#50).</summary>
+    public TranslationProposalReadModel? CopiedFrom { get; init; }
 }

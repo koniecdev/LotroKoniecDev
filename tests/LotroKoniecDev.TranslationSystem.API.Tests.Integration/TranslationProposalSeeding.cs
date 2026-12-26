@@ -66,6 +66,18 @@ internal static class TranslationProposalSeeding
             return copy;
         }
 
+        /// <summary>A restore: an older approved text of the row put back as its live text (#50).</summary>
+        public async Task<TranslationProposal> SeedRestoreAsync(
+            Translation row, TranslationProposal older, TranslatorId approver, DateTimeOffset at)
+        {
+            Result<TranslationApproval> approval = row.Approve(older.Id, row.UpdatedAt, approver, at, older);
+            TranslationProposal copy = approval.IsSuccess && row.LiveProposal is { Origin: TranslationProposalOrigin.OlderVersionPutBack } added
+                ? added
+                : throw new InvalidOperationException("The seed step could not put the older text back.");
+            await dbContext.SaveChangesAsync();
+            return copy;
+        }
+
         /// <summary>Saves a row that is new or that the seed changed after its last step.</summary>
         public async Task SaveRowFirstAsync(Translation row)
         {

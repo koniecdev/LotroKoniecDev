@@ -9,6 +9,7 @@ using LotroKoniecDev.TranslationSystem.API.Hateoas.PaginationLinkFactories;
 using LotroKoniecDev.TranslationSystem.Contracts.Common;
 using LotroKoniecDev.TranslationSystem.Contracts.Glossary;
 using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.ReadDbContexts;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.GlossaryEntryAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
 using LotroKoniecDev.TranslationSystem.ReadModels.Aggregates.GlossaryEntryAggregate;
 using Microsoft.EntityFrameworkCore;
@@ -44,8 +45,15 @@ internal sealed class ListGlossaryEntries : IEndpoint
             if (search.Length > 0)
             {
                 string pattern = LikePattern.Containing(search);
+
+                // The add form calls two spellings of an apostrophe or of three dots one term, so the search does
+                // too. For the pattern sign alone this text is empty, and an empty one would match every term.
+                string literal = GlossaryTermText.LiteralOf(search);
+                string? literalPattern = literal.Length > 0 ? LikePattern.Containing(literal) : null;
+
                 filtered = filtered.Where(entry =>
                     EF.Functions.ILike(entry.EnglishTerm, pattern, LikePattern.EscapeCharacter)
+                    || literalPattern != null && EF.Functions.Like(entry.MatchText, literalPattern, LikePattern.EscapeCharacter)
                     || EF.Functions.ILike(entry.PolishTerm, pattern, LikePattern.EscapeCharacter)
                     || EF.Functions.ILike(entry.OtherPolishForms, pattern, LikePattern.EscapeCharacter)
                     || entry.Note != null && EF.Functions.ILike(entry.Note, pattern, LikePattern.EscapeCharacter));

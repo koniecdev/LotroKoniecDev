@@ -49,10 +49,11 @@ public static class GlossaryTermText
         return Flatten(term).Trim(PatternSign, ' ').ToLowerInvariant();
     }
 
+    /// <summary>The letter of a typed <c>\q</c> is no word, because the comparison drops it.</summary>
     public static bool HasWord(string text)
     {
         ArgumentNullException.ThrowIfNull(text);
 
-        return text.Any(char.IsLetterOrDigit);
+        return Flatten(text).Any(char.IsLetterOrDigit);
     }
 }

@@ -114,7 +114,8 @@ It says that the term is no longer on this page, and links to its history.
 3. Where two terms overlap, the longer one wins: `Rangers of the North` over `Ranger`.
 4. The terms come in their order in the text, and two entries of one term in the order of their Polish.
 
-The API does this on every read of a row, so a new term shows at once.
+The API does this on every read of a row, so a new term shows at once. The search on the page reads the
+English as step 1 does too, so it finds a term however its apostrophe or its dots were typed.
 
 ### Checking the Polish
 

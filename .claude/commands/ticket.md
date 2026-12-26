@@ -447,7 +447,7 @@ rebase brings them.
   PowerShell self-test runs only in CI (`desktop-release.yml`), so it is not a quick check. The diff is
   `git diff --name-only origin/main...HEAD` before the first review round and after a rebase, and
   `git diff --name-only <last reviewed SHA>..HEAD` after a fix. A touched integration or E2E
-  project takes minutes (the auth integration suite about five); you may limit it with `--filter`
+  project takes minutes (the auth integration suite about 1.5); you may limit it with `--filter`
   to the test classes the diff touches. Run them before each review round and after every later
   commit (a review fix, another rebase). Before a round, the spec and every doc the PR body will
   name are committed too, so the reviewers read them and the round's gate run is the commit's one

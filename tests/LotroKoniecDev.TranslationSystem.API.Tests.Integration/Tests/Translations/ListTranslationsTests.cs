@@ -497,6 +497,20 @@ public sealed class ListTranslationsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task List_WithASortThatNamesNoKey_GivesEveryRowAPlace()
+    {
+        // Arrange
+        await SeedAsync(Row(1, "a"), Row(2, "b"));
+
+        // Act
+        PaginationResponse<TranslationListItemResponse> page = await ListAsync("?sort=,");
+
+        // Assert
+        page.Items.Count.ShouldBe(2);
+        page.Items.ShouldAllBe(item => !string.IsNullOrEmpty(item.Place));
+    }
+
+    [Fact]
     public async Task List_WithUnknownSortKey_FallsBackToDefaultOrdering()
     {
         // Arrange: seeded out of FileId order.

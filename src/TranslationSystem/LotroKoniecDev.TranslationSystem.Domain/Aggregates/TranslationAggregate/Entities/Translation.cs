@@ -206,12 +206,11 @@ public sealed class Translation : AggregateRoot<TranslationId>
     }
 
     /// <summary>
-    /// Approves the proposal the caller saw; any other id is a stale page (spec 0014). The waiting proposal
-    /// becomes the live text. The live one of a <see cref="TranslationStatus.NeedsReview"/> row (an approval
-    /// again) and an older approved one (a restore) are approved as a new copy, and a waiting proposal stays
-    /// waiting. Each way <see cref="PreviousSourceText"/> is cleared. A row that changed since
-    /// <paramref name="seenUpdatedAt"/> is a conflict, except a repeat of the caller's own approve that already
-    /// took effect after it (spec 0014, "Retries").
+    /// Approves the proposal the caller saw (spec 0014): the waiting one, the live one of a
+    /// <see cref="TranslationStatus.NeedsReview"/> row (an approval again), or an older approved one (a restore).
+    /// The last two go live as a new copy, and a waiting proposal stays waiting. Any other proposal, or a row that
+    /// changed since <paramref name="seenUpdatedAt"/>, is a conflict, except a repeat of the caller's own approve
+    /// that already took effect after it ("Retries").
     /// </summary>
     /// <param name="olderProposal">
     /// The named proposal when the row holds it neither as waiting nor as live. A load brings only those two,
@@ -334,9 +333,8 @@ public sealed class Translation : AggregateRoot<TranslationId>
 
     /// <summary>
     /// The caller's approve already took effect after the page was loaded: the named proposal is live and
-    /// the caller decided it, or the live proposal is the caller's copy of it (an approval again or a
-    /// restore). The named proposal of such a copy is no longer waiting or live, so only its id is compared.
-    /// A copy of an identical text does not count: it names a proposal of another row. Strictly after,
+    /// the caller decided it, or the live one is the caller's copy of it (an approval again or a restore, never
+    /// a copy of an identical text, which names a proposal of another row). Strictly after,
     /// because an approval writes one time into its decided-at and <see cref="UpdatedAt"/>, so a page
     /// loaded right after it shows that same time (<see cref="ChangeTime"/>).
     /// </summary>

@@ -287,6 +287,7 @@ public sealed class TranslationHistoryPanelTests : BunitContext
         Render<TranslationHistoryPanel>(parameters => parameters
             .Add(panel => panel.History, history)
             .Add(panel => panel.IsLiveTextInTheGame, isLiveTextInTheGame)
+            .Add(panel => panel.OffersRestore, static entry => TranslationHistoryDisplay.RestoreLink(entry) is not null)
             .Add(panel => panel.PageHref, page => $"page-{page}")
             .Add(panel => panel.RestoreFieldName, RestoreField));
 }

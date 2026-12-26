@@ -52,7 +52,7 @@
                                 }
                             </div>
                             <div class="editor-source"><HighlightedText Text="@proposal.Text"/></div>
-                            @if (TranslationHistoryDisplay.RestoreLink(entry) is not null)
+                            @if (OffersRestore(entry))
                             {
                                 <div>
                                     <button type="submit" class="btn btn-ghost btn-sm" name="@RestoreFieldName"
@@ -116,6 +116,11 @@
     [Parameter]
     [EditorRequired]
     public bool IsLiveTextInTheGame { get; set; }
+
+    /// <summary>Whether the entry gets a restore button.</summary>
+    [Parameter]
+    [EditorRequired]
+    public Func<TranslationHistoryEntryResponse, bool> OffersRestore { get; set; } = null!;
 
     /// <summary>The address of the editor with another page of the history.</summary>
     [Parameter]

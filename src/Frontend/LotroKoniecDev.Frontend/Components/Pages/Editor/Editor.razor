@@ -472,7 +472,7 @@
         }
 
         bool drawsRestoreForm = _history is not null
-            && _history.Items.Any(static entry => TranslationHistoryDisplay.RestoreLink(entry) is not null);
+            && _history.Items.Any(entry => OffersRestore(detail, entry));
         @* A refused restore says itself that the history could not be read. *@
         @if (_historyFailed && _restoreProblem is null)
         {
@@ -739,10 +739,9 @@
 
     /// <summary>
     /// Every form of this page posts through here. A good post redirects to a GET that loads the panel and the
-    /// history. A post that stays on the page loads them after its write or its slip stop, so a good post costs
-    /// no extra request (#1482). Two posts read one of them before the write, because their link lives there:
-    /// the fill reads the panel, and the restore reads the history. That read is then the post's only one,
-    /// unless the fill's outcome is unknown.
+    /// history; a post that stays loads them after its write or its slip stop (#1482). The fill reads the panel,
+    /// and the restore the history, before the write, because their link lives there; that read is the post's
+    /// only one, unless the fill's outcome is unknown.
     /// </summary>
     private async Task PostAsync(Func<Task<bool>> postOrRedirect)
     {
@@ -950,6 +949,13 @@
                     CopiedFromProposalId: { } copied
                 }
                 && copied.Value == proposalId);
+
+    /// <summary>
+    /// No button on the version whose copy is in the game already: a restore of it would change nothing.
+    /// </summary>
+    private static bool OffersRestore(TranslationDetailResponse detail, TranslationHistoryEntryResponse entry) =>
+        TranslationHistoryDisplay.RestoreLink(entry) is not null
+        && !IsInTheGameAlready(detail, entry.Proposal!.Id.Value);
 
     /// <summary>The round-trip format the forms write, so the stored microseconds come back exactly.</summary>
     private static bool TryReadTime(string? field, out DateTimeOffset time) =>
@@ -1381,6 +1387,7 @@
             {
                 <TranslationHistoryPanel History="history"
                                          IsLiveTextInTheGame="IsLiveTextInTheGame(detail)"
+                                         OffersRestore="entry => OffersRestore(detail, entry)"
                                          PageHref="HistoryPageHref"
                                          RestoreFieldName="@nameof(RestoreProposalIdField)"/>
             }

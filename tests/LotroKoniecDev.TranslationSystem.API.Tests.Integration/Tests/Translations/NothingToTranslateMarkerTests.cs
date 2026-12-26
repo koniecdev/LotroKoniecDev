@@ -229,6 +229,40 @@ public sealed class NothingToTranslateMarkerTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Mark_WhenACommitDoesNotLandWhileOtherRowsHaveTheStatus_ShouldWriteThePageAgain()
+    {
+        // Arrange: row 2 comes with a new import and has the status already, as the rows of an earlier page do.
+        // Only a row of this page can show that the commit of this page landed.
+        await SeedOldRowsAsync(Line(1, "..."));
+        await ImportAsync("48.1", Line(1, "..."), Line(2, "TBD"));
+        LoseTheFirstCommit lostCommit = new(afterTheCommit: false);
+        await using WebApplicationFactory<Program> host = CreateHost(lostCommit);
+
+        // Act
+        NothingToTranslateMarking marking = await MarkAsync(host);
+
+        // Assert
+        lostCommit.Commits.ShouldBe(2);
+        marking.ShouldBe(new NothingToTranslateMarking(CheckedRows: 1, ChangedRows: 1));
+        (await ReadRowsAsync()).ShouldAllBe(row => row.Status == TranslationStatus.NothingToTranslate);
+    }
+
+    [Fact]
+    public async Task Mark_OnARowTheRuleMatches_ShouldStampTheTimeOfTheRun()
+    {
+        // Arrange
+        await SeedOldRowsAsync(Line(1, "..."));
+        await using WebApplicationFactory<Program> host = CreateHost();
+        DateTimeOffset beforeTheRun = DateTimeOffset.UtcNow;
+
+        // Act
+        await MarkAsync(host);
+
+        // Assert
+        (await ReadRowsAsync())[0].UpdatedAt.ShouldBeInRange(beforeTheRun, DateTimeOffset.UtcNow);
+    }
+
+    [Fact]
     public async Task Mark_OverSeveralPages_ShouldHoldOnePageInMemoryAtATime()
     {
         // Arrange
@@ -264,7 +298,7 @@ public sealed class NothingToTranslateMarkerTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Mark_ShouldTakeTheRowsOutOfThePublicTotal()
+    public async Task Mark_WithRowsTheRuleMatches_ShouldTakeThemOutOfThePublicTotal()
     {
         // Arrange
         await SeedOldRowsAsync(Line(1, "Alpha"), Line(2, "..."), Line(3, "TBD"));
@@ -290,7 +324,9 @@ public sealed class NothingToTranslateMarkerTests : IAsyncLifetime
 
         // Assert
         result.ExitCode.ShouldBe(0, result.Output + result.Error);
-        result.Output.ShouldContain("\"CheckedRows\":2,\"ChangedRows\":1");
+        string lastLine = result.Output.TrimEnd().Split('\n')[^1];
+        lastLine.ShouldContain("Done: checked");
+        lastLine.ShouldContain("\"CheckedRows\":2,\"ChangedRows\":1");
         (await ReadRowsAsync()).Select(row => row.Status)
             .ShouldBe([TranslationStatus.NothingToTranslate, TranslationStatus.Untranslated]);
     }

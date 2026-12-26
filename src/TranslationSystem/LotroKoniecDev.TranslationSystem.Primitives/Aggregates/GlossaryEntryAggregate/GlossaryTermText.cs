@@ -39,8 +39,8 @@ public static class GlossaryTermText
     }
 
     /// <summary>
-    /// The part of a term that a flat text in lower case must hold. Every glossary row stores it, so a change
-    /// of this rule or of <see cref="Flatten"/> needs a backfill of that column in the same release (ADR-0090).
+    /// The part of a term that a flat text in lower case must hold. Every glossary row stores it, and its English
+    /// is stored flat, so a change of either rule needs a backfill of both columns in the same release (ADR-0090).
     /// </summary>
     public static string LiteralOf(string term)
     {

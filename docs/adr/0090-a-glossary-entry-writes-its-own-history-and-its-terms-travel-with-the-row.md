@@ -47,11 +47,12 @@ builds changes, no code deletes an entry, and an integration test checks that ev
 
 ### 3. The entry stores what a text must hold
 
-`MatchText` is the English term as `GlossaryTermText.Flatten` reads it, in lower case and without an outer
-`…`. It is a column, so PostgreSQL can look for it in the text (`strpos(@text, "MatchText") > 0`), and the same
-column gives the unique index and the order of the list. The text goes through the same `Flatten`, so the two
-sides cannot be read differently. The column is a copy of one rule, `GlossaryTermText.LiteralOf`, so **a
-change of that rule, `Flatten` included, needs a backfill of the column in the same release.**
+The English term is stored as `GlossaryTermText.Flatten` writes it, and `MatchText` is that text in lower case
+and without an outer `…`. It is a column, so PostgreSQL can look for it in the text
+(`strpos(@text, "MatchText") > 0`), and the same column gives the unique index and the order of the list. The
+game's text goes through the same `Flatten`, so the two sides cannot be read differently. The columns are
+copies of one rule, `GlossaryTermText.LiteralOf` and the `Flatten` in it, so **a change of that rule needs a
+backfill of both columns in the same release.**
 
 The unique index covers `MatchText` and the Polish, for entries that are not removed.
 

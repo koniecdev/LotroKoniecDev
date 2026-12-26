@@ -66,15 +66,15 @@ check adds no write, and in the editor no request.
 ### An entry
 
 - **English term:** 1 to 100 characters, at least one letter or digit. The sign `…`, or three dots, at an
-  end stands for "any words here". The form on the page says so.
+  end stands for "any words here". The form on the page says so. The term is stored as step 1 of "Finding the
+  terms of a text" reads it, so it has one spelling, whatever a phone or a keyboard typed.
 - **Polish term:** 1 to 100 characters, at least one letter or digit.
 - **Note:** up to 500 characters, optional.
 - **Other Polish forms:** up to 20, each up to 100 characters and with a letter or a digit. One per line.
 - **The warning switch:** on for a new entry. Off, the panel still shows the term, but no text stops for it.
 - Every text goes on one line, without the characters no text of the game uses (ADR-0043).
 - **One English term can have more than one entry,** each with its own note. The same English and Polish pair
-  can be there only once. The English is compared as step 1 of "Finding the terms of a text" reads it,
-  without an outer `…`; the Polish is compared exactly.
+  can be there only once. The English ignores letter case and an outer `…`; the Polish is compared exactly.
 - **A removed entry** leaves the list, the search and the editor at once, and stays in the history. The same
   pair can be added again.
 
@@ -114,8 +114,9 @@ It says that the term is no longer on this page, and links to its history.
 3. Where two terms overlap, the longer one wins: `Rangers of the North` over `Ranger`.
 4. The terms come in their order in the text, and two entries of one term in the order of their Polish.
 
-The API does this on every read of a row, so a new term shows at once. The search on the page reads the
-English as step 1 does too, so it finds a term however its apostrophe or its dots were typed.
+The API does this on every read of a row, so a new term shows at once. The search on the page reads the typed
+text as step 1 does too, and ignores an outer `…`, so it finds a term however its apostrophe or its dots were
+typed.
 
 ### Checking the Polish
 

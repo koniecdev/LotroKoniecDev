@@ -42,10 +42,9 @@ internal sealed class ListGameVersions : IEndpoint
             IQueryable<GameVersionReadModel> gameVersions = usesDefaultOrder
                 ? _readDbContext.GameVersions
                 : _readDbContext.GameVersions.ApplyMultipleSorting(
-                    query.Sort!,
+                    query.Sort,
                     GetSortProperty,
-                    gameVersion => gameVersion.Id)
-                : _readDbContext.GameVersions.OrderByDescending(gameVersion => gameVersion.DetectedAt);
+                    gameVersion => gameVersion.Id);
 
             List<GameVersionResponse> items = await gameVersions
                 .Select(gameVersion => new GameVersionResponse(

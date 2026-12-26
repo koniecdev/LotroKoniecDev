@@ -62,6 +62,7 @@ public sealed partial class FormPostWhileTheLoadFailsTests : IClassFixture<Produ
     [Theory]
     [InlineData("/game-versions", "register-version", "Wersje gry")]
     [InlineData("/game-versions", $"delete-{RowId}", "Wersje gry")]
+    [InlineData($"/game-versions?renumber={RowId}", "renumber-version", "Wersje gry")]
     [InlineData("/glossary", "add-term", "Glosariusz")]
     [InlineData($"/glossary?edit={RowId}", "change-term", "Glosariusz")]
     [InlineData($"/glossary?confirm-delete={RowId}", "remove-term", "Glosariusz")]

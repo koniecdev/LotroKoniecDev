@@ -18,10 +18,11 @@ using LotroKoniecDev.Frontend.Tests.Unit.Infrastructure.Discovery;
 namespace LotroKoniecDev.Frontend.Tests.Unit.Components.Pages.GameVersions;
 
 /// <summary>
-/// Pins what the loader tests cannot reach: the register form and the delete link follow the admin-only
+/// Pins what the loader tests cannot reach: the register form and the row links follow the admin-only
 /// rels (#158), and a delete asks a question that names the version first (#549). bUnit cannot send a
 /// typed SSR text field, so a register with a version is covered by <c>GameVersionsLoaderTests</c>. The
-/// real form posts and the redirect after a delete are in <c>GameVersionsDeleteConfirmationTests</c>.
+/// real form posts and the redirects are in <c>GameVersionsDeleteConfirmationTests</c> and
+/// <c>GameVersionsRenumberTests</c>.
 /// </summary>
 public sealed class GameVersionsTests : BunitContext
 {
@@ -286,6 +287,123 @@ public sealed class GameVersionsTests : BunitContext
         component.Find(".error-message").TextContent.ShouldContain("Nie udało się wczytać wersji.");
     }
 
+    [Theory]
+    [InlineData(GameVersionStatus.Unprocessed)]
+    [InlineData(GameVersionStatus.Processed)]
+    [InlineData(GameVersionStatus.Superseded)]
+    public void Render_WhenItemHasTheRenumberRel_ShowsALinkToTheFormAndNoForm(GameVersionStatus status)
+    {
+        AuthorizeAs("Sam");
+        GameVersionResponse version = Version("50", status, canRenumber: true);
+        StubVersions(version);
+
+        IRenderedComponent<GameVersionsComponent> component = RenderPage();
+
+        IElement renumberLink = component.Find(".col-actions a");
+        renumberLink.TextContent.ShouldBe("Popraw numer");
+        renumberLink.GetAttribute("href").ShouldBe(RenumberUri(version));
+        component.FindAll("table.data-table form").ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Render_WhenTheQueryNamesARowWithTheRenumberRel_DrawsTheFormBelowOnlyThatRowWithItsNumber()
+    {
+        AuthorizeAs("Sam");
+        GameVersionResponse other = Version("50.3", GameVersionStatus.Unprocessed, canRenumber: true);
+        GameVersionResponse named = Version("50", GameVersionStatus.Processed, canRenumber: true);
+        StubVersions(other, named);
+        Navigation().NavigateTo(RenumberUri(named));
+
+        IRenderedComponent<GameVersionsComponent> component = RenderPage();
+
+        IElement[] rows = [.. component.FindAll("table.data-table tbody tr")];
+        rows.Length.ShouldBe(3);
+        rows[2].QuerySelector("td").ShouldNotBeNull().GetAttribute("colspan").ShouldBe("4");
+        IElement input = component.Find("table.data-table form input[type=text]");
+        rows[2].Contains(input).ShouldBeTrue();
+        input.GetAttribute("name").ShouldBe("RenumberInput.Version");
+        input.GetAttribute("value").ShouldBe("50");
+        input.GetAttribute("maxlength").ShouldBe("11");
+        component.Find($"label[for={input.Id}]").TextContent.ShouldBe("Nowy numer");
+        rows[2].QuerySelector("button[type=submit]").ShouldNotBeNull().TextContent.ShouldBe("Zapisz numer");
+        rows[2].QuerySelector("a").ShouldNotBeNull().GetAttribute("href").ShouldBe("/game-versions");
+    }
+
+    [Theory]
+    [InlineData("3f2504e0-4f89-41d3-9a0c-0305e82c3301")]
+    [InlineData("zzz")]
+    [InlineData("")]
+    public void Render_WhenTheRenumberQueryNamesNoListedRow_ShowsThePlainList(string renumber)
+    {
+        AuthorizeAs("Sam");
+        StubVersions(Version("50", GameVersionStatus.Processed, canRenumber: true));
+        Navigation().NavigateTo($"/game-versions?renumber={renumber}");
+
+        IRenderedComponent<GameVersionsComponent> component = RenderPage();
+
+        component.FindAll("table.data-table form").ShouldBeEmpty();
+        component.Find(".col-actions a").TextContent.ShouldBe("Popraw numer");
+    }
+
+    [Fact]
+    public void Render_WhenTheRenumberQueryNamesARowWithoutTheRel_ShowsNoFormAndNoLink()
+    {
+        AuthorizeAs("Frodo");
+        GameVersionResponse version = Version("50", GameVersionStatus.Processed);
+        StubVersions(version);
+        Navigation().NavigateTo(RenumberUri(version));
+
+        IRenderedComponent<GameVersionsComponent> component = RenderPage();
+
+        component.FindAll("table.data-table form, table.data-table a").ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Render_WhenTheRenumberedFlagIsInTheQuery_ShowsTheCorrectionConfirmation()
+    {
+        AuthorizeAs("Sam");
+        StubVersions(Version("49.2", GameVersionStatus.Processed));
+        Navigation().NavigateTo("/game-versions?renumbered=true");
+
+        IRenderedComponent<GameVersionsComponent> component = RenderPage();
+
+        component.Find(".status-message.status-success").TextContent.ShouldContain("Poprawiono numer wersji gry.");
+    }
+
+    [Theory]
+    [InlineData("zzz")]
+    [InlineData("false")]
+    [InlineData("")]
+    public void Render_WhenTheRenumberedFlagIsNotTrue_ShowsNoCorrectionConfirmation(string renumbered)
+    {
+        AuthorizeAs("Sam");
+        StubVersions(Version("49.2", GameVersionStatus.Processed));
+        Navigation().NavigateTo($"/game-versions?renumbered={renumbered}");
+
+        IRenderedComponent<GameVersionsComponent> component = RenderPage();
+
+        component.FindAll(".status-message").ShouldBeEmpty();
+        component.FindAll("table.data-table").ShouldNotBeEmpty();
+    }
+
+    [Fact]
+    public async Task Renumber_WhenTheNumberIsEmpty_ShowsTheNoticeAndSendsNothing()
+    {
+        // bUnit posts no field, which is what an empty one looks like to the page.
+        AuthorizeAs("Sam");
+        GameVersionResponse version = Version("50", GameVersionStatus.Processed, canRenumber: true);
+        StubVersions(version);
+        Navigation().NavigateTo(RenumberUri(version));
+        IRenderedComponent<GameVersionsComponent> component = RenderPage();
+
+        await component.Find("table.data-table form").SubmitAsync();
+
+        component.Find(".status-message.status-error").TextContent.ShouldContain("Podaj wersję gry.");
+        component.FindAll("table.data-table form").ShouldNotBeEmpty();
+        await _client.DidNotReceive().PutApiResultAsync<GameVersionResponse>(
+            Arg.Any<string>(), Arg.Any<object>(), Arg.Any<CancellationToken>());
+    }
+
     [Fact]
     public async Task Register_WhenVersionEmpty_ShowsTheValidationNoticeAndDoesNotCallRegister()
     {
@@ -435,7 +553,8 @@ public sealed class GameVersionsTests : BunitContext
         string version,
         GameVersionStatus status,
         bool canDelete = false,
-        DateTimeOffset? detectedAt = null)
+        DateTimeOffset? detectedAt = null,
+        bool canRenumber = false)
     {
         GameVersionId id = GameVersionId.Create(Guid.NewGuid());
         List<LinkDto> links = [];
@@ -444,11 +563,19 @@ public sealed class GameVersionsTests : BunitContext
             links.Add(new LinkDto($"https://tms.example/api/v1/game-versions/{id.Value}", Rels.Delete, "DELETE"));
         }
 
+        if (canRenumber)
+        {
+            links.Add(new LinkDto($"https://tms.example/api/v1/game-versions/{id.Value}/version", Rels.Renumber, "PUT"));
+        }
+
         return new GameVersionResponse(id, version, detectedAt ?? DateTimeOffset.UnixEpoch, status) { Links = links };
     }
 
     private static string ConfirmDeleteUri(GameVersionResponse version) =>
         $"/game-versions?confirm-delete={version.Id.Value}";
+
+    private static string RenumberUri(GameVersionResponse version) =>
+        $"/game-versions?renumber={version.Id.Value}";
 
     private static string DeleteHref(GameVersionResponse version) =>
         version.Links.Single(link => link.Rel == Rels.Delete).Href;

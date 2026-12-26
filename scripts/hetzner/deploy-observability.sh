@@ -156,7 +156,8 @@ save_or_restore_grafana_data() {
         docker run --rm -i --network none -v "$GRAFANA_VOLUME:/data" "$alpine_image" \
             sh -ec 'find /data -mindepth 1 -delete; tar -xpf - -C /data' < "$copy" >> "$ERRORS" 2>&1
     elif [ "$1" = new ]; then
-        docker run --rm --network none -v "$GRAFANA_VOLUME:/data:ro" "$alpine_image" \
+        # Without `none`, docker also writes the whole copy into the log of this container, on the same disk.
+        docker run --rm --network none --log-driver none -v "$GRAFANA_VOLUME:/data:ro" "$alpine_image" \
             tar -cf - -C /data . > "$copy.new" 2>> "$ERRORS" || {
             # After a full disk, this half copy holds the last free space.
             rm -f "$copy.new"

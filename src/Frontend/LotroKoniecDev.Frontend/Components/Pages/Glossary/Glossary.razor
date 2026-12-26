@@ -390,11 +390,13 @@
 
         await LoadEntriesAsync();
 
-        if (_entries is not null && _postedFormName is ChangeFormName or RemoveFormName && !DrawsPostedForm())
+        if (_entries is not null && _postedFormName is { } formName && IsOwnFormThePageDoesNotDraw(formName))
         {
             _actionProblem = ApiProblemCopy.FrontendAuthored(
                 "Niczego nie zmieniono.",
-                "Tego terminu nie ma już na tej stronie glosariusza. Ktoś mógł go usunąć albo zmienić.");
+                NamesAMissingTerm(formName)
+                    ? "Tego terminu nie ma już na tej stronie glosariusza. Ktoś mógł go usunąć albo zmienić."
+                    : "Nie możesz już zmieniać glosariusza. Twoje uprawnienia zmieniły się po wczytaniu strony.");
         }
     }
 
@@ -566,6 +568,18 @@
         formName is AddFormName or ChangeFormName or RemoveFormName or ImportFormName;
 
     private bool IsOwnFormThePageDoesNotDraw(string formName) => IsOwnForm(formName) && !DrawsPostedForm();
+
+    /// <summary>A listed term, or a form of the whole glossary, is not drawn only for a caller with no link to it.</summary>
+    private bool NamesAMissingTerm(string formName) =>
+        formName switch
+        {
+            ChangeFormName => !IsListed(Edit),
+            RemoveFormName => !IsListed(ConfirmDelete),
+            _ => false
+        };
+
+    private bool IsListed(string? parameter) =>
+        _entries is not null && _entries.Items.Any(entry => IsNamedBy(parameter, entry.Id));
 
     private bool DrawsPostedForm() =>
         _entries is { } entries && _postedFormName switch

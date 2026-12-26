@@ -80,6 +80,10 @@
                 @* A fresh address, because the form keeps the version it was opened with. *@
                 <p><a href="@UriWith(EditParameter, Edit)">Otwórz termin jeszcze raz</a></p>
             }
+            @if (_missingTerm is { } missingTerm)
+            {
+                <p><a href="@GlossaryHistory.UriOf(missingTerm)">Historia terminu</a></p>
+            }
         </div>
     }
     else if (_actionMessage is not null)
@@ -325,6 +329,7 @@
     private ProblemDetails? _entriesProblem;
     private ProblemDetails? _actionProblem;
     private bool _changedMeanwhile;
+    private GlossaryEntryId? _missingTerm;
     private string? _actionMessage;
     private string? _postedFormName;
     private TermFormModel _addForm = new();
@@ -392,12 +397,35 @@
 
         if (_entries is not null && _postedFormName is { } formName && IsOwnFormThePageDoesNotDraw(formName))
         {
-            _actionProblem = ApiProblemCopy.FrontendAuthored(
-                "Niczego nie zmieniono.",
-                NamesAMissingTerm(formName)
-                    ? "Tego terminu nie ma już na tej stronie glosariusza. Ktoś mógł go usunąć albo zmienić."
-                    : "Nie możesz już zmieniać glosariusza. Twoje uprawnienia zmieniły się po wczytaniu strony.");
+            ExplainThePostedForm(formName);
         }
+    }
+
+    /// <summary>
+    /// Why the posted form did nothing. A term that is not listed can be the one the first click of a double
+    /// click changed or removed, so that text never says that nothing changed.
+    /// </summary>
+    private void ExplainThePostedForm(string formName)
+    {
+        string? postedParameter = formName switch
+        {
+            ChangeFormName => Edit,
+            RemoveFormName => ConfirmDelete,
+            _ => null
+        };
+
+        if (formName is ChangeFormName or RemoveFormName && !IsListed(postedParameter))
+        {
+            _missingTerm = Guid.TryParse(postedParameter, out Guid id) && id != Guid.Empty ? GlossaryEntryId.Create(id) : null;
+            _actionProblem = ApiProblemCopy.FrontendAuthored(
+                "Tego terminu nie ma już na tej stronie glosariusza.",
+                "Mógł zostać zmieniony albo usunięty. Historia pokazuje, co się z nim stało i czy Twoja zmiana się zapisała.");
+            return;
+        }
+
+        _actionProblem = ApiProblemCopy.FrontendAuthored(
+            "Niczego nie zmieniono.",
+            "Nie możesz już zmieniać glosariusza. Twoje uprawnienia zmieniły się po wczytaniu strony.");
     }
 
     private async Task LoadEntriesAsync()
@@ -569,15 +597,6 @@
 
     private bool IsOwnFormThePageDoesNotDraw(string formName) => IsOwnForm(formName) && !DrawsPostedForm();
 
-    /// <summary>A listed term, or a form of the whole glossary, is not drawn only for a caller with no link to it.</summary>
-    private bool NamesAMissingTerm(string formName) =>
-        formName switch
-        {
-            ChangeFormName => !IsListed(Edit),
-            RemoveFormName => !IsListed(ConfirmDelete),
-            _ => false
-        };
-
     private bool IsListed(string? parameter) =>
         _entries is not null && _entries.Items.Any(entry => IsNamedBy(parameter, entry.Id));
 
@@ -598,7 +617,11 @@
                 <div class="field">
                     <label for="@(idPrefix)-english">Termin angielski</label>
                     <input id="@(idPrefix)-english" name="TermInput.EnglishTerm" type="text" required
-                           maxlength="@MaxTermLength" value="@term.EnglishTerm" autocomplete="off"/>
+                           maxlength="@MaxTermLength" value="@term.EnglishTerm" autocomplete="off"
+                           aria-describedby="@(idPrefix)-english-hint"/>
+                    <p id="@(idPrefix)-english-hint" class="field-hint">
+                        Trzy kropki na początku lub na końcu znaczą „dowolne słowa”, na przykład „… Trainer”.
+                    </p>
                 </div>
                 <div class="field">
                     <label for="@(idPrefix)-polish">Uzgodniony polski</label>

@@ -168,7 +168,60 @@ public sealed class GlossaryFormPostTests : IClassFixture<ProductionFrontendFact
         // Assert
         posted.StatusCode.ShouldBe(HttpStatusCode.OK);
         string page = WebUtility.HtmlDecode(await posted.Content.ReadAsStringAsync());
-        page.ShouldContain("Niczego nie zmieniono.");
+        page.ShouldContain("Tego terminu nie ma już na tej stronie glosariusza.");
+        page.ShouldContain($"href=\"/glossary/history?entry={EntryId}\">Historia terminu</a>");
+        page.ShouldNotContain("Nie możesz już zmieniać glosariusza.");
+        translationSystem.Writes.ShouldBe(0);
+    }
+
+    [Theory]
+    [InlineData("change-term", $"/glossary?search=Szeryf&edit={EntryId}")]
+    [InlineData("remove-term", $"/glossary?confirm-delete={EntryId}")]
+    public async Task Post_TheSecondClickOfADoubleClick_DoesNotSayThatNothingChanged(string formName, string address)
+    {
+        // Arrange: the first click removes the term, or gives it a text that the search in the address misses.
+        StubTranslationSystem translationSystem = new();
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+        using HttpResponseMessage first = await browser.SendAsync(
+            TermPost(address, formName, antiforgeryToken, "Shirriff", "Pogranicznik", seenChangeId: LatestChangeId));
+        first.StatusCode.ShouldBe(HttpStatusCode.Redirect);
+        translationSystem.ListHasTheEntry = false;
+
+        // Act
+        using HttpResponseMessage second = await browser.SendAsync(
+            TermPost(address, formName, antiforgeryToken, "Shirriff", "Pogranicznik", seenChangeId: LatestChangeId));
+
+        // Assert
+        string page = WebUtility.HtmlDecode(await second.Content.ReadAsStringAsync());
+        page.ShouldNotContain("Niczego nie zmieniono.");
+        page.ShouldContain("Tego terminu nie ma już na tej stronie glosariusza.");
+        translationSystem.Writes.ShouldBe(1);
+    }
+
+    [Theory]
+    [InlineData("change-term", "/glossary")]
+    [InlineData("change-term", "/glossary?edit=zzz")]
+    [InlineData("remove-term", "/glossary?confirm-delete=00000000-0000-0000-0000-000000000000")]
+    public async Task Post_AFormWhoseAddressNamesNoTerm_StillDrawsTheList(string formName, string address)
+    {
+        // Arrange
+        StubTranslationSystem translationSystem = new();
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(
+            TermPost(address, formName, antiforgeryToken, "Shirriff", "Szeryf", seenChangeId: SeenChangeId));
+
+        // Assert
+        posted.StatusCode.ShouldBe(HttpStatusCode.OK);
+        string page = WebUtility.HtmlDecode(await posted.Content.ReadAsStringAsync());
+        page.ShouldContain("Tego terminu nie ma już na tej stronie glosariusza.");
+        page.ShouldContain("data-testid=\"glossary-entry\"");
+        page.ShouldNotContain("Historia terminu");
         translationSystem.Writes.ShouldBe(0);
     }
 
@@ -533,7 +586,7 @@ public sealed class GlossaryFormPostTests : IClassFixture<ProductionFrontendFact
         private readonly ConcurrentQueue<ImportGlossaryEntriesRequest> _imported = new();
         private int _removals;
 
-        public bool ListHasTheEntry { get; init; } = true;
+        public bool ListHasTheEntry { get; set; } = true;
 
         public bool ListLoads { get; init; } = true;
 

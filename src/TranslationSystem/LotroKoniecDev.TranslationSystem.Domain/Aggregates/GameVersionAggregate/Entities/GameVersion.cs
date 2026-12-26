@@ -65,8 +65,8 @@ public sealed class GameVersion : AggregateRoot<GameVersionId>
     }
 
     /// <summary>
-    /// Corrects a number that was typed wrong, on a version of any status (ADR-0089). The number moves
-    /// nothing else: translations point at this version by its id. The registration dates show where this
+    /// Corrects a number that was typed wrong, on a version of any status (ADR-0089). Nothing else has to
+    /// change, because translations point at this version by its id. The registration dates show where the
     /// version belongs, because its own number cannot.
     /// </summary>
     public Result Renumber(
@@ -82,13 +82,12 @@ public sealed class GameVersion : AggregateRoot<GameVersionId>
             return Result.Success();
         }
 
-        GameVersion[] otherVersions = [.. registeredVersions.Where(registered => registered.Id != Id)];
-
+        // This version is in the registry too, but it is neither earlier nor later than itself.
         Result fitResult = EnsureNumberFits(
             version,
-            otherVersions,
-            earlierVersions: otherVersions.Where(other => other.DetectedAt < DetectedAt),
-            laterVersions: otherVersions.Where(other => other.DetectedAt > DetectedAt));
+            registeredVersions,
+            earlierVersions: registeredVersions.Where(registered => registered.DetectedAt < DetectedAt),
+            laterVersions: registeredVersions.Where(registered => registered.DetectedAt > DetectedAt));
         if (fitResult.IsFailure)
         {
             return fitResult;
@@ -145,11 +144,11 @@ public sealed class GameVersion : AggregateRoot<GameVersionId>
 
     private static Result EnsureNumberFits(
         LotroNotationVersion version,
-        IEnumerable<GameVersion> otherVersions,
+        IReadOnlyCollection<GameVersion> registeredVersions,
         IEnumerable<GameVersion> earlierVersions,
         IEnumerable<GameVersion> laterVersions)
     {
-        if (otherVersions.Any(other => other.LotroNotationVersion == version))
+        if (registeredVersions.Any(registered => registered.LotroNotationVersion == version))
         {
             return Result.Failure(DomainErrors.GameVersionEntity.VersionAlreadyRegistered(version.Value));
         }

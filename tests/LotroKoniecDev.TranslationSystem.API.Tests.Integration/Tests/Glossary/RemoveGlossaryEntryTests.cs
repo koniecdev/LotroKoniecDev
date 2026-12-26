@@ -63,6 +63,18 @@ public sealed class RemoveGlossaryEntryTests : IAsyncLifetime
         response.StatusCode.ShouldBe(HttpStatusCode.NotFound);
     }
 
+    [Fact]
+    public async Task Remove_WithAnEmptyId_ShouldReturn400()
+    {
+        // Act
+        HttpResponseMessage response =
+            await _factory.ReviewerClient().DeleteAsync(GlossaryCalls.RouteOf(GlossaryEntryId.Empty));
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await GlossaryCalls.ReadErrorCodeAsync(response)).ShouldBe("Glossary.Validation");
+    }
+
     public RemoveGlossaryEntryTests(TranslationSystemApiFactory factory)
     {
         _factory = factory;

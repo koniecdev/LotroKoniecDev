@@ -189,6 +189,78 @@ public sealed class UpdateGlossaryEntryTests : IAsyncLifetime
         (await GlossaryCalls.ReadErrorCodeAsync(response)).ShouldBe("Glossary.Validation");
     }
 
+    [Theory]
+    [InlineData("…", "Szeryf", "GlossaryEntry.EnglishTerm.NoLetterOrDigit")]
+    [InlineData("Shirriff", " ", "GlossaryEntry.PolishTerm.NullOrEmpty")]
+    public async Task Update_ToATermThatCannotBeUsed_ShouldReturn400WithItsCodeAndChangeNothing(
+        string englishTerm, string polishTerm, string expectedCode)
+    {
+        // Arrange
+        using HttpClient client = _factory.ReviewerClient();
+        GlossaryEntryResponse entry = await client.AddTermAsync("Bounder", "Pogranicznik");
+
+        // Act
+        HttpResponseMessage response = await client.PutAsJsonAsync(
+            GlossaryCalls.RouteOf(entry.Id),
+            new UpdateGlossaryEntryRequest(englishTerm, polishTerm, null, [], WarnsWhenMissing: true, entry.LatestChangeId.Value));
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await GlossaryCalls.ReadErrorCodeAsync(response)).ShouldBe(expectedCode);
+        (await client.GetTermsAsync()).Items.ShouldHaveSingleItem().PolishTerm.ShouldBe("Pogranicznik");
+    }
+
+    [Fact]
+    public async Task Update_WithAMissingOtherForm_ShouldReturn400()
+    {
+        // Arrange
+        using HttpClient client = _factory.ReviewerClient();
+        GlossaryEntryResponse entry = await client.AddTermAsync("Shirriff", "Szeryf");
+
+        // Act
+        HttpResponseMessage response = await client.PutAsJsonAsync(
+            GlossaryCalls.RouteOf(entry.Id),
+            new UpdateGlossaryEntryRequest("Shirriff", "Szeryf", null, [null!], WarnsWhenMissing: true, entry.LatestChangeId.Value));
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await GlossaryCalls.ReadErrorCodeAsync(response)).ShouldBe("Glossary.Validation");
+    }
+
+    [Fact]
+    public async Task Update_WithAnEmptyId_ShouldReturn400()
+    {
+        // Act
+        HttpResponseMessage response = await _factory.ReviewerClient().PutAsJsonAsync(
+            GlossaryCalls.RouteOf(GlossaryEntryId.Empty),
+            new UpdateGlossaryEntryRequest("Shirriff", "Szeryf", null, [], WarnsWhenMissing: true, Guid.NewGuid()));
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await GlossaryCalls.ReadErrorCodeAsync(response)).ShouldBe("Glossary.Validation");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Update_OnlyTheWarning_ShouldKeepBothSwitchesInTheHistory(bool warnedBefore)
+    {
+        // Arrange
+        using HttpClient client = _factory.ReviewerClient();
+        GlossaryEntryResponse entry = await client.AddTermAsync("Friend", "Znajomy", warnsWhenMissing: warnedBefore);
+
+        // Act
+        HttpResponseMessage response = await client.PutAsJsonAsync(
+            GlossaryCalls.RouteOf(entry.Id),
+            new UpdateGlossaryEntryRequest("Friend", "Znajomy", null, [], WarnsWhenMissing: !warnedBefore, entry.LatestChangeId.Value));
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        GlossaryChangeResponse change = (await client.GetChangesAsync()).Items.First();
+        change.Before.ShouldNotBeNull().WarnsWhenMissing.ShouldBe(warnedBefore);
+        change.After.ShouldNotBeNull().WarnsWhenMissing.ShouldBe(!warnedBefore);
+    }
+
     public UpdateGlossaryEntryTests(TranslationSystemApiFactory factory)
     {
         _factory = factory;

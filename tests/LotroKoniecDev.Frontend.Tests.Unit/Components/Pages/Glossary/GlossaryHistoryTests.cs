@@ -137,6 +137,120 @@ public sealed class GlossaryHistoryTests : BunitContext
         component.FindAll("table, .empty").ShouldBeEmpty();
     }
 
+    [Theory]
+    [InlineData("", "Każda zmiana terminu, od najnowszej. Są tu też terminy usunięte.")]
+    [InlineData("?entry=3f2504e0-4f89-41d3-9a0c-0305e82c3301", "Zmiany jednego terminu, od najnowszej.")]
+    public void Render_TheLede_SaysWhoseChangesTheListHolds(string query, string expected)
+    {
+        // Arrange
+        StubChanges([]);
+        ((BunitNavigationManager)Services.GetRequiredService<NavigationManager>()).NavigateTo($"/glossary/history{query}");
+
+        // Act
+        IRenderedComponent<GlossaryHistory> component = Render<GlossaryHistory>();
+
+        // Assert
+        component.Find(".page-head .lede").TextContent.Trim().ShouldBe(expected);
+    }
+
+    [Fact]
+    public void Render_WhileTheHistoryIsStillLoading_ShowsTheLoadingLine()
+    {
+        // Arrange: the page renders once before the history arrives.
+        TaskCompletionSource<ApiResult<PaginationResponse<GlossaryChangeResponse>>> pendingLoad = new();
+        StubChanges([]);
+        _client.GetApiResultAsync<PaginationResponse<GlossaryChangeResponse>>(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(pendingLoad.Task);
+
+        // Act
+        IRenderedComponent<GlossaryHistory> component = Render<GlossaryHistory>();
+
+        // Assert
+        component.Find(".loading-indicator").TextContent.ShouldContain("Wczytywanie historii…");
+        component.FindAll("table, .empty, .error-message").ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Render_ATextWithNoNoteAndNoOtherForms_ShowsOnlyTheTerms()
+    {
+        // Arrange
+        StubChanges([], Change(
+            GlossaryChangeKind.Created, null, new GlossaryEntryTextResponse("Shirriff", "Szeryf", null, [], WarnsWhenMissing: true)));
+
+        // Act
+        IRenderedComponent<GlossaryHistory> component = Render<GlossaryHistory>();
+
+        // Assert
+        IElement after = component.Find("[data-testid=glossary-change]").QuerySelectorAll("td")[4];
+        after.TextContent.Trim().ShouldBe("Shirriff → Szeryf");
+        after.QuerySelectorAll(".glossary-note, .glossary-forms").ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Render_WithAPage_AsksTheApiForIt()
+    {
+        // Arrange
+        StubChanges([], Change(GlossaryChangeKind.Created, null, null));
+        ((BunitNavigationManager)Services.GetRequiredService<NavigationManager>()).NavigateTo("/glossary/history?page=3");
+
+        // Act
+        Render<GlossaryHistory>();
+
+        // Assert: only the call shows what the API was asked for.
+        await _client.Received(1).GetApiResultAsync<PaginationResponse<GlossaryChangeResponse>>(
+            $"{HistoryHref}?page=3&pageSize=50", Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public void Render_WhenTheServerOffersNoOtherPage_DrawsNoPager()
+    {
+        // Arrange
+        StubChanges([], Change(GlossaryChangeKind.Created, null, null));
+
+        // Act
+        IRenderedComponent<GlossaryHistory> component = Render<GlossaryHistory>();
+
+        // Assert
+        component.FindAll("nav.pager").ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Render_OnTheLastPageOfTheWholeHistory_LinksOnlyToThePageBefore()
+    {
+        // Arrange
+        StubChanges([]);
+        _client.GetApiResultAsync<PaginationResponse<GlossaryChangeResponse>>(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(ApiResult.Success(new PaginationResponse<GlossaryChangeResponse>
+            {
+                Items = [Change(GlossaryChangeKind.Created, null, null)],
+                Page = 3,
+                PageSize = 50,
+                TotalCount = 101,
+                Links = [new LinkDto("/advertised/previous-page", Rels.PreviousPage, "GET")]
+            }));
+
+        // Act
+        IRenderedComponent<GlossaryHistory> component = Render<GlossaryHistory>();
+
+        // Assert
+        IElement link = component.FindAll("nav.pager a").ShouldHaveSingleItem();
+        (link.TextContent, link.GetAttribute("href")).ShouldBe(("← Poprzednia", "/glossary/history?page=2"));
+        component.Find("nav.pager span.is-disabled").TextContent.ShouldBe("Następna →");
+    }
+
+    [Fact]
+    public void Render_TheAuthor_KeepsTheWholeNameInItsTooltip()
+    {
+        // Arrange: the column cuts a long name (#1544).
+        StubChanges([], Change(GlossaryChangeKind.Created, null, null));
+
+        // Act
+        IRenderedComponent<GlossaryHistory> component = Render<GlossaryHistory>();
+
+        // Assert
+        component.Find("[data-testid=glossary-change] .author-name").GetAttribute("title").ShouldBe("Bilbo");
+    }
+
     public GlossaryHistoryTests()
     {
         Services.AddSingleton(_client);

@@ -376,6 +376,27 @@ public sealed partial class TranslationListInlineSaveTests : IClassFixture<Produ
     }
 
     [Fact]
+    public async Task Post_InlineSave_WithoutTheAgreedPolishWhenTheRowNoLongerOffersItsSave_ShowsTheMissingTermUnderTheRow()
+    {
+        // Arrange: the list's row has no glossary terms, so only the row read on the post knows the term.
+        StubTranslationSystem translationSystem = new() { RowOffersItsSave = false, RowTerms = [Shirriff] };
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(InlineSavePost(antiforgeryToken, "Witaj, stróżu!"));
+
+        // Assert
+        string frame = WebUtility.HtmlDecode(LastStreamedFrame(await posted.Content.ReadAsStringAsync()));
+        Match noteUnderTheRow = RecoveryUnderTheRow().Match(frame);
+        noteUnderTheRow.Success.ShouldBeTrue();
+        noteUnderTheRow.Value.ShouldContain(RemovedRowRefusal);
+        noteUnderTheRow.Value.ShouldContain(MissingTermWarning);
+        translationSystem.Upserts.ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task Post_InlineSaveAnyway_WhenTheApiRefusesTheSave_ShowsTheErrorTheTypedTextAndItsSlipsInTheOpenRow()
     {
         // Arrange: the English has one placeholder and the typed Polish has none, and two spaces in a row.

@@ -30,7 +30,7 @@ public sealed partial class GameVersionsRenumberTests : IClassFixture<Production
     private const string OtherVersionId = "6fa459ea-ee8a-3ca4-894e-db77e160355e";
     private const string RenumberUri = $"/game-versions?renumber={MistypedVersionId}";
     private const string RenumberFormName = "renumber-version";
-    private const string RenumberedMessage = "Poprawiono numer wersji gry.";
+    private const string RenumberedMessage = "Zapisano numer wersji gry.";
 
     /// <summary>The Polish texts of the API answers used here (ApiProblemCopy).</summary>
     private const string NotHigherMessage =

@@ -401,7 +401,7 @@ public sealed class GameVersionsTests : BunitContext
 
         IRenderedComponent<GameVersionsComponent> component = RenderPage();
 
-        component.Find(".status-message.status-success").TextContent.ShouldContain("Poprawiono numer wersji gry.");
+        component.Find(".status-message.status-success").TextContent.ShouldContain("Zapisano numer wersji gry.");
     }
 
     [Theory]

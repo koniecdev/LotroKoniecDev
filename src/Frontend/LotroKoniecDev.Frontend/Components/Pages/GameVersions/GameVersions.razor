@@ -397,7 +397,7 @@
             return "Usunięto wersję gry.";
         }
 
-        return IsTrue(Renumbered) ? "Poprawiono numer wersji gry." : null;
+        return IsTrue(Renumbered) ? "Zapisano numer wersji gry." : null;
     }
 
     private static bool IsTrue(string? flag) => bool.TryParse(flag, out bool value) && value;

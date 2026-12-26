@@ -23,6 +23,8 @@ public sealed class GameVersionsLoaderTests
     /// <summary>The per-row and collection hrefs the API sends. The loader never builds one (#610).</summary>
     private const string AdvertisedRegisterHref = "/advertised/register-game-version";
 
+    private const string AdvertisedRenumberHref = "/advertised/renumber-game-version/42";
+
     private const string AdvertisedDeleteHref = "/advertised/delete-game-version/42";
 
     private static readonly Guid GameVersionGuid = Guid.Parse("0192a000-0000-7000-8000-0000000000aa");
@@ -136,6 +138,36 @@ public sealed class GameVersionsLoaderTests
             out _);
 
         ApiResult<GameVersionResponse> result = await loader.RegisterGameVersionAsync(AdvertisedRegisterHref, "48.0");
+
+        result.IsFailure.ShouldBeTrue();
+        result.ProblemDetails!.Status.ShouldBe(422);
+    }
+
+    [Fact]
+    public async Task RenumberGameVersionAsync_WhenGivenTheRowsRenumberHref_PutsTheNumberToIt()
+    {
+        GameVersionsLoader loader = CreateLoader(
+            HttpStatusCode.OK,
+            JsonSerializer.Serialize(VersionFixture(), ApiJsonOptions),
+            out StubHttpMessageHandler handler);
+
+        ApiResult<GameVersionResponse> result = await loader.RenumberGameVersionAsync(AdvertisedRenumberHref, "49.2");
+
+        result.IsSuccess.ShouldBeTrue();
+        handler.LastRequest!.Method.ShouldBe(HttpMethod.Put);
+        handler.LastRequest.RequestUri!.ToString().ShouldBe($"{BaseUrl}{AdvertisedRenumberHref.TrimStart('/')}");
+        handler.LastRequestBody.ShouldBe("""{"version":"49.2"}""");
+    }
+
+    [Fact]
+    public async Task RenumberGameVersionAsync_WhenRefused_ReturnsFailureWithProblemDetails()
+    {
+        GameVersionsLoader loader = CreateLoader(
+            HttpStatusCode.UnprocessableEntity,
+            """{ "title": "Data Conflict", "status": 422 }""",
+            out _);
+
+        ApiResult<GameVersionResponse> result = await loader.RenumberGameVersionAsync(AdvertisedRenumberHref, "49.2");
 
         result.IsFailure.ShouldBeTrue();
         result.ProblemDetails!.Status.ShouldBe(422);

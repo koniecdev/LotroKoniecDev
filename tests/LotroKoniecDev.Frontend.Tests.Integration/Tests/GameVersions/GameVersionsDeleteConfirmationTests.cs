@@ -144,9 +144,9 @@ public sealed partial class GameVersionsDeleteConfirmationTests : IClassFixture<
     }
 
     [Fact]
-    public async Task Post_TheDeleteFormToThePlainAddress_SendsNoDelete()
+    public async Task Post_TheDeleteFormToThePlainAddress_ShowsTheListAndSendsNoDelete()
     {
-        // Arrange: the plain page never draws the form. What such a post gets back is #1164's to decide.
+        // Arrange: the plain page never draws the form.
         StubTranslationSystem translationSystem = new();
         using WebApplicationFactory<Program> host = CreateHost(translationSystem);
         using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
@@ -156,6 +156,9 @@ public sealed partial class GameVersionsDeleteConfirmationTests : IClassFixture<
         using HttpResponseMessage posted = await browser.SendAsync(FormPost("/game-versions", DeleteFormName, antiforgeryToken));
 
         // Assert
+        posted.StatusCode.ShouldBe(HttpStatusCode.OK);
+        string page = WebUtility.HtmlDecode(await posted.Content.ReadAsStringAsync());
+        page.ShouldContain("<td class=\"mono\">48.0</td>");
         translationSystem.Deletes.ShouldBeEmpty();
     }
 

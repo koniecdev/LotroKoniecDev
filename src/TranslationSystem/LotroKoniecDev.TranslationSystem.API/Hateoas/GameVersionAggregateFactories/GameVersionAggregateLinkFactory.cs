@@ -30,6 +30,16 @@ internal sealed class GameVersionAggregateLinkFactory : IGameVersionAggregateLin
             method: HttpMethods.Get,
             values: new { id = id.Value }));
 
+        // No status rule: a wrong number can be corrected at any time (ADR-0089).
+        if (callerIsAdmin)
+        {
+            links.AddIfPresent(await _linkFactory.CreateAsync(
+                endpoint: nameof(RenumberGameVersion),
+                rel: Rels.Renumber,
+                method: HttpMethods.Put,
+                values: new { id = id.Value }));
+        }
+
         // Allowed statuses listed, like EnsureCanBeDeleted, so the link never offers more than the
         // domain allows (#624).
         if (callerIsAdmin && status is GameVersionStatus.Unprocessed or GameVersionStatus.Superseded)

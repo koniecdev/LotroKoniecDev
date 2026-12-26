@@ -536,31 +536,34 @@ jobs:
       - name: Deploy the monitoring
         run: |
           set -euo pipefail
+          : > monitoring-output.log
+          # On every way out, so that a step that fails early is in the summary too.
+          summarize() {
+            {
+              echo "### Monitoring on ${ENVIRONMENT}"
+              echo ""
+              # shellcheck disable=SC2016 # the backquotes are Markdown
+              sed -nE -e 's/^(changed|removed): (.*)$/- \1 `\2`/p' -e 's/^result: (.*)$/- **\1**/p' \
+                -e 's/^::error::(.*)$/- ❌ \1/p' monitoring-output.log
+              grep -q '^result: ' monitoring-output.log || echo "- ❌ The step ended without a result. Read its log."
+            } >> "${GITHUB_STEP_SUMMARY:-/dev/null}" || true
+          }
+          trap summarize EXIT
           # SC2029 (every ssh line here): the RUNNER must expand ${OBS_DIR}, as in the sync step above.
           # shellcheck disable=SC2029
           ssh box "
             if [ ! -w ${OBS_DIR} ]; then
-              echo '::error::Monitoring: the deploy user cannot write to ${OBS_DIR}. Run the ensure_stack_directories leg of scripts/hetzner/bootstrap.sh on this box (runbook, Gotchas).' >&2
+              echo '::error::Monitoring: the deploy user cannot write to ${OBS_DIR}. Run the ensure_stack_directories leg of scripts/hetzner/bootstrap.sh on this box (runbook, Gotchas).'
               exit 1
             fi
             mkdir -p -m 700 ${OBS_DIR}/.deploy
-          "
+          " | tee -a monitoring-output.log
           # Renamed into place, because bash reads a script while it runs.
           scp scripts/hetzner/deploy-observability.sh "box:${OBS_DIR}/.deploy/deploy-observability.sh.new"
           # shellcheck disable=SC2029
           ssh box "mv -f ${OBS_DIR}/.deploy/deploy-observability.sh.new ${OBS_DIR}/.deploy/deploy-observability.sh"
-          rc=0
           # The compose file comes last: the script takes its presence as the proof that the upload is
           # complete. Both -C paths are absolute, because tar counts a relative one from the one before.
           # shellcheck disable=SC2029
           tar -cf - -C "$PWD/.docker/observability" . -C "$PWD" compose.observability.yaml \
-            | ssh box "bash ${OBS_DIR}/.deploy/deploy-observability.sh" 2>&1 | tee monitoring-output.log || rc=$?
-          {
-            echo "### Monitoring on ${ENVIRONMENT}"
-            echo ""
-            # shellcheck disable=SC2016 # the backquotes are Markdown
-            sed -nE -e 's/^(changed|removed): (.*)$/- \1 `\2`/p' -e 's/^result: (.*)$/- **\1**/p' \
-              -e 's/^::error::(.*)$/- ❌ \1/p' monitoring-output.log
-            grep -q '^result: ' monitoring-output.log || echo "- ❌ The run ended without a result. Read the log of this step."
-          } >> "${GITHUB_STEP_SUMMARY:-/dev/null}" || true
-          exit "$rc"
+            | ssh box "bash ${OBS_DIR}/.deploy/deploy-observability.sh" 2>&1 | tee -a monitoring-output.log

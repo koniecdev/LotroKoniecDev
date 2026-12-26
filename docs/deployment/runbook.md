@@ -160,8 +160,10 @@ file without the value still does. On the prod box the default `0` puts the new 
 **product** tier, better protected than the agent.
 
 A change lands in **two steps of the same CD run**: `/opt/lotro` first, with `deploy.sh`, and then
-`/opt/obs`, with its own script (ADR-0050 §2). A changed value restarts the containers, so the
-observability half costs a short telemetry gap.
+`/opt/obs`, with its own script (ADR-0050 §2). That covers the compose files. A changed value in a
+box's `.env`, such as `OBS_ALLOY_OOM_SCORE_ADJ`, reaches the monitoring only when you restart it by hand
+([The observability stack](#the-observability-stack)). Either way the observability half costs a short
+telemetry gap.
 
 **Do not restore symmetry between the boxes because it looks tidier.** A "consistent" order means
 one of the two boxes is ordered backwards.
@@ -1452,8 +1454,10 @@ again, or every deploy fails at the ssh step (that failure is the pin working, n
 
 ### Deploy or roll back by hand
 
-The same script CD runs, so a hand run and a CD run leave the box in the same state. Check the tag
-first, on your own machine, with the check CD uses (it needs `gh` signed in and `docker buildx`; run
+The same script CD runs, so a hand run and a CD run leave the app in the same state. A hand run does not
+touch the monitoring in `/opt/obs`, and CD does: when the commit changes it, for example a log text
+together with its alert rule, also run the commands under "By hand" in
+[The observability stack](#the-observability-stack). Check the tag first, on your own machine, with the check CD uses (it needs `gh` signed in and `docker buildx`; run
 `docker login ghcr.io` first if the packages are private):
 
 ```bash
@@ -2423,6 +2427,8 @@ deploy deletes every older `migr04-pre-*` branch: every branch pins history (bil
 the Free plan's storage cap on staging), and by the time deploy N+1 runs, deploy N's migration has proven
 itself. So **the snapshot protects the latest deploy only**; an older bad migration falls back to
 PITR (inside the history window), the nightly dump, or the risk boundary above.
+A re-run of the same commit keeps the branch of its first run and makes no new one: the migration has
+already run then, and only that branch is from before it.
 
 **Restore procedure**: the same as the [PITR procedure](#procedure) except step 3. Restore the
 default branch **from the snapshot branch's head** instead of from its own history. With
@@ -3822,6 +3828,8 @@ What the deploy cannot do for you:
 
 - **A new required setting** goes into `/opt/obs/.env` on **both** boxes before the merge. If you
   forgot it, add it and use **Re-run failed jobs** (on prod this asks for the approval again).
+- **A setting that the change no longer needs** stays in `/opt/obs/.env` until the deploy is green on
+  both boxes, because a rollback still needs it. The deploy refuses to start without it.
 - **A changed value in `/opt/obs/.env`** reaches no container, because the deploy compares only files.
   Restart the stack with the last line under "By hand" below.
 - **A removed alert rule stays in Grafana's database** and keeps firing. In the same change, name it
@@ -3847,7 +3855,9 @@ contract migration whose expand prod already runs. Only when it does: wait until
 on `main`, then dispatch `cd.yml` with the `image_tag` that prod already runs (`IMAGE_TAG` in
 `/opt/lotro/.env`). The next release is then compared with the right commit. That run puts these older
 images on staging first, and on both boxes it puts them next to the config of the tip of `main`, so
-check first that they can run with it (#1434, [Releases](#releases)).
+check first that they can run with it (#1434, [Releases](#releases)). It also replaces the database
+snapshot from before that release
+([Restore from the auto-snapshot](#restore-from-the-auto-snapshot-migr-04)).
 
 **"It is DOWN"** means that the old files do not start either, so the change is probably not the
 reason. Look at the errors on the box, at the box itself (memory, disk), and at the other project's
@@ -3856,12 +3866,13 @@ hand first, also delete `/opt/obs/.deploy/changing.tar`: with that file there, t
 Grafana's data from before the failed change back, and newer silences are lost.
 
 **By hand**, when CD cannot run. This is the script that CD runs, so a run by hand has the same checks
-and the same way back. Run it from a checkout of the commit, once for each box. It needs a box that CD
-has deployed to before:
+and the same way back. Run both commands from a checkout of the commit, once for each box. The box needs
+an earlier CD deploy. The ssh alias logs in as root here, and `runuser` runs the script as `deploy`:
 
 ```bash
+rsync -az --chown=deploy:deploy scripts/hetzner/deploy-observability.sh lotro-staging:/opt/obs/.deploy/
 tar -cf - -C "$PWD/.docker/observability" . -C "$PWD" compose.observability.yaml \
-  | ssh deploy@lotro-staging 'bash /opt/obs/.deploy/deploy-observability.sh'
+  | ssh lotro-staging 'runuser -u deploy -- bash /opt/obs/.deploy/deploy-observability.sh'
 ```
 
 When that script itself is the problem, or on a box that has no monitoring yet, copy the files and
@@ -3903,8 +3914,10 @@ in it at its first start. The deploy makes a copy too, but it deletes that copy 
 version is ready:
 
 ```bash
-ssh lotro-staging 'cd /opt/obs && docker compose -f compose.observability.yaml stop grafana && docker run --rm -v obs_grafana-data:/from:ro -v obs_grafana-data-before:/to alpine cp -a /from/. /to/; docker start obs-grafana'
+ssh lotro-staging 'cd /opt/obs && docker compose -f compose.observability.yaml stop grafana && docker run --rm -v obs_grafana-data:/from:ro -v obs_grafana-data-before:/to alpine cp -a /from/. /to/; rc=$?; docker start obs-grafana; exit $rc'
 ```
+
+When it ends with an error, there is no good copy: do not merge yet.
 
 To go back, revert the pin on `main`. If the old version does not start on the changed volume, the
 deploy puts the new one back. Then stop Grafana, empty `obs_grafana-data`, copy the other way, and

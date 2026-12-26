@@ -90,6 +90,36 @@ internal sealed class TranslationRepository : GenericRepository<Translation, Tra
         return translations;
     }
 
+    public async Task<IReadOnlyList<Translation>> GetUntranslatedPageAsync(
+        FragmentKey? after,
+        int count,
+        CancellationToken cancellationToken)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(count, 1);
+
+        IQueryable<Translation> untranslated = DbContext.Set<Translation>()
+            .Where(translation => translation.Status == TranslationStatus.Untranslated);
+
+        if (after is not null)
+        {
+            int fileId = after.FileId;
+            long gossipId = after.GossipId;
+
+            // Not "FileId > x or (FileId = x and GossipId > y)": PostgreSQL uses that form only as a filter, so
+            // every page would walk the index from its start.
+            untranslated = untranslated.Where(translation => translation.FragmentKey.FileId >= fileId
+                && (translation.FragmentKey.FileId > fileId || translation.FragmentKey.GossipId > gossipId));
+        }
+
+        List<Translation> translations = await untranslated
+            .OrderBy(translation => translation.FragmentKey.FileId)
+            .ThenBy(translation => translation.FragmentKey.GossipId)
+            .Take(count)
+            .ToListAsync(cancellationToken);
+
+        return translations;
+    }
+
     public async Task<IReadOnlyList<Translation>> GetEmptyRowsWithSourceAsync(
         TranslationSource source,
         TranslationId exceptId,

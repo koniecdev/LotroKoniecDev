@@ -69,6 +69,7 @@ unieważnienia**, więc nielegalnej kombinacji (np. „Approved i unieważniony"
 |---|----|--------|-----------------|
 | (nowy) | `Untranslated` albo `NothingToTranslate` | `Create` | samo angielskie źródło, które rozstrzyga o statusie (INV-1.2); stempluje `IntroducedInVersion` |
 | `Untranslated` ↔ `NothingToTranslate` | według nowego angielskiego | `ApplySourceChange` | tylko wiersz bez polskiego; `PreviousSourceText` zostaje pusty (#1421) |
+| `Untranslated` | `NothingToTranslate` | `ApplyNothingToTranslateRule` | wiersz sprzed #1421, także miękko usunięty, gdy angielski pasuje do reguły; tylko w tę stronę, z kroku uruchamianego ręcznie (#1822) |
 | `Untranslated`/`Draft` bez tekstu w grze | `Draft` | `Propose` | nowa oczekująca propozycja; `Approved` i `NeedsReview` zostają (INV-1.7, #1384) |
 | `Draft`/`NeedsReview`/`Approved` | `Approved` | `Approve` | zatwierdza wskazaną propozycję (też oczekującą poprawkę zatwierdzonego wiersza); wymaga polskiego i nieusuniętego wiersza; czyści `PreviousSourceText` |
 | `Draft`/`Approved` | `NeedsReview` | `ApplySourceChange` | unieważnienie: zamraża `PreviousSourceText` |

@@ -25,6 +25,16 @@ public interface ITranslationRepository : IRepository<Translation, TranslationId
     Task<IReadOnlyList<Translation>> GetByIdsAsync(IReadOnlyList<TranslationId> ids, CancellationToken cancellationToken);
 
     /// <summary>
+    /// The next <paramref name="count"/> untranslated rows after <paramref name="after"/>, or from the start,
+    /// in key order, the removed rows included. Tracked. The caller goes on from the last key it got, so no row
+    /// is skipped when the rows of a page lose the status (#1822).
+    /// </summary>
+    Task<IReadOnlyList<Translation>> GetUntranslatedPageAsync(
+        FragmentKey? after,
+        int count,
+        CancellationToken cancellationToken);
+
+    /// <summary>
     /// The live rows with no Polish whose source equals <paramref name="source"/> (text and both args
     /// columns), <paramref name="exceptId"/> left out, and never a row with nothing to translate (#1421).
     /// Tracked, for the copy into identical rows (#1587).

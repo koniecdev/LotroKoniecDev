@@ -157,6 +157,9 @@ internal static class ApiDependencyInjection
             services.AddScoped<
                 ICommandHandler<BulkApproveTranslations.Command, Result<BulkApproveTranslationsResponse>>,
                 BulkApproveTranslations.Handler>();
+
+            // Not a handler: no request starts it, only the start word in Program.cs (#1822).
+            services.AddScoped<NothingToTranslateMarker>();
         }
 
         private void AddTranslatorsFeature()

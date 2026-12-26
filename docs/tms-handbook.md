@@ -171,7 +171,8 @@ that needs Polish:
 - **NothingToTranslate** — the fifth state, outside the picture (#1421): the row has no Polish and its
   English has nothing to put into Polish, because it holds no letter (a space, dots, a line break) or
   is a note the game's developers left for themselves (`DNT`, `TBD`). An import gives it, and judges
-  the row again when the game changes the English. Such a row takes no save, and no list, progress
+  the row again when the game changes the English. The rows stored before #1421 get it from a step
+  that a person starts (#1822, runbook). Such a row takes no save, and no list, progress
   number or copy into identical rows includes it; only the list's status filter shows it.
 - **Draft** — someone wrote Polish, but it is not reviewed yet, and the row has no text in the
   game. *Editing an Approved row keeps it Approved* (spec 0014): every save is a waiting proposal,

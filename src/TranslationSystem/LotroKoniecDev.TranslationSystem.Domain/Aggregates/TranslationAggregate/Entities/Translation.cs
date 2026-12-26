@@ -109,6 +109,23 @@ public sealed class Translation : AggregateRoot<TranslationId>
     }
 
     /// <summary>
+    /// Gives an old row the status an import gives a new one (#1822). Only a row with no Polish takes it, and a
+    /// removed one takes it too, because <see cref="Restore"/> keeps the status. It never takes a status away.
+    /// </summary>
+    /// <returns>Whether the row changed.</returns>
+    public bool ApplyNothingToTranslateRule(DateTimeOffset now)
+    {
+        if (Status is not TranslationStatus.Untranslated || !Source.HasNothingToTranslate)
+        {
+            return false;
+        }
+
+        Status = TranslationStatus.NothingToTranslate;
+        UpdatedAt = ChangeTime(now);
+        return true;
+    }
+
+    /// <summary>
     /// The refusals a save and a copy share. A handler calls it before it takes a save permit, which
     /// commits on its own (ADR-0072 §4), so a refused save spends nothing. A soft-removed row is out of
     /// translation work (spec 0001), and so is a row with nothing to translate (#1421). The status decides,

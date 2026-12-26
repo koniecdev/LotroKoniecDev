@@ -710,7 +710,8 @@ The owner decisions made after 13 November, and the gaps the reviews of this spe
     gives `NothingToTranslate` only in an import or by the admin. Such a row is then back on the
     translators' list, where its text cannot be translated. Ask the owner before that code whether it
     should get `NothingToTranslate` instead. On 2026-12-24, 534 live rows on prod had Polish and an
-    English that matches the rule.
+    English that matches the rule. The step of #1822 gives the status to every `Untranslated` row that
+    matches, so a run of it after #1345 or #1385 would answer that question without him.
 
 ### Change of 2026-11-30 (#1497)
 

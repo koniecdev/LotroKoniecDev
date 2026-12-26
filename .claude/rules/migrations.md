@@ -51,3 +51,6 @@ The rule is in the root `CLAUDE.md` → "Migrations are forward-only and N-1 bac
   takes the strongest lock) comes before a foreign key that points at that table (which takes a
   weaker one first), or a transaction of the running release that read the table and then writes
   deadlocks with it.
+- **A backfill whose repeat can undo a person's choice is a step that a person starts**, never one that a
+  release runs by itself: a start word of the API image, read by `StartArguments` (#1822; ADR-0023, amendment
+  of 2026-12-26). Any other backfill outside a migration is a check in every run (ADR-0065 §5).

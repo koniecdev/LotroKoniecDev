@@ -15,6 +15,7 @@ using Serilog.Sinks.OpenTelemetry;
 using LotroKoniecDev.TranslationSystem.API;
 using LotroKoniecDev.TranslationSystem.API.Extensions;
 using LotroKoniecDev.TranslationSystem.API.Features.TranslationFiles;
+using LotroKoniecDev.TranslationSystem.API.Features.Translations;
 using LotroKoniecDev.TranslationSystem.API.Health;
 using LotroKoniecDev.TranslationSystem.API.Messaging;
 using LotroKoniecDev.TranslationSystem.API.Middleware;
@@ -30,9 +31,19 @@ Log.Logger = new LoggerConfiguration()
     .WriteTo.Console(formatProvider: CultureInfo.InvariantCulture)
     .CreateLogger();
 
+StartMode startMode = StartArguments.Read(args);
+
 try
 {
     Log.Information("Starting TranslationSystem");
+
+    if (startMode is StartMode.Refused)
+    {
+        Log.Error(
+            "Unknown start argument, nothing started. Use {Word} alone, or a setting as --key=value",
+            StartArguments.MarkNothingToTranslateWord);
+        return 1;
+    }
 
     WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
@@ -269,6 +280,18 @@ try
 
     WebApplication app = builder.Build();
 
+    if (startMode is StartMode.MarkNothingToTranslate)
+    {
+        await using (AsyncServiceScope scope = app.Services.CreateAsyncScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<NothingToTranslateMarker>().MarkAsync(CancellationToken.None);
+        }
+
+        // Only after a success: this closes the static logger, and a failure has its Fatal line still to write.
+        await app.DisposeAsync();
+        return 0;
+    }
+
     // Before anything that reads the scheme or host. Reading the forwarded scheme first is also what
     // keeps UseHttpsRedirection from looping. Skipped in Development, where no proxy sits in front.
     if (!app.Environment.IsDevelopment())
@@ -369,11 +392,20 @@ try
     app.MapEndpoints(endpointsGroup);
 
     await app.RunAsync();
+    return 0;
 }
 #pragma warning disable S2139
 catch (Exception ex)
 {
     Log.Fatal(ex, "TranslationSystem terminated unexpectedly");
+
+    // A person reads the step's exit code and starts it again. Thrown on, the error would abort the process, and
+    // every failed run would leave a core dump.
+    if (startMode is StartMode.MarkNothingToTranslate)
+    {
+        return 1;
+    }
+
     throw;
 }
 #pragma warning restore S2139

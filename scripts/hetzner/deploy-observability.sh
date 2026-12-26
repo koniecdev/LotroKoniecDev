@@ -340,8 +340,10 @@ if ! quiet compose_in new config --quiet; then
     [ -z "$setting" ] || refuse "a setting is missing in $OBS_DIR/.env: $setting"
     refuse "compose cannot read the new compose file with the settings of this box. The error is in $OBS_DIR/$ERRORS on the box."
 fi
-# Without the network the stack would go down and not come back, the old one included.
-network="$(compose_in new config 2>> "$ERRORS" | sed -n '/^networks:/,/^[a-z]*:$/s/^    name: //p')"
+# Without the network the stack would go down and not come back, the old one included. `rendered` holds
+# the values of .env, so nothing prints it.
+rendered="$(compose_in new config 2>> "$ERRORS")"
+network="$(sed -n '/^networks:/,/^[a-z]*:$/s/^    name: //p' <<< "$rendered")"
 quiet docker network inspect "$network" || refuse "the network that OBS_NETWORK in $OBS_DIR/.env names does not exist on this box."
 quiet timeout "$PULL_LIMIT_SECONDS" docker compose --project-directory "$STATE/new" --env-file .env \
     -f "$STATE/new/$COMPOSE_FILE" pull --policy missing || refuse "the images could not be pulled. The error is in $OBS_DIR/$ERRORS on the box."
@@ -353,7 +355,7 @@ fi
 # folder would block the old file too. After preflight, because one of these paths holds a setting.
 while IFS= read -r path; do
     [ -e "$path" ] || refuse "the compose file mounts ${path#"$OBS_DIR/$STATE/new/"}, and the commit has no such file."
-done < <(compose_in new config 2>> "$ERRORS" | sed -n "s|^ *source: \($OBS_DIR/$STATE/new/.*\)\$|\1|p")
+done < <(sed -n "s|^ *source: \($OBS_DIR/$STATE/new/.*\)\$|\1|p" <<< "$rendered")
 # Both ship files on every box, because staging never loads the one that production uses. Alloy checks
 # only names and types here: a wrong combination of settings still shows up at the start.
 alloy_image="$(sed -n 's/^ *image: \(grafana\/alloy:[^ ]*\)$/\1/p' "$STATE/new/$COMPOSE_FILE")"

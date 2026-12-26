@@ -423,9 +423,12 @@
             return;
         }
 
+        // A reviewer who was an admin still changes terms, but loads no file.
         _actionProblem = ApiProblemCopy.FrontendAuthored(
             "Niczego nie zmieniono.",
-            "Nie możesz już zmieniać glosariusza. Twoje uprawnienia zmieniły się po wczytaniu strony.");
+            formName is ImportFormName
+                ? "Nie możesz już wczytywać terminów z pliku. Twoje uprawnienia zmieniły się po wczytaniu strony."
+                : "Nie możesz już zmieniać glosariusza. Twoje uprawnienia zmieniły się po wczytaniu strony.");
     }
 
     private async Task LoadEntriesAsync()

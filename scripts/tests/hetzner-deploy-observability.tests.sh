@@ -117,8 +117,11 @@ services() {
     if [ "$STUB_ROLE" = agent ]; then grep -xE 'alloy|preflight' <<< "$names"; else printf '%s\n' "$names"; fi
 }
 
+# The files of ours that the compose file mounts.
+mounts() { sed -nE 's/^ *- \.\/([^:]+):.*/\1/p' "$file"; }
+
 run_compose() {
-    local verb='' part env_file=''
+    local verb='' part env_file='' mount
     while [ $# -gt 0 ]; do
         case "$1" in
             -f) file="$2"; shift 2 ;;
@@ -141,7 +144,11 @@ run_compose() {
             case "${1:-}" in
                 --quiet) ;;
                 --services) services ;;
-                *) printf 'services:\n  grafana:\n    environment:\n      PASSWORD: %s\nnetworks:\n  obs:\n    name: box_obs\n    external: true\nvolumes:\n  x:\n    name: other\n' "$SECRET" ;;
+                *)
+                    printf 'services:\n  grafana:\n    environment:\n      PASSWORD: %s\n    volumes:\n' "$SECRET"
+                    mounts | sed "s|^|        source: $PWD/$(dirname "$file")/|"
+                    printf 'networks:\n  obs:\n    name: box_obs\n    external: true\nvolumes:\n  x:\n    name: other\n'
+                    ;;
             esac
             ;;
         pull)
@@ -157,6 +164,10 @@ run_compose() {
         down) rm -rf "$running" ;;
         up)
             [ ! -e "$running" ] || { echo 'stub: up without a down before it' >&2; exit 1; }
+            # The real daemon makes a folder of root for a mounted file that is not there.
+            mounts | while IFS= read -r mount; do
+                [ -e "$mount" ] || { mkdir -p "$mount" && chmod 555 "$mount"; }
+            done
             mkdir "$running"
             tar -cf - --exclude=./.deploy --exclude=./.env . | tar -xf - -C "$running"
             [ -z "${STUB_UP_FAIL:-}" ] || { echo "stub: $STUB_UP_FAIL" >&2; exit 1; }
@@ -270,10 +281,16 @@ services:
     image: grafana/alloy:v1@sha256:a
   loki:
     image: grafana/loki:3@sha256:b
+    volumes:
+      - ./loki/loki.yaml:/etc/loki/loki.yaml:ro
   prometheus:
     image: prom/prometheus:v3@sha256:c
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
   tempo:
     image: grafana/tempo:2@sha256:d
+    volumes:
+      - ./tempo/tempo.yaml:/etc/tempo/tempo.yaml:ro
   preflight:
     image: alpine:3@sha256:e
   grafana:
@@ -550,6 +567,28 @@ expect_success
 expect_box_runs "$BOX/first-commit"
 pass 'is deployed, also after a run that died, and so is the way back'
 
+CASE='a folder that docker left where our new file goes'
+# Somebody ran `up` by hand with a compose file that mounts this file, and the file was not there yet.
+new_box backend
+deploy
+mkdir "$BOX/opt/prometheus/rules.yml"
+chmod 555 "$BOX/opt/prometheus/rules.yml"
+echo 'rules' > "$BOX/commit/prometheus/rules.yml"
+deploy
+expect_success
+expect_box_runs "$BOX/commit"
+# With something in it, the folder is not one that docker left.
+mkdir "$BOX/opt/prometheus/more.yml"
+echo 'by hand' > "$BOX/opt/prometheus/more.yml/notes"
+cp -r "$BOX/commit" "$BOX/next-commit"
+echo 'more' > "$BOX/next-commit/prometheus/more.yml"
+deploy "$BOX/next-commit"
+expect_red
+says 'this did not work: the copy of the files to'
+says 'result: rolled back, the old monitoring runs again'
+[ "$(cat "$BOX/opt/prometheus/more.yml/notes")" = 'by hand' ] || fail 'the run deleted a file that is not ours'
+pass 'makes room for the file, and a folder with something in it stays'
+
 CASE='a user whose new files are private'
 new_box backend
 mkdir "$BOX/commit/report"
@@ -755,6 +794,22 @@ for signal in $signals; do
     pass 'puts the old files back and ends red'
 done
 
+CASE='a second SIGTERM, in the rollback'
+new_box backend
+echo 'loki: CRASH' > "$BOX/commit/loki/loki.yaml"
+cp -r "$STUBS" "$BOX/stubs"
+{
+    head -1 "$STUBS/docker"
+    # SC2016: the stub expands these.
+    # shellcheck disable=SC2016
+    echo 'if [[ "$*" == *".deploy/good/"*" down "* ]]; then touch "$BOX/sent"; kill -TERM "$(cat "$BOX/pid")"; fi'
+    tail -n +2 "$STUBS/docker"
+} > "$BOX/stubs/docker"
+STUBS="$BOX/stubs" deploy
+[ -e "$BOX/sent" ] || fail 'the case never sent the signal'
+expect_rolled_back 'this did not work: loki.'
+pass 'does not stop it half-way'
+
 CASE='a run that gets SIGHUP'
 deploy_with_signal HUP
 expect_success
@@ -858,12 +913,30 @@ for file in config.alloy ship.agent.alloy ship.backend.alloy; do
 done
 pass 'stops the deploy on both kinds of box, also when only the other kind loads it'
 
+CASE='a mounted file that the commit does not have'
+# Moved away, while the compose file still mounts the old path.
+new_change
+mv "$BOX/commit/loki/loki.yaml" "$BOX/commit/loki/renamed.yaml"
+deploy
+expect_refused 'the compose file mounts loki/loki.yaml, and the commit has no such file'
+# New in the compose file, and forgotten. The commit after it brings the file.
+new_change
+sed 's|^      - ./prometheus/prometheus.yml:.*|&\n      - ./prometheus/rules.yml:/etc/prometheus/rules.yml:ro|' \
+    "$BOX/first-commit/compose.observability.yaml" > "$BOX/commit/compose.observability.yaml"
+deploy
+expect_refused 'the compose file mounts prometheus/rules.yml, and the commit has no such file'
+echo 'rules' > "$BOX/commit/prometheus/rules.yml"
+deploy
+expect_success
+expect_box_runs "$BOX/commit"
+pass 'is named before the stack goes down, and the next commit can bring it'
+
 CASE='a box without its env file'
 new_change
 mv "$BOX/opt/.env" "$BOX/env-elsewhere"
 remember_files
 deploy
-expect_refused "$BOX/opt/.env is missing"
+expect_refused "$BOX/opt/.env is missing."
 pass 'is refused'
 
 CASE='a box without the folder'
@@ -883,6 +956,14 @@ expect_refused 'there is no monitoring in'
 pass 'is refused, and nothing on it counts as good'
 
 if [ "$(id -u)" -ne 0 ]; then # root writes everywhere
+    CASE='an env file that the user cannot read'
+    new_change
+    chmod 000 "$BOX/opt/.env"
+    deploy
+    chmod 600 "$BOX/opt/.env"
+    expect_refused "cannot read $BOX/opt/.env. Run the ensure_stack_directories leg"
+    pass 'names the repair'
+
     CASE='a folder that the user cannot write to'
     new_change
     chmod 555 "$BOX/opt/loki"
@@ -1184,7 +1265,7 @@ STUB_DIE_AT='docker compose -f compose.observability.yaml up*' deploy
 expect_death
 write_commit "$BOX/other-commit"
 cp "$BOX/commit/grafana/provisioning/alerting/new-alerts.yaml" "$BOX/other-commit/grafana/provisioning/alerting/"
-rm "$BOX/other-commit/tempo/tempo.yaml"
+rm "$BOX/other-commit/grafana/provisioning/alerting/fleet-alerts.yaml"
 STUB_DIE_AT='sync .deploy/incoming.tar' deploy "$BOX/other-commit"
 expect_death
 rm "$BOX/commit/loki/extra.yaml"
@@ -1209,6 +1290,19 @@ for service in $real_services; do
         || fail "the script does not ask $service whether it is ready (ready_address)"
 done
 pass 'the script checks every part of the real stack'
+
+CASE='the mounts of the real parts'
+# A box refuses a mounted file that is not there. The pull request should be red before that.
+mounts="$(sed -nE -e 's/^ *- \.\/([^:]+):.*/\1/p' -e 's/^ *source: \.\/(.*)$/\1/p' "$REAL_COMPOSE")"
+[ "$(wc -l <<< "$mounts")" -ge 7 ] || fail "the mounts of the real compose file cannot be read: $mounts"
+while IFS= read -r mount; do
+    for role in backend agent; do
+        # shellcheck disable=SC2016 # the text of the compose file
+        path="${mount//'${COMPOSE_PROFILES:-agent}'/$role}"
+        [ -e "$REAL_FILES/$path" ] || fail "compose.observability.yaml mounts $path, and .docker/observability has no such file"
+    done
+done <<< "$mounts"
+pass 'every mounted file is in the repo'
 
 CASE="the volume of the real Grafana"
 # The script copies the data by the name of the volume. Without such a volume it copies nothing.
@@ -1311,6 +1405,10 @@ expect_success
 summary_has '### Monitoring on staging'
 summary_has '- **nothing to do, the monitoring was not restarted**'
 pass 'without a difference, the summary says that there was nothing to do'
+# The script takes the compose file as the proof that the upload is complete.
+[ "$(tar -tf "$BOX/opt/.deploy/incoming.tar" | tail -1)" = compose.observability.yaml ] \
+    || fail 'the compose file is not the last one in the upload, so a cut upload can pass as a complete one'
+pass 'the upload ends with the compose file'
 
 echo 'loki: 2' > "$BOX/commit/loki/loki.yaml"
 rm "$BOX/commit/grafana/dashboards/lotro/services.json"

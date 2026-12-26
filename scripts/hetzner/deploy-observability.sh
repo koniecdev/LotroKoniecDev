@@ -44,6 +44,7 @@ PULL_LIMIT_SECONDS="${PULL_LIMIT_SECONDS:-300}"
 COMPOSE_FILE=compose.observability.yaml
 STATE=.deploy
 ERRORS="$STATE/errors.log"
+OWNER_REPAIR='Run the ensure_stack_directories leg of bootstrap.sh on the box (runbook, Gotchas).'
 # Why the change failed: the names of the parts, or the step that did not work.
 failed=''
 refused=''
@@ -108,7 +109,7 @@ paths() {
 our_paths() { { paths good.tar; paths changing.tar; paths incoming.tar; } | sort -u; }
 
 same_file() {
-    cmp -s -- "$1" "$2" || return 1
+    cmp -s -- "$1" "$2" 2> /dev/null || return 1
     if [ -x "$1" ]; then [ -x "$2" ]; else [ ! -x "$2" ]; fi
 }
 
@@ -137,6 +138,8 @@ put_files_from() {
     local path
     remove_our_files_missing_in "$1" || return 1
     while IFS= read -r path; do
+        # After an `up` by hand without this file, the docker daemon has left an empty folder here.
+        [ ! -d "$path" ] || rmdir -- "$path" 2>> "$ERRORS" || return 1
         mkdir -p -- "$(dirname -- "$path")" && mv -f -- "$STATE/$1/$path" "$path" || return 1
     done < <(cd "$STATE/$1" && find . -type f | sed 's|^\./||')
 }
@@ -241,6 +244,8 @@ switch_to() {
 end_run() {
     local cause="${failed:-the deploy script}"
     trap - EXIT
+    # A second signal must not stop the rollback half-way.
+    trap '' TERM INT
     [ -z "$finished" ] || exit 0
     if [ ! -e "$STATE/changing.tar" ]; then
         [ -n "$refused" ] || refuse "the deploy script stopped before it changed anything. Its errors are in $OBS_DIR/$ERRORS on the box."
@@ -268,7 +273,7 @@ end_run() {
 cd "$OBS_DIR" || { say "::error::Monitoring: there is no $OBS_DIR on this box."; exit 1; }
 OBS_DIR="$PWD"
 if [ ! -O . ]; then
-    say "::error::Monitoring: $(id -un) does not own $OBS_DIR. Run this as deploy; when the owner is wrong, run the ensure_stack_directories leg of bootstrap.sh (runbook, Gotchas)."
+    say "::error::Monitoring: $(id -un) does not own $OBS_DIR. Run this as deploy. When the owner is wrong: $OWNER_REPAIR"
     exit 1
 fi
 [ -d "$STATE" ] || mkdir -m 700 "$STATE"
@@ -285,7 +290,8 @@ exec < /dev/null
 if ! unpack incoming.tar new || [ ! -f "$STATE/new/$COMPOSE_FILE" ]; then
     refuse 'the upload is not complete.'
 fi
-[ -r .env ] || refuse "$OBS_DIR/.env is missing, or $(id -un) cannot read it."
+[ -e .env ] || refuse "$OBS_DIR/.env is missing."
+[ -r .env ] || refuse "$(id -un) cannot read $OBS_DIR/.env. $OWNER_REPAIR"
 
 if [ ! -e "$STATE/good.tar" ]; then
     # The first run on this box: what is live now counts as good.
@@ -294,7 +300,7 @@ if [ ! -e "$STATE/good.tar" ]; then
         if [ -f "$path" ]; then printf '%s\n' "$path"; fi
     done > "$STATE/live-files"
     tar -cf "$STATE/good.tar.new" --verbatim-files-from -T "$STATE/live-files" 2>> "$ERRORS" \
-        || refuse "$(id -un) cannot read one of the files in $OBS_DIR. Run the ensure_stack_directories leg of bootstrap.sh on the box (runbook, Gotchas)."
+        || refuse "$(id -un) cannot read one of the files in $OBS_DIR. $OWNER_REPAIR"
     keep_as good.tar.new good.tar
 fi
 if ! unpack good.tar good || [ ! -f "$STATE/good/$COMPOSE_FILE" ]; then
@@ -326,7 +332,7 @@ printf '%s' "$changes" || true
 while IFS= read -r path; do
     folder="$(dirname -- "$path")"
     while [ ! -d "$folder" ]; do folder="$(dirname -- "$folder")"; done
-    [ -w "$folder" ] || refuse "$(id -un) cannot write to $OBS_DIR/$folder. Run the ensure_stack_directories leg of bootstrap.sh on the box (runbook, Gotchas)."
+    [ -w "$folder" ] || refuse "$(id -un) cannot write to $OBS_DIR/$folder. $OWNER_REPAIR"
 done < <(our_paths)
 
 if ! quiet compose_in new config --quiet; then
@@ -343,6 +349,11 @@ if ! quiet compose_in new run --rm --no-deps preflight; then
     setting="$(wrong_setting)"
     refuse "a setting in $OBS_DIR/.env is missing or wrong: ${setting:-see $OBS_DIR/$ERRORS on the box}"
 fi
+# For a mounted file that is not there, the docker daemon makes a folder that belongs to root, and that
+# folder would block the old file too. After preflight, because one of these paths holds a setting.
+while IFS= read -r path; do
+    [ -e "$path" ] || refuse "the compose file mounts ${path#"$OBS_DIR/$STATE/new/"}, and the commit has no such file."
+done < <(compose_in new config 2>> "$ERRORS" | sed -n "s|^ *source: \($OBS_DIR/$STATE/new/.*\)\$|\1|p")
 # Both ship files on every box, because staging never loads the one that production uses. Alloy checks
 # only names and types here: a wrong combination of settings still shows up at the start.
 alloy_image="$(sed -n 's/^ *image: \(grafana\/alloy:[^ ]*\)$/\1/p' "$STATE/new/$COMPOSE_FILE")"

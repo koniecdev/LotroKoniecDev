@@ -1489,9 +1489,12 @@ A failed build there stops the deploy, a rollback included (#1424).
 ### Marking the old rows with nothing to translate (#1822)
 
 An import gives the status `NothingToTranslate` only to a row that it adds or whose English it changes. This
-step gives it to the rows that were in the database before #1421, and to every row again after the rollback
-statement of [What `deploy.yml` does](#what-deployyml-does). No deploy starts it. You start it by hand, once
-per box, and it is safe to start again: a second run finds nothing to change.
+step gives it to the rows that were in the database before #1421. No deploy starts it. You start it by hand,
+once per box, and it is safe to start again: a second run finds nothing to change. Two things take the status
+off those rows again, so start the step again after each of them:
+
+- the rollback statement of [What `deploy.yml` does](#what-deployyml-does);
+- a database restore to a time before the last run of the step.
 
 **When.** After the deploy job of that box is green, never during a deploy or an import. Look at the deploy
 job, not at the whole CD run, which stays "waiting" while prod waits for approval. During a deploy the box's
@@ -1520,9 +1523,9 @@ these numbers, counted there on 2026-12-26 (282 of the 59,742 marked rows are re
 {"@t":"…","@mt":"Done: checked {CheckedRows} untranslated rows and marked {ChangedRows} as nothing to translate","CheckedRows":792386,"ChangedRows":59742,…}
 ```
 
-- **Only the exit code decides.** `echo $?` must print 0. A 1 means that the step failed, or that the word is
-  mistyped. After anything but 0, start the step again: every 5,000 rows are saved on their own, and the next
-  run takes what is left.
+- **It worked when `echo $?` prints 0 and the last line starts with `Done: checked`.** A 1 means that the step
+  failed, or that the word is mistyped. After anything but 0, start the step again: every 5,000 rows are saved
+  on their own, and the next run takes what is left.
 - **Lines with `"@l":"Error"` and then more progress are retries.** The step repeats a broken connection, a
   timeout, a deadlock or a locked row up to three times.
 - **It stops with an error** when somebody saves a row in the moment the step writes it (that save stays), or
@@ -1531,7 +1534,8 @@ these numbers, counted there on 2026-12-26 (282 of the 59,742 marked rows are re
 - **Ctrl+C stops it**, and nothing is left half done.
 - **`Unknown start argument, nothing started`** means the word is mistyped.
 - **`Now listening on`** means that the image is older than #1822 and has started a second web server. Stop it
-  with Ctrl+C, and wait for a deploy that contains #1822.
+  with Ctrl+C, and wait for a deploy that contains #1822. The web server also ends with exit code 0, and
+  nothing was marked.
 
 The website keeps working while the step runs. The progress numbers follow within 30 seconds, and players'
 files do not change. On a local database with as many untranslated rows as prod the first run took 32 seconds
@@ -2444,6 +2448,8 @@ migrations stay applied, so the fix must not edit or remove them: EF never runs 
 again, and a `git revert` of the bad release would remove them, so the next auth migration would be
 built against a model snapshot that does not know them. Keep those migration files and the snapshot
 as they are, and fix forward on top.
+When the restore point is older than the last run of [the step of #1822](#marking-the-old-rows-with-nothing-to-translate-1822),
+start that step again after this deploy: the restore took the status off the old rows.
 Once you are confident, delete the `pre-restore-*` safety branch (the Free plan allows at most 10
 branches per project):
 
@@ -3387,6 +3393,9 @@ and that procedure puts auth back as it was just before the restore.
    ```
 6. Point the `production` environment's `NEON_PROJECT_ID` variable and `NEON_API_KEY` secret at the
    new project (MIGR-04).
+7. When the dump is older than the last run of
+   [the step of #1822](#marking-the-old-rows-with-nothing-to-translate-1822), start that step again: its
+   rows lost their status.
 
 Everything written after that dump is lost: at most one day of work.
 

@@ -393,7 +393,8 @@ simplified hash-check → patch → launch flow is validated. Re-investigating a
   in-file `// MIGRATION-SAFETY: acknowledged — <reason>` comment with a true reason, or the unit
   tests are red. Migration-touching PRs also run the N-1 proof (ADR-0024). A migration that updates
   rows never asks for a table lock later in the same migration, and no migration makes its lock on a
-  table stronger (#1384). Detail: `.claude/rules/migrations.md`.
+  table stronger (#1384). A backfill whose repeat can undo a person's choice is started by a person,
+  never by a deploy or a start of the app (#1822). Detail: `.claude/rules/migrations.md`.
 - **Right-size the design: YAGNI by default.** Before proposing an abstraction, cache, config knob,
   queue, or new infra, check it solves a **real, present** need from the current spec/ticket. Pick
   the simple path and note the trade-off in one line. **YAGNI prices both sides (#1115).** A

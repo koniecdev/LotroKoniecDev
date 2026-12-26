@@ -105,6 +105,9 @@ agregatu.
   stary angielski w `PreviousSourceText`. Wiersz bez polskiego (`Untranslated` albo
   `NothingToTranslate`) dostaje status od nowa, według nowego angielskiego. Czyści miękkie usunięcie.
   Stempluje `LastSourceChangeInVersion`.
+- `ApplyNothingToTranslateRule(now)` — dla wiersza sprzed #1421, z kroku uruchamianego ręcznie (#1822).
+  Tylko `Untranslated` → `NothingToTranslate`, gdy angielski pasuje do reguły, także na wierszu miękko
+  usuniętym. Zwraca, czy wiersz się zmienił; gdy nie, `UpdatedAt` zostaje.
 - `MarkRemoved(removedInVersion, now)` — miękkie usunięcie: wiersz wypada z pracy i z pobieranego
   pliku, ale nigdy nie jest kasowany.
 - `Restore(now)` — para wraca z identycznym źródłem: czyści usunięcie, poprzedni status (także

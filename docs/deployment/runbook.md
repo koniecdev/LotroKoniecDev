@@ -3843,9 +3843,11 @@ still waits, or [deploy or roll back by hand](#deploy-or-roll-back-by-hand).
 **A red monitoring step on prod** leaves the release without a successful deployment record, although
 the app runs it. Two things follow until the next green release: the daily image scan reads the older
 record, and the N-1 gate compares the next release with the older commit. So the gate can block a
-contract migration whose expand prod already runs. After the monitoring fix is on `main`, dispatch
-`cd.yml` with the `image_tag` that prod already runs (`IMAGE_TAG` in `/opt/lotro/.env`): the next
-release is then compared with the right commit.
+contract migration whose expand prod already runs. Only when it does: wait until the monitoring fix is
+on `main`, then dispatch `cd.yml` with the `image_tag` that prod already runs (`IMAGE_TAG` in
+`/opt/lotro/.env`). The next release is then compared with the right commit. That run puts these older
+images on staging first, and on both boxes it puts them next to the config of the tip of `main`, so
+check first that they can run with it (#1434, [Releases](#releases)).
 
 **"It is DOWN"** means that the old files do not start either, so the change is probably not the
 reason. Look at the errors on the box, at the box itself (memory, disk), and at the other project's

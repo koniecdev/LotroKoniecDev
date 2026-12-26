@@ -1044,6 +1044,17 @@ run_script
 expect_refused 'the upload is not complete'
 pass 'deletes nothing'
 
+CASE='an upload with files that belong to the box'
+for name in .env .deploy/good.tar; do
+    new_change
+    mkdir -p "$BOX/commit/.deploy"
+    echo 'from a checkout' > "$BOX/commit/$name"
+    [ "$name" != .env ] || rmdir "$BOX/commit/.deploy"
+    deploy
+    expect_refused 'the upload holds a .env or a .deploy'
+done
+pass 'never replaces the settings of the box or the state of the script'
+
 CASE='two deploys at once'
 new_change
 mkdir -p "$BOX/opt/.deploy"
@@ -1343,6 +1354,7 @@ cp "$REAL_COMPOSE" "$BOX/commit/"
 deploy
 expect_success
 expect_box_runs "$BOX/commit"
+[ -z "$(find "$REAL_FILES" -type l)" ] || fail 'a symbolic link never reaches the box, and every deploy would restart the stack because of it'
 real_services="$(sed -nE '/^services:/,/^networks:/s/^  ([a-z][a-z0-9_-]*):$/\1/p' "$REAL_COMPOSE")"
 [ "$(wc -l <<< "$real_services")" -ge 6 ] || fail 'the services of the real compose file cannot be read'
 for service in $real_services; do

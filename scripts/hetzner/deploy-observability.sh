@@ -290,6 +290,11 @@ exec < /dev/null
 if ! unpack incoming.tar new || [ ! -f "$STATE/new/$COMPOSE_FILE" ]; then
     refuse 'the upload is not complete.'
 fi
+# git ignores a .env, so CD never sends one. A run by hand from a checkout that holds one would replace
+# the settings of the box, and a rollback would then delete them.
+if [ -e "$STATE/new/.env" ] || [ -e "$STATE/new/$STATE" ]; then
+    refuse "the upload holds a .env or a $STATE. Those belong to the box. Delete them from .docker/observability in your checkout."
+fi
 [ -e .env ] || refuse "$OBS_DIR/.env is missing."
 [ -r .env ] || refuse "$(id -un) cannot read $OBS_DIR/.env. $OWNER_REPAIR"
 

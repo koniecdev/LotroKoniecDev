@@ -274,6 +274,107 @@ public sealed class TranslationTests
         translation.Status.ShouldBe(TranslationStatus.NothingToTranslate);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ApplyNothingToTranslateRule_OnAnOldRowWhoseEnglishMatches_ShouldGiveTheStatus(bool removed)
+    {
+        // Arrange
+        Translation translation = CreateStoredBeforeTheRule("...");
+        if (removed)
+        {
+            translation.MarkRemoved(ChangeVersion, Changed);
+        }
+
+        // Act
+        bool changed = translation.ApplyNothingToTranslateRule(Later);
+
+        // Assert
+        changed.ShouldBeTrue();
+        translation.Status.ShouldBe(TranslationStatus.NothingToTranslate);
+        translation.IsRemoved.ShouldBe(removed);
+        translation.UpdatedAt.ShouldBe(Later);
+    }
+
+    [Fact]
+    public void ApplyNothingToTranslateRule_WithAClockBehindTheRow_ShouldMoveTheLastChangeForward()
+    {
+        // Arrange
+        Translation translation = CreateStoredBeforeTheRule("...");
+        translation.MarkRemoved(ChangeVersion, Later);
+
+        // Act
+        translation.ApplyNothingToTranslateRule(Changed);
+
+        // Assert
+        translation.UpdatedAt.ShouldBe(Later.AddTicks(TimeSpan.TicksPerMicrosecond));
+    }
+
+    [Fact]
+    public void ApplyNothingToTranslateRule_OnEnglishWithText_ShouldLeaveTheRowAsItIs()
+    {
+        // Arrange
+        Translation translation = CreateUntranslated();
+
+        // Act
+        bool changed = translation.ApplyNothingToTranslateRule(Later);
+
+        // Assert
+        changed.ShouldBeFalse();
+        translation.Status.ShouldBe(TranslationStatus.Untranslated);
+        translation.UpdatedAt.ShouldBe(Created);
+    }
+
+    [Fact]
+    public void ApplyNothingToTranslateRule_OnARowThatHasTheStatus_ShouldLeaveTheRowAsItIs()
+    {
+        // Arrange
+        Translation translation = Translation.Create(Key(), Source("..."), IntroducedVersion, Created).Value;
+
+        // Act
+        bool changed = translation.ApplyNothingToTranslateRule(Later);
+
+        // Assert
+        changed.ShouldBeFalse();
+        translation.Status.ShouldBe(TranslationStatus.NothingToTranslate);
+        translation.UpdatedAt.ShouldBe(Created);
+    }
+
+    [Theory]
+    [InlineData(TranslationStatus.Draft)]
+    [InlineData(TranslationStatus.Approved)]
+    [InlineData(TranslationStatus.NeedsReview)]
+    public void ApplyNothingToTranslateRule_OnARowWithPolishWhoseEnglishMatches_ShouldLeaveTheRowAsItIs(
+        TranslationStatus status)
+    {
+        // Arrange
+        Translation translation = CreateStoredBeforeTheRule("...");
+        if (status is TranslationStatus.Draft)
+        {
+            Propose(translation, "…", Submitter, Saved);
+        }
+        else
+        {
+            ApproveNew(translation, "…", Submitter, Saved, Approved);
+        }
+
+        if (status is TranslationStatus.NeedsReview)
+        {
+            translation.ApplySourceChange(Source("TBD"), ChangeVersion, Changed);
+        }
+
+        DateTimeOffset lastChange = translation.UpdatedAt;
+
+        // Act
+        bool changed = translation.ApplyNothingToTranslateRule(Later);
+
+        // Assert
+        changed.ShouldBeFalse();
+        translation.Status.ShouldBe(status);
+        translation.TranslatedText.ShouldBe("…");
+        translation.UpdatedAt.ShouldBe(lastChange);
+    }
+
     [Fact]
     public void ApplySourceChange_WhenRemoved_ShouldClearRemoval()
     {
@@ -1216,6 +1317,18 @@ public sealed class TranslationTests
 
     private static Translation CreateUntranslated()
         => Translation.Create(Key(), Source("Old English"), IntroducedVersion, Created).Value;
+
+    /// <summary>
+    /// A row an import stored before #1421: untranslated, whatever its English is. The domain builds no such row
+    /// any more, so the status is set the way EF sets it on a load.
+    /// </summary>
+    private static Translation CreateStoredBeforeTheRule(string english)
+    {
+        Translation translation = Translation.Create(Key(), Source(english), IntroducedVersion, Created).Value;
+        typeof(Translation).GetProperty(nameof(Translation.Status))!
+            .SetValue(translation, TranslationStatus.Untranslated);
+        return translation;
+    }
 
     /// <summary>A save. It replaces the row's waiting proposal when one waits.</summary>
     private static TranslationProposal Propose(Translation translation, string text, TranslatorId author, DateTimeOffset at)

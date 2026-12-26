@@ -266,6 +266,8 @@ expect 'code=false guards=true images=false' 'the dev env template'             
 expect 'code=false guards=true images=false' 'the server env template'                    '.env.hetzner.example'
 expect 'code=false guards=true images=false' 'the parity env template'                    '.env.prod.example'
 expect 'code=false guards=true images=false' 'the observability env template'             '.env.observability.example'
+expect 'code=false guards=true images=false' 'an observability config (the self-test of its deploy reads it)' '.docker/observability/loki/loki.yaml'
+expect 'code=false guards=true images=false' 'the fleet alert rules'                      '.docker/observability/grafana/provisioning/alerting/fleet-alerts.yaml'
 expect_guards 'the server Caddyfile' '.docker/hetzner/Caddyfile'
 expect_guards 'the parity Caddyfile' '.docker/caddy/Caddyfile'
 expect_guards 'a Caddyfile in a new folder' '.docker/brand-new/Caddyfile'
@@ -275,8 +277,6 @@ echo '── read by an integration test: the .NET gate runs too (#1163) ──�
 expect 'code=true guards=true images=false'  'the script CD runs on a prod box (DeadLetterExpiryTests reads it)' 'scripts/hetzner/deploy.sh'
 expect 'code=true guards=true images=false'  'the server stack (every test broker runs its RabbitMQ pin)' 'compose.hetzner.yaml'
 expect 'code=true guards=true images=false'  'the LOTRO alert rules (the unit rule tests read them)' '.docker/observability/grafana/provisioning/alerting/lotrokoniecdev-alerts.yaml'
-expect 'code=false guards=false images=false' 'another observability config stays inert'      '.docker/observability/loki/loki.yaml'
-expect 'code=false guards=false images=false' 'the fleet alert rules stay inert'               '.docker/observability/grafana/provisioning/alerting/fleet-alerts.yaml'
 
 echo
 echo '── images ───────────────────────────────────────────────────────────────────────────────────'

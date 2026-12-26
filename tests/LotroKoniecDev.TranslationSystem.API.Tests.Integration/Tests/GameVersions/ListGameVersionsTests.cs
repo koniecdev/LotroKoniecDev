@@ -104,6 +104,23 @@ public sealed class ListGameVersionsTests : IAsyncLifetime
         items.Select(item => item.Version).ShouldBe(["47", "48"]);
     }
 
+    [Theory]
+    [InlineData(",")]
+    [InlineData(":desc")]
+    public async Task List_WithASortThatNamesNoKey_OrdersNewestFirst(string sort)
+    {
+        // Arrange
+        await SeedAsync("47.0", Now, GameVersionStatus.Unprocessed);
+        await SeedAsync("47.1", Now.AddDays(1), GameVersionStatus.Unprocessed);
+        await SeedAsync("48.0", Now.AddDays(2), GameVersionStatus.Unprocessed);
+
+        // Act
+        GameVersionResponse[] items = await ListVersionsAsync($"?sort={sort}");
+
+        // Assert
+        items.Select(item => item.Version).ShouldBe(["48", "47.1", "47"]);
+    }
+
     [Fact]
     public async Task List_WhenEmpty_ReturnsEmptyCollection()
     {

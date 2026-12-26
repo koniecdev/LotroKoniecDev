@@ -18,12 +18,12 @@ internal static class IQueryableExtensions
         }
 
         /// <summary>
-        /// The unique <paramref name="tiebreaker"/> always closes the order: ordered only by keys that repeat,
-        /// PostgreSQL may order equal rows differently per page and show a row twice or not at all. With
-        /// an empty or malformed sort the tiebreakers are the only order.
+        /// The order always holds the unique <paramref name="tiebreaker"/>: ordered only by keys that repeat,
+        /// PostgreSQL may order equal rows differently per page and show a row twice or not at all. With a
+        /// sort that names no key the tiebreakers are the only order.
         /// </summary>
         public IQueryable<TAggregate> ApplyMultipleSorting(
-            string sort,
+            string? sort,
             Func<string, Expression<Func<TAggregate, object>>> propertySelector,
             Expression<Func<TAggregate, object>> tiebreaker,
             params Expression<Func<TAggregate, object>>[] additionalTiebreakers)

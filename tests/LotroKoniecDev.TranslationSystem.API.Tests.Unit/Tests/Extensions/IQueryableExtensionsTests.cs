@@ -16,7 +16,7 @@ public sealed class IQueryableExtensionsTests
     [InlineData("id:desc,name", "OrderByDescending Id, ThenBy Name")]
     [InlineData(",", "OrderBy Id")]
     [InlineData(":desc", "OrderBy Id")]
-    public void ApplyMultipleSorting_WithAnyListOfKeys_ShouldOrderByEachColumnOnceAndCloseWithTheUniqueKey(
+    public void ApplyMultipleSorting_WithAnyListOfKeys_ShouldOrderByEachColumnOnceWithTheUniqueKeyAmongThem(
         string sort,
         string expectedOrder)
     {

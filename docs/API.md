@@ -290,9 +290,9 @@ Both list endpoints take an optional multi-field **`?sort=`** (`SortParser.cs`,
 `status` and `version` sort by the stored **text**, not by meaning. An unknown key falls back to the
 slice's first default key, in the direction it asks for (for game versions `?sort=unknown` is oldest
 first, the opposite of the default order), instead of failing. Each column sorts once: when two keys
-mean the same column, the first one counts. The slice's unique keys always close the order, so it is
-total, and they are the whole order when `sort` names no key (`?sort=,`). Without `sort`, translations
-order by `(FileId, GossipId)` (with `mine=true`: the shown proposal newest written first,
+mean the same column, the first one counts. The order always holds the slice's unique keys, so it is
+total. A `sort` that names no key (`?sort=,`) counts as no `sort`. Without `sort`, translations order
+by `(FileId, GossipId)` (with `mine=true`: the shown proposal newest written first,
 then `FileId`, then `GossipId`, #1491, #1384) and game versions by `DetectedAt` descending.
 Only these two default translation orders give each row a `place` and take `after` (ADR-0077); with a
 `sort`, `place` is `null` and `after` is refused.

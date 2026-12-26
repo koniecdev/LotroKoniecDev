@@ -235,7 +235,7 @@ public sealed class NothingToTranslateMarkerTests : IAsyncLifetime
         // Only a row of this page can show that the commit of this page landed.
         await SeedOldRowsAsync(Line(1, "..."));
         await ImportAsync("48.1", Line(1, "..."), Line(2, "TBD"));
-        LoseTheFirstCommit lostCommit = new(afterTheCommit: false);
+        LoseTheFirstCommit lostCommit = new(afterTheCommit: false, WritesTranslations);
         await using WebApplicationFactory<Program> host = CreateHost(lostCommit);
 
         // Act

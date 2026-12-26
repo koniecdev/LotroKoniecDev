@@ -351,7 +351,11 @@ starts it. #1822 is the first one that a person starts: about 59,700 old rows ge
   remember it, so it comes first.
 - **The step writes through the aggregate**, in pages that commit on their own, and it is safe to start again.
   It starts no web server and no background worker, so ADR-0021 §5 (one API per box) still holds beside a
-  running one. A mistyped word is refused, because .NET would ignore it and start a second web server.
+  running one. A first argument that .NET would ignore, such as a mistyped word, is refused, because it would
+  start a second web server.
+- **It is a plain service, not a command with a handler** (ADR-0001). Every command handler injects the
+  validator of its command, and a step with no input has nothing to validate. No endpoint and no message starts
+  it either, only `Program.cs`.
 
 **Alternatives.**
 

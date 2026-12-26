@@ -7,10 +7,16 @@ internal static class IQueryableExtensions
 {
     extension<TAggregate>(IQueryable<TAggregate> query)
     {
+        /// <summary>
+        /// The start is computed in 64 bits and capped: a huge page number overflows 32 bits, PostgreSQL
+        /// refuses the negative offset, and the caller would get a 500 instead of an empty page (#1496).
+        /// </summary>
         public IQueryable<TAggregate> ApplyPagination(int page, int pageSize)
         {
+            long start = (page - 1L) * pageSize;
+
             query = query
-                .Skip((page - 1) * pageSize)
+                .Skip((int)Math.Min(start, int.MaxValue))
                 .Take(pageSize);
 
             return query;

@@ -454,6 +454,70 @@ public sealed class GlossaryFormPostTests : IClassFixture<ProductionFrontendFact
         translationSystem.Writes.ShouldBe(0);
     }
 
+    [Theory]
+    [InlineData("add-term", "/glossary", false, true, true)]
+    [InlineData("change-term", $"/glossary?edit={EntryId}", false, true, true)]
+    [InlineData("add-term", "/glossary", true, false, true)]
+    [InlineData("change-term", $"/glossary?edit={EntryId}", true, true, false)]
+    public async Task Post_AFormThePageCannotHandle_KeepsTheTypedTextToCopy(
+        string formName,
+        string address,
+        bool listLoads,
+        bool callerMayWrite,
+        bool listHasTheEntry)
+    {
+        // Arrange
+        StubTranslationSystem translationSystem = new()
+        {
+            ListLoads = listLoads,
+            CallerMayWrite = callerMayWrite,
+            ListHasTheEntry = listHasTheEntry
+        };
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(TermPost(
+            address, formName, antiforgeryToken, "Lore-master", "Moja wersja", note: "moja notatka", otherForms: "Moje formy",
+            seenChangeId: SeenChangeId));
+
+        // Assert
+        posted.StatusCode.ShouldBe(HttpStatusCode.OK);
+        string page = WebUtility.HtmlDecode(await posted.Content.ReadAsStringAsync());
+        page.ShouldContain("Strona nie wysłała teraz tego tekstu.");
+        page.ShouldContain("value=\"Lore-master\"");
+        page.ShouldContain("value=\"Moja wersja\"");
+        page.ShouldContain("value=\"moja notatka\"");
+        page.ShouldContain(">Moje formy</textarea>");
+        translationSystem.Writes.ShouldBe(0);
+    }
+
+    [Theory]
+    [InlineData("remove-term", $"/glossary?confirm-delete={EntryId}", true)]
+    [InlineData("import-terms", "/glossary", true)]
+    [InlineData("add-term", "/glossary", false)]
+    public async Task Post_AFormWithNoTextToLose_ShowsNoTextToCopy(string formName, string address, bool cannotBeHandled)
+    {
+        // Arrange: an add that the API refuses keeps its text in its own form.
+        StubTranslationSystem translationSystem = new()
+        {
+            ListLoads = !cannotBeHandled,
+            WriteAnswer = Refusal(HttpStatusCode.UnprocessableEntity, "GlossaryEntry.AlreadyExists")
+        };
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(
+            TermPost(address, formName, antiforgeryToken, "Shirriff", "Szeryf", seenChangeId: SeenChangeId));
+
+        // Assert
+        posted.StatusCode.ShouldBe(HttpStatusCode.OK);
+        WebUtility.HtmlDecode(await posted.Content.ReadAsStringAsync()).ShouldNotContain("Strona nie wysłała teraz tego tekstu.");
+    }
+
     [Fact]
     public async Task Post_NamingAFormThePageNeverHas_StillGetsTheBadRequest()
     {

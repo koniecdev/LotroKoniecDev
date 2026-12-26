@@ -102,6 +102,9 @@ A form can be posted for a term the page no longer lists: somebody removed it, o
 a double click and the first one worked. The page cannot tell which, so it does not say that nothing changed.
 It says that the term is no longer on this page, and links to its history.
 
+When the page draws no form for a posted text (the list did not load, the term is not listed, or the person
+lost the role), it shows the typed text in a box to copy and says that it did not send it.
+
 ### Finding the terms of a text
 
 1. The term and the text are read in the same way. The typed pairs `\n` and `\q` become a space, a curly

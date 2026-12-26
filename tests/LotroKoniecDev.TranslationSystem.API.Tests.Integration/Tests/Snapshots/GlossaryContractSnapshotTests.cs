@@ -58,6 +58,7 @@ public sealed class GlossaryContractSnapshotTests : IAsyncLifetime
         string body = await ApiSnapshot.IndentAsync(response);
 
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        await ApiSnapshot.ShouldServeUnescapedUtf8Async(response, "zawód");
         await Verifier.Verify(body, "json");
     }
 
@@ -70,6 +71,7 @@ public sealed class GlossaryContractSnapshotTests : IAsyncLifetime
         string body = await ApiSnapshot.IndentAsync(response);
 
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        await ApiSnapshot.ShouldServeUnescapedUtf8Async(response, "Stróż");
         await Verifier.Verify(body, "json");
     }
 

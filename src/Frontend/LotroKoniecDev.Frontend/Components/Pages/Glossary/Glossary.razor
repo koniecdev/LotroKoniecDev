@@ -93,6 +93,22 @@
         </div>
     }
 
+    @if (_postedFormName is AddFormName or ChangeFormName && !DrawsPostedForm())
+    {
+        @* The page draws no form that could keep the typed text, and the next page view would lose it. *@
+        <section class="panel">
+            <header class="panel-head">
+                <h2>Wpisany termin</h2>
+            </header>
+            <div class="panel-body">
+                <p class="lede">Strona nie wysłała teraz tego tekstu. Skopiuj go, jeśli jest jeszcze potrzebny.</p>
+                <div class="glossary-form">
+                    @TermFields(PostedTerm(), "typed")
+                </div>
+            </div>
+        </section>
+    }
+
     @if (_entries is null && _entriesProblem is null)
     {
         <div class="loading-indicator">
@@ -668,6 +684,10 @@
         /// <summary>Text, so a value that is not an id gets the API's refusal instead of a failed page.</summary>
         public string? LatestChangeId { get; set; }
 
+        public string[] OtherFormLines() =>
+            (OtherPolishForms ?? string.Empty)
+                .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
         public static TermFormModel Of(GlossaryEntryResponse entry) => new()
         {
             EnglishTerm = entry.EnglishTerm,
@@ -677,10 +697,6 @@
             WarnsWhenMissing = entry.WarnsWhenMissing,
             LatestChangeId = entry.LatestChangeId.Value.ToString()
         };
-
-        public string[] OtherFormLines() =>
-            (OtherPolishForms ?? string.Empty)
-                .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
     }
 
     /// <summary>

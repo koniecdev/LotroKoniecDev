@@ -40,8 +40,7 @@ internal sealed class CreateGlossaryEntry : IEndpoint
     {
         public Validator()
         {
-            // One problem for the whole list: one for each element would let a small request grow into a huge
-            // answer.
+            // One problem for the whole list, never one for each element: a request can hold millions.
             RuleFor(command => command.OtherPolishForms)
                 .Must(forms => forms.All(form => form is not null))
                 .WithMessage("A Polish form cannot be null.");

@@ -119,6 +119,20 @@ public sealed class ImportGlossaryEntriesTests : IAsyncLifetime
         (await client.GetTermsAsync()).TotalCount.ShouldBe(0);
     }
 
+    [Fact]
+    public async Task Import_AnEntryWithAHugeTerm_ShouldQuoteOnlyItsStart()
+    {
+        // Act: a missing quote in the file can put the rest of it into one term.
+        HttpResponseMessage response = await _factory.AdminClient().PostAsJsonAsync(
+            GlossaryCalls.ImportRoute,
+            new ImportGlossaryEntriesRequest([new CreateGlossaryEntryRequest(new string('a', 300_000), "Szeryf")]));
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await GlossaryCalls.ReadDetailAsync(response)).ShouldNotBeNull()
+            .ShouldStartWith($"Entry 1 ('{new string('a', 100)}…'): ");
+    }
+
     [Theory]
     [InlineData("{}")]
     [InlineData("""{ "entries": [] }""")]

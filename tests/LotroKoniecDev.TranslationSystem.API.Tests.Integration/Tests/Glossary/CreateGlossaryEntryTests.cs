@@ -163,6 +163,9 @@ public sealed class CreateGlossaryEntryTests : IAsyncLifetime
         responses.Where(response => response.StatusCode is not HttpStatusCode.Created)
             .ShouldAllBe(response => response.StatusCode == HttpStatusCode.UnprocessableEntity
                                      || response.StatusCode == HttpStatusCode.Conflict);
+        (await Task.WhenAll(responses.Where(response => response.StatusCode is not HttpStatusCode.Created)
+                .Select(GlossaryCalls.ReadErrorCodeAsync)))
+            .ShouldAllBe(code => code == "GlossaryEntry.AlreadyExists");
         (await client.GetTermsAsync()).TotalCount.ShouldBe(1);
         (await client.GetChangesAsync()).TotalCount.ShouldBe(1);
     }

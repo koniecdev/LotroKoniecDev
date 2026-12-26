@@ -744,7 +744,8 @@ the data in ADR-0090).
 - **`POST /glossary/import`** takes `{ entries: [ … ] }` with 1 to 1,000 entries in the shape of
   `POST /glossary`, and adds all new pairs or none. One bad entry gives **400** `Glossary.InvalidImportEntry`,
   and the message names its place in the list.
-- **409** `Db.ConcurrencyConflict` also answers two writes at the same moment.
+- Two writes at the same moment: the second one gets **409**, `GlossaryEntry.AlreadyExists` when both add one
+  pair, and `Db.ConcurrencyConflict` when both change one entry.
 
 ---
 

@@ -49,6 +49,10 @@ public class AuthSystemApiFactory : WebApplicationFactory<Program>, IAsyncLifeti
             .WithDatabase("LotroKoniecDevAuth")
             .Build();
 
+    private readonly string _keyRingPath = Path.Combine(
+        Path.GetTempPath(),
+        $"lotro-auth-tests-keyring-{Guid.NewGuid():N}");
+
     private string _connectionString = string.Empty;
 
     private WebApplicationFactory<Program>? _responseTimeFloorHost;
@@ -126,6 +130,11 @@ public class AuthSystemApiFactory : WebApplicationFactory<Program>, IAsyncLifeti
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Testing");
+
+        // Servers that share a key folder and start together can each make a key that the others never read,
+        // so each factory has its own folder. UseSetting, not ConfigureAppConfiguration: Program.cs reads the
+        // path before the host is built.
+        builder.UseSetting("DataProtection:KeyRingPath", _keyRingPath);
 
         builder.ConfigureAppConfiguration((_, configBuilder) =>
         {
@@ -327,6 +336,14 @@ public class AuthSystemApiFactory : WebApplicationFactory<Program>, IAsyncLifeti
         // Reading Services starts the host, and the host runs the seeder at startup in every environment,
         // Testing included. The suite does not seed on its own, so a host that stopped seeding fails it.
         _ = Services;
+
+        // The start above made the server's first key. Without it in this folder, the groups share keys again,
+        // and a test would fail only now and then.
+        if (!Directory.Exists(_keyRingPath) || !Directory.EnumerateFiles(_keyRingPath).Any())
+        {
+            throw new InvalidOperationException(
+                $"The test server keeps its data protection keys outside its own folder '{_keyRingPath}'.");
+        }
     }
 
     /// <summary>
@@ -342,6 +359,11 @@ public class AuthSystemApiFactory : WebApplicationFactory<Program>, IAsyncLifeti
         finally
         {
             await _postgresContainer.DisposeAsync();
+
+            if (Directory.Exists(_keyRingPath))
+            {
+                Directory.Delete(_keyRingPath, recursive: true);
+            }
         }
     }
 

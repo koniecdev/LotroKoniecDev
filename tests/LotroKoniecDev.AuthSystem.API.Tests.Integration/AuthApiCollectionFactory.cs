@@ -16,7 +16,7 @@ namespace LotroKoniecDev.AuthSystem.API.Tests.Integration;
 
 /// <summary>
 /// Splits the "AuthApi" collection into groups that run at the same time (#1621). xUnit builds a new
-/// <see cref="AuthSystemApiFactory"/> for each group, so a group has its own server and its own database.
+/// <see cref="AuthSystemApiFactory"/> for each group, so a group has its own server, database and keys.
 /// The name of a test class decides its group, so a new class needs no choice.
 /// </summary>
 internal sealed class AuthApiCollectionFactory : IXunitTestCollectionFactory

@@ -52,9 +52,9 @@ Full project inventory (17 projects):
 
 > **The auth integration suite runs in four groups at the same time** (#1621). The classes that derive
 > from `EndpointsTestBase` or carry `[Collection("AuthApi")]` are split over the groups. A group has its
-> own server and its own database, and runs one test at a time. `AuthApiCollectionFactory` picks the
-> group from a hash of the class name, so a new class needs no choice. When one group gets much longer
-> than the others, change the `Seed` there: the pull request of #1621 has a script that finds one.
+> own server, database and data protection keys, and runs one test at a time. `AuthApiCollectionFactory`
+> picks the group from a hash of the class name, so a new class needs no choice. When one group gets much
+> longer than the others, change the `Seed` there: the pull request of #1621 has a script that finds one.
 
 ## Mutation Testing (Stryker.NET)
 

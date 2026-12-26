@@ -914,7 +914,10 @@ internal enum TranslationSlipKind
     ParagraphClosingApostrophe,
     ParagraphFinalSign,
     MissingSpace,
-    UnlabelledChoice
+    UnlabelledChoice,
+
+    /// <summary>From <see cref="GlossaryTermChecker"/>, which reads the row's glossary terms too (#1369).</summary>
+    GlossaryTerm
 }
 
 /// <param name="Message">A short Polish text that says what differs from the English.</param>

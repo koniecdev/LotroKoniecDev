@@ -210,19 +210,60 @@ public sealed class TranslationListLoaderTests
     }
 
     [Fact]
-    public async Task SaveAsync_ReadsThePostedRowAndPutsTheTextToTheUpsertHrefItOffers()
+    public async Task LoadRowAsync_ReadsTheRowAtItsDetailAddress()
     {
-        // #1493: the list does not load on that post. The row is read at its own address and offers the
-        // address of its text (#1588).
+        // #1493: the list does not load on an inline save, so the row is read at its own address (#1588).
         StubHttpMessageHandler handler = StubHttpMessageHandler.RespondWith(
             HttpStatusCode.OK,
-            JsonSerializer.Serialize(SavedRow(offersItsSave: true), ApiJsonOptions),
+            JsonSerializer.Serialize(SavedRow(offersItsSave: true), ApiJsonOptions));
+        TranslationListLoader loader = new(StubDiscoveryCache.AdvertisingGet(Rels.Translations), CreateClient(handler));
+
+        ApiResult<TranslationDetailResponse> result = await loader.LoadRowAsync(SavedRow(offersItsSave: true).Id);
+
+        result.IsSuccess.ShouldBeTrue();
+        result.Value.Id.ShouldBe(SavedRow(offersItsSave: true).Id);
+        handler.LastRequest!.Method.ShouldBe(HttpMethod.Get);
+        handler.LastRequest.RequestUri!.ToString()
+            .ShouldBe($"{ResolvedTranslationsUri}/{SavedRow(offersItsSave: true).Id.Value}");
+    }
+
+    [Fact]
+    public async Task LoadRowAsync_WhenTheRowCannotBeRead_PassesTheLoadProblemOn()
+    {
+        StubHttpMessageHandler handler = StubHttpMessageHandler.RespondWith(
+            HttpStatusCode.ServiceUnavailable,
+            """{ "status": 503 }""");
+        TranslationListLoader loader = new(StubDiscoveryCache.AdvertisingGet(Rels.Translations), CreateClient(handler));
+
+        ApiResult<TranslationDetailResponse> result = await loader.LoadRowAsync(SavedRow(offersItsSave: true).Id);
+
+        result.IsFailure.ShouldBeTrue();
+        result.ProblemDetails!.Status.ShouldBe(503);
+    }
+
+    [Fact]
+    public async Task LoadRowAsync_WhenTheTranslationsRelIsNotAdvertised_FailsWithoutCallingTheApi()
+    {
+        StubHttpMessageHandler handler = StubHttpMessageHandler.RespondWith(HttpStatusCode.OK, "{}");
+        TranslationListLoader loader = new(StubDiscoveryCache.AdvertisingGet(Rels.BulkApprove), CreateClient(handler));
+
+        ApiResult<TranslationDetailResponse> result = await loader.LoadRowAsync(SavedRow(offersItsSave: true).Id);
+
+        result.IsFailure.ShouldBeTrue();
+        result.ProblemDetails!.Status.ShouldBe(403);
+        handler.LastRequest.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task SaveAsync_PutsTheTextToTheUpsertHrefTheRowOffers()
+    {
+        StubHttpMessageHandler handler = StubHttpMessageHandler.RespondWith(
             HttpStatusCode.OK,
             JsonSerializer.Serialize(SavedRow(offersItsSave: true), ApiJsonOptions));
         TranslationListLoader loader = new(StubDiscoveryCache.AdvertisingGet(Rels.Translations), CreateClient(handler));
 
         ApiResult<TranslationDetailResponse> result =
-            await loader.SaveAsync(SavedRow(offersItsSave: true).Id, "Masz <--DO_NOT_TOUCH!--> złota");
+            await loader.SaveAsync(SavedRow(offersItsSave: true), "Masz <--DO_NOT_TOUCH!--> złota");
 
         result.IsSuccess.ShouldBeTrue();
         result.Value.Id.ShouldBe(SavedRow(offersItsSave: true).Id);
@@ -234,82 +275,35 @@ public sealed class TranslationListLoaderTests
     }
 
     [Fact]
-    public async Task SaveAsync_ReadsThePostedRowAtItsDetailAddress()
-    {
-        StubHttpMessageHandler handler = StubHttpMessageHandler.RespondWith(
-            HttpStatusCode.ServiceUnavailable,
-            """{ "status": 503 }""");
-        TranslationListLoader loader = new(StubDiscoveryCache.AdvertisingGet(Rels.Translations), CreateClient(handler));
-
-        await loader.SaveAsync(SavedRow(offersItsSave: true).Id, "x");
-
-        handler.LastRequest!.Method.ShouldBe(HttpMethod.Get);
-        handler.LastRequest.RequestUri!.ToString()
-            .ShouldBe($"{ResolvedTranslationsUri}/{SavedRow(offersItsSave: true).Id.Value}");
-    }
-
-    [Fact]
-    public async Task SaveAsync_WhenThePostedRowCannotBeRead_PassesTheLoadProblemOnAndSendsNoSave()
-    {
-        StubHttpMessageHandler handler = StubHttpMessageHandler.RespondWith(
-            HttpStatusCode.ServiceUnavailable,
-            """{ "status": 503 }""");
-        TranslationListLoader loader = new(StubDiscoveryCache.AdvertisingGet(Rels.Translations), CreateClient(handler));
-
-        ApiResult<TranslationDetailResponse> result = await loader.SaveAsync(SavedRow(offersItsSave: true).Id, "x");
-
-        result.IsFailure.ShouldBeTrue();
-        result.ProblemDetails!.Status.ShouldBe(503);
-        handler.LastRequest!.Method.ShouldBe(HttpMethod.Get);
-    }
-
-    [Fact]
-    public async Task SaveAsync_WhenTheRowOffersNoSave_FailsWithTheRemovedRowRefusalAndSendsNoSave()
+    public async Task SaveAsync_WhenTheRowOffersNoSave_FailsWithTheRemovedRowRefusalAndSendsNothing()
     {
         // The row has something to translate, so only a removal can have dropped the link. The website gives the
         // API's own 422.
-        StubHttpMessageHandler handler = StubHttpMessageHandler.RespondWith(
-            HttpStatusCode.OK,
-            JsonSerializer.Serialize(SavedRow(offersItsSave: false), ApiJsonOptions));
+        StubHttpMessageHandler handler = StubHttpMessageHandler.RespondWith(HttpStatusCode.OK, "{}");
         TranslationListLoader loader = new(StubDiscoveryCache.AdvertisingGet(Rels.Translations), CreateClient(handler));
 
-        ApiResult<TranslationDetailResponse> result = await loader.SaveAsync(SavedRow(offersItsSave: false).Id, "x");
+        ApiResult<TranslationDetailResponse> result = await loader.SaveAsync(SavedRow(offersItsSave: false), "x");
 
         result.IsFailure.ShouldBeTrue();
         result.ProblemDetails!.Status.ShouldBe(422);
         result.ProblemDetails.Extensions[ApiProblemCopy.ErrorCodeExtensionKey].ShouldBe(ApiProblemCopy.CannotEditRemovedCode);
-        handler.LastRequest!.Method.ShouldBe(HttpMethod.Get);
+        handler.LastRequest.ShouldBeNull();
     }
 
     [Fact]
-    public async Task SaveAsync_WhenTheRowHasNothingToTranslate_FailsWithThatRefusalAndSendsNoSave()
+    public async Task SaveAsync_WhenTheRowHasNothingToTranslate_FailsWithThatRefusalAndSendsNothing()
     {
         // Never the refusal for a removed row: this text is still in the game (#1421).
         TranslationDetailResponse row = SavedRow(offersItsSave: false) with { Status = TranslationStatus.NothingToTranslate };
-        StubHttpMessageHandler handler = StubHttpMessageHandler.RespondWith(
-            HttpStatusCode.OK,
-            JsonSerializer.Serialize(row, ApiJsonOptions));
+        StubHttpMessageHandler handler = StubHttpMessageHandler.RespondWith(HttpStatusCode.OK, "{}");
         TranslationListLoader loader = new(StubDiscoveryCache.AdvertisingGet(Rels.Translations), CreateClient(handler));
 
-        ApiResult<TranslationDetailResponse> result = await loader.SaveAsync(row.Id, "x");
+        ApiResult<TranslationDetailResponse> result = await loader.SaveAsync(row, "x");
 
         result.IsFailure.ShouldBeTrue();
         result.ProblemDetails!.Status.ShouldBe(422);
         result.ProblemDetails.Extensions[ApiProblemCopy.ErrorCodeExtensionKey]
             .ShouldBe(ApiProblemCopy.CannotEditNothingToTranslateCode);
-        handler.LastRequest!.Method.ShouldBe(HttpMethod.Get);
-    }
-
-    [Fact]
-    public async Task SaveAsync_WhenTheTranslationsRelIsNotAdvertised_FailsWithoutCallingTheApi()
-    {
-        StubHttpMessageHandler handler = StubHttpMessageHandler.RespondWith(HttpStatusCode.OK, "{}");
-        TranslationListLoader loader = new(StubDiscoveryCache.AdvertisingGet(Rels.BulkApprove), CreateClient(handler));
-
-        ApiResult<TranslationDetailResponse> result = await loader.SaveAsync(SavedRow(offersItsSave: true).Id, "x");
-
-        result.IsFailure.ShouldBeTrue();
-        result.ProblemDetails!.Status.ShouldBe(403);
         handler.LastRequest.ShouldBeNull();
     }
 
@@ -317,13 +311,11 @@ public sealed class TranslationListLoaderTests
     public async Task SaveAsync_WhenTheApiRefusesTheSave_ReturnsFailureWithProblemDetails()
     {
         StubHttpMessageHandler handler = StubHttpMessageHandler.RespondWith(
-            HttpStatusCode.OK,
-            JsonSerializer.Serialize(SavedRow(offersItsSave: true), ApiJsonOptions),
             HttpStatusCode.TooManyRequests,
             """{ "title": "Too many saves", "status": 429 }""");
         TranslationListLoader loader = new(StubDiscoveryCache.AdvertisingGet(Rels.Translations), CreateClient(handler));
 
-        ApiResult<TranslationDetailResponse> result = await loader.SaveAsync(SavedRow(offersItsSave: true).Id, "x");
+        ApiResult<TranslationDetailResponse> result = await loader.SaveAsync(SavedRow(offersItsSave: true), "x");
 
         result.IsFailure.ShouldBeTrue();
         result.ProblemDetails!.Status.ShouldBe(429);

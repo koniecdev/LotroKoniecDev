@@ -39,10 +39,14 @@ public sealed class GlossaryTermCheckerTests
     [InlineData("Tytuł", "Tytułem")]
     [InlineData("Łowca", "Witaj!\\nŁowca czeka")]
     [InlineData("Palec", "bez palca")]
+    [InlineData("Kupiec", "u kupca")]
     [InlineData("Zapał", "w zapale")]
     [InlineData("Wiek", "od wieków")]
     [InlineData("Kmieć", "ziemia kmieci")]
     [InlineData("Wąż", "przy Wa\u0328z\u0307u")]
+    [InlineData("Dąb", "dwa dęby")]
+    [InlineData("Unik", "uni\u0328k")]
+    [InlineData("Szeryf", "\u0328Szeryf")]
     public void Check_TheAgreedPolishInAnyCase_ShouldNotWarn(string forms, string polish)
     {
         // Act
@@ -237,6 +241,7 @@ public sealed class GlossaryTermCheckerTests
     [InlineData("\udc00 stróż", 1)]
     [InlineData("🗡 Szeryf 🗡", 0)]
     [InlineData("Szeryf\uFFFE", 0)]
+    [InlineData("wielki\uFFFESzeryf", 0)]
     [InlineData("\uFFFEstróż", 1)]
     public void Check_ACharacterThatCannotBeNormalized_ShouldNotThrow(string polish, int expectedSlips)
     {

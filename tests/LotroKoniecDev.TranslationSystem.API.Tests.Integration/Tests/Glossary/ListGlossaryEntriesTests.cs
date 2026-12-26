@@ -41,6 +41,7 @@ public sealed class ListGlossaryEntriesTests : IAsyncLifetime
     [InlineData("porządku", "shirriff")]
     [InlineData("%", "100% Morale")]
     [InlineData(" bounder ", "Bounder")]
+    [InlineData("shirr\0iff", "shirriff")]
     public async Task List_WithASearch_ShouldLookInEveryTextOfAnEntry(string search, string expectedTerm)
     {
         // Act
@@ -50,6 +51,16 @@ public sealed class ListGlossaryEntriesTests : IAsyncLifetime
         // Assert
         terms.Items.ShouldHaveSingleItem().EnglishTerm.ShouldBe(expectedTerm);
         terms.TotalCount.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task List_WithASearchOfOnlyANul_ShouldReturnEveryTermAsWithNoSearch()
+    {
+        // Act: PostgreSQL refuses a NUL in any text (#1516).
+        PaginationResponse<GlossaryEntryResponse> terms = await _factory.TranslatorClient().GetTermsAsync("?search=%00");
+
+        // Assert
+        terms.TotalCount.ShouldBe(4);
     }
 
     [Fact]

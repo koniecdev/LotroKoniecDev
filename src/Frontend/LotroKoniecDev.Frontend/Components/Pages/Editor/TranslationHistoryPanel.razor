@@ -3,7 +3,6 @@
 @using LotroKoniecDev.TranslationSystem.Contracts.Common
 @using LotroKoniecDev.TranslationSystem.Contracts.Hateoas
 @using LotroKoniecDev.TranslationSystem.Contracts.Translations
-@using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums
 
 @* It draws the restore buttons only; the editor owns the form around them (#50). *@
 <section class="panel translation-history" id="@ElementId" aria-labelledby="translation-history-title">
@@ -36,8 +35,8 @@
                                 </span>
                                 @if (proposal.IsLive)
                                 {
-                                    <span class="badge @TranslationHistoryDisplay.LiveBadgeClass(RowStatus)">
-                                        <span class="dot"></span>@TranslationHistoryDisplay.LiveLabel(RowStatus)
+                                    <span class="badge @TranslationHistoryDisplay.LiveBadgeClass(IsLiveTextInTheGame)">
+                                        <span class="dot"></span>@TranslationHistoryDisplay.LiveLabel(IsLiveTextInTheGame)
                                     </span>
                                 }
                             </div>
@@ -47,7 +46,7 @@
                                     <p class="text-dim">@originLine</p>
                                 }
                                 <p class="text-dim">@TranslationHistoryDisplay.AuthorLine(entry)</p>
-                                @if (TranslationHistoryDisplay.DecisionLine(proposal) is { } decisionLine)
+                                @if (TranslationHistoryDisplay.DecisionLine(entry) is { } decisionLine)
                                 {
                                     <p class="text-dim">@decisionLine</p>
                                 }
@@ -113,9 +112,10 @@
     [EditorRequired]
     public PaginationResponse<TranslationHistoryEntryResponse> History { get; set; } = null!;
 
+    /// <summary>False when the row's status or its removal keeps the live text out of the game file.</summary>
     [Parameter]
     [EditorRequired]
-    public TranslationStatus RowStatus { get; set; }
+    public bool IsLiveTextInTheGame { get; set; }
 
     /// <summary>The address of the editor with another page of the history.</summary>
     [Parameter]

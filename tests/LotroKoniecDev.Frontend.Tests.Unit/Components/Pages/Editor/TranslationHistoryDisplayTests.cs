@@ -24,11 +24,11 @@ public sealed class TranslationHistoryDisplayTests
     }
 
     [Theory]
-    [InlineData(TranslationStatus.Approved, "badge-success")]
-    [InlineData(TranslationStatus.NeedsReview, "badge-danger")]
-    public void LiveBadgeClass_ForATextInTheGameAndOneOutOfIt_ReturnsItsColour(TranslationStatus rowStatus, string expected)
+    [InlineData(true, "badge-success")]
+    [InlineData(false, "badge-danger")]
+    public void LiveBadgeClass_ForATextInTheGameAndOneOutOfIt_ReturnsItsColour(bool isInTheGame, string expected)
     {
-        TranslationHistoryDisplay.LiveBadgeClass(rowStatus).ShouldBe(expected);
+        TranslationHistoryDisplay.LiveBadgeClass(isInTheGame).ShouldBe(expected);
     }
 
     [Fact]

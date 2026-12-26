@@ -309,10 +309,11 @@ public sealed class ListTranslationHistoryTests : IAsyncLifetime
         TranslationId id = await SeedRowAsync(1, (dbContext, row) => dbContext.SaveRowFirstAsync(row), english: "DNT - Blah!");
 
         // Act
-        HttpResponseMessage response = await TranslatorClient().GetAsync(HistoryRoute(id));
+        PaginationResponse<TranslationHistoryEntryResponse> history = await GetAsync(TranslatorClient(), id);
 
         // Assert
-        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        history.Items.ShouldBeEmpty();
+        history.TotalCount.ShouldBe(0);
     }
 
     [Theory]

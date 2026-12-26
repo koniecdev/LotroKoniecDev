@@ -416,6 +416,25 @@ public sealed class GlossaryTests : BunitContext
         component.FindAll("form.glossary-form [id]").Select(field => field.Id).ShouldBeUnique();
     }
 
+    [Fact]
+    public void Render_WithTheAddFormAndTheChangeForm_EachEnglishFieldIsDescribedByTheHintOfItsOwnForm()
+    {
+        // Arrange
+        GlossaryEntryResponse entry = ChangeableEntry("Shirriff", "Szeryf");
+        StubList(ListOf([Rels.Create], entry));
+        Navigation().NavigateTo($"/glossary?edit={entry.Id.Value}");
+        const string hint = "Trzy kropki na początku lub na końcu znaczą „dowolne słowa”, na przykład „… Trainer”.";
+
+        // Act
+        IRenderedComponent<GlossaryComponent> component = Render<GlossaryComponent>();
+
+        // Assert
+        component.FindAll("form.glossary-form")
+            .Select(form => form.QuerySelector(
+                $"#{form.QuerySelector("[name='TermInput.EnglishTerm']")?.GetAttribute("aria-describedby")}")?.TextContent.Trim())
+            .ShouldBe([hint, hint]);
+    }
+
     public GlossaryTests()
     {
         Services.AddAntiforgery();

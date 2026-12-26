@@ -42,6 +42,7 @@ public sealed class ListGlossaryEntriesTests : IAsyncLifetime
     [InlineData("%", "100% Morale")]
     [InlineData(" bounder ", "Bounder")]
     [InlineData("shirr\0iff", "shirriff")]
+    [InlineData("bounder \0", "Bounder")]
     public async Task List_WithASearch_ShouldLookInEveryTextOfAnEntry(string search, string expectedTerm)
     {
         // Act

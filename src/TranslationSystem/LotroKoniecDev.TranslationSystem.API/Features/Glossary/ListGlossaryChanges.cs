@@ -31,11 +31,6 @@ internal sealed class ListGlossaryChanges : IEndpoint
     {
         private readonly IApplicationReadDbContext _readDbContext;
 
-        public Handler(IApplicationReadDbContext readDbContext)
-        {
-            _readDbContext = readDbContext;
-        }
-
         public async ValueTask<Result<PaginationResponse<GlossaryChangeResponse>>> Handle(
             Query query,
             CancellationToken cancellationToken)
@@ -63,6 +58,11 @@ internal sealed class ListGlossaryChanges : IEndpoint
                 PageSize = query.PageSize,
                 TotalCount = totalCount
             });
+        }
+
+        public Handler(IApplicationReadDbContext readDbContext)
+        {
+            _readDbContext = readDbContext;
         }
     }
 

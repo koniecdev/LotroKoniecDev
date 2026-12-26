@@ -12,10 +12,7 @@ public readonly record struct GlossaryEntryId : IStronglyTypedId<GlossaryEntryId
 
     public Guid Value { get; }
 
-    private GlossaryEntryId(Guid value)
-    {
-        Value = value;
-    }
+    public override string ToString() => Value.ToString();
 
     public static GlossaryEntryId Create() => new(Guid.CreateVersion7());
 
@@ -27,5 +24,8 @@ public readonly record struct GlossaryEntryId : IStronglyTypedId<GlossaryEntryId
 
     public static GlossaryEntryId FromValue(Guid id) => new(id);
 
-    public override string ToString() => Value.ToString();
+    private GlossaryEntryId(Guid value)
+    {
+        Value = value;
+    }
 }

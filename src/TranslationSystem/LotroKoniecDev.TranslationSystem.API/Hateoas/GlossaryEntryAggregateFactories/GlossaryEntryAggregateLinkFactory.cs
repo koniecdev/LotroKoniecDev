@@ -15,11 +15,6 @@ internal sealed class GlossaryEntryAggregateLinkFactory : IGlossaryEntryAggregat
 {
     private readonly ILinkFactory _linkFactory;
 
-    public GlossaryEntryAggregateLinkFactory(ILinkFactory linkFactory)
-    {
-        _linkFactory = linkFactory;
-    }
-
     public async ValueTask<List<LinkDto>> CreateEntryLinksAsync(GlossaryEntryId id)
     {
         List<LinkDto> links = [];
@@ -65,5 +60,10 @@ internal sealed class GlossaryEntryAggregateLinkFactory : IGlossaryEntryAggregat
             method: HttpMethods.Post));
 
         return links;
+    }
+
+    public GlossaryEntryAggregateLinkFactory(ILinkFactory linkFactory)
+    {
+        _linkFactory = linkFactory;
     }
 }

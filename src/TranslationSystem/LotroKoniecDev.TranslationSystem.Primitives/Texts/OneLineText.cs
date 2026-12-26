@@ -1,3 +1,5 @@
+using System.Text;
+
 namespace LotroKoniecDev.TranslationSystem.Primitives.Texts;
 
 public static class OneLineText
@@ -10,6 +12,20 @@ public static class OneLineText
     {
         ArgumentNullException.ThrowIfNull(text);
 
-        return string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        // No Split: it makes a string of every word, and the callers check the length only after this.
+        StringBuilder line = new();
+        foreach (char character in text)
+        {
+            if (!char.IsWhiteSpace(character))
+            {
+                line.Append(character);
+            }
+            else if (line.Length > 0 && line[^1] is not ' ')
+            {
+                line.Append(' ');
+            }
+        }
+
+        return line.ToString().TrimEnd(' ');
     }
 }

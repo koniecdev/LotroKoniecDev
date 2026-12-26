@@ -40,8 +40,11 @@ internal sealed class CreateGlossaryEntry : IEndpoint
     {
         public Validator()
         {
-            RuleForEach(command => command.OtherPolishForms)
-                .NotNull();
+            // One problem for the whole list: one for each element would let a small request grow into a huge
+            // answer.
+            RuleFor(command => command.OtherPolishForms)
+                .Must(forms => forms.All(form => form is not null))
+                .WithMessage("A Polish form cannot be null.");
         }
     }
 

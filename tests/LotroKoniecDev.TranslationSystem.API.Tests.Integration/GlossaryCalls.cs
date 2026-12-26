@@ -76,6 +76,12 @@ internal static class GlossaryCalls
         return body.RootElement.GetProperty("errorCode").GetString();
     }
 
+    public static async Task<string?> ReadDetailAsync(HttpResponseMessage response)
+    {
+        using JsonDocument body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        return body.RootElement.GetProperty("detail").GetString();
+    }
+
     public static async Task<T> GetWithLinksAsync<T>(this HttpClient client, string route)
     {
         using HttpRequestMessage request = new(HttpMethod.Get, route);

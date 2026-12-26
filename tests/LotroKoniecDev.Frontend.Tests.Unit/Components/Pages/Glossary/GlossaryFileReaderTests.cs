@@ -66,8 +66,8 @@ public sealed class GlossaryFileReaderTests
     }
 
     [Theory]
-    [InlineData(1024 * 1024, true)]
-    [InlineData(1024 * 1024 + 1, false)]
+    [InlineData(512 * 1024, true)]
+    [InlineData(512 * 1024 + 1, false)]
     public async Task ReadAsync_AtTheSizeLimit_ShouldTakeItAndRefuseOneMoreByte(int bytes, bool succeeds)
     {
         // Arrange: white space after the list, so the size does not depend on the terms.
@@ -79,7 +79,7 @@ public sealed class GlossaryFileReaderTests
 
         // Assert
         result.IsSuccess.ShouldBe(succeeds);
-        (result.ProblemDetails?.Title).ShouldBe(succeeds ? null : "Plik jest za duży. Może mieć najwyżej 1 MB.");
+        (result.ProblemDetails?.Title).ShouldBe(succeeds ? null : "Plik jest za duży. Może mieć najwyżej 512 KB.");
     }
 
     [Theory]

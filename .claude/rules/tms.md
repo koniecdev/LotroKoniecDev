@@ -16,6 +16,9 @@ This file holds the detail a session needs when it changes the translation syste
 - The TMS deliberately duplicates the few tiny building blocks it needs from the patcher
   (Result/Maybe/Error shapes, messaging interfaces, in the SharedKernel); consolidating that is an
   opt-in cleanup, not a mandate.
+- **A validator names a problem of a list once** (#1369), with one `Must` over the whole list. `RuleForEach`
+  makes a problem for every element, and a request can hold millions of them. So it goes only on a list
+  whose length an earlier rule already stopped at (`CascadeMode.Stop`).
 - **Who wrote a row.** `Translation.SubmittedById` and `ApprovedById` describe the text in
   `TranslatedText`: the live text, or the waiting text on a row with nothing live (ADR-0078).
 - **The domain model stays whole** (#1600, ADR-0079). No rule reads a translation's older

@@ -138,6 +138,50 @@ public sealed class ImportGlossaryEntriesTests : IAsyncLifetime
     }
 
     [Theory]
+    [InlineData("""{ "entries": [{ "englishTerm": "Shirriff", "polishTerm": "Szeryf" }, null] }""")]
+    [InlineData("""{ "entries": [{ "englishTerm": "Shirriff", "polishTerm": "Szeryf", "otherPolishForms": ["Szeryfka", null] }] }""")]
+    public async Task Import_ANullBesideAGoodValue_ShouldReturn400(string json)
+    {
+        // Arrange
+        using StringContent body = new(json, Encoding.UTF8, "application/json");
+
+        // Act
+        HttpResponseMessage response = await _factory.AdminClient().PostAsync(GlossaryCalls.ImportRoute, body);
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await GlossaryCalls.ReadErrorCodeAsync(response)).ShouldBe("Glossary.Validation");
+    }
+
+    [Fact]
+    public async Task Import_WithManyNullForms_ShouldNameTheProblemOnce()
+    {
+        // Arrange
+        CreateGlossaryEntryRequest entry = new("Shirriff", "Szeryf", OtherPolishForms: new string[500]);
+
+        // Act
+        HttpResponseMessage response = await _factory.AdminClient().PostAsJsonAsync(
+            GlossaryCalls.ImportRoute, new ImportGlossaryEntriesRequest([entry, entry]));
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await GlossaryCalls.ReadDetailAsync(response)).ShouldBe("No entry and no Polish form can be null.");
+    }
+
+    [Fact]
+    public async Task Import_ALongListOfNulls_ShouldNameOnlyTheLimit()
+    {
+        // Act
+        HttpResponseMessage response = await _factory.AdminClient().PostAsJsonAsync(
+            GlossaryCalls.ImportRoute,
+            new ImportGlossaryEntriesRequest(new CreateGlossaryEntryRequest[ImportGlossaryEntriesRequest.MaxEntries + 1]));
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await GlossaryCalls.ReadDetailAsync(response)).ShouldBe("One import can hold at most 1000 entries.");
+    }
+
+    [Theory]
     [InlineData(ImportGlossaryEntriesRequest.MaxEntries, HttpStatusCode.OK)]
     [InlineData(ImportGlossaryEntriesRequest.MaxEntries + 1, HttpStatusCode.BadRequest)]
     public async Task Import_AtTheLimit_ShouldTakeTheLimitAndRefuseOneMore(int count, HttpStatusCode expected)

@@ -65,15 +65,16 @@ check adds no write, and in the editor no request.
 
 ### An entry
 
-- **English term:** 1 to 100 characters, at least one letter or digit. The sign `…` at an end stands for
-  "any words here".
+- **English term:** 1 to 100 characters, at least one letter or digit. The sign `…`, or three dots, at an
+  end stands for "any words here". The form on the page says so.
 - **Polish term:** 1 to 100 characters, at least one letter or digit.
 - **Note:** up to 500 characters, optional.
 - **Other Polish forms:** up to 20, each up to 100 characters and with a letter or a digit. One per line.
 - **The warning switch:** on for a new entry. Off, the panel still shows the term, but no text stops for it.
 - Every text goes on one line, without the characters no text of the game uses (ADR-0043).
 - **One English term can have more than one entry,** each with its own note. The same English and Polish pair
-  can be there only once. The English ignores letter case and an outer `…`; the Polish is compared exactly.
+  can be there only once. The English is compared as step 1 of "Finding the terms of a text" reads it,
+  without an outer `…`; the Polish is compared exactly.
 - **A removed entry** leaves the list, the search and the editor at once, and stays in the history. The same
   pair can be added again.
 
@@ -94,10 +95,19 @@ meantime, the answer is 409, the typed text stays, and a link opens the entry ag
 twice is a success and makes one row of the history, because the website sends a PUT again when it gets no
 answer.
 
+A removal sends no version, on purpose: it needs a second click, the history keeps the last text, and the
+pair can be added again.
+
+A form can be posted for a term the page no longer lists: somebody removed it, or this is the second click of
+a double click and the first one worked. The page cannot tell which, so it does not say that nothing changed.
+It says that the term is no longer on this page, and links to its history.
+
 ### Finding the terms of a text
 
-1. The typed pairs `\n` and `\q` become a space, then every run of white space becomes one space. Letter
-   case does not count.
+1. The term and the text are read in the same way. The typed pairs `\n` and `\q` become a space, a curly
+   apostrophe becomes a straight one, three dots become `…`, and the marker `<--DO_NOT_TOUCH!-->` becomes `…`
+   too, because the game puts other words there. Then every run of white space becomes one space. Letter case
+   does not count.
 2. A term is found when no letter or digit stands right before it and right after it. An ending `s` or `es`
    may stand in between, so `Bounders` finds `Bounder`. A grammar mark such as `[D]` needs no rule of its
    own.
@@ -117,8 +127,8 @@ A form is in the text when it has at least one word, and every one of its words 
 starts with its stem. The order of the words does not count. Both sides are first read like this:
 
 - The text is the one the save stores. A blank text gives no warning.
-- `\n`, `\q` and white space as above. Lower case. `ą` and `ę` both become `e`, `ł` becomes `l`, and every
-  other accent goes.
+- Step 1 above. Lower case. `ą` and `ę` both become `e`, `ł` becomes `l`, and every other accent goes.
+  U+FFFE and half of a surrogate pair count as no letter.
 - A word is a run of letters or digits.
 
 The stem of a word, where the first line that fits wins:
@@ -126,8 +136,8 @@ The stem of a word, where the first line that fits wins:
 | Word | Letters kept |
 |---|---|
 | up to 3 letters | all |
-| 5 or more, ends with `iec` | all but 3 |
-| ends with `ec` or `ek` | all but 2 |
+| 6 or more, ends with `iec` | all but 3 |
+| 5 or more, ends with `ec` or `ek` | all but 2 |
 | 4 or 5, ends with a vowel | all but 1 |
 | 4 or 5, any other ending | all |
 | 6 letters | 4 |
@@ -145,7 +155,8 @@ The stem of a word, where the first line that fits wins:
 
 The file `scripts/glossary/wiki-terms.json` holds 342 entries. The admin uploads it once on the page
 „Glosariusz”. An upload adds all new pairs or none. It leaves out a pair the glossary already has, so the
-same file can be sent twice. One upload holds at most 1,000 entries.
+same file can be sent twice. One upload holds at most 1,000 entries. When the answer of an upload is lost, the
+website sends the file again, so the page can say "0 added" for terms that this upload did add.
 
 It was made from the wiki page `Słownik` at the wiki commit `ee544a7`, by these rules:
 

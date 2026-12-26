@@ -145,7 +145,8 @@ run_compose() {
                 --quiet) ;;
                 --services) services ;;
                 *)
-                    printf 'services:\n  grafana:\n    environment:\n      PASSWORD: %s\n    volumes:\n' "$SECRET"
+                    # The real one lists the volumes in the same way as the files.
+                    printf 'services:\n  grafana:\n    environment:\n      PASSWORD: %s\n    volumes:\n        source: grafana-data\n' "$SECRET"
                     mounts | sed "s|^|        source: $PWD/$(dirname "$file")/|"
                     printf 'networks:\n  obs:\n    name: box_obs\n    external: true\nvolumes:\n  x:\n    name: other\n'
                     ;;
@@ -550,6 +551,23 @@ expect_success
 says 'result: nothing to do, the monitoring was not restarted'
 pass 'restarts nothing'
 
+CASE='a folder whose name starts with a dash'
+new_box backend
+deploy
+mkdir -p "$BOX/commit/-notes/old"
+echo 'notes' > "$BOX/commit/-notes/old/day.md"
+# This one is empty, and it stands where a new file goes.
+mkdir "$BOX/opt/-rules.yml"
+echo 'rules' > "$BOX/commit/-rules.yml"
+deploy
+expect_success
+expect_box_runs "$BOX/commit"
+deploy "$BOX/first-commit"
+expect_success
+expect_box_runs "$BOX/first-commit"
+[ ! -e "$BOX/opt/-notes" ] || fail 'the empty folder stays'
+pass 'comes with its file and leaves with it'
+
 CASE='a file that becomes a folder'
 new_box backend
 deploy
@@ -577,6 +595,7 @@ echo 'rules' > "$BOX/commit/prometheus/rules.yml"
 deploy
 expect_success
 expect_box_runs "$BOX/commit"
+! grep -qF 'cmp:' <<< "$LAST_OUTPUT" || fail 'a good run prints an error of cmp'
 # With something in it, the folder is not one that docker left.
 mkdir "$BOX/opt/prometheus/more.yml"
 echo 'by hand' > "$BOX/opt/prometheus/more.yml/notes"
@@ -587,6 +606,7 @@ expect_red
 says 'this did not work: the copy of the files to'
 says 'result: rolled back, the old monitoring runs again'
 [ "$(cat "$BOX/opt/prometheus/more.yml/notes")" = 'by hand' ] || fail 'the run deleted a file that is not ours'
+grep -qF 'prometheus/more.yml' "$BOX/opt/.deploy/errors.log" || fail 'the errors on the box do not name the folder'
 pass 'makes room for the file, and a folder with something in it stays'
 
 CASE='a user whose new files are private'
@@ -794,21 +814,24 @@ for signal in $signals; do
     pass 'puts the old files back and ends red'
 done
 
-CASE='a second SIGTERM, in the rollback'
-new_box backend
-echo 'loki: CRASH' > "$BOX/commit/loki/loki.yaml"
-cp -r "$STUBS" "$BOX/stubs"
-{
-    head -1 "$STUBS/docker"
-    # SC2016: the stub expands these.
-    # shellcheck disable=SC2016
-    echo 'if [[ "$*" == *".deploy/good/"*" down "* ]]; then touch "$BOX/sent"; kill -TERM "$(cat "$BOX/pid")"; fi'
-    tail -n +2 "$STUBS/docker"
-} > "$BOX/stubs/docker"
-STUBS="$BOX/stubs" deploy
-[ -e "$BOX/sent" ] || fail 'the case never sent the signal'
-expect_rolled_back 'this did not work: loki.'
-pass 'does not stop it half-way'
+for signal in $signals; do
+    CASE="a SIG$signal in the rollback"
+    new_box backend
+    echo 'loki: CRASH' > "$BOX/commit/loki/loki.yaml"
+    cp -r "$STUBS" "$BOX/stubs"
+    {
+        head -1 "$STUBS/docker"
+        printf 'signal=%s\n' "$signal"
+        # SC2016: the stub expands these.
+        # shellcheck disable=SC2016
+        echo 'if [[ "$*" == *".deploy/good/"*" down "* ]]; then touch "$BOX/sent"; kill -"$signal" "$(cat "$BOX/pid")"; fi'
+        tail -n +2 "$STUBS/docker"
+    } > "$BOX/stubs/docker"
+    STUBS="$BOX/stubs" deploy
+    [ -e "$BOX/sent" ] || fail 'the case never sent the signal'
+    expect_rolled_back 'this did not work: loki.'
+    pass 'does not stop it half-way'
+done
 
 CASE='a run that gets SIGHUP'
 deploy_with_signal HUP
@@ -816,21 +839,23 @@ expect_success
 expect_box_runs "$BOX/commit"
 pass 'ends the change as if nothing happened'
 
-CASE='a run that gets SIGTERM while the new files become the good ones'
-new_box backend
-echo 'loki: 2' > "$BOX/commit/loki/loki.yaml"
-cp -r "$STUBS" "$BOX/stubs"
-cat > "$BOX/stubs/mv" << 'STUB'
+for signal in $signals; do
+    CASE="a run that gets SIG$signal while the new files become the good ones"
+    new_box backend
+    echo 'loki: 2' > "$BOX/commit/loki/loki.yaml"
+    cp -r "$STUBS" "$BOX/stubs"
+    cat > "$BOX/stubs/mv" << STUB
 #!/usr/bin/env bash
-. "${0%/*}/record"
-[ "$*" != '-f .deploy/changing.tar .deploy/good.tar' ] || kill -TERM "$(cat "$BOX/pid")"
-exec mv "$@"
+. "\${0%/*}/record"
+[ "\$*" != '-f .deploy/changing.tar .deploy/good.tar' ] || kill -$signal "\$(cat "\$BOX/pid")"
+exec mv "\$@"
 STUB
-STUBS="$BOX/stubs" deploy
-expect_success
-says 'result: deployed, every part of the monitoring is ready'
-expect_box_runs "$BOX/commit"
-pass 'ends green, because the new files run'
+    STUBS="$BOX/stubs" deploy
+    expect_success
+    says 'result: deployed, every part of the monitoring is ready'
+    expect_box_runs "$BOX/commit"
+    pass 'ends green, because the new files run'
+done
 
 # ── refusals: nothing on the box changes ─────────────────────────────────────────────────────────
 # A box and a commit with a change in it. Usage: new_change [agent]
@@ -930,6 +955,15 @@ deploy
 expect_success
 expect_box_runs "$BOX/commit"
 pass 'is named before the stack goes down, and the next commit can bring it'
+
+CASE='a wrong setting in the name of a mounted file'
+# The real compose file mounts ship.${COMPOSE_PROFILES:-agent}.alloy, so a wrong value names no file.
+new_change
+sed 's|^      - ./loki/loki.yaml:.*|&\n      - ./alloy/ship.backnd.alloy:/etc/alloy/ship.alloy:ro|' \
+    "$BOX/first-commit/compose.observability.yaml" > "$BOX/commit/compose.observability.yaml"
+STUB_PREFLIGHT_ERROR="preflight: COMPOSE_PROFILES must be exactly 'backend' or empty, not '$SECRET' -- it picks the ship file" deploy
+expect_refused 'is missing or wrong: COMPOSE_PROFILES'
+pass 'is named as a setting, not as a file that the commit does not have'
 
 CASE='a box without its env file'
 new_change

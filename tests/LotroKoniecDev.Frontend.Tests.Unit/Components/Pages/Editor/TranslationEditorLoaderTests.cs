@@ -176,6 +176,40 @@ public sealed class TranslationEditorLoaderTests
     }
 
     [Fact]
+    public async Task LoadHistoryAsync_AsksTheProvidedHrefForThePageAndReadsAKindItDoesNotKnow()
+    {
+        // The answer of a newer API: an entry kind and fields this website has never heard of (spec 0014).
+        const string historyHref = "https://tms.example/hateoas/translations/abc/history";
+        const string answer = """
+            {
+              "items": [
+                {
+                  "kind": "status-change",
+                  "createdAt": "2026-12-20T12:30:00+00:00",
+                  "author": { "id": "0192a000-0000-7000-8000-000000000042", "displayName": "Admin" },
+                  "statusChange": { "status": "ABrandNewStatus" }
+                }
+              ],
+              "page": 3, "pageSize": 20, "totalCount": 41, "totalPages": 3,
+              "links": []
+            }
+            """;
+        TranslationEditorLoader loader = CreateLoader(HttpStatusCode.OK, answer, out StubHttpMessageHandler handler);
+
+        ApiResult<PaginationResponse<TranslationHistoryEntryResponse>> result = await loader.LoadHistoryAsync(historyHref, page: 3);
+
+        handler.LastRequest.ShouldNotBeNull();
+        handler.LastRequest!.Method.ShouldBe(HttpMethod.Get);
+        handler.LastRequest.RequestUri!.ToString().ShouldBe($"{historyHref}?page=3&pageSize=20");
+        result.IsSuccess.ShouldBeTrue();
+        result.Value.TotalCount.ShouldBe(41);
+        TranslationHistoryEntryResponse entry = result.Value.Items.ShouldHaveSingleItem();
+        entry.Kind.ShouldBe("status-change");
+        entry.Author.DisplayName.ShouldBe("Admin");
+        entry.Proposal.ShouldBeNull();
+    }
+
+    [Fact]
     public async Task ApproveAsync_PostsTheProposalAndTheTimeThePageShowedToTheProvidedApproveHref()
     {
         TranslationEditorLoader loader = CreateLoader(HttpStatusCode.NoContent, string.Empty, out StubHttpMessageHandler handler);

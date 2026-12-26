@@ -6,12 +6,13 @@ using LotroKoniecDev.TranslationSystem.Contracts.Common;
 using LotroKoniecDev.TranslationSystem.Contracts.Hateoas;
 using LotroKoniecDev.TranslationSystem.Contracts.Translations;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
+using Microsoft.AspNetCore.WebUtilities;
 
 namespace LotroKoniecDev.Frontend.Components.Pages.Editor;
 
 /// <summary>
-/// The editor's calls to the TMS. Save, approve and the same-text panel follow the hrefs the loaded row
-/// offers, so the server alone decides who may do what (spec 0002). A thin class, so a bUnit
+/// The editor's calls to the TMS. Save, approve, the same-text panel and the history follow the hrefs the
+/// loaded row offers, so the server alone decides who may do what (spec 0002). A thin class, so a bUnit
 /// test can drive the editor through a substituted loader.
 /// </summary>
 internal sealed class TranslationEditorLoader
@@ -50,6 +51,19 @@ internal sealed class TranslationEditorLoader
         ArgumentException.ThrowIfNullOrWhiteSpace(sameSourceTextHref);
 
         return _client.GetApiResultAsync<SameSourceTextTranslationsResponse>(sameSourceTextHref, cancellationToken);
+    }
+
+    /// <summary>Follows the row's <c>history</c> href (#50).</summary>
+    public Task<ApiResult<PaginationResponse<TranslationHistoryEntryResponse>>> LoadHistoryAsync(
+        string historyHref,
+        int page,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(historyHref);
+
+        return _client.GetApiResultAsync<PaginationResponse<TranslationHistoryEntryResponse>>(
+            QueryHelpers.AddQueryString(historyHref, new ListTranslationHistoryRequest(page).ToQueryParameters()),
+            cancellationToken);
     }
 
     /// <summary>
@@ -111,8 +125,9 @@ internal sealed class TranslationEditorLoader
     }
 
     /// <summary>
-    /// The request names the proposal and the row's last change time that the page rendered, never values
-    /// read again after the post: those would compare the current row with itself (spec 0014).
+    /// An approve, and a restore of an older version, whose href comes from the history (#50). The request
+    /// names the proposal and the row's last change time that the page rendered, never values read again
+    /// after the post: those would compare the current row with itself (spec 0014).
     /// </summary>
     public Task<ApiResult> ApproveAsync(
         string approveHref,

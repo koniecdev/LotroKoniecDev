@@ -6,8 +6,10 @@ using System.Text.RegularExpressions;
 using LotroKoniecDev.Frontend.Tests.Integration.Shared;
 using LotroKoniecDev.Hateoas.Abstractions;
 using LotroKoniecDev.TranslationSystem.Contracts.Discovery;
+using LotroKoniecDev.TranslationSystem.Contracts.Glossary;
 using LotroKoniecDev.TranslationSystem.Contracts.Hateoas;
 using LotroKoniecDev.TranslationSystem.Contracts.Translations;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.GlossaryEntryAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
@@ -49,6 +51,10 @@ public sealed partial class EditorFillIdenticalTests : IClassFixture<ProductionF
     /// <summary>The names ASP.NET Core gives the typed clients, which are internal to the Frontend.</summary>
     private const string TranslationSystemClientName = "ITranslationSystemClient";
     private const string AuthSystemClientName = "IAuthSystemClient";
+
+    /// <summary>A glossary term of the row's English, whose agreed Polish „Cześć.” and „Witaj.” do not have.</summary>
+    private static readonly GlossaryTermResponse Shirriff = new(
+        GlossaryEntryId.Create(), "Shirriff", "Szeryf", Note: null, OtherPolishForms: [], WarnsWhenMissing: true);
 
     private static readonly Uri UpsertHref = new($"{TmsOrigin}/advertised/upsert");
     private static readonly Uri RowHref = new($"{TmsOrigin}/advertised/translations/{RowId}");
@@ -281,6 +287,27 @@ public sealed partial class EditorFillIdenticalTests : IClassFixture<ProductionF
         page.ShouldContain("Ten wiersz jest tylko do odczytu.", Case.Sensitive);
         translationSystem.UpsertAttempts.ShouldBe(0);
         translationSystem.Fills.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Post_Fill_WithoutTheAgreedPolishOfATerm_SendsNothingAndWarns()
+    {
+        // Arrange
+        StubTranslationSystem translationSystem = new() { EmptyRows = 3, RowTerms = [Shirriff] };
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(FillPost(antiforgeryToken, "Witaj.", "fill"));
+
+        // Assert
+        posted.StatusCode.ShouldBe(HttpStatusCode.OK);
+        string page = WebUtility.HtmlDecode(await posted.Content.ReadAsStringAsync());
+        page.ShouldContain("W angielskim jest termin „Shirriff”, a w tłumaczeniu brakuje ustalonego „Szeryf”.");
+        FillAnywayButton().IsMatch(page).ShouldBeTrue();
+        translationSystem.Fills.ShouldBeEmpty();
+        translationSystem.Upserts.ShouldBeEmpty();
     }
 
     [Fact]
@@ -814,6 +841,9 @@ public sealed partial class EditorFillIdenticalTests : IClassFixture<ProductionF
         private int _fillAttempts;
         private int _upsertAttempts;
 
+        /// <summary>The glossary terms of the row as it loads (spec 0024).</summary>
+        public IReadOnlyList<GlossaryTermResponse> RowTerms { get; init; } = [];
+
         public int EmptyRows { get; init; }
 
         public bool PanelFails { get; init; }
@@ -874,7 +904,7 @@ public sealed partial class EditorFillIdenticalTests : IClassFixture<ProductionF
             if (uri == RowHref && request.Method == HttpMethod.Get)
             {
                 return RowLoads
-                    ? StubAnswers.HateoasJson(Row(StoredTranslatedText))
+                    ? StubAnswers.HateoasJson(Row(StoredTranslatedText) with { GlossaryTerms = RowTerms })
                     : new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
             }
 

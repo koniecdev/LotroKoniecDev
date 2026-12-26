@@ -7,8 +7,10 @@ using LotroKoniecDev.Frontend.Tests.Integration.Shared;
 using LotroKoniecDev.Hateoas.Abstractions;
 using LotroKoniecDev.TranslationSystem.Contracts.Common;
 using LotroKoniecDev.TranslationSystem.Contracts.Discovery;
+using LotroKoniecDev.TranslationSystem.Contracts.Glossary;
 using LotroKoniecDev.TranslationSystem.Contracts.Hateoas;
 using LotroKoniecDev.TranslationSystem.Contracts.Translations;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.GlossaryEntryAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslatorAggregate;
@@ -49,6 +51,10 @@ public sealed partial class EditorSaveAndNextTests : IClassFixture<ProductionFro
     /// <summary>The names ASP.NET Core gives the typed clients, which are internal to the Frontend.</summary>
     private const string TranslationSystemClientName = "ITranslationSystemClient";
     private const string AuthSystemClientName = "IAuthSystemClient";
+
+    /// <summary>A glossary term of the row's English, whose agreed Polish „Cześć.” and „Witaj.” do not have.</summary>
+    private static readonly GlossaryTermResponse Shirriff = new(
+        GlossaryEntryId.Create(), "Shirriff", "Szeryf", Note: null, OtherPolishForms: [], WarnsWhenMissing: true);
 
     private static readonly Uri UpsertHref = new($"{TmsOrigin}/advertised/upsert");
     private static readonly Uri ApproveHref = new($"{TmsOrigin}/advertised/translations/{RowId}/approve");
@@ -260,6 +266,48 @@ public sealed partial class EditorSaveAndNextTests : IClassFixture<ProductionFro
         nextAnyway.Success.ShouldBeTrue();
         next.Index.ShouldBeLessThan(nextAnyway.Index);
         page.ShouldNotContain("Tłumaczenie zapisano.");
+    }
+
+    [Fact]
+    public async Task Post_SaveAndNext_WithoutTheAgreedPolishOfATerm_SendsNoSaveAndStays()
+    {
+        // Arrange
+        StubTranslationSystem translationSystem = new() { RowsAfter = NextRowOnPage(2), RowTerms = [Shirriff], SavedRowTerms = [Shirriff] };
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(
+            SavePost(antiforgeryToken, typed: "Witaj.", shown: StoredText, saveAction: "next"));
+
+        // Assert
+        posted.StatusCode.ShouldBe(HttpStatusCode.OK);
+        string page = WebUtility.HtmlDecode(await posted.Content.ReadAsStringAsync());
+        page.ShouldContain("W angielskim jest termin „Shirriff”, a w tłumaczeniu brakuje ustalonego „Szeryf”.");
+        NextAnywayButton().IsMatch(page).ShouldBeTrue();
+        translationSystem.Upserts.ShouldBeEmpty();
+        translationSystem.ListReads.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Post_SaveAndNext_WhenAReviewerAddedTheTermDuringTheSave_SavesAndStays()
+    {
+        // Arrange: the row loaded on the post has no term yet, and the save's answer has it.
+        StubTranslationSystem translationSystem = new() { RowsAfter = NextRowOnPage(2), SavedRowTerms = [Shirriff] };
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(
+            SavePost(antiforgeryToken, typed: "Witaj.", shown: StoredText, saveAction: "next"));
+
+        // Assert
+        posted.StatusCode.ShouldBe(HttpStatusCode.Redirect);
+        posted.Headers.Location.ShouldNotBeNull().OriginalString.ShouldEndWith($"{EditorAddress}&saved=true");
+        translationSystem.Upserts.Count.ShouldBe(1);
+        translationSystem.ListReads.ShouldBeEmpty();
     }
 
     [Fact]
@@ -1068,6 +1116,12 @@ public sealed partial class EditorSaveAndNextTests : IClassFixture<ProductionFro
         /// <summary>With <see cref="SaveKeepsTheLiveText"/>, the save answers with this English, as after an import.</summary>
         public string? SaveAnswersWithSourceText { get; init; }
 
+        /// <summary>The glossary terms of the row as it loads (spec 0024).</summary>
+        public IReadOnlyList<GlossaryTermResponse> RowTerms { get; init; } = [];
+
+        /// <summary>The glossary terms in the save's answer.</summary>
+        public IReadOnlyList<GlossaryTermResponse> SavedRowTerms { get; init; } = [];
+
         public HttpStatusCode UpsertAnswer { get; init; } = HttpStatusCode.OK;
 
         /// <summary>Null makes the list read fail.</summary>
@@ -1102,7 +1156,7 @@ public sealed partial class EditorSaveAndNextTests : IClassFixture<ProductionFro
             if (uri == RowHref && request.Method == HttpMethod.Get)
             {
                 return RowLoads
-                    ? StubAnswers.HateoasJson(Row(StoredTranslatedText))
+                    ? StubAnswers.HateoasJson(Row(StoredTranslatedText) with { GlossaryTerms = RowTerms })
                     : new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
             }
 
@@ -1124,7 +1178,7 @@ public sealed partial class EditorSaveAndNextTests : IClassFixture<ProductionFro
                 {
                     return StubAnswers.HateoasJson(SaveKeepsTheLiveText is { } live
                         ? ApprovedRowWithAWaitingSave(SaveAnswersWithSourceText ?? SourceText, live, upsert.TranslatedText)
-                        : Row(upsert.TranslatedText));
+                        : Row(upsert.TranslatedText) with { GlossaryTerms = SavedRowTerms });
                 }
 
                 return new HttpResponseMessage(UpsertAnswer);

@@ -145,6 +145,22 @@ public sealed class ApiProblemCopyTests
     [InlineData("Auth.AccountListPageInvalid", 400, "Numer strony musi być równy 1 lub większy.")]
     [InlineData("GrantReviewerRole.Validation", 400, "Nie udało się rozpoznać konta, któremu ma zostać nadana rola.")]
     [InlineData("RemoveReviewerRole.Validation", 400, "Nie udało się rozpoznać konta, któremu ma zostać odebrana rola.")]
+    [InlineData("GlossaryEntry.NotFound", 404, "Tego terminu nie ma już w glosariuszu.")]
+    [InlineData("GlossaryEntry.AlreadyExists", 422, "Glosariusz ma już ten termin z tym samym polskim odpowiednikiem.")]
+    [InlineData("GlossaryEntry.ChangedMeanwhile", 409, "Ktoś zmienił ten termin po otwarciu formularza. Otwórz go jeszcze raz, żeby zobaczyć obecną treść.")]
+    [InlineData("GlossaryEntry.EnglishTerm.NullOrEmpty", 400, "Podaj termin angielski.")]
+    [InlineData("GlossaryEntry.EnglishTerm.LongerThanAllowed", 400, "Termin angielski jest za długi. Może mieć najwyżej 100 znaków.")]
+    [InlineData("GlossaryEntry.EnglishTerm.NoLetterOrDigit", 400, "Termin angielski musi mieć co najmniej jedną literę lub cyfrę.")]
+    [InlineData("GlossaryEntry.PolishTerm.NullOrEmpty", 400, "Podaj uzgodniony polski odpowiednik.")]
+    [InlineData("GlossaryEntry.PolishTerm.LongerThanAllowed", 400, "Polski odpowiednik jest za długi. Może mieć najwyżej 100 znaków.")]
+    [InlineData("GlossaryEntry.PolishTerm.NoLetterOrDigit", 400, "Polski odpowiednik musi mieć co najmniej jedną literę lub cyfrę.")]
+    [InlineData("GlossaryEntry.Note.Blank", 400, "Notatka nie może być pusta.")]
+    [InlineData("GlossaryEntry.Note.LongerThanAllowed", 400, "Notatka jest za długa. Może mieć najwyżej 500 znaków.")]
+    [InlineData("GlossaryEntry.OtherPolishForms.TooMany", 400, "Termin może mieć najwyżej 20 innych form.")]
+    [InlineData("GlossaryEntry.OtherPolishForms.LongerThanAllowed", 400, "Jedna z innych form jest za długa. Forma może mieć najwyżej 100 znaków.")]
+    [InlineData("GlossaryEntry.OtherPolishForms.NoLetterOrDigit", 400, "Każda inna forma musi mieć co najmniej jedną literę lub cyfrę.")]
+    [InlineData("Glossary.Validation", 400, "Podane dane glosariusza są nieprawidłowe.")]
+    [InlineData("Glossary.InvalidImportEntry", 400, "Plik ma termin, którego nie można dodać. Nie dodano żadnego terminu.")]
     [InlineData("Validation.FluentValidation", 400, "Formularz zawiera nieprawidłowe dane.")]
     [InlineData("Internal.UnhandledException", 500, "Wystąpił nieoczekiwany błąd serwera. Spróbuj ponownie za chwilę.")]
     public void Describe_WhenTheErrorCodeIsMapped_ShowsThePolishCopy(
@@ -165,6 +181,7 @@ public sealed class ApiProblemCopyTests
     [InlineData("Import.InvalidRow", "Row (620756992, 1001) is invalid: args_order must be NULL or dash-separated positions.")]
     [InlineData("Import.DuplicateFragmentKey", "The upload contains more than one row for fragment (620756992, 1001).")]
     [InlineData("Import.MassRemovalBlocked", "The upload would remove 812 of 1000 active row(s) (81%), exceeding the 30% safety threshold.")]
+    [InlineData("Glossary.InvalidImportEntry", "Entry 2 ('Bounder'): The polishterm must hold a letter or a digit.")]
     public void Describe_WhenTheMappedCodesApiMessageCarriesData_KeepsItAsTechnicalDetailOnly(
         string errorCode,
         string apiMessage)

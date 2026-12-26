@@ -1,0 +1,457 @@
+using System.Collections.Concurrent;
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text;
+using LotroKoniecDev.Frontend.Tests.Integration.Shared;
+using LotroKoniecDev.Hateoas.Abstractions;
+using LotroKoniecDev.TranslationSystem.Contracts.Common;
+using LotroKoniecDev.TranslationSystem.Contracts.Discovery;
+using LotroKoniecDev.TranslationSystem.Contracts.Glossary;
+using LotroKoniecDev.TranslationSystem.Contracts.Hateoas;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.GlossaryEntryAggregate;
+using Microsoft.AspNetCore.Authentication.OpenIdConnect;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
+using AuthDiscoveryResponse = LotroKoniecDev.AuthSystem.Contracts.Discovery.DiscoveryResponse;
+
+namespace LotroKoniecDev.Frontend.Tests.Integration.Tests.Glossary;
+
+/// <summary>
+/// The glossary page's forms as a browser posts them (spec 0024). bUnit binds no posted form, so what the
+/// website sends to the API and where it redirects shows only here.
+/// </summary>
+public sealed class GlossaryFormPostTests : IClassFixture<ProductionFrontendFactory>
+{
+    private const string TmsOrigin = "https://tms.staging.invalid";
+    private const string AuthOrigin = "https://auth.staging.invalid";
+    private const string EntryId = "3f2504e0-4f89-41d3-9a0c-0305e82c3301";
+    private const string LatestChangeId = "0193c4a1-2b3c-7d4e-8f50-61728394a5c1";
+    private const string SeenChangeId = "0193c4a1-2b3c-7d4e-8f50-61728394a5c2";
+    private const int TermsInTheLoadFile = 342;
+
+    /// <summary>The names ASP.NET Core gives the typed clients, which are internal to the Frontend.</summary>
+    private const string TranslationSystemClientName = "ITranslationSystemClient";
+    private const string AuthSystemClientName = "IAuthSystemClient";
+
+    private static readonly Uri ListHref = new($"{TmsOrigin}/advertised/glossary");
+    private static readonly Uri EntryHref = new($"{ListHref.AbsoluteUri}/{EntryId}");
+    private static readonly Uri ImportHref = new($"{ListHref.AbsoluteUri}/import");
+
+    private readonly ProductionFrontendFactory _factory;
+
+    [Fact]
+    public async Task Post_AddForm_SendsTheTypedTermAndOpensTheListAtIt()
+    {
+        // Arrange
+        StubTranslationSystem translationSystem = new();
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+
+        // Act: a browser sends a textarea's line breaks as CRLF.
+        using HttpResponseMessage posted = await browser.SendAsync(TermPost(
+            "/glossary?page=2", "add-term", antiforgeryToken, "Stout-axe", "Krzepki Topór",
+            note: "lud", otherForms: "Krzepcy\r\n\r\n Krzepkich Toporów \r\n"));
+
+        // Assert
+        posted.StatusCode.ShouldBe(HttpStatusCode.Redirect);
+        posted.Headers.Location.ShouldNotBeNull().OriginalString.ShouldEndWith("/glossary?search=Stout-axe&done=added");
+        CreateGlossaryEntryRequest sent = translationSystem.Created.ShouldHaveSingleItem();
+        (sent.EnglishTerm, sent.PolishTerm, sent.Note, sent.WarnsWhenMissing).ShouldBe(("Stout-axe", "Krzepki Topór", "lud", true));
+        sent.OtherPolishForms.ShouldBe(["Krzepcy", "Krzepkich Toporów"]);
+    }
+
+    [Fact]
+    public async Task Post_AddForm_WithTheWarningUnticked_SendsItOff()
+    {
+        // Arrange
+        StubTranslationSystem translationSystem = new();
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(
+            TermPost("/glossary", "add-term", antiforgeryToken, "Friend", "Znajomy", warns: false));
+
+        // Assert
+        posted.StatusCode.ShouldBe(HttpStatusCode.Redirect);
+        translationSystem.Created.ShouldHaveSingleItem().WarnsWhenMissing.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Post_AddForm_WhenTheApiRefusesTheTerm_KeepsTheTypedTextNextToThePolishReason()
+    {
+        // Arrange
+        StubTranslationSystem translationSystem = new() { WriteAnswer = Refusal(HttpStatusCode.UnprocessableEntity, "GlossaryEntry.AlreadyExists") };
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(
+            TermPost("/glossary?done=added", "add-term", antiforgeryToken, "Shirriff", "Szeryf", note: "moja notatka", warns: false));
+
+        // Assert
+        posted.StatusCode.ShouldBe(HttpStatusCode.OK);
+        string page = WebUtility.HtmlDecode(await posted.Content.ReadAsStringAsync());
+        page.ShouldContain("Glosariusz ma już ten termin z tym samym polskim odpowiednikiem.");
+        page.ShouldContain("value=\"moja notatka\"");
+        page.ShouldNotContain("Dodano termin.");
+        page.ShouldNotContain("value=\"true\" checked");
+    }
+
+    [Fact]
+    public async Task Post_ChangeForm_SendsTheVersionTheFormSawAndGoesBackToTheSamePage()
+    {
+        // Arrange: the fresh list holds another version than the form was opened with.
+        StubTranslationSystem translationSystem = new();
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(TermPost(
+            $"/glossary?search=a&page=2&edit={EntryId}", "change-term", antiforgeryToken, "Shirriff", "Szeryf Shire",
+            seenChangeId: SeenChangeId));
+
+        // Assert
+        posted.StatusCode.ShouldBe(HttpStatusCode.Redirect);
+        posted.Headers.Location.ShouldNotBeNull().OriginalString
+            .ShouldEndWith($"/glossary?search=a&page=2&done=changed#term-{EntryId}");
+        UpdateGlossaryEntryRequest sent = translationSystem.Updated.ShouldHaveSingleItem();
+        sent.PolishTerm.ShouldBe("Szeryf Shire");
+        sent.LatestChangeId.ShouldBe(Guid.Parse(SeenChangeId));
+    }
+
+    [Fact]
+    public async Task Post_ChangeForm_WhenSomeoneChangedTheTermMeanwhile_KeepsTheTypedTextAndTheOldVersion()
+    {
+        // Arrange
+        StubTranslationSystem translationSystem = new() { WriteAnswer = Refusal(HttpStatusCode.Conflict, "GlossaryEntry.ChangedMeanwhile") };
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(TermPost(
+            $"/glossary?search=a&edit={EntryId}", "change-term", antiforgeryToken, "Shirriff", "Moja wersja", seenChangeId: SeenChangeId));
+
+        // Assert: with the fresh version in the form, a second press would overwrite the other person's change.
+        posted.StatusCode.ShouldBe(HttpStatusCode.OK);
+        string page = WebUtility.HtmlDecode(await posted.Content.ReadAsStringAsync());
+        page.ShouldContain("Ktoś zmienił ten termin po otwarciu formularza.");
+        page.ShouldContain($"href=\"/glossary?search=a&edit={EntryId}\">Otwórz termin jeszcze raz</a>");
+        page.ShouldContain("value=\"Moja wersja\"");
+        page.ShouldContain($"value=\"{SeenChangeId}\"");
+        page.ShouldNotContain(LatestChangeId);
+    }
+
+    [Theory]
+    [InlineData("change-term", "edit")]
+    [InlineData("remove-term", "confirm-delete")]
+    public async Task Post_AFormOfATermThatIsGone_SaysSoAndSendsNothing(string formName, string parameter)
+    {
+        // Arrange: somebody removed the term after the page was shown (#1122).
+        StubTranslationSystem translationSystem = new() { ListHasTheEntry = false };
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(TermPost(
+            $"/glossary?{parameter}={EntryId}", formName, antiforgeryToken, "Shirriff", "Szeryf", seenChangeId: SeenChangeId));
+
+        // Assert
+        posted.StatusCode.ShouldBe(HttpStatusCode.OK);
+        string page = WebUtility.HtmlDecode(await posted.Content.ReadAsStringAsync());
+        page.ShouldContain("Niczego nie zmieniono.");
+        translationSystem.Writes.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task Post_RemoveForm_SendsTheDeleteAndConfirmsIt()
+    {
+        // Arrange
+        StubTranslationSystem translationSystem = new();
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(FormPost(
+            $"/glossary?page=2&confirm-delete={EntryId}", "remove-term", antiforgeryToken, []));
+
+        // Assert
+        posted.StatusCode.ShouldBe(HttpStatusCode.Redirect);
+        posted.Headers.Location.ShouldNotBeNull().OriginalString.ShouldEndWith("/glossary?page=2&done=removed");
+        translationSystem.Removals.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Post_ImportForm_WithTheLoadFileOfTheRepo_SendsEveryTermOnceAndShowsTheCounts()
+    {
+        // Arrange
+        StubTranslationSystem translationSystem = new();
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+        byte[] loadFile = await File.ReadAllBytesAsync(Path.Combine(AppContext.BaseDirectory, "wiki-terms.json"));
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(ImportPost(antiforgeryToken, loadFile));
+
+        // Assert
+        posted.StatusCode.ShouldBe(HttpStatusCode.Redirect);
+        posted.Headers.Location.ShouldNotBeNull().OriginalString
+            .ShouldEndWith($"/glossary?added={TermsInTheLoadFile}&alreadyPresent=0");
+        translationSystem.Imported.ShouldHaveSingleItem().Entries.Count.ShouldBe(TermsInTheLoadFile);
+    }
+
+    [Fact]
+    public async Task Post_ImportForm_WithABrokenFile_SendsNothingAndSaysWhy()
+    {
+        // Arrange
+        StubTranslationSystem translationSystem = new();
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(ImportPost(antiforgeryToken, "[{ broken"u8.ToArray()));
+
+        // Assert
+        posted.StatusCode.ShouldBe(HttpStatusCode.OK);
+        WebUtility.HtmlDecode(await posted.Content.ReadAsStringAsync())
+            .ShouldContain("Nie udało się odczytać pliku. Wybierz plik JSON z listą terminów.");
+        translationSystem.Writes.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task Post_ImportForm_WhenOneTermIsRefused_ShowsWhichOne()
+    {
+        // Arrange: only the API's own message carries the place in the file (ADR-0044 §4).
+        StubTranslationSystem translationSystem = new()
+        {
+            WriteAnswer = Refusal(HttpStatusCode.BadRequest, "Glossary.InvalidImportEntry", "Entry 2 ('Bounder'): no letter.")
+        };
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(ImportPost(
+            antiforgeryToken, Encoding.UTF8.GetBytes("""[{ "englishTerm": "Bounder", "polishTerm": "-" }]""")));
+
+        // Assert
+        string page = WebUtility.HtmlDecode(await posted.Content.ReadAsStringAsync());
+        page.ShouldContain("Plik ma termin, którego nie można dodać. Nie dodano żadnego terminu.");
+        page.ShouldContain("Entry 2 ('Bounder')");
+    }
+
+    public GlossaryFormPostTests(ProductionFrontendFactory factory)
+    {
+        _factory = factory;
+    }
+
+    private WebApplicationFactory<Program> CreateHost(StubTranslationSystem translationSystem) =>
+        _factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+        {
+            services.Configure<OpenIdConnectOptions>(
+                OpenIdConnectDefaults.AuthenticationScheme,
+                options => options.BackchannelHttpHandler = new UnreachableServer());
+            services.AddHttpClient(TranslationSystemClientName)
+                .ConfigurePrimaryHttpMessageHandler(() => translationSystem);
+            services.AddHttpClient(AuthSystemClientName)
+                .ConfigurePrimaryHttpMessageHandler(() => new StubAuthSystem());
+        }));
+
+    private static HttpRequestMessage TermPost(
+        string address,
+        string formName,
+        string antiforgeryToken,
+        string englishTerm,
+        string polishTerm,
+        string note = "",
+        string otherForms = "",
+        bool warns = true,
+        string? seenChangeId = null)
+    {
+        Dictionary<string, string> fields = new()
+        {
+            ["TermInput.EnglishTerm"] = englishTerm,
+            ["TermInput.PolishTerm"] = polishTerm,
+            ["TermInput.Note"] = note,
+            ["TermInput.OtherPolishForms"] = otherForms
+        };
+        if (warns)
+        {
+            fields["TermInput.WarnsWhenMissing"] = "true";
+        }
+
+        if (seenChangeId is not null)
+        {
+            fields["TermInput.LatestChangeId"] = seenChangeId;
+        }
+
+        return FormPost(address, formName, antiforgeryToken, fields);
+    }
+
+    private static HttpRequestMessage FormPost(
+        string address, string formName, string antiforgeryToken, Dictionary<string, string> fields) =>
+        new(HttpMethod.Post, address)
+        {
+            Content = new FormUrlEncodedContent(new Dictionary<string, string>(fields)
+            {
+                ["_handler"] = formName,
+                ["__RequestVerificationToken"] = antiforgeryToken
+            })
+        };
+
+    /// <summary>The upload form as a browser sends it: multipart, with the file.</summary>
+    private static HttpRequestMessage ImportPost(string antiforgeryToken, byte[] content)
+    {
+        ByteArrayContent file = new(content);
+        file.Headers.ContentType = new MediaTypeHeaderValue("application/json");
+
+        return new HttpRequestMessage(HttpMethod.Post, "/glossary")
+        {
+            Content = new MultipartFormDataContent
+            {
+                { new StringContent("import-terms"), "_handler" },
+                { new StringContent(antiforgeryToken), "__RequestVerificationToken" },
+                { file, "ImportInput.File", "wiki-terms.json" }
+            }
+        };
+    }
+
+    private static Func<HttpResponseMessage> Refusal(HttpStatusCode status, string errorCode, string detail = "English.") =>
+        () => new HttpResponseMessage(status)
+        {
+            Content = JsonContent.Create(
+                new { status = (int)status, title = "Refused", detail, errorCode },
+                mediaType: new MediaTypeHeaderValue("application/problem+json"))
+        };
+
+    /// <summary>The service document, the list as the admin gets it, and the writes.</summary>
+    private sealed class StubTranslationSystem : HttpMessageHandler
+    {
+        private readonly ConcurrentQueue<CreateGlossaryEntryRequest> _created = new();
+        private readonly ConcurrentQueue<UpdateGlossaryEntryRequest> _updated = new();
+        private readonly ConcurrentQueue<ImportGlossaryEntriesRequest> _imported = new();
+        private int _removals;
+
+        public bool ListHasTheEntry { get; init; } = true;
+
+        /// <summary>The refusal of a write; null when every write goes through.</summary>
+        public Func<HttpResponseMessage>? WriteAnswer { get; init; }
+
+        public IReadOnlyList<CreateGlossaryEntryRequest> Created => [.. _created];
+
+        public IReadOnlyList<UpdateGlossaryEntryRequest> Updated => [.. _updated];
+
+        public IReadOnlyList<ImportGlossaryEntriesRequest> Imported => [.. _imported];
+
+        public int Removals => _removals;
+
+        public int Writes => _created.Count + _updated.Count + _imported.Count + _removals;
+
+        protected override async Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken)
+        {
+            Uri uri = request.RequestUri ?? throw new InvalidOperationException("A call with no address.");
+            string address = uri.GetLeftPart(UriPartial.Path);
+
+            if (address == $"{TmsOrigin}/")
+            {
+                return StubAnswers.HateoasJson(new DiscoveryResponse("tms")
+                {
+                    Links =
+                    [
+                        new LinkDto(ListHref.AbsoluteUri, Rels.Glossary, "GET"),
+
+                        // The signed-in marker: without it the website takes the session for dead after this answer.
+                        new LinkDto($"{TmsOrigin}/advertised/contributions", Rels.ContributionDataExport, "GET")
+                    ]
+                });
+            }
+
+            if (address == ListHref.AbsoluteUri && request.Method == HttpMethod.Get)
+            {
+                return StubAnswers.HateoasJson(List());
+            }
+
+            if (address == ListHref.AbsoluteUri && request.Method == HttpMethod.Post)
+            {
+                _created.Enqueue(await ReadAsync<CreateGlossaryEntryRequest>(request, cancellationToken));
+                return WriteAnswer?.Invoke() ?? StubAnswers.HateoasJson(Entry(_created.Last().EnglishTerm));
+            }
+
+            if (address == EntryHref.AbsoluteUri && request.Method == HttpMethod.Put)
+            {
+                _updated.Enqueue(await ReadAsync<UpdateGlossaryEntryRequest>(request, cancellationToken));
+                return WriteAnswer?.Invoke() ?? StubAnswers.HateoasJson(Entry("Shirriff"));
+            }
+
+            if (address == EntryHref.AbsoluteUri && request.Method == HttpMethod.Delete)
+            {
+                Interlocked.Increment(ref _removals);
+                return WriteAnswer?.Invoke() ?? new HttpResponseMessage(HttpStatusCode.NoContent);
+            }
+
+            if (address == ImportHref.AbsoluteUri && request.Method == HttpMethod.Post)
+            {
+                _imported.Enqueue(await ReadAsync<ImportGlossaryEntriesRequest>(request, cancellationToken));
+                return WriteAnswer?.Invoke()
+                       ?? StubAnswers.HateoasJson(new ImportGlossaryEntriesResponse(_imported.Last().Entries.Count, 0));
+            }
+
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        }
+
+        private PaginationResponse<GlossaryEntryResponse> List() =>
+            new()
+            {
+                Items = ListHasTheEntry ? [Entry("Shirriff")] : [],
+                Page = 1,
+                PageSize = 100,
+                TotalCount = ListHasTheEntry ? 1 : 0,
+                Links = [new LinkDto(ListHref.AbsoluteUri, Rels.Create, "POST"), new LinkDto(ImportHref.AbsoluteUri, Rels.Import, "POST")]
+            };
+
+        private static GlossaryEntryResponse Entry(string englishTerm) =>
+            new(
+                GlossaryEntryId.Create(Guid.Parse(EntryId)),
+                englishTerm,
+                "Szeryf",
+                Note: null,
+                OtherPolishForms: [],
+                WarnsWhenMissing: true,
+                GlossaryChangeId.Create(Guid.Parse(LatestChangeId)))
+            {
+                Links = [new LinkDto(EntryHref.AbsoluteUri, Rels.Update, "PUT"), new LinkDto(EntryHref.AbsoluteUri, Rels.Delete, "DELETE")]
+            };
+
+        private static async Task<T> ReadAsync<T>(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            await request.Content.ShouldNotBeNull().ReadFromJsonAsync<T>(cancellationToken)
+            ?? throw new InvalidOperationException("A write with no body.");
+    }
+
+    /// <summary>The auth API's service document, with no account links; nothing on this page needs more.</summary>
+    private sealed class StubAuthSystem : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken)
+        {
+            Uri uri = request.RequestUri ?? throw new InvalidOperationException("A call with no address.");
+
+            return Task.FromResult(uri.GetLeftPart(UriPartial.Path) == $"{AuthOrigin}/"
+                ? StubAnswers.HateoasJson(new AuthDiscoveryResponse("auth"))
+                : new HttpResponseMessage(HttpStatusCode.NotFound));
+        }
+    }
+}

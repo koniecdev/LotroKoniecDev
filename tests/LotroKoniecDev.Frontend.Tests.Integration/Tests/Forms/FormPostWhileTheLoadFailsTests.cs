@@ -62,6 +62,10 @@ public sealed partial class FormPostWhileTheLoadFailsTests : IClassFixture<Produ
     [Theory]
     [InlineData("/game-versions", "register-version", "Wersje gry")]
     [InlineData("/game-versions", $"delete-{RowId}", "Wersje gry")]
+    [InlineData("/glossary", "add-term", "Glosariusz")]
+    [InlineData($"/glossary?edit={RowId}", "change-term", "Glosariusz")]
+    [InlineData($"/glossary?confirm-delete={RowId}", "remove-term", "Glosariusz")]
+    [InlineData("/glossary", "import-terms", "Glosariusz")]
     [InlineData("/translations", "bulk-approve", "Tłumaczenia")]
     [InlineData($"/editor/{RowId}", "approve-translation", "Edytor tłumaczenia")]
     [InlineData("/account/change-email", "change-email", "Zmień e-mail")]
@@ -260,6 +264,7 @@ public sealed partial class FormPostWhileTheLoadFailsTests : IClassFixture<Produ
     [InlineData("/import-export", "no-such-form")]
     [InlineData("/game-versions", "delete-")]
     [InlineData("/game-versions", "delete-not-a-guid")]
+    [InlineData("/glossary", "add-termx")]
     [InlineData($"/editor/{RowId}", "save-translationx")]
     [InlineData("/translations", "inline-save-not-a-guid")]
     [InlineData("/translations", "inline-save-")]
@@ -358,6 +363,7 @@ public sealed partial class FormPostWhileTheLoadFailsTests : IClassFixture<Produ
                     [
                         new LinkDto($"{TmsOrigin}/advertised/translations", Rels.Translations, "GET"),
                         new LinkDto($"{TmsOrigin}/advertised/game-versions", Rels.GameVersions, "GET"),
+                        new LinkDto($"{TmsOrigin}/advertised/glossary", Rels.Glossary, "GET"),
                         new LinkDto($"{TmsOrigin}/advertised/contributions", Rels.ContributionDataExport, "GET")
                     ]
                 }));

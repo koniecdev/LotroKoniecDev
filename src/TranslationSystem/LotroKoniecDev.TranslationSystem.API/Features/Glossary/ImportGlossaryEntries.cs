@@ -143,11 +143,10 @@ internal sealed class ImportGlossaryEntries : IEndpoint
                     entry.EnglishTerm, entry.PolishTerm, entry.Note, entry.OtherPolishForms ?? [], entry.WarnsWhenMissing);
                 if (textResult.IsFailure)
                 {
-                    Error error = textResult.Error;
                     return Result.Failure<List<GlossaryEntryText>>(new Error(
-                        error.Code,
-                        $"Entry {texts.Count + 1} ('{entry.EnglishTerm}'): {error.Message}",
-                        error.Type));
+                        "Glossary.InvalidImportEntry",
+                        $"Entry {texts.Count + 1} ('{entry.EnglishTerm}'): {textResult.Error.Message}",
+                        TypeOfError.Validation));
                 }
 
                 texts.Add(textResult.Value);

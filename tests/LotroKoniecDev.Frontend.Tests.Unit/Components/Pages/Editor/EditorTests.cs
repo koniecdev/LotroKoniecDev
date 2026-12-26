@@ -5,8 +5,10 @@ using LotroKoniecDev.Frontend.Components.Pages.Editor;
 using LotroKoniecDev.Frontend.Infrastructure.HttpClients;
 using LotroKoniecDev.Frontend.Infrastructure.HttpClients.TranslationSystemHttpClients;
 using LotroKoniecDev.Hateoas.Abstractions;
+using LotroKoniecDev.TranslationSystem.Contracts.Glossary;
 using LotroKoniecDev.TranslationSystem.Contracts.Hateoas;
 using LotroKoniecDev.TranslationSystem.Contracts.Translations;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.GlossaryEntryAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslatorAggregate;
@@ -133,6 +135,55 @@ public sealed class EditorTests : BunitContext
         component.Find(".translation-slips").TextContent.ShouldContain("Inny znak na końcu niż w angielskim");
         component.FindAll(".slip-stop").ShouldBeEmpty();
         component.FindAll("button").Select(button => button.TextContent).ShouldNotContain("Zapisz mimo to");
+    }
+
+    [Fact]
+    public void Render_WhenTheEnglishHasGlossaryTerms_ListsEachWithItsPolishAndNoteUnderTheEnglish()
+    {
+        StubLoad(BuildDetail(sourceText: "Stout-axe", translatedText: "Krzepki Topór") with
+        {
+            GlossaryTerms = [Term("Stout-axe", "Krzepki Topór", "lud"), Term("Stout-axe", "mocny topór", "broń"), Term("Axe", "topór")]
+        });
+
+        IRenderedComponent<EditorComponent> component = RenderEditor();
+
+        IElement panel = component.Find(".editor-source").NextElementSibling.ShouldNotBeNull();
+        panel.QuerySelector("h3").ShouldNotBeNull().TextContent.ShouldBe("Terminy z glosariusza");
+        panel.QuerySelectorAll("li").Select(term => (
+                term.QuerySelector(".glossary-english")!.TextContent,
+                term.QuerySelector(".glossary-polish")!.TextContent,
+                term.QuerySelector(".glossary-note")?.TextContent))
+            .ShouldBe([("Stout-axe", "Krzepki Topór", "lud"), ("Stout-axe", "mocny topór", "broń"), ("Axe", "topór", null)]);
+        component.FindAll(".translation-slips").ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Render_WhenTheEnglishHasNoGlossaryTerm_DrawsNoPanel()
+    {
+        StubLoad(BuildDetail(sourceText: "Hello.", translatedText: "Cześć."));
+
+        IRenderedComponent<EditorComponent> component = RenderEditor();
+
+        component.FindAll(".editor-glossary").ShouldBeEmpty();
+        component.Markup.ShouldNotContain("Terminy z glosariusza");
+    }
+
+    [Fact]
+    public void Render_WhenTheStoredPolishMissesAnAgreedTerm_ShowsTheWarningAfterTheSlips()
+    {
+        StubLoad(BuildDetail(sourceText: "The Shirriff waits.", translatedText: "Stróż czeka") with
+        {
+            GlossaryTerms = [Term("Shirriff", "Szeryf")]
+        });
+
+        IRenderedComponent<EditorComponent> component = RenderEditor();
+
+        component.Find(".translation-slips").QuerySelectorAll("p").Select(line => line.TextContent).ShouldBe(
+        [
+            "Inny znak na końcu niż w angielskim: w angielskim kropka (.), w tłumaczeniu brak znaku.",
+            "W angielskim jest termin „Shirriff”, a w tłumaczeniu brakuje ustalonego „Szeryf”."
+        ]);
+        component.FindAll(".slip-stop").ShouldBeEmpty();
     }
 
     [Fact]
@@ -1622,6 +1673,9 @@ public sealed class EditorTests : BunitContext
     }
 
     /// <summary>An approved row with nothing waiting: Bilbo wrote the text and Gandalf approved it.</summary>
+    private static GlossaryTermResponse Term(string englishTerm, string polishTerm, string? note = null) =>
+        new(GlossaryEntryId.Create(), englishTerm, polishTerm, note, OtherPolishForms: [], WarnsWhenMissing: true);
+
     private static TranslationDetailResponse ApprovedDetail() =>
         BuildDetail(sourceText: "Hello.", translatedText: "Cześć.") with
         {

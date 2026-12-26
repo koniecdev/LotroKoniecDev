@@ -96,9 +96,8 @@ public sealed class ImportGlossaryEntriesTests : IAsyncLifetime
 
         // Assert
         response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
-        string body = await response.Content.ReadAsStringAsync();
-        body.ShouldContain("GlossaryEntry.PolishTerm.NoLetterOrDigit");
-        body.ShouldContain("Entry 2");
+        (await GlossaryCalls.ReadErrorCodeAsync(response)).ShouldBe("Glossary.InvalidImportEntry");
+        (await response.Content.ReadAsStringAsync()).ShouldContain("Entry 2");
         (await client.GetTermsAsync()).TotalCount.ShouldBe(0);
     }
 

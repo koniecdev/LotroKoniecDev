@@ -407,7 +407,8 @@ simplified hash-check → patch → launch flow is validated. Re-investigating a
   same reviewer on **Claude Fable 5.2**. The review covers every diff, small ones too, and uses two
   models because each one misses defects the other finds. `/ticket` step 7 ("Who reviews each
   round") is the one copy of who reviews which round, what ends the review and what replaces a
-  reviewer that failed. `ticket-triage`, which judges every ticket and writes its plan
+  reviewer that failed. Nothing replaces Fable: without it, the run pushes its branch and stops
+  with no PR (#1899). `ticket-triage`, which judges every ticket and writes its plan
   (`/ticket` step 2), is not pinned. It writes the plan in its own fresh context, so the session
   that builds never writes its own plan: it only applies the second `/buddy` run's corrections,
   each checked against its source, and sends them to a triage revision when one needs judgment

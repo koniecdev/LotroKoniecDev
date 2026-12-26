@@ -137,7 +137,9 @@ Then stop. **Do not run the command** — not in the background, not in the fore
      comments; `gh issue list --label loop-blocked` finds them). When GitHub refused the comment
      (the worker's `[loop] #<n>` line says so, or, with no console copy, the issue holds only a
      short note or no comment from this run), take them from
-     `jq -r .result <run folder>/ticket-<n>.json` and say they are not on the issue,
+     `jq -r .result <run folder>/ticket-<n>.json` and say they are not on the issue. A ticket with
+     `CATEGORY: fable-unavailable` waits for Fable: list it apart, with its branch, as one to name
+     again when Fable is back, and relay a question only when its block holds one,
    - tickets **merged** — the PR was merged before its session ended (#1082), or during a
      usage-limit nap, so its session was not resumed or started again (#1096). Nothing waits for
      review there; list them with their PR so the owner sees the whole run. The merge may have

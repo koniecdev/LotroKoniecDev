@@ -73,7 +73,10 @@ it goes; nobody works around it with a budget.
   found that every review round still finds a real Critical or Major in about half its runs. A run
   that stops on a finding only the maintainer can settle (`design-choice` or `business-questions`)
   first fixes the round's other findings and leaves its branch pushed; the next run goes on from
-  that branch.
+  that branch. A run that stops because Fable is not available (`fable-unavailable`, owner decision
+  of 2026-12-26, #1899) leaves its branch pushed too, and the next run that names the ticket goes
+  on at the review. After such a stop in `/ticket`, that run is `/ticket <n>`: its worktree stays,
+  and the loop skips a ticket that has one.
 
 Why there is no clock: a clock measures how long a ticket takes, not whether it is stuck. Every
 ticket the old clock stopped (240 minutes, then 360 for one day) was still working. #1494 and

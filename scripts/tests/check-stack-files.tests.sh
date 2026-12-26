@@ -264,6 +264,11 @@ check 'exits 1' exits_with 1
 check 'names the Caddyfile and the image' says '.docker/caddy/Caddyfile did not pass caddy validate in caddy:2.0.2-alpine'
 check "prints Caddy's own message" says 'stub: the parity Caddy failed'
 
+new_tree 'a Caddy that ran and failed with the last code below the ones of Docker'
+run_check STUB_PARITY_CADDY_EXIT=124
+check 'exits 1' exits_with 1
+check 'blames the Caddyfile' says '.docker/caddy/Caddyfile did not pass caddy validate in caddy:2.0.2-alpine'
+
 # ── 4. A file that could not be checked: exit 2, never 0 ──────────────────────────────────────
 new_tree 'a failed pull'
 run_check STUB_PULL_FAIL=caddy:

@@ -192,6 +192,7 @@ for pair in compose.yaml:.env.example compose.hetzner.yaml:.env.hetzner.example 
     check "renders ${pair%%:*} with ${pair#*:} and every profile on" called "compose --profile * -f ${pair%%:*} --env-file ${pair#*:} config --quiet"
     check "renders ${pair%%:*} with ${pair#*:} and no profile on, whatever the template says" called "compose -f ${pair%%:*} --env-file ${pair#*:} config --quiet | COMPOSE_PROFILES= "
 done
+check 'lists the server images with every profile on, caddy-validate has one' called 'compose --profile * -f compose.hetzner.yaml --env-file .env.hetzner.example config --images'
 check 'pulls the image the server stack pins' called "pull $SERVER_IMAGE"
 check 'pulls the image the parity stack pins' called "pull $PARITY_IMAGE"
 check 'validates the server Caddyfile through the service the deploy runs' called '--env-file .env.hetzner.example run --rm --no-deps caddy-validate'
@@ -261,6 +262,11 @@ run_check STUB_RENDER_WARN=compose.hetzner.yaml
 check 'exits 1' exits_with 1
 check 'does not start its Caddy' called_not 'caddy-validate'
 check 'says that its Caddyfile was not checked' says '.docker/hetzner/Caddyfile was not checked'
+
+new_tree 'a warning that shows only with a profile on'
+run_check STUB_RENDER_WARN=compose.prod.yaml STUB_RENDER_PROFILES=all
+check 'exits 1' exits_with 1
+check 'says which render warned' says 'compose.prod.yaml uses a variable that nothing sets (env template: .env.prod.example, profiles: all)'
 
 new_tree 'a broken server Caddyfile'
 run_check STUB_SERVER_CADDY_EXIT=1

@@ -99,6 +99,8 @@ public sealed class GlossaryTermsInTranslationDetailTests : IAsyncLifetime
     [InlineData("Order of the Eye", @"the ORDER of\nthe Eye")]
     [InlineData("100% Morale", "Restores 100% morale")]
     [InlineData("Watch_er", "The watch_er waits")]
+    [InlineData("Hunter’s Pond", "Near the Hunter's Pond")]
+    [InlineData("Trainer ...", "Hunter Trainer")]
     public async Task Get_ATermTheDatabaseMustReadLiterally_ShouldBringIt(string term, string sourceText)
     {
         // Arrange

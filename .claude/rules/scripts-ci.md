@@ -32,7 +32,8 @@ report" and "CI runs what the diff can break". This file holds the reasons and t
   writes "not run" for it and stays green, because `pr-verify` runs it on every PR that changes a
   file it reads. It exits 1 when a file is broken and 2 when it cannot check (no Docker, a missing
   file, an image it cannot pull), and the highest code wins. It fills a required variable (`:?`) that
-  is blank in the env template, so a new required variable needs its line there.
+  is blank in the env template, so a new required variable needs its line there. A plain `${NAME}`
+  needs one too: compose only warns when nothing sets it, and a misspelt name looks the same.
 - `GIT_CONFIG_GLOBAL` with `maintenance.auto = false` (#1631): since git 2.55, the maintenance that
   a writing git command (`commit`, `merge`, `rebase`, `am`, `fetch`) starts in the background holds
   a lock file in `.git` for a moment, and a copy of the repo, or a walk over its folder, fails when

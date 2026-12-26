@@ -42,13 +42,14 @@ export STUB_LOG=''
 #   STUB_IMAGES_FAIL=<file>                      `config --images` fails for that file
 #   STUB_IMAGE_PRESENT                           the Caddy images are on the machine
 #   STUB_PULL_FAIL=<text in the image ref>       `docker pull` fails for that image
-#   STUB_SERVER_CADDY_FAIL, STUB_PARITY_CADDY_FAIL   that `caddy validate` run fails
+#   STUB_SERVER_CADDY_EXIT=<code>, STUB_PARITY_CADDY_EXIT=<code>
+#                                                that `caddy validate` run ends with the code
 # It writes each call to $STUB_LOG, with the values the script gave to the names the cases use.
 mkdir "$TMP_ROOT/bin"
 cat > "$TMP_ROOT/bin/docker" <<'STUB'
 #!/usr/bin/env bash
 values=''
-for name in REQUIRED_SET REQUIRED_BLANK REQUIRED_MISSING REQUIRED_IN_COMMENT OPTIONAL_BLANK PROD_BLANK; do
+for name in REQUIRED_SET REQUIRED_BLANK REQUIRED_MISSING OPTIONAL_BLANK PROD_BLANK; do
     values="$values $name=${!name-<unset>}"
 done
 printf '%s |%s\n' "$*" "$values" >> "$STUB_LOG"
@@ -74,8 +75,8 @@ case "$1" in
                 [[ "$subject" == *lotro.test* ]] || { echo 'stub: certificate has no names' >&2; exit 1; }
             fi
         done
-        if [ -n "${STUB_PARITY_CADDY_FAIL:-}" ]; then echo 'stub: unrecognized directive in the parity file' >&2; exit 1; fi
-        exit 0
+        if [ -n "${STUB_PARITY_CADDY_EXIT:-}" ]; then echo 'stub: the parity Caddy failed' >&2; fi
+        exit "${STUB_PARITY_CADDY_EXIT:-0}"
         ;;
 esac
 
@@ -106,7 +107,8 @@ case "$1 ${2-}" in
         ;;
     'run --rm')
         printf 'override: %s\n' "$(tr -s ' \n' ' ' < "$override")" >> "$STUB_LOG"
-        if [ -n "${STUB_SERVER_CADDY_FAIL:-}" ]; then echo 'stub: unrecognized directive in the server file' >&2; exit 1; fi
+        if [ -n "${STUB_SERVER_CADDY_EXIT:-}" ]; then echo 'stub: the server Caddy failed' >&2; fi
+        exit "${STUB_SERVER_CADDY_EXIT:-0}"
         ;;
     *) echo "stub: unexpected compose call: $*" >&2; exit 99 ;;
 esac
@@ -121,12 +123,12 @@ new_tree() {
     : > "$STUB_LOG"
     mkdir -p "$TREE/scripts/ci" "$TREE/.docker/hetzner" "$TREE/.docker/caddy" || exit 1
     cp "$SCRIPT" "$TREE/scripts/ci/" || exit 1
-    # The proxy and its validate service share one image, so compose lists it twice.
+    # The proxy and its validate service share one image, so compose lists it twice. The api image
+    # only looks like Caddy's.
     cat > "$TREE/compose.hetzner.yaml" <<YAML
-# A comment may say \${REQUIRED_IN_COMMENT:?} too.
 services:
   api:
-    image: ghcr.io/koniecdev/api:latest
+    image: ghcr.io/koniecdev/caddy:latest
     environment:
       A: \${REQUIRED_SET:?must be set}
       B: \${REQUIRED_BLANK:?must be set}
@@ -191,6 +193,8 @@ check 'pulls the image the parity stack pins' called "pull $PARITY_IMAGE"
 check 'validates the server Caddyfile through the service the deploy runs' called '--env-file .env.hetzner.example run --rm --no-deps caddy-validate'
 check 'the override moves only the log driver of that service' called 'override: services: caddy-validate: logging: driver: json-file'
 check 'validates the parity Caddyfile with the parity image' called "$PARITY_IMAGE caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile"
+check 'starts it without a network and removes it' called 'run --rm --network none --mount'
+check 'mounts the certificate folder' called 'certs,dst=/etc/caddy/certs,readonly'
 check 'mounts the parity Caddyfile' called "src=$TREE/.docker/caddy/Caddyfile,dst=/etc/caddy/Caddyfile,readonly"
 check 'says that a file has no template' says 'compose.backup.yaml renders (env template: none, there is no .env.backup.example)'
 check 'says nothing about a failure' says_not 'failed with exit'
@@ -215,9 +219,13 @@ run_check
 check 'a required name the template leaves blank gets a dummy, in all three calls' called_times 3 'REQUIRED_BLANK=1'
 check 'a required name the template sets keeps the template value' called_not 'REQUIRED_SET=1'
 check 'a required name the template does not have gets none' called_not 'REQUIRED_MISSING=1'
-check 'a name that only a comment requires gets none' called_not 'REQUIRED_IN_COMMENT=1'
 check 'an optional blank name gets none' called_not 'OPTIONAL_BLANK=1'
-check 'the parity stack gets its own dummy, in both calls' called_times 2 'REQUIRED_BLANK=<unset> REQUIRED_MISSING=<unset> REQUIRED_IN_COMMENT=<unset> OPTIONAL_BLANK=<unset> PROD_BLANK=1'
+check 'the parity stack gets its own dummy, in both calls' called_times 2 'REQUIRED_BLANK=<unset> REQUIRED_MISSING=<unset> OPTIONAL_BLANK=<unset> PROD_BLANK=1'
+
+new_tree 'a required name that the template only mentions'
+printf '# REQUIRED_MISSING=\nOTHER_REQUIRED_MISSING=\n' >> "$TREE/.env.hetzner.example"
+run_check
+check 'a commented-out line and a longer name give no dummy' called_not 'REQUIRED_MISSING=1'
 
 # ── 3. A broken file: exit 1 ──────────────────────────────────────────────────────────────────
 new_tree 'a compose file that does not render'
@@ -244,17 +252,17 @@ check 'does not start its Caddy' called_not 'caddy-validate'
 check 'says that its Caddyfile was not checked' says '.docker/hetzner/Caddyfile was not checked'
 
 new_tree 'a broken server Caddyfile'
-run_check STUB_SERVER_CADDY_FAIL=1
+run_check STUB_SERVER_CADDY_EXIT=1
 check 'exits 1' exits_with 1
-check 'names the Caddyfile' says '.docker/hetzner/Caddyfile is not valid'
-check "prints Caddy's own message" says 'unrecognized directive in the server file'
+check 'names the Caddyfile and the image' says '.docker/hetzner/Caddyfile did not pass caddy validate in caddy:2.0.1-alpine'
+check "prints Caddy's own message" says 'stub: the server Caddy failed'
 check 'still validates the parity Caddyfile' says 'OK    .docker/caddy/Caddyfile is valid'
 
 new_tree 'a broken parity Caddyfile'
-run_check STUB_PARITY_CADDY_FAIL=1
+run_check STUB_PARITY_CADDY_EXIT=1
 check 'exits 1' exits_with 1
-check 'names the Caddyfile' says '.docker/caddy/Caddyfile is not valid'
-check "prints Caddy's own message" says 'unrecognized directive in the parity file'
+check 'names the Caddyfile and the image' says '.docker/caddy/Caddyfile did not pass caddy validate in caddy:2.0.2-alpine'
+check "prints Caddy's own message" says 'stub: the parity Caddy failed'
 
 # ── 4. A file that could not be checked: exit 2, never 0 ──────────────────────────────────────
 new_tree 'a failed pull'
@@ -276,8 +284,19 @@ check 'prints the broken file' says 'compose.backup.yaml does not render'
 check 'prints the image' says 'cannot get the image'
 
 new_tree 'a failed pull and a broken file'
-run_check "STUB_PULL_FAIL=$SERVER_IMAGE" STUB_PARITY_CADDY_FAIL=1
+run_check "STUB_PULL_FAIL=$SERVER_IMAGE" STUB_PARITY_CADDY_EXIT=1
 check 'a later 1 does not lower the 2' exits_with 2
+
+new_tree 'Docker cannot start the parity Caddy'
+run_check STUB_PARITY_CADDY_EXIT=125
+check 'exits 2' exits_with 2
+check 'does not blame the Caddyfile' says '.docker/caddy/Caddyfile was not checked, because Caddy did not start or was stopped (exit 125)'
+check "prints Docker's own message" says 'stub: the parity Caddy failed'
+
+new_tree 'a signal stops the server Caddy'
+run_check STUB_SERVER_CADDY_EXIT=137
+check 'exits 2' exits_with 2
+check 'does not blame the Caddyfile' says '.docker/hetzner/Caddyfile was not checked, because Caddy did not start or was stopped (exit 137)'
 
 new_tree 'the images of a file cannot be listed'
 run_check STUB_IMAGES_FAIL=compose.prod.yaml

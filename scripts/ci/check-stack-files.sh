@@ -15,7 +15,7 @@
 # safe to run (#988).
 #
 # Exit codes, the highest one wins: 0 = every file is good, 1 = a file is broken, 2 = a file could not
-# be checked (no Docker, a missing file, an image that cannot be pulled).
+# be checked (no Docker, a missing file, an image that cannot be pulled, a container that cannot start).
 #
 # It needs a real Docker, so run it directly on Linux or macOS, never through
 # scripts/run-script-checks.sh: the container that runner uses on Windows has no Docker. On Windows
@@ -192,10 +192,16 @@ for file in "${compose_files[@]}"; do
         continue
     fi
     find_caddy_image "$file" "$env_file" || continue
-    if output="$(run_caddy_validate "$file" "$env_file" 2>&1)"; then
+    status=0
+    output="$(run_caddy_validate "$file" "$env_file" 2>&1)" || status=$?
+    if [ "$status" -eq 0 ]; then
         printf 'OK    %s is valid for %s\n' "$caddyfile" "${caddy_image%@*}"
+    elif [ "$status" -ge 125 ]; then
+        # 125 to 127: Docker could not start Caddy. Above 128: a signal ended it.
+        report 2 "$caddyfile was not checked, because Caddy did not start or was stopped (exit $status)" "$output"
     else
-        report 1 "$caddyfile is not valid for ${caddy_image%@*}" "$output"
+        # `compose run` answers 1 for a container that cannot start too, so this text fits both.
+        report 1 "$caddyfile did not pass caddy validate in ${caddy_image%@*}" "$output"
     fi
 done
 

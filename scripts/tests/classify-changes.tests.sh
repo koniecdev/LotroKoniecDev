@@ -264,8 +264,11 @@ expect 'code=false guards=true images=false' 'the observability stack'          
 expect 'code=false guards=true images=false' 'a new compose file'                         'compose.brand-new.yml'
 expect 'code=false guards=true images=false' 'the dev env template'                       '.env.example'
 expect 'code=false guards=true images=false' 'the server env template'                    '.env.hetzner.example'
+expect 'code=false guards=true images=false' 'the parity env template'                    '.env.prod.example'
+expect 'code=false guards=true images=false' 'the observability env template'             '.env.observability.example'
 expect_guards 'the server Caddyfile' '.docker/hetzner/Caddyfile'
 expect_guards 'the parity Caddyfile' '.docker/caddy/Caddyfile'
+expect_guards 'a Caddyfile in a new folder' '.docker/brand-new/Caddyfile'
 
 echo
 echo '── read by an integration test: the .NET gate runs too (#1163) ──────────────────────────────'

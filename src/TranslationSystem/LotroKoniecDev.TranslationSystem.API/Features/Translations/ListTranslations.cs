@@ -208,7 +208,7 @@ internal sealed class ListTranslations : IEndpoint
         }
 
         /// <summary>
-        /// An explicit sort always wins: <paramref name="order"/> is null exactly when one is set. Without
+        /// An explicit sort always wins: <paramref name="order"/> is null exactly when it names a key. Without
         /// one, "mine" shows the newest written text first (#1491, spec 0014).
         /// </summary>
         private static IQueryable<TranslationReadModel> Order(

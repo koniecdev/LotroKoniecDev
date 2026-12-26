@@ -11,7 +11,10 @@ namespace LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared;
 public sealed class SpyPasswordHasher : IPasswordHasher<ApplicationUser>
 #pragma warning restore CA1515
 {
-    private readonly PasswordHasher<ApplicationUser> _inner = new();
+    // One round instead of the default 100,000. The tests count hashes, and none depends on what one costs.
+    private readonly PasswordHasher<ApplicationUser> _inner =
+        new(Microsoft.Extensions.Options.Options.Create(new PasswordHasherOptions { IterationCount = 1 }));
+
     private int _verifyCount;
     private int _dummyVerifyCount;
     private int _hashCount;

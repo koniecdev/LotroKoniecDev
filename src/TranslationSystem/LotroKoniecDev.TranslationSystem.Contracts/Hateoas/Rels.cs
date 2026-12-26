@@ -42,6 +42,7 @@ public static class Rels
 
     // GameVersion aggregate actions
     public const string Register = "register";
+    public const string Renumber = "renumber";
     public const string Delete = "delete";
     public const string Import = "import";
 

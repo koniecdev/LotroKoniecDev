@@ -10,14 +10,15 @@ using LotroKoniecDev.TranslationSystem.Domain.Aggregates.GameVersionAggregate.En
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.GameVersionAggregate.ValueObjects;
 using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.WriteDbContexts;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.GameVersionAggregate;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.GameVersionAggregate.Enums;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace LotroKoniecDev.TranslationSystem.API.Tests.Integration.Tests.Hateoas;
 
 /// <summary>
-/// Pins the game-version links: for admins <c>delete</c> on any version not processed (#624),
-/// <c>import</c> on any not superseded (#608) and <c>register</c> on the collection. Plain
-/// <c>application/json</c> carries no links and still deserializes.
+/// Pins the game-version links: for admins <c>renumber</c> on every version (#722), <c>delete</c> on any
+/// not processed (#624), <c>import</c> on any not superseded (#608) and <c>register</c> on the collection.
+/// Plain <c>application/json</c> carries no links and still deserializes.
 /// </summary>
 [Collection("TranslationApi")]
 public sealed class GameVersionAggregateHateoasTests : IAsyncLifetime
@@ -229,6 +230,46 @@ public sealed class GameVersionAggregateHateoasTests : IAsyncLifetime
         delete.Href.ShouldEndWith($"{Route}/{id.Value}");
     }
 
+    [Theory]
+    [InlineData(GameVersionStatus.Unprocessed)]
+    [InlineData(GameVersionStatus.Processed)]
+    [InlineData(GameVersionStatus.Superseded)]
+    public async Task ListGameVersions_AsAdmin_AdvertisesRenumberOnAVersionOfAnyStatus(GameVersionStatus status)
+    {
+        // Arrange: a wrong number can be corrected at any time, so no status hides the link (ADR-0089).
+        GameVersionId id = status switch
+        {
+            GameVersionStatus.Processed => await SeedProcessedAsync("50"),
+            GameVersionStatus.Superseded => await SeedSupersededAsync("50"),
+            _ => await SeedAsync("50")
+        };
+
+        // Act
+        CollectionResponse<GameVersionResponse> response =
+            await GetHateoasAsync<CollectionResponse<GameVersionResponse>>(AdminClient(), Route);
+
+        // Assert
+        GameVersionResponse item = response.Items.ShouldHaveSingleItem();
+        item.Status.ShouldBe(status);
+        LinkDto renumber = item.Links.Where(l => l.Rel == "renumber").ShouldHaveSingleItem();
+        renumber.Method.ShouldBe("PUT");
+        renumber.Href.ShouldEndWith($"{Route}/{id.Value}/version");
+    }
+
+    [Fact]
+    public async Task ListGameVersions_AsTranslator_DoesNotAdvertiseRenumberOnTheItem()
+    {
+        // Arrange
+        await SeedAsync("50");
+
+        // Act
+        CollectionResponse<GameVersionResponse> response =
+            await GetHateoasAsync<CollectionResponse<GameVersionResponse>>(TranslatorClient(), Route);
+
+        // Assert
+        response.Items.ShouldHaveSingleItem().Links.ShouldNotContain(l => l.Rel == Rels.Renumber);
+    }
+
     [Fact]
     public async Task ListGameVersions_AsAdmin_WhenVersionIsSuperseded_AdvertisesDeleteOnTheItem()
     {
@@ -310,7 +351,7 @@ public sealed class GameVersionAggregateHateoasTests : IAsyncLifetime
         using IServiceScope scope = _factory.Services.CreateScope();
         ApplicationWriteDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
 
-        GameVersion gameVersion = GameVersion.Create(LotroNotationVersion.Create(version).Value, Now).Value;
+        GameVersion gameVersion = GameVersion.Create(LotroNotationVersion.Create(version).Value, Now, []).Value;
         dbContext.GameVersions.Add(gameVersion);
         await dbContext.SaveChangesAsync();
 
@@ -322,7 +363,7 @@ public sealed class GameVersionAggregateHateoasTests : IAsyncLifetime
         using IServiceScope scope = _factory.Services.CreateScope();
         ApplicationWriteDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
 
-        GameVersion gameVersion = GameVersion.Create(LotroNotationVersion.Create(version).Value, Now).Value;
+        GameVersion gameVersion = GameVersion.Create(LotroNotationVersion.Create(version).Value, Now, []).Value;
         gameVersion.MarkAsProcessed();
         dbContext.GameVersions.Add(gameVersion);
         await dbContext.SaveChangesAsync();
@@ -335,7 +376,7 @@ public sealed class GameVersionAggregateHateoasTests : IAsyncLifetime
         using IServiceScope scope = _factory.Services.CreateScope();
         ApplicationWriteDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
 
-        GameVersion gameVersion = GameVersion.Create(LotroNotationVersion.Create(version).Value, Now).Value;
+        GameVersion gameVersion = GameVersion.Create(LotroNotationVersion.Create(version).Value, Now, []).Value;
         gameVersion.MarkSuperseded();
         dbContext.GameVersions.Add(gameVersion);
         await dbContext.SaveChangesAsync();

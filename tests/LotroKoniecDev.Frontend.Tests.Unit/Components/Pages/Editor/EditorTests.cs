@@ -186,6 +186,22 @@ public sealed class EditorTests : BunitContext
         component.FindAll(".slip-stop").ShouldBeEmpty();
     }
 
+    [Theory]
+    [InlineData("Szeryf\uFFFE czeka.", "Szeryf")]
+    [InlineData("Szeryf czeka.", "Szeryf\uFFFE")]
+    public void Render_WhenATextHoldsACharacterThatCannotBeNormalized_StillDrawsTheForm(string translatedText, string polishTerm)
+    {
+        StubLoad(BuildDetail(sourceText: "The Shirriff waits.", translatedText: translatedText) with
+        {
+            GlossaryTerms = [Term("Shirriff", polishTerm)]
+        });
+
+        IRenderedComponent<EditorComponent> component = RenderEditor();
+
+        component.FindAll(".editor-glossary").ShouldHaveSingleItem();
+        component.Markup.ShouldNotContain("a w tłumaczeniu brakuje ustalonego");
+    }
+
     [Fact]
     public void Render_WhenThePolishHasAnEnterAndAnInvisibleCharacter_ShowsALineForEach()
     {

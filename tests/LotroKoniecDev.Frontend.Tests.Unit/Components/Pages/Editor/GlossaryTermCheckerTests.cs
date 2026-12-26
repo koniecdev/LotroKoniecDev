@@ -40,6 +40,9 @@ public sealed class GlossaryTermCheckerTests
     [InlineData("Łowca", "Witaj!\\nŁowca czeka")]
     [InlineData("Palec", "bez palca")]
     [InlineData("Zapał", "w zapale")]
+    [InlineData("Wiek", "od wieków")]
+    [InlineData("Kmieć", "ziemia kmieci")]
+    [InlineData("Wąż", "przy Wa\u0328z\u0307u")]
     public void Check_TheAgreedPolishInAnyCase_ShouldNotWarn(string forms, string polish)
     {
         // Act
@@ -95,6 +98,9 @@ public sealed class GlossaryTermCheckerTests
     [InlineData("Czarne Doły|Dołów|Dołach", "Dolina Pogranicza")]
     [InlineData("Czarne Doły|Dołów|Dołach", "dołącz do nas")]
     [InlineData("Las", "lampa")]
+    [InlineData("Wiek", "Witaj, wielki wojowniku")]
+    [InlineData("Sieć", "siedem miesięcy")]
+    [InlineData("Kmieć", "km")]
     [InlineData("Księga 4", "Księga 5")]
     public void Check_OtherPolish_ShouldWarn(string forms, string polish)
     {
@@ -230,10 +236,25 @@ public sealed class GlossaryTermCheckerTests
     [InlineData("Szeryf \ud83d", 0)]
     [InlineData("\udc00 stróż", 1)]
     [InlineData("🗡 Szeryf 🗡", 0)]
-    public void Check_HalfOfASurrogatePair_ShouldNotThrow(string polish, int expectedSlips)
+    [InlineData("Szeryf\uFFFE", 0)]
+    [InlineData("\uFFFEstróż", 1)]
+    public void Check_ACharacterThatCannotBeNormalized_ShouldNotThrow(string polish, int expectedSlips)
     {
         // Act
         IReadOnlyList<TranslationSlip> slips = GlossaryTermChecker.Check([Term("Shirriff", "Szeryf")], polish);
+
+        // Assert
+        slips.Count.ShouldBe(expectedSlips);
+    }
+
+    [Theory]
+    [InlineData("Szeryf\uFFFE", "Szeryf czeka", 0)]
+    [InlineData("Szeryf|\uFFFE", "stróż czeka", 1)]
+    [InlineData("Szeryf|Stróż\uD83D", "stróż czeka", 0)]
+    public void Check_AFormWithACharacterThatCannotBeNormalized_ShouldNotThrow(string forms, string polish, int expectedSlips)
+    {
+        // Act
+        IReadOnlyList<TranslationSlip> slips = GlossaryTermChecker.Check([Term("Shirriff", forms)], polish);
 
         // Assert
         slips.Count.ShouldBe(expectedSlips);

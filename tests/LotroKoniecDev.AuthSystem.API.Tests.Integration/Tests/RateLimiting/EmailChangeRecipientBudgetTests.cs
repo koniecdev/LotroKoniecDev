@@ -155,7 +155,7 @@ public sealed class EmailChangeRecipientBudgetTests : EndpointsTestBase
     }
 
     /// <summary>
-    /// The budget is a collection-wide singleton that is never reset, so every test needs its own address.
+    /// The budget is a singleton of the group's server and is never reset, so every test needs its own address.
     /// </summary>
     private static string NewAddress() => $"Recipient-{Guid.CreateVersion7()}@Example.com";
 

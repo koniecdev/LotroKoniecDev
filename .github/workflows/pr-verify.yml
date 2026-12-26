@@ -60,8 +60,8 @@ jobs:
     # in another job skips this one; with `if:`, the condition alone can skip it. The ruleset counts
     # a skipped job as passed. No other job in any workflow may carry this job's name either.
     runs-on: ubuntu-24.04
-    # The .NET gate alone takes about 16 minutes; the classification and its two self-tests now run
-    # in this job too (#791), so the limit leaves room for a slow runner.
+    # The classification and its two self-tests run in this job too, beside the .NET gate (#791), so
+    # the limit leaves room for a slow runner.
     timeout-minutes: 25
 
     steps:

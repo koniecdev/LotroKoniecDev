@@ -49,6 +49,10 @@ public class AuthSystemApiFactory : WebApplicationFactory<Program>, IAsyncLifeti
             .WithDatabase("LotroKoniecDevAuth")
             .Build();
 
+    private readonly string _keyRingPath = Path.Combine(
+        Path.GetTempPath(),
+        $"lotro-auth-tests-keyring-{Guid.NewGuid():N}");
+
     private string _connectionString = string.Empty;
 
     private WebApplicationFactory<Program>? _responseTimeFloorHost;
@@ -73,7 +77,7 @@ public class AuthSystemApiFactory : WebApplicationFactory<Program>, IAsyncLifeti
     /// <summary>
     /// This host with the production response-time floor (ADR-0059), built once and shared. It runs no outbox
     /// relay: a second relay on this database could take a row another test waits for. Not thread-safe: its
-    /// callers share the sequential "AuthApi" collection.
+    /// callers are in one group of the "AuthApi" collection, which runs one test at a time.
     /// </summary>
     public async Task<WebApplicationFactory<Program>> GetResponseTimeFloorHostAsync()
     {
@@ -126,6 +130,11 @@ public class AuthSystemApiFactory : WebApplicationFactory<Program>, IAsyncLifeti
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Testing");
+
+        // Servers that share a key folder and start together can each make a key that the others never read,
+        // so each factory has its own folder. UseSetting, not ConfigureAppConfiguration: Program.cs reads the
+        // path before the host is built.
+        builder.UseSetting("DataProtection:KeyRingPath", _keyRingPath);
 
         builder.ConfigureAppConfiguration((_, configBuilder) =>
         {
@@ -327,6 +336,15 @@ public class AuthSystemApiFactory : WebApplicationFactory<Program>, IAsyncLifeti
         // Reading Services starts the host, and the host runs the seeder at startup in every environment,
         // Testing included. The suite does not seed on its own, so a host that stopped seeding fails it.
         _ = Services;
+
+        // The start above made the server's first key. If the key is not in this folder, the groups may share
+        // keys again, and a test would fail only now and then.
+        if (!Directory.Exists(_keyRingPath) || !Directory.EnumerateFiles(_keyRingPath).Any())
+        {
+            throw new InvalidOperationException(
+                $"The test server has no data protection key in its own folder '{_keyRingPath}'. Either it did "
+                + "not get the DataProtection:KeyRingPath setting, or it could not write the key there.");
+        }
     }
 
     /// <summary>
@@ -341,7 +359,17 @@ public class AuthSystemApiFactory : WebApplicationFactory<Program>, IAsyncLifeti
         }
         finally
         {
-            await _postgresContainer.DisposeAsync();
+            try
+            {
+                await _postgresContainer.DisposeAsync();
+            }
+            finally
+            {
+                if (Directory.Exists(_keyRingPath))
+                {
+                    Directory.Delete(_keyRingPath, recursive: true);
+                }
+            }
         }
     }
 

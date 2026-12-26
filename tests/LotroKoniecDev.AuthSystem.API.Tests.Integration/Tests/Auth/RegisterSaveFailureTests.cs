@@ -168,7 +168,7 @@ public sealed class RegisterSaveFailureTests : EndpointsTestBase
         HttpStatusCode expectedStatus,
         string? expectedErrorCode)
     {
-        // Arrange: the competitor goes through the suite's main host, whose contexts do not carry this
+        // Arrange: the competitor goes through the group's main host, whose contexts do not carry this
         // interceptor, so it registers normally while our request waits in front of its insert
         RegisterRequest request = UserFactory.GenerateRandomRegisterRequest(Faker);
         RegisterRequest competitor = clash switch

@@ -336,7 +336,7 @@ public sealed partial class SecurityStampTokenValidationTests : EndpointsTestBas
     }
 
     /// <summary>
-    /// Nothing makes two test hosts share a key ring, so the token comes from the host that will check it.
+    /// The token comes from the host that will check it, so no test relies on two hosts sharing a key ring.
     /// </summary>
     private static async Task<string> CreateCancelTokenAsync(IServiceProvider services, string email)
     {

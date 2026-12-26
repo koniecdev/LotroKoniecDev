@@ -458,7 +458,7 @@ public sealed partial class MailboxBudgetTests : EndpointsTestBase
     }
 
     /// <summary>
-    /// The budgets are collection-wide singletons that are never reset, so every test builds its own inbox.
+    /// The budgets are singletons of the group's server and are never reset, so every test builds its own inbox.
     /// </summary>
     private sealed record GmailInbox(string Name)
     {

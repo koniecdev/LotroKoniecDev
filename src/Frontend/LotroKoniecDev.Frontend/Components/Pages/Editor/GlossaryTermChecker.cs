@@ -13,6 +13,12 @@ namespace LotroKoniecDev.Frontend.Components.Pages.Editor;
 /// </summary>
 internal static class GlossaryTermChecker
 {
+    /// <summary>U+FFFE, which Unicode gives to no character. The API stores it like any other.</summary>
+    private const int NoCharacter = 0xFFFE;
+
+    /// <summary>The tail of „ą” and „ę”, which <see cref="NormalizationForm.FormD"/> splits off.</summary>
+    private const char CombiningOgonek = '\u0328';
+
     /// <param name="terms">The terms of the row's English, in their order in the text.</param>
     /// <param name="polish">The translation in the form the save stores.</param>
     public static IReadOnlyList<TranslationSlip> Check(IReadOnlyList<GlossaryTermResponse> terms, string polish)
@@ -65,15 +71,16 @@ internal static class GlossaryTermChecker
 
     /// <summary>
     /// Chosen on the approved texts (spec 0024). A short word keeps nearly all its letters, because three
-    /// letters of one, such as „str” of „Stróż”, stand in most longer texts by chance.
+    /// letters of one, such as „str” of „Stróż”, stand in most longer texts by chance. No longer word keeps
+    /// fewer than three.
     /// </summary>
     private static string StemOf(string word)
     {
         int kept = word.Length switch
         {
             <= 3 => word.Length,
-            >= 5 when word.EndsWith("iec", StringComparison.Ordinal) => word.Length - 3,
-            _ when word.EndsWith("ec", StringComparison.Ordinal) || word.EndsWith("ek", StringComparison.Ordinal) =>
+            >= 6 when word.EndsWith("iec", StringComparison.Ordinal) => word.Length - 3,
+            >= 5 when word.EndsWith("ec", StringComparison.Ordinal) || word.EndsWith("ek", StringComparison.Ordinal) =>
                 word.Length - 2,
             4 or 5 => EndsWithAVowel(word) ? word.Length - 1 : word.Length,
             6 => 4,
@@ -114,24 +121,23 @@ internal static class GlossaryTermChecker
     /// </summary>
     private static string Fold(string text)
     {
-        StringBuilder replaced = new(text.Length);
-        foreach (Rune character in text.ToLowerInvariant().EnumerateRunes())
+        // Normalize throws on U+FFFE and on half of a surrogate pair, which the runes already replace.
+        StringBuilder normalizable = new(text.Length);
+        foreach (Rune character in text.EnumerateRunes())
         {
-            // Rune by rune, because Normalize throws on half of a surrogate pair.
-            replaced.Append(character.Value switch
-            {
-                'ą' or 'ę' => "e",
-                'ł' => "l",
-                _ => character.ToString()
-            });
+            normalizable.Append(character.Value is NoCharacter ? " " : character.ToString());
         }
 
-        StringBuilder folded = new(replaced.Length);
-        foreach (char character in replaced.ToString().Normalize(NormalizationForm.FormD))
+        StringBuilder folded = new(normalizable.Length);
+        foreach (char character in normalizable.ToString().ToLowerInvariant().Normalize(NormalizationForm.FormD))
         {
-            if (CharUnicodeInfo.GetUnicodeCategory(character) is not UnicodeCategory.NonSpacingMark)
+            if (character is CombiningOgonek && folded.Length > 0 && folded[^1] is 'a')
             {
-                folded.Append(character);
+                folded[^1] = 'e';
+            }
+            else if (CharUnicodeInfo.GetUnicodeCategory(character) is not UnicodeCategory.NonSpacingMark)
+            {
+                folded.Append(character is 'ł' ? 'l' : character);
             }
         }
 

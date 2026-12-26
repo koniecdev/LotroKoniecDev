@@ -55,16 +55,18 @@ authorized for + pagination/collection navigation) under the HATEOAS vendor medi
   entirely by `HateoasJsonTypeInfoModifiers.SuppressEmptyLinks`.
 - **Translation rels (role + state aware):**
   - `self` → `GET /api/v1/translations/{id}` — always.
-  - On a soft-removed row (`RemovedInVersion != null`) → **self only** (a removed row is excluded
+  - `history` → `GET /api/v1/translations/{id}/history` (#50) — always, like `self`.
+  - On a soft-removed row (`RemovedInVersion != null`) → **only `self` and `history`** (a removed row is excluded
     from translation work; `upsert`/`approve` would be dead transitions). `GetTranslation` projects
     the removal flag to drive this; `ListTranslations` already excludes removed rows, so list items
     are never removed.
-  - On a row with nothing to translate (status `NothingToTranslate`, #1421) → **self only** too, in the
+  - On a row with nothing to translate (status `NothingToTranslate`, #1421) → **only `self` and `history`** too, in the
     detail and in the list, which shows such a row only when the status filter asks for it.
   - `upsert` → `PUT /api/v1/translations/{id}/translated-text` (the row's own address since #1588) — for any non-removed row that has something to
     translate (the caller reaching a translation read is already ≥ Translator).
   - `approve` → `POST /api/v1/translations/{id}/approve` — on a proposal, not on the row (spec
-    0014): on the waiting proposal, and on the live one of a `NeedsReview` row, only when the caller
+    0014): on the waiting proposal, on an older approved one in the row's history (a restore, #50), and on
+    the live one of a `NeedsReview` row, only when the caller
     is **Admin** and the row is not removed. An `Approved`
     row with nothing waiting and an `Untranslated` row get none — "don't advertise dead
     transitions".

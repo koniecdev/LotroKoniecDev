@@ -275,7 +275,8 @@ written down here, not a separate ruling.
 
 ### A. A collection of all proposals on `Translation`
 
-No write rule reads the older proposals (§2), so no load brings them. A collection would
+No write rule reads the whole history (§2; a restore reads the one older proposal it names), so no load
+brings it. A collection would
 also make every load `Include` a history that only grows, or leave the aggregate half loaded with no
 way to tell: an unloaded list looks empty. Rejected (owner decision of 2026-11-29). Add a collection
 only when a write rule must see the whole history in one transaction.

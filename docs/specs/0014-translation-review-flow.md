@@ -752,6 +752,9 @@ The owner decisions made after 13 November, and the gaps the reviews of this spe
   version they copy (`copiedFromCreatedAt`), because the history gives its versions no number. A copy of
   a backfilled text names none, because that time is only approximate, and neither does a copy of an
   identical text, whose copied proposal is in another row's history.
+- **„W grze” means the game file.** The history and the editor call the live text „W grze” only on an
+  approved row that the game still has. On a row in "Do ponownego sprawdzenia" and on a removed row it is
+  „Poza grą”. The website tells a removed row by the `upsert` link it no longer has.
 - **What a restore cannot bring back.** Only a text that was approved once. A waiting text that a newer
   save replaced was never in the game: it stays in the history as "replaced", and a translator copies
   it from there and saves it again.

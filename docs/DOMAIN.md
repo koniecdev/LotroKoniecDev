@@ -119,7 +119,7 @@ agregatu.
   znaków nowej linii, które usuwa `Source.RemoveTrailingLineBreaksFrom` (#1476). Znaki, których gra
   nie używa, wołający usuwa wcześniej (`UnsupportedCharacters`, niżej). Wiersz usunięty
   odmawia (`CheckCanPropose`).
-- `Approve(proposalId, seenUpdatedAt, approvedBy, now)` — zatwierdza propozycję o id, które widział
+- `Approve(proposalId, seenUpdatedAt, approvedBy, now, olderProposal)` — zatwierdza propozycję o id, które widział
   recenzent, przy `UpdatedAt` z jego strony; zatwierdzić można oczekującą, tę w grze (wiersz „Do
   ponownego sprawdzenia”) albo starszą zatwierdzoną wersję wiersza (przywrócenie, #50),
   inaczej 409, poza powtórką własnego zatwierdzenia (spec 0014). Wymaga polskiej treści i

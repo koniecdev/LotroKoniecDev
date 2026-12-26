@@ -32,8 +32,8 @@ public sealed class LotroNotationVersion : ValueObject, IComparable<LotroNotatio
 
     /// <summary>
     /// Compares the version numbers segment by segment, so <c>48.10</c> is higher than <c>48.9</c>,
-    /// and a missing segment counts as <c>0</c>. This is the number order only: the registry still
-    /// orders versions by registration date (wiki "Wersja gry", ADR-0003 amendment 2026-11-13).
+    /// and a missing segment counts as <c>0</c>. This is the order of the registry: an older version is
+    /// one with a lower number (wiki "Wersja gry", ADR-0089).
     /// </summary>
     public int CompareTo(LotroNotationVersion? other)
     {

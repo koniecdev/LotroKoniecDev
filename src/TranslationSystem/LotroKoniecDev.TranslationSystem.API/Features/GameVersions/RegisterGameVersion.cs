@@ -11,13 +11,15 @@ using LotroKoniecDev.TranslationSystem.Contracts.GameVersions;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.GameVersionAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.GameVersionAggregate.Repositories;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.GameVersionAggregate.ValueObjects;
-using LotroKoniecDev.TranslationSystem.Domain.Core.Errors;
 using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.Abstractions;
 
 namespace LotroKoniecDev.TranslationSystem.API.Features.GameVersions;
 
-// Registering by hand is the update routine (ADR-0030). An existing version string is a conflict
-// whatever its status; the way back from a wrong registration is deleting it (#624).
+/// <summary>
+/// Registering by hand is the update routine (ADR-0030). The number must be higher than every registered
+/// one (ADR-0089). The way back from a wrong number is correcting it (<see cref="RenumberGameVersion"/>),
+/// or deleting the version while nothing is imported into it (#624).
+/// </summary>
 internal sealed class RegisterGameVersion : IEndpoint
 {
     internal sealed record Command(string Version) : ICommand<Result<GameVersionResponse>>;
@@ -66,14 +68,13 @@ internal sealed class RegisterGameVersion : IEndpoint
                 return Result.Failure<GameVersionResponse>(versionResult.Error);
             }
 
-            LotroNotationVersion version = versionResult.Value;
+            IReadOnlyList<GameVersion> registeredVersions =
+                await _gameVersionRepository.GetAllAsync(cancellationToken);
 
-            if (await _gameVersionRepository.ExistsByVersionAsync(version, cancellationToken))
-            {
-                return Result.Failure<GameVersionResponse>(DomainErrors.GameVersionEntity.VersionAlreadyRegistered(version.Value));
-            }
-
-            Result<GameVersion> gameVersionResult = GameVersion.Create(version, _timeProvider.GetUtcNow());
+            Result<GameVersion> gameVersionResult = GameVersion.Create(
+                versionResult.Value,
+                _timeProvider.GetUtcNow(),
+                registeredVersions);
             if (gameVersionResult.IsFailure)
             {
                 return Result.Failure<GameVersionResponse>(gameVersionResult.Error);

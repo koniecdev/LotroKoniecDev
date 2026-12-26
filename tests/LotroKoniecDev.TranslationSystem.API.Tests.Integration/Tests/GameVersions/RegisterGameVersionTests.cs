@@ -72,6 +72,40 @@ public sealed class RegisterGameVersionTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Register_WithALowerNumberThanARegisteredOne_ShouldReturn422AndStoreNothing()
+    {
+        // Arrange: the literal errorCode is the wire contract the Frontend's Polish text is keyed on, so
+        // a rename must fail here.
+        using HttpClient client = AdminClient();
+        (await client.PostAsJsonAsync(Route, new RegisterGameVersionRequest("50"))).StatusCode.ShouldBe(HttpStatusCode.Created);
+
+        // Act
+        HttpResponseMessage response = await client.PostAsJsonAsync(Route, new RegisterGameVersionRequest("49.2"));
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+        (await ReadErrorCodeAsync(response)).ShouldBe("GameVersionEntity.NotHigherThanEarlierVersions");
+        (await ListVersionStringsAsync(client)).ShouldBe(["50"]);
+    }
+
+    [Fact]
+    public async Task Register_ADeletedVersionAgainUnderANewerOne_ShouldReturn422()
+    {
+        // Arrange: with a new date, the old version would take an old export and supersede newer ones.
+        using HttpClient client = AdminClient();
+        HttpResponseMessage older = await client.PostAsJsonAsync(Route, new RegisterGameVersionRequest("48"));
+        await client.PostAsJsonAsync(Route, new RegisterGameVersionRequest("50"));
+        (await client.DeleteAsync(older.Headers.Location)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+
+        // Act
+        HttpResponseMessage response = await client.PostAsJsonAsync(Route, new RegisterGameVersionRequest("48"));
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+        (await ListVersionStringsAsync(client)).ShouldBe(["50"]);
+    }
+
+    [Fact]
     public async Task Register_WithInvalidFormat_ShouldReturn400()
     {
         // Arrange
@@ -118,6 +152,21 @@ public sealed class RegisterGameVersionTests : IAsyncLifetime
 
         // Assert
         response.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+    }
+
+    private static async Task<string?> ReadErrorCodeAsync(HttpResponseMessage response)
+    {
+        await using Stream stream = await response.Content.ReadAsStreamAsync();
+        using JsonDocument document = await JsonDocument.ParseAsync(stream);
+        return document.RootElement.TryGetProperty("errorCode", out JsonElement code) ? code.GetString() : null;
+    }
+
+    private static async Task<string[]> ListVersionStringsAsync(HttpClient client)
+    {
+        CollectionResponse<GameVersionResponse>? list = await (await client.GetAsync(Route))
+            .Content.ReadFromJsonAsync<CollectionResponse<GameVersionResponse>>(JsonOptions);
+        list.ShouldNotBeNull();
+        return list.Items.Select(version => version.Version).ToArray();
     }
 
     private HttpClient AdminClient()

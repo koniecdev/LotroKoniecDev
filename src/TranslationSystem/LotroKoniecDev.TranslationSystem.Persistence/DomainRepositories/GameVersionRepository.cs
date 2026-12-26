@@ -14,25 +14,24 @@ internal sealed class GameVersionRepository : GenericRepository<GameVersion, Gam
     {
     }
 
-    public async Task<bool> ExistsByVersionAsync(LotroNotationVersion version, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<GameVersion>> GetAllAsync(CancellationToken cancellationToken)
+    {
+        List<GameVersion> versions = await DbContext.GameVersions.ToListAsync(cancellationToken);
+
+        return versions;
+    }
+
+    public async Task<IReadOnlyList<GameVersion>> GetUnprocessedOlderThanAsync(
+        LotroNotationVersion version,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(version);
 
-        bool exists = await DbContext.GameVersions
-            .AnyAsync(gameVersion => gameVersion.LotroNotationVersion.Value == version.Value, cancellationToken);
-
-        return exists;
-    }
-
-    public async Task<IReadOnlyList<GameVersion>> GetUnprocessedDetectedBeforeAsync(
-        DateTimeOffset detectedAt,
-        CancellationToken cancellationToken)
-    {
-        List<GameVersion> versions = await DbContext.GameVersions
-            .Where(gameVersion =>
-                gameVersion.Status == GameVersionStatus.Unprocessed && gameVersion.DetectedAt < detectedAt)
+        List<GameVersion> unprocessedVersions = await DbContext.GameVersions
+            .Where(gameVersion => gameVersion.Status == GameVersionStatus.Unprocessed)
             .ToListAsync(cancellationToken);
 
-        return versions;
+        // In memory, because the column is text and SQL would put 48.10 before 48.9.
+        return [.. unprocessedVersions.Where(gameVersion => gameVersion.LotroNotationVersion < version)];
     }
 }

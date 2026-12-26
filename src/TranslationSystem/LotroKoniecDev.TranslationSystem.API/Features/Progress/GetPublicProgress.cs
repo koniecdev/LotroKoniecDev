@@ -3,6 +3,7 @@ using LotroKoniecDev.SharedKernel.Monads;
 using LotroKoniecDev.TranslationSystem.API.Common;
 using LotroKoniecDev.TranslationSystem.API.Extensions;
 using LotroKoniecDev.TranslationSystem.Contracts.Progress;
+using LotroKoniecDev.TranslationSystem.Domain.Aggregates.GameVersionAggregate.ValueObjects;
 using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.ReadDbContexts;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.GameVersionAggregate.Enums;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums;
@@ -13,7 +14,7 @@ namespace LotroKoniecDev.TranslationSystem.API.Features.Progress;
 
 /// <summary>
 /// The public landing-page numbers (#309): the grouping of <see cref="Translations.GetTranslationStats"/>
-/// plus the newest processed game version. A separate anonymous endpoint, not the dashboard one opened
+/// plus the processed game version with the highest number (ADR-0089). A separate anonymous endpoint, not the dashboard one opened
 /// up, so the public contract stays fixed and only totals are exposed. Cached because it is the least
 /// protected endpoint (AUDIT-EF-04, #354); the HTTP <c>no-store</c> header still applies.
 /// </summary>
@@ -87,17 +88,21 @@ internal sealed class GetPublicProgress : IEndpoint
                 + countByStatus.GetValueOrDefault(TranslationStatus.NeedsReview);
 
             // An unprocessed or superseded version says nothing about what is distributed.
-            string? currentGameVersion = await readDbContext.GameVersions
+            List<string> processedVersions = await readDbContext.GameVersions
                 .Where(gameVersion => gameVersion.Status == GameVersionStatus.Processed)
-                .OrderByDescending(gameVersion => gameVersion.DetectedAt)
                 .Select(gameVersion => gameVersion.LotroNotationVersion)
-                .FirstOrDefaultAsync(cancellationToken);
+                .ToListAsync(cancellationToken);
+
+            // In memory, because the column is text and SQL would put 48.10 before 48.9.
+            LotroNotationVersion? currentGameVersion = processedVersions
+                .Select(processedVersion => LotroNotationVersion.Create(processedVersion).Value)
+                .Max();
 
             return new PublicProgressResponse(
                 Total: total,
                 Translated: translated,
                 Approved: approved,
-                CurrentGameVersion: currentGameVersion);
+                CurrentGameVersion: currentGameVersion?.Value);
         }
     }
 

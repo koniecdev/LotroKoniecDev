@@ -108,7 +108,7 @@ paths() {
 our_paths() { { paths good.tar; paths changing.tar; paths incoming.tar; } | sort -u; }
 
 same_file() {
-    cmp -s "$1" "$2" || return 1
+    cmp -s -- "$1" "$2" || return 1
     if [ -x "$1" ]; then [ -x "$2" ]; else [ ! -x "$2" ]; fi
 }
 
@@ -126,9 +126,9 @@ remove_our_files_missing_in() {
         # A folder with the name of our old file belongs to the new files.
         [ ! -d "$path" ] || continue
         rm -f -- "$path" || return 1
-        folder="$(dirname "$path")"
+        folder="$(dirname -- "$path")"
         while [ "$folder" != . ] && rmdir -- "$folder" 2> /dev/null; do
-            folder="$(dirname "$folder")"
+            folder="$(dirname -- "$folder")"
         done
     done < <({ paths good.tar; paths changing.tar; } | sort -u)
 }
@@ -137,7 +137,7 @@ put_files_from() {
     local path
     remove_our_files_missing_in "$1" || return 1
     while IFS= read -r path; do
-        mkdir -p -- "$(dirname "$path")" && mv -f -- "$STATE/$1/$path" "$path" || return 1
+        mkdir -p -- "$(dirname -- "$path")" && mv -f -- "$STATE/$1/$path" "$path" || return 1
     done < <(cd "$STATE/$1" && find . -type f | sed 's|^\./||')
 }
 
@@ -324,8 +324,8 @@ printf '%s' "$changes" || true
 : > "$ERRORS"
 
 while IFS= read -r path; do
-    folder="$(dirname "$path")"
-    while [ ! -d "$folder" ]; do folder="$(dirname "$folder")"; done
+    folder="$(dirname -- "$path")"
+    while [ ! -d "$folder" ]; do folder="$(dirname -- "$folder")"; done
     [ -w "$folder" ] || refuse "$(id -un) cannot write to $OBS_DIR/$folder. Run the ensure_stack_directories leg of bootstrap.sh on the box (runbook, Gotchas)."
 done < <(our_paths)
 
@@ -361,6 +361,8 @@ if [ -e "$STATE/changing.tar" ]; then
 fi
 keep_as incoming.tar changing.tar
 switch_to new || exit 1
+# The new stack runs. A signal from here on would end the run red and say that nothing changed.
+trap '' TERM INT
 keep_as changing.tar good.tar
 finished=1
 rm -f "$STATE/grafana-data.tar"

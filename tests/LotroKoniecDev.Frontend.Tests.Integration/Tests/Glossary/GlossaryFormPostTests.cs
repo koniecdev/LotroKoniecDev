@@ -99,6 +99,7 @@ public sealed class GlossaryFormPostTests : IClassFixture<ProductionFrontendFact
         string page = WebUtility.HtmlDecode(await posted.Content.ReadAsStringAsync());
         page.ShouldContain("Glosariusz ma już ten termin z tym samym polskim odpowiednikiem.");
         page.ShouldContain("value=\"moja notatka\"");
+        page.ShouldContain("<details class=\"panel glossary-add\" open");
         page.ShouldNotContain("Dodano termin.");
         page.ShouldNotContain("value=\"true\" checked");
     }

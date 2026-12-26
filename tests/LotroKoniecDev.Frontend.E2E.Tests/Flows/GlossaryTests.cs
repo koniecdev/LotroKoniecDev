@@ -23,6 +23,7 @@ public sealed class GlossaryTests : E2ETestBase
         await AuthActions.LoginAsync(Page, Fixture, Fixture.Admin);
         await Fixture.TranslationRows.EnsureSeededAsync(Page, Fixture.FrontendBaseUrl);
         await Page.GotoAsync($"{Fixture.FrontendBaseUrl}/glossary");
+        await Page.Locator("details.glossary-add > summary").ClickAsync();
         await Page.GetByLabel("Termin angielski", new() { Exact = true }).FillAsync(term);
         await Page.GetByLabel("Uzgodniony polski", new() { Exact = true }).FillAsync(AgreedPolish);
         await Page.GetByLabel("Kiedy używać (notatka)", new() { Exact = true }).FillAsync(Note);
@@ -62,6 +63,7 @@ public sealed class GlossaryTests : E2ETestBase
 
         // Act
         await Page.GotoAsync($"{Fixture.FrontendBaseUrl}/glossary");
+        await Page.Locator("details.glossary-add > summary").ClickAsync();
         await Page.GetByRole(AriaRole.Button, new() { Name = "Dodaj termin", Exact = true }).WaitForAsync(LongWait);
         bool scrollsSideways = await Page.EvaluateAsync<bool>(
             "() => document.documentElement.scrollWidth > document.documentElement.clientWidth");

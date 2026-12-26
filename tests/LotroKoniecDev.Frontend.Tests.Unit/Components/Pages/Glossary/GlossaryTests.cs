@@ -79,6 +79,7 @@ public sealed class GlossaryTests : BunitContext
             "TermInput.WarnsWhenMissing"
         ]);
         form.QuerySelector("input[type=checkbox]").ShouldNotBeNull().HasAttribute("checked").ShouldBeTrue();
+        form.Closest("details").ShouldNotBeNull().HasAttribute("open").ShouldBeFalse();
         string id = entry.Id.Value.ToString();
         component.Find("[data-testid=glossary-entry]").QuerySelectorAll("a")
             .Select(link => (link.TextContent, link.GetAttribute("href")))

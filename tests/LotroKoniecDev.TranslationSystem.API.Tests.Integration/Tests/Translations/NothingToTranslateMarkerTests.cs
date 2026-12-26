@@ -347,7 +347,7 @@ public sealed class NothingToTranslateMarkerTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Start_WithTheWordAndNoDatabase_ShouldLogTheFailureAndNotExitWithZero()
+    public async Task Start_WithTheWordAndNoDatabase_ShouldLogTheFailureAndExitWithOneWithoutACrash()
     {
         // Arrange: nothing listens on port 1.
         string unreachable = new NpgsqlConnectionStringBuilder(ConnectionString()) { Port = 1 }.ConnectionString;
@@ -356,8 +356,9 @@ public sealed class NothingToTranslateMarkerTests : IAsyncLifetime
         ApiProcessResult result = await ApiProcess.RunAsync(unreachable, "mark-nothing-to-translate");
 
         // Assert
-        result.ExitCode.ShouldNotBe(0);
+        result.ExitCode.ShouldBe(1, result.Output + result.Error);
         result.Output.ShouldContain("TranslationSystem terminated unexpectedly");
+        result.Error.ShouldBeEmpty();
     }
 
     public NothingToTranslateMarkerTests(TranslationSystemApiFactory factory)

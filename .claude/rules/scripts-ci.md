@@ -26,14 +26,15 @@ report" and "CI runs what the diff can break". This file holds the reasons and t
   through it in one step, so a new self-test needs no step of its own, unless it must run on every
   PR whatever the verdict. That is why a self-test never shares a fixed path, port or container
   name with another one.
-- `scripts/ci/check-stack-files.sh` (#1005) renders every root compose file with its env template
-  and validates both Caddyfiles with the Caddy image each stack pins. It needs a real Docker, and the
-  container the runner uses on Windows has none, so it never goes through the runner. A Windows gate
-  writes "not run" for it and stays green, because `pr-verify` runs it on every PR that changes a
-  file it reads. It exits 1 when a file does not pass and 2 when it cannot check (no Docker, a missing
-  file, an image it cannot pull), and the highest code wins. It fills a required variable (`:?`) that
-  is blank in the env template, so a new required variable needs its line there. A plain `${NAME}`
-  needs one too: compose only warns when nothing sets it, and a misspelt name looks the same.
+- `scripts/ci/check-stack-files.sh` (#1005) renders every root compose file with its env template,
+  with no profile on and with all of them on, and validates both Caddyfiles with the Caddy image
+  each stack pins. It needs a real Docker, and the container the runner uses on Windows has none, so
+  it never goes through the runner. A Windows gate writes "not run" for it and stays green, because
+  `pr-verify` runs it on every PR that changes a file it reads. It exits 1 when a file does not pass
+  and 2 when it cannot check (no Docker, a missing file, an image it cannot pull), and the highest
+  code wins. It fills a required variable (`:?`) whose line in the env template is exactly `NAME=`,
+  so a new required variable needs its line there. A plain `${NAME}` needs one too: compose only
+  warns when nothing sets it, and a misspelt name looks the same.
 - `GIT_CONFIG_GLOBAL` with `maintenance.auto = false` (#1631): since git 2.55, the maintenance that
   a writing git command (`commit`, `merge`, `rebase`, `am`, `fetch`) starts in the background holds
   a lock file in `.git` for a moment, and a copy of the repo, or a walk over its folder, fails when
@@ -74,10 +75,10 @@ a read-only token.
 Every PR gets three **independent** verdicts: `code` (restore + Release build + unit + integration
 tests), `guards` (the cheap bash gates CI executes: SSR purity, client hypermedia, Dockerfile
 restore graph, the compose files and both Caddyfiles, the box scripts' self-tests) and `images`. A
-change to a script CI merely runs must not pay for the .NET gate. The failure that matters is the other direction: a **build input**
-(`.editorconfig`, `Directory.*.props`, `global.json`, a fixture, a script a test reads: #1163) in
-the inert list buys a silent false green, so `scripts/tests/classify-changes.tests.sh` pins both
-directions and runs **unconditionally** in the required job before any verdict is trusted. `ci.yml`
-(main) does **not** self-skip its .NET steps, because CD triggers on CI success and "CI was green"
-must mean the build and both suites ran; it filters cheap content with `paths-ignore` instead (no CI
-⇒ no CD).
+change to a script CI merely runs must not pay for the .NET gate. The failure that matters is the
+other direction: a **build input** (`.editorconfig`, `Directory.*.props`, `global.json`, a fixture,
+a script a test reads: #1163) in the inert list buys a silent false green, so
+`scripts/tests/classify-changes.tests.sh` pins both directions and runs **unconditionally** in the
+required job before any verdict is trusted. `ci.yml` (main) does **not** self-skip its .NET steps,
+because CD triggers on CI success and "CI was green" must mean the build and both suites ran; it
+filters cheap content with `paths-ignore` instead (no CI ⇒ no CD).

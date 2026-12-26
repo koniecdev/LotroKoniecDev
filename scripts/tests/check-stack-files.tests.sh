@@ -39,6 +39,7 @@ export STUB_LOG=''
 #   STUB_INFO_FAIL, STUB_COMPOSE_VERSION_FAIL    the tool check fails
 #   STUB_RENDER_FAIL=<file>, STUB_RENDER_WARN=<file>
 #                                                `config --quiet` fails for that file, or only warns
+#   STUB_RENDER_PROFILES=<none|all>              … only with these profiles on
 #   STUB_IMAGES_FAIL=<file>                      `config --images` fails for that file
 #   STUB_IMAGE_PRESENT                           the Caddy images are on the machine
 #   STUB_PULL_FAIL=<text in the image ref>       `docker pull` fails for that image
@@ -49,7 +50,7 @@ mkdir "$TMP_ROOT/bin"
 cat > "$TMP_ROOT/bin/docker" <<'STUB'
 #!/usr/bin/env bash
 values=''
-for name in REQUIRED_SET REQUIRED_BLANK REQUIRED_MISSING OPTIONAL_BLANK PROD_BLANK; do
+for name in COMPOSE_PROFILES REQUIRED_SET REQUIRED_BLANK REQUIRED_MISSING OPTIONAL_BLANK PROD_BLANK; do
     values="$values $name=${!name-<unset>}"
 done
 printf '%s |%s\n' "$*" "$values" >> "$STUB_LOG"
@@ -83,19 +84,22 @@ esac
 [ "$1" = compose ] || { echo "stub: unexpected call: $*" >&2; exit 99; }
 if [ "$2" = version ]; then [ -z "${STUB_COMPOSE_VERSION_FAIL:-}" ]; exit; fi
 
-# `docker compose --profile <p> -f <file> [-f <override>] --env-file <template> <verb> …`
+# `docker compose [--profile <p>] -f <file> [-f <override>] --env-file <template> <verb> …`
 shift
 file=''
 override=''
+profiles=none
 while [ "$#" -gt 0 ]; do
     case "$1" in
-        --profile | --env-file) shift 2 ;;
+        --profile) profiles=all; shift 2 ;;
+        --env-file) shift 2 ;;
         -f) if [ -z "$file" ]; then file="$2"; else override="$2"; fi; shift 2 ;;
         *) break ;;
     esac
 done
 case "$1 ${2-}" in
     'config --quiet')
+        [ "${STUB_RENDER_PROFILES:-$profiles}" = "$profiles" ] || exit 0
         if [ "${STUB_RENDER_FAIL:-}" = "$file" ]; then echo "stub: additional properties 'mem_limt' not allowed" >&2; exit 1; fi
         if [ "${STUB_RENDER_WARN:-}" = "$file" ]; then
             echo 'level=warning msg="The \"POSTGRES_PASWORD\" variable is not set. Defaulting to a blank string."' >&2
@@ -183,11 +187,11 @@ starts_no_container() { ! grep -qE '^run |^compose .* run ' "$STUB_LOG"; }
 new_tree 'healthy'
 run_check
 check 'exits 0' exits_with 0
-check 'renders each compose file once' called_times 4 'config --quiet'
-check 'renders the dev stack with its template' called 'compose --profile * -f compose.yaml --env-file .env.example config --quiet'
-check 'renders the server stack with its template' called 'compose --profile * -f compose.hetzner.yaml --env-file .env.hetzner.example config --quiet'
-check 'renders the parity stack with its template' called 'compose --profile * -f compose.prod.yaml --env-file .env.prod.example config --quiet'
-check 'renders a file that has no template with an empty one' called 'compose --profile * -f compose.backup.yaml --env-file /dev/null config --quiet'
+check 'renders each compose file twice' called_times 8 'config --quiet'
+for pair in compose.yaml:.env.example compose.hetzner.yaml:.env.hetzner.example compose.prod.yaml:.env.prod.example compose.backup.yaml:/dev/null; do
+    check "renders ${pair%%:*} with ${pair#*:} and every profile on" called "compose --profile * -f ${pair%%:*} --env-file ${pair#*:} config --quiet"
+    check "renders ${pair%%:*} with ${pair#*:} and no profile on, whatever the template says" called "compose -f ${pair%%:*} --env-file ${pair#*:} config --quiet | COMPOSE_PROFILES= "
+done
 check 'pulls the image the server stack pins' called "pull $SERVER_IMAGE"
 check 'pulls the image the parity stack pins' called "pull $PARITY_IMAGE"
 check 'validates the server Caddyfile through the service the deploy runs' called '--env-file .env.hetzner.example run --rm --no-deps caddy-validate'
@@ -216,11 +220,11 @@ check 'still validates the parity Caddyfile' called 'caddy validate --config'
 # ── 2. Dummy values for required names ────────────────────────────────────────────────────────
 new_tree 'dummy values'
 run_check
-check 'a required name the template leaves blank gets a dummy, in all three calls' called_times 3 'REQUIRED_BLANK=1'
+check 'a required name the template leaves blank gets a dummy, in all four calls' called_times 4 'REQUIRED_BLANK=1'
 check 'a required name the template sets keeps the template value' called_not 'REQUIRED_SET=1'
 check 'a required name the template does not have gets none' called_not 'REQUIRED_MISSING=1'
 check 'an optional blank name gets none' called_not 'OPTIONAL_BLANK=1'
-check 'the parity stack gets its own dummy, in both calls' called_times 2 'REQUIRED_BLANK=<unset> REQUIRED_MISSING=<unset> OPTIONAL_BLANK=<unset> PROD_BLANK=1'
+check 'the parity stack gets its own dummy, in all three calls' called_times 3 'REQUIRED_BLANK=<unset> REQUIRED_MISSING=<unset> OPTIONAL_BLANK=<unset> PROD_BLANK=1'
 
 new_tree 'a required name that the template only mentions'
 printf '# REQUIRED_MISSING=\nOTHER_REQUIRED_MISSING=\n' >> "$TREE/.env.hetzner.example"
@@ -231,18 +235,25 @@ check 'a commented-out line and a longer name give no dummy' called_not 'REQUIRE
 new_tree 'a compose file that does not render'
 run_check STUB_RENDER_FAIL=compose.hetzner.yaml
 check 'exits 1' exits_with 1
-check 'names the file and its template' says 'compose.hetzner.yaml does not render (env template: .env.hetzner.example)'
+check 'names the file and its template' says 'compose.hetzner.yaml does not render (env template: .env.hetzner.example, profiles: none)'
 check "prints compose's own message" says "additional properties 'mem_limt' not allowed"
-check 'still renders the other files' called_times 4 'config --quiet'
+check 'renders it once, and still renders the other files twice' called_times 7 'config --quiet'
 check 'does not start its Caddy' called_not 'caddy-validate'
 check 'says that its Caddyfile was not checked' says '.docker/hetzner/Caddyfile was not checked'
 check 'still validates the other Caddyfile' called "$PARITY_IMAGE caddy validate"
 check 'ends with what its exit code means' says 'check-stack-files: failed with exit 1 (1 = a file did not pass'
 
+new_tree 'an error that shows only with a profile on'
+run_check STUB_RENDER_FAIL=compose.prod.yaml STUB_RENDER_PROFILES=all
+check 'exits 1' exits_with 1
+check 'says which render failed' says 'compose.prod.yaml does not render (env template: .env.prod.example, profiles: all)'
+check 'does not call the file good' says_not 'OK    compose.prod.yaml renders'
+check 'does not start its Caddy' called_not 'caddy validate --config'
+
 new_tree 'a misspelt variable name'
 run_check STUB_RENDER_WARN=compose.yaml
 check 'exits 1, although compose only warns' exits_with 1
-check 'names the file and its template' says 'compose.yaml uses a variable that nothing sets (env template: .env.example)'
+check 'names the file and its template' says 'compose.yaml uses a variable that nothing sets (env template: .env.example, profiles: none)'
 check "prints compose's own message" says 'POSTGRES_PASWORD'
 
 new_tree 'a misspelt variable name in the server file'

@@ -4,16 +4,21 @@
 # the merge, and every later deploy stops at the same step until main is fixed.
 #
 #   * It renders each compose file with its committed env template (compose.yaml with .env.example,
-#     compose.<x>.yaml with .env.<x>.example), services behind a profile included.
+#     compose.<x>.yaml with .env.<x>.example). It does so twice, with no service profile on and with
+#     all of them on. A service that needs one behind a profile breaks only the first render, and an
+#     error inside a service behind a profile shows only in the second.
 #   * It validates the servers' Caddyfile with the service the deploy uses (caddy-validate), and the
 #     parity stack's Caddyfile with the image compose.prod.yaml pins.
 #
-# A required variable (`${NAME:?…}`) that its template leaves blank gets a dummy value here. One that
-# the template does not name gets none, so compose fails with its own message (all but
+# A required variable (`${NAME:?…}`) whose line in the template is exactly `NAME=` gets a dummy value
+# here. One that the template does not name gets none, so compose fails with its own message (all but
 # COMPOSE_PROJECT_NAME, which compose then takes from the folder name).
 #
-# Nothing here sends traffic through Caddy, so a green run does not say that a new Caddy version is
-# safe to run (#988).
+# What a green run does not say:
+#   * that the paths the services mount exist: compose looks at them only when it starts a service;
+#   * that a new Caddy version is safe to run, because nothing here sends traffic through it (#988);
+#   * that the template sets a name your own shell exports, because the shell's value wins. CI exports
+#     none of them.
 #
 # Exit codes, the highest one wins: 0 = every file is good, 1 = a file did not pass, 2 = a file could
 # not be checked (no Docker, a missing file, an image that cannot be pulled, a parity Caddy that cannot
@@ -63,12 +68,17 @@ template_of() {
     printf '.env%s.example' "${suffix%.y*ml}"
 }
 
-# compose_with <compose file> <env file> <compose arguments>…
+# compose_with <none|all> <compose file> <env file> <compose arguments>…
+# The first argument says which service profiles are on.
 compose_with() {
-    local file="$1" env_file="$2"
-    shift 2
+    local file="$2" env_file="$3" command=(docker compose --profile '*')
+    if [ "$1" = none ]; then
+        # Set to empty, not left out: a template may turn a profile on (.env.observability.example).
+        command=(COMPOSE_PROFILES= docker compose)
+    fi
+    shift 3
     # The `+` form keeps an empty array from being an unset variable in macOS's bash 3.2.
-    env ${dummies[@]+"${dummies[@]}"} docker compose --profile '*' -f "$file" --env-file "$env_file" "$@"
+    env ${dummies[@]+"${dummies[@]}"} "${command[@]}" -f "$file" --env-file "$env_file" "$@"
 }
 
 # `compose config --variables` cannot give these names: when a file has a name both as `:?` and as
@@ -89,7 +99,7 @@ read_dummies() {
 find_caddy_image() {
     local file="$1" env_file="$2" images output
     caddy_image=''
-    if ! images="$(compose_with "$file" "$env_file" config --images 2> "$tmp/stderr")"; then
+    if ! images="$(compose_with all "$file" "$env_file" config --images 2> "$tmp/stderr")"; then
         report 2 "$file: compose cannot list its images, so its Caddyfile was not checked" "$(< "$tmp/stderr")"
         return 1
     fi
@@ -173,15 +183,22 @@ for file in "${compose_files[@]}"; do
     fi
     read_dummies "$file" "$env_file"
 
-    rendered=0
-    if ! output="$(compose_with "$file" "$env_file" config --quiet 2>&1)"; then
-        report 1 "$file does not render (env template: $template)" "$output"
-    elif grep -qF 'variable is not set' <<< "$output"; then
-        # Compose only warns here and puts in an empty text. A misspelt name looks exactly like this.
-        report 1 "$file uses a variable that nothing sets (env template: $template)" "$output"
-    else
+    rendered=1
+    for profiles in none all; do
+        if ! output="$(compose_with "$profiles" "$file" "$env_file" config --quiet 2>&1)"; then
+            report 1 "$file does not render (env template: $template, profiles: $profiles)" "$output"
+        elif grep -qF 'variable is not set' <<< "$output"; then
+            # Compose only warns here and puts in an empty text. A misspelt name looks exactly like this.
+            report 1 "$file uses a variable that nothing sets (env template: $template, profiles: $profiles)" "$output"
+        else
+            continue
+        fi
+        # No second render: most errors would only show twice.
+        rendered=0
+        break
+    done
+    if [ "$rendered" -eq 1 ]; then
         printf 'OK    %s renders (env template: %s)\n' "$file" "$template"
-        rendered=1
     fi
 
     case "$file" in

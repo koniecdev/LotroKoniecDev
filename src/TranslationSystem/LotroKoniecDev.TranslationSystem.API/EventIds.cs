@@ -58,4 +58,8 @@ internal static class EventIds
     public const int TranslationSaved = 1805;
     public const int TranslationSaveRefusedAsStale = 1806;
     public const int TranslationSaveRefusedWithNoTextTag = 1807;
+
+    // The step for the old rows with nothing to translate (1900-1999)
+    public const int NothingToTranslatePageDone = 1900;
+    public const int NothingToTranslateStepDone = 1901;
 }

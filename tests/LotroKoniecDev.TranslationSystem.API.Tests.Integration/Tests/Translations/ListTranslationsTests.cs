@@ -481,6 +481,21 @@ public sealed class ListTranslationsTests : IAsyncLifetime
         page.Items.Select(item => (item.FileId, item.GossipId)).ShouldBe([(200, 1L), (100, 2L), (100, 1L)]);
     }
 
+    [Theory]
+    [InlineData(",")]
+    [InlineData(":desc")]
+    public async Task List_WithASortThatNamesNoKey_FallsBackToDefaultOrdering(string sort)
+    {
+        // Arrange: seeded out of key order.
+        await SeedAsync(Row(1, "c", fileId: 200), Row(2, "b", fileId: 100), Row(1, "a", fileId: 100));
+
+        // Act
+        PaginationResponse<TranslationListItemResponse> page = await ListAsync($"?sort={sort}");
+
+        // Assert
+        page.Items.Select(item => (item.FileId, item.GossipId)).ShouldBe([(100, 1L), (100, 2L), (200, 1L)]);
+    }
+
     [Fact]
     public async Task List_WithUnknownSortKey_FallsBackToDefaultOrdering()
     {

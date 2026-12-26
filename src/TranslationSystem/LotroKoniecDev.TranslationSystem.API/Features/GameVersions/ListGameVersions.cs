@@ -54,8 +54,8 @@ internal sealed class ListGameVersions : IEndpoint
         }
 
         /// <summary>
-        /// An unknown key falls back to <c>DetectedAt</c> ascending: oldest first, unlike the default
-        /// with no <c>sort</c>. <c>version</c> sorts alphabetically, not by version number.
+        /// An unknown key falls back to <c>DetectedAt</c>, ascending unless it asks for <c>:desc</c>: oldest
+        /// first, unlike the default with no <c>sort</c>. <c>version</c> sorts alphabetically, not by version number.
         /// <c>status</c> sorts by the enum's name, because the column stores it.
         /// </summary>
         private static Expression<Func<GameVersionReadModel, object>> GetSortProperty(string propertyName)

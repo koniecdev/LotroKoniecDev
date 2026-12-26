@@ -13,7 +13,12 @@ public sealed class IQueryableExtensionsTests
     [InlineData("name,NAME:desc, name ", "OrderBy Name, ThenBy Id")]
     [InlineData("unknown,other:desc,size,size:desc", "OrderBy Size, ThenBy Id")]
     [InlineData("name,unknown:desc,size", "OrderBy Name, ThenByDescending Size, ThenBy Id")]
-    public void ApplyMultipleSorting_ShouldOrderByEachColumnOnceInTheOrderOfItsFirstKey(string sort, string expectedOrder)
+    [InlineData("id:desc,name", "OrderByDescending Id, ThenBy Name")]
+    [InlineData(",", "OrderBy Id")]
+    [InlineData(":desc", "OrderBy Id")]
+    public void ApplyMultipleSorting_WithAnyListOfKeys_ShouldOrderByEachColumnOnceAndCloseWithTheUniqueKey(
+        string sort,
+        string expectedOrder)
     {
         // Arrange
         IQueryable<Item> items = Array.Empty<Item>().AsQueryable();
@@ -29,6 +34,7 @@ public sealed class IQueryableExtensionsTests
     private static Expression<Func<Item, object>> PropertyOf(string key) =>
         key.ToUpperInvariant() switch
         {
+            "ID" => item => item.Id,
             "NAME" => item => item.Name,
             _ => item => item.Size
         };

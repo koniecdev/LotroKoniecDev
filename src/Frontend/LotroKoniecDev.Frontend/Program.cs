@@ -8,6 +8,7 @@ using LotroKoniecDev.Frontend.Components.Pages.Install;
 using LotroKoniecDev.Frontend.Infrastructure.Auth;
 using LotroKoniecDev.Frontend.Infrastructure.Auth.SilentSignIn;
 using LotroKoniecDev.Frontend.Infrastructure.Errors;
+using LotroKoniecDev.Frontend.Infrastructure.Forms;
 using LotroKoniecDev.Frontend.Infrastructure.Security;
 using LotroKoniecDev.Frontend.Settings;
 using LotroKoniecDev.Logging.Redaction;
@@ -151,10 +152,11 @@ try
         options.Preload = true;
     });
 
-    // exported.txt is about 80 MB and growing, past Kestrel's 30 MB default and the multipart limit, so
-    // both take the shared upload size (spec 0003).
+    // The body limit is what every form needs; ImportUploadSizeMiddleware raises it for the game export. The
+    // multipart limit covers one part of a form and is 128 MB by default, too close to the export's 80 MB, so
+    // it takes the shared upload size (spec 0003). The body limit is the lower one on every other page.
     builder.WebHost.ConfigureKestrel(kestrelOptions =>
-        kestrelOptions.Limits.MaxRequestBodySize = ImportUploadLimits.MaxUploadBytes);
+        kestrelOptions.Limits.MaxRequestBodySize = FormBodyLimits.MaxBytes);
     builder.Services.Configure<FormOptions>(formOptions =>
         formOptions.MultipartBodyLengthLimit = ImportUploadLimits.MaxUploadBytes);
 
@@ -220,6 +222,11 @@ try
     app.UseRouting();
 
     app.UseAuthentication();
+
+    // Before the authorization, which already answers a request with no user, and before the antiforgery
+    // check, which reads the form.
+    app.UseImportUploadSize();
+
     app.UseAuthorization();
 
     // After the authorization, so a page that needs a login keeps its own way to the sign-in.

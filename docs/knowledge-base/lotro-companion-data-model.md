@@ -233,8 +233,9 @@ a story line that many quests share, so 181,658 are texts of quests:
 - **A failure text outside every objective stands before objective 1** in the file. It belongs to a condition
   that fails the whole quest, such as "The Prancing Pony must survive the battle".
 - An objective always has an `index`, and a quest can hold the same token twice (1879230418 does).
-- The writer of the file can also put plain text where a token belongs (`I18nUtils.getStringProperty`). No
-  quest and no deed has one today.
+- The writer of the file can also put plain text where a token belongs (`I18nUtils.getStringProperty`), and
+  an empty value on `compoundEvent` (`ObjectivesXMLWriter`), when the game's text is empty. No quest and no
+  deed has either today.
 
 **The gap.** The game keeps the texts of one quest in one text file of its own: all 181,658 texts have the same
 `FileId` as the `rawName` of their quest. The 15,499 quests use 15,497 files, and none of them is shared with a deed.

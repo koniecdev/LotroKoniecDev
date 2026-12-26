@@ -265,7 +265,6 @@ public sealed class CompanionFileParserTests
     }
 
     [Theory]
-    [InlineData("rawName", "", "@rawName")]
     [InlineData("rawName", "The Bird and Baby", "@rawName")]
     [InlineData("rawName", "key:620767095", "@rawName")]
     [InlineData("description", "key:0:1", "@description")]
@@ -287,7 +286,7 @@ public sealed class CompanionFileParserTests
         CompanionParseError error = result.Errors.ShouldHaveSingleItem();
         error.LineNumber.ShouldBe(3);
         error.Did.ShouldBe(Did);
-        error.Message.ShouldBe($"The text at '{expectedPlace}' is not in the form key:<number>:<number>: '{value}'.");
+        error.Message.ShouldBe($"The text at '{expectedPlace}' is not key:<number>:<number>, or a number is out of range: '{value}'.");
     }
 
     [Theory]
@@ -304,7 +303,21 @@ public sealed class CompanionFileParserTests
         CompanionParseResult result = await ParseAsync($"<quests>{Quest(Did, content)}</quests>");
 
         // Assert
-        result.Errors.ShouldHaveSingleItem().Message.ShouldStartWith($"The text at '{expectedPlace}' is not in the form");
+        result.Errors.ShouldHaveSingleItem().Message.ShouldStartWith($"The text at '{expectedPlace}' is not key:<number>:<number>");
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(" ")]
+    public async Task ParseAsync_WithBlankValueAtAKnownPlace_ShouldReadTheRecordWithoutThatText(string value)
+    {
+        // Act
+        CompanionParseResult result = await ParseAsync(
+            $"<quests>{Quest(Did, $"<objectives><objective index=\"1\"><compoundEvent progressOverride=\"{value}\"/></objective></objectives>")}</quests>");
+
+        // Assert
+        result.Warnings.ShouldBeEmpty();
+        TextsOf(result.Entries.ShouldHaveSingleItem()).ShouldBe(["Name - 620767095/228870261"]);
     }
 
     [Theory]
@@ -641,6 +654,42 @@ public sealed class CompanionFileParserTests
 
         // Assert
         result.Warnings.ShouldHaveSingleItem().Message.ShouldContain("'reward/@progressOverride'");
+    }
+
+    [Theory]
+    [InlineData("key:1:2:3")]
+    [InlineData("key:0:5")]
+    [InlineData("key:")]
+    public async Task ParseAsync_WithUnreadableTextKeyInAnUnknownPlace_ShouldWarn(string value)
+    {
+        // Act
+        CompanionParseResult result = await ParseAsync($"<quests>{Quest(Did, $"<reward note=\"{value}\"/>")}</quests>");
+
+        // Assert
+        result.Entries.ShouldHaveSingleItem();
+        result.Warnings.ShouldHaveSingleItem().Message.ShouldContain("'reward/@note'");
+    }
+
+    [Fact]
+    public async Task ParseAsync_WithPlainTextInAnUnknownPlace_ShouldNotWarn()
+    {
+        // Act
+        CompanionParseResult result = await ParseAsync($"<quests>{Quest(Did, "<reward note=\"A monkey:1:2\"/>")}</quests>");
+
+        // Assert
+        result.Entries.ShouldHaveSingleItem();
+        result.Warnings.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task ParseAsync_WithUnknownPlaceThatHasAVeryLongName_ShouldShortenItInTheWarning()
+    {
+        // Act
+        CompanionParseResult result = await ParseAsync($"<quests>{Quest(Did, $"<a {new string('b', 500)}=\"key:1:2\"/>")}</quests>");
+
+        // Assert
+        result.Warnings.ShouldHaveSingleItem().Message.ShouldBe(
+            $"Text at 'a/@{new string('b', 97)}…' was not read, because this place is unknown.");
     }
 
     [Fact]

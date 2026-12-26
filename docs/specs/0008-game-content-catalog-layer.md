@@ -124,11 +124,15 @@ catalog entry covers.
   containing **no** known token-bearing file → 422 (nothing to import). Present kinds are
   imported; absent kinds keep their current data (**replace-per-kind**, so a quests+deeds-only
   zip never wipes items and vice versa).
-- All-or-nothing: any XML parse failure, a known text place without a well-formed token
-  (`key:<int>:<long>`, ASCII digits only), an objective with no readable number, a level that is not a
-  number, a DID that is missing or outside 1879048192 to 2147483647 (ADR-0086), or an element whose path
-  inside its record is longer than 200 characters (the longest real one has 75) rejects the whole upload
-  (422, ProblemDetails with collected errors capped like the text import). No partial datasets.
+- All-or-nothing: each of these rejects the whole upload (422, ProblemDetails with collected errors capped
+  like the text import), and there are no partial datasets:
+  - any XML parse failure;
+  - a known text place whose value is neither blank nor a well-formed token (`key:<int>:<long>`, ASCII
+    digits only). A blank value means that the game has no text there;
+  - an objective with no readable number, or a level that is not a number;
+  - a DID that is missing or outside 1879048192 to 2147483647 (ADR-0086);
+  - a name longer than 256 characters or a category longer than 100;
+  - an element whose path inside its record is longer than 200 characters (the longest real one has 75).
 - Re-upload of the same zip gives the same data with new row ids, so nothing outside the catalog
   stores a `CatalogEntryId` (ADR-0086). Concurrent import requests: the last commit wins; imports are
   admin-only and rare (per game update). The unique index on Did + Kind refuses the second of two
@@ -136,7 +140,8 @@ catalog entry covers.
 - Unknown *attributes/elements inside known files* are skipped silently (their schema evolves —
   e.g. new reward types must not break us). In quests and deeds only the whitelisted role-bearing
   attributes are read. One thing is not silent: a token in an attribute that is not on that list gives a
-  warning, one per place with a count, because it is a text that the catalog would lose without a trace.
+  warning, one per place with a count (at most 100 places), because it is a text that the catalog would
+  lose without a trace.
   `questArc` gives none: it names a story line, not a text of the quest, and arcs are out of scope (#386).
   A file yielding **zero** entries is treated as malformed (422), not as "delete all".
 - Only a record with texts becomes an entry. A record with none is skipped, and so is a quest or a deed

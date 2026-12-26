@@ -14,13 +14,18 @@ internal static class CompanionTokenParser
     private const string Prefix = "key:";
     private const char NumberSeparator = ':';
 
+    /// <summary>
+    /// <see langword="true"/> also for a key that <see cref="TryParse"/> cannot read.
+    /// </summary>
+    public static bool LooksLikeToken(string value) => value.StartsWith(Prefix, StringComparison.Ordinal);
+
     public static bool TryParse(string value, [NotNullWhen(true)] out FragmentKey? key)
     {
         ArgumentNullException.ThrowIfNull(value);
 
         key = null;
 
-        if (!value.StartsWith(Prefix, StringComparison.Ordinal))
+        if (!LooksLikeToken(value))
         {
             return false;
         }

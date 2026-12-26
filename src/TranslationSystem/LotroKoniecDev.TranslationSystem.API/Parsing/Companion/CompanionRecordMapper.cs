@@ -199,23 +199,29 @@ internal sealed class CompanionRecordMapper
         RecordPosition position,
         List<CatalogText> texts)
     {
-        CatalogTextRole? role = _recordMap.FindRole(place);
+        // Companion can write an empty value for a text that the game left empty.
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return;
+        }
+
+        if (_recordMap.FindRole(place) is not { } role)
+        {
+            if (CompanionTokenParser.LooksLikeToken(value) && !_recordMap.IsLeftOutOnPurpose(place))
+            {
+                _report.CountTextInUnknownPlace(Shorten(place), position.Did);
+            }
+
+            return;
+        }
 
         if (CompanionTokenParser.TryParse(value, out FragmentKey? key))
         {
-            if (role is not null)
-            {
-                texts.Add(new CatalogText(role, objectiveIndex, key));
-            }
-            else if (!_recordMap.IsLeftOutOnPurpose(place))
-            {
-                _report.CountTextInUnknownPlace(place, position.Did);
-            }
+            texts.Add(new CatalogText(role, objectiveIndex, key));
+            return;
         }
-        else if (role is not null)
-        {
-            AddError(position, $"The text at '{place}' is not in the form key:<number>:<number>: '{Shorten(value)}'.");
-        }
+
+        AddError(position, $"The text at '{place}' is not key:<number>:<number>, or a number is out of range: '{Shorten(value)}'.");
     }
 
     private int? ReadObjectiveIndex(XmlReader reader, RecordPosition position)

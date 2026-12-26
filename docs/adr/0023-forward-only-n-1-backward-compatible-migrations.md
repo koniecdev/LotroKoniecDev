@@ -1,7 +1,8 @@
 # ADR-0023: Migration safety — forward-only, N-1 backward-compatible, expand → backfill → contract
 
 **Status:** Accepted (amended 2026-11-16, #1378: a branch restore puts the auth database back; amended
-2026-12-24, #1430: a .NET test replaces the text gate of §4)
+2026-12-24, #1430: a .NET test replaces the text gate of §4; amended 2026-12-26, #1822: a backfill step
+that a person starts)
 **Date:** 2026-07-05
 **Decision-makers:** Solo maintainer
 **Related:** ADR-0012 (CD pipeline — the §4 migration gate, the §5 shared-schema smoke window,
@@ -336,3 +337,32 @@ this one.
 
 ADR-0024 and ADR-0026 still name the old gate. They describe the time they were written in, and stay
 as they are.
+
+## Amendment (2026-12-26, #1822): a backfill step that a person starts
+
+§3 allows "an idempotent follow-up step" for a large backfill. It does not say where such a step lives or who
+starts it. #1822 is the first one: about 59,700 old rows get the status of #1421.
+
+- **A step whose repeat can undo a person's choice is a start word of the API image.** A person starts it
+  after a green deploy (`docker compose run … tms-api mark-nothing-to-translate`), and no release runs it by
+  itself. From #1422 on, the admin can take this status off by hand, and a step that runs at every start or
+  every deploy would put it back each time.
+- **Every other follow-up step is a check in every run**, as in ADR-0065 §5. That form needs nobody to
+  remember it, so it comes first.
+- **The step writes through the aggregate**, in pages that commit on their own, and it is safe to start again.
+  It starts no web server and no background worker, so ADR-0021 §5 (one API per box) still holds beside a
+  running one. A mistyped word is refused, because .NET would ignore it and start a second web server.
+
+**Alternatives.**
+
+- *Every import checks all rows with no Polish.* It is smaller, and it repairs itself after a rollback. But
+  each game update would undo the admin's choice of #1422, and the wiki (`Mechanizm-diff`) says that a text
+  that did not change is left alone.
+- *A check at every start of the API, or a step of the deploy after its smoke test.* The same harm, and a full
+  read of the table each time.
+- *A migration.* It runs once, so it cannot give the status back after the rollback statement of #1421. It also
+  needs the rule a second time, in SQL.
+- *An admin endpoint.* A permanent address, link name and page for two or three runs.
+- *A raw list of ids first, then the rows by id.* About twice as fast on a local copy (15 against 36 seconds
+  for 776,646 rows). That is no bottleneck for a step that runs two or three times, and it goes around the
+  aggregate (`CLAUDE.md`, "The domain model stays whole").

@@ -25,7 +25,9 @@ name: CD
 #                    promotion makes "previous deploy" ≠ "previous merge") → verify provenance →
 #                    cut the Neon pre-migration snapshot → ssh to the environment's box → pull +
 #                    assert the attested digests → run the migrator as a GATE → `up -d` → smoke the
-#                    public origins → roll images AND config back to the previous deploy on any failure.
+#                    public origins → roll images AND config back to the previous deploy on any failure
+#                    up to here → bring the monitoring in /opt/obs to the same commit (#1910). A red
+#                    monitoring step makes the job red, but it does not roll the app back.
 #
 # The deployment unit is an immutable per-commit image (`sha-<short>`), and the environment a job
 # targets is ONE BOX (`lotro-staging` or `lotro-prod`, env-scoped var HETZNER_HOST) running

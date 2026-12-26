@@ -1,6 +1,6 @@
 # ADR-0072: A translator account has a daily save budget, kept in the database
 
-**Status:** Accepted (amended 2026-11-21 — see "Amendment: a Reviewer has no budget either"; amended 2026-11-27 — see "Amendment: a copy into identical rows counts each saved row"; two sentences amended 2026-11-28, #1384)
+**Status:** Accepted (amended 2026-11-21 — see "Amendment: a Reviewer has no budget either"; amended 2026-11-27 — see "Amendment: a copy into identical rows counts each saved row"; two sentences amended 2026-11-28, #1384; the lines about the alert rules' deploy amended 2026-12-26, #1910)
 **Date:** 2026-11-13
 **Decision-makers:** Solo maintainer (owner decision recorded in #687, 2026-11-13)
 **Related:** `TranslationSystem.API/Features/Translations/UpsertTranslation.cs`,
@@ -158,11 +158,11 @@ is a code input in `scripts/ci/classify-changes.sh`, so an edit to either runs t
   an overwrite permit. This needs a lost answer after a commit, so it is rare.
 - **Every budgeted save costs three small statements** and deletes old rows of every account. The
   table holds one window of saves, so this stays cheap.
-- **The alerts are best effort.** They depend on the log shipping and on the hand sync of `/opt/obs`.
+- **The alerts are best effort.** They depend on the log shipping.
   tms-api logs every request before its rate limiter, so a flood can delay or drop lines on the way to
   Loki. The block itself is in the database and does not depend on the log.
-- **A changed log prefix needs the `/opt/obs` sync**, because CD does not carry the rule file. Until
-  the sync the rule matches nothing.
+- **A changed log prefix needs a rule that matches both texts.** The rule changes on the staging box
+  at the merge and watches prod too, and prod writes the old text until its next release (#1910).
 - **A Warning line on every save above a threshold** can mean up to 500 Warning lines a day for one
   account. That is the price of an alert that stays up while the account keeps going.
 
@@ -225,7 +225,7 @@ again and spend the same permit.
 - The log text lives in `TranslationSaveBudgetLogText`; event ids 1800 and 1801.
 - Migration `AddTranslationSaveLedger` only creates the table (ADR-0023). Its foreign key to
   `Translators` cascades, unlike the `Restrict` keys on `Translations`: a budget row is not work.
-- After the merge the owner syncs `/opt/obs` on the staging box (runbook, Observability). Setting a
+- The deploy after the merge brings the rule to the staging box (#1910). Setting a
   threshold of 1 in staging's `.env` for a moment proves the rule end to end.
 
 ## Amendment: a Reviewer has no budget either (2026-11-21, #1488)

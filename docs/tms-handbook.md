@@ -1449,8 +1449,8 @@ The operations manual is `docs/deployment/runbook.md`; this is the overview.
 - **Observability** (ADR-0050, ADR-0051): Grafana, Loki, Prometheus and Tempo run on the
   **staging** box, so a production outage does not take the evidence with it. An Alloy agent on
   each box collects the apps' OpenTelemetry data, and the production agent pushes it to staging over
-  TLS. The stack is its own compose project (`compose.observability.yaml`), deployed by hand, never
-  by CD. On top of that: the daily health ping and the post-deploy smoke.
+  TLS. The stack is its own compose project (`compose.observability.yaml`). CD deploys it in a step of
+  its own, only when its files changed. On top of that: the daily health ping and the post-deploy smoke.
 - **FinOps.** A flat-price box removed the whole Azure cost problem class (scale-to-zero replicas,
   warm windows, revision sweeps — ADRs 0020/0027/0029, now obsolete). The one ruling that survives
   is ADR-0025: readiness probes stay **database-free**, because Neon still scales to zero and a

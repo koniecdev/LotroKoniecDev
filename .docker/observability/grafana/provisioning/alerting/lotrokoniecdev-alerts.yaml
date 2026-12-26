@@ -552,8 +552,8 @@ groups:
 
       # The owner's total alert on #687: overwrites from all accounts together, admins included, so
       # several accounts that each stay under their own budget still show up. It never blocks a
-      # save. The threshold (100 in 24 hours) is set here, not in the box .env: change it in this
-      # file and sync /opt/obs.
+      # save. The threshold (100 in 24 hours) is set here, not in the box .env. A change in
+      # this file reaches the staging box with the deploy after the merge.
       - uid: lotro-translation-overwrites-total
         title: LOTRO — more than 100 translations overwritten in 24 hours
         condition: C

@@ -3,12 +3,15 @@
 # This is deliberately NOT a service block inside compose.hetzner.yaml. That file is a CD artifact:
 # deploy.sh overwrites it and runs `up -d --remove-orphans` on every rollout, which would tie the
 # lifetime of the monitoring to the lifetime of the thing it monitors (ADR-0050 §2). This file is
-# its own compose project, lives in /opt/obs, and is deployed by hand.
+# its own compose project in /opt/obs. CD deploys it in a step of its own, only when this file or a
+# file in .docker/observability/ changed (scripts/hetzner/deploy-observability.sh, #1910). A new
+# service needs its ready address there. A new required setting goes into the .env of both boxes
+# before the merge.
 #
 # Every image here is pinned by digest (ADR-0076). Dependabot proposes new versions in one grouped
-# pull request with the `on-hold` label, and a merged pin reaches a box only with the next hand
-# deploy (runbook → "Observability & monitoring"). The daily scan (image-scan.yml) reads this file
-# on main, not what a box runs, so after a merge the box stays on the old images until that deploy.
+# pull request with the `on-hold` label. A merged pin reaches staging at once and prod with the next
+# release. The daily scan (image-scan.yml) reads this file on main, not what a box runs, so it does
+# not see that prod still runs the older images until then.
 #
 # ONE file serves both roles; the env file next to it picks which (see .env.observability.example):
 #
@@ -401,9 +404,9 @@ services:
 # The network belongs to the LotroKoniecDev stack (compose.hetzner.yaml declares it as
 # `${COMPOSE_PROJECT_NAME}_obs`, next to `tks`) and this project joins it — the reverse of the first
 # cut, which owned `obs_obs` outright. Caddy has to sit on this network to proxy the other box's
-# pushes to loki/prometheus/tempo (ADR-0050 §4), and a CD artifact cannot join a hand-deployed
-# project's network without an ordering hazard on every fresh box, while a hand-deployed project
-# joining the CD stack's network has none: that stack always exists first (ADR-0050 §2, #755).
+# pushes to loki/prometheus/tempo (ADR-0050 §4). The app stack cannot join a network of this project
+# without an ordering hazard on every fresh box, because it always comes up first. For the same
+# reason, this project can join the app stack's network (ADR-0050 §2, #755).
 networks:
   obs:
     external: true

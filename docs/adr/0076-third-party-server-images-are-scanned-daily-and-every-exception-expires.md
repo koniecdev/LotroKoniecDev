@@ -3,7 +3,7 @@
 **Status:** Accepted (amended 2026-11-24: Grafana gets patches only; amended 2026-12-07: a tenth
 image, and the backup reader reads every image line; amended 2026-12-15: Dependabot moves every
 server pin, and its pull request is scanned; amended 2026-12-24: a new Grafana minor needs more than
-a clean scan; see the amendments below)
+a clean scan; amended 2026-12-26: CD deploys the observability stack; see the amendments below)
 **Date:** 2026-11-24
 **Decision-makers:** Solo maintainer (ticket #1325, owner decision of 2026-11-24 on the issue)
 **Related:** `.github/workflows/image-scan.yml`, `scripts/ci/list-third-party-images.sh`,
@@ -11,7 +11,7 @@ a clean scan; see the amendments below)
 `compose.hetzner.yaml`, `compose.prod.yaml`, `compose.observability.yaml`, `compose.backup.yaml`,
 `scripts/hetzner/backup.sh`, `tests/Shared/RabbitMqImage.cs`; ADR-0012 (H1), ADR-0015 §3–4,
 ADR-0050 §2, ADR-0060 §4, ADR-0067 §7, ADR-0070, ADR-0071; tickets #1325, #1326, #1001, #1521, #1739,
-#1557, #1863
+#1557, #1863, #1910
 
 ## Context
 
@@ -103,6 +103,8 @@ says when they must move.
 ADR-0050 §2 is unchanged. A merged observability pin reaches a box only with the next hand deploy
 (runbook, "The observability stack").
 
+> **Superseded 2026-12-26 (#1910).** CD deploys it. See the amendment of that day.
+
 ## Consequences
 
 ### Positive
@@ -123,7 +125,8 @@ ADR-0050 §2 is unchanged. A merged observability pin reaches a box only with th
   promoted.
 - **Two gaps.** The deployed commit comes from the deployment record, which can name another commit
   than the box runs (#1521). The observability half reads the pins on `main`, so a box that missed a
-  hand deploy still runs older images while the scan is green.
+  hand deploy still runs older images while the scan is green. (Since #1910: so does prod until the
+  next release.)
 - **Renewals cost a pull request**, at most every 30 days for each finding that waits for a vendor.
 
 ## Alternatives Considered
@@ -188,7 +191,8 @@ It contradicts #1326's reason for scanning what each environment deployed, and i
 
 ### L. CD deploys the observability stack
 
-It would remove the second gap. ADR-0050 §2 stands, by owner decision.
+It would remove the second gap. ADR-0050 §2 stands, by owner decision. (Reversed by the owner on
+2026-12-26, #1910.)
 
 ### M. Dependabot or Renovate for RabbitMQ and `postgres`
 
@@ -404,6 +408,25 @@ the newest builds of these programs on grafana.com carry the same findings (the 
 `GF_PLUGINS_PREINSTALL_DISABLED` in the real compose file would make what runs always equal to what
 was scanned, but on 13.1 only the Drilldown apps are left to download, and a fresh volume would lose
 those pages.
+
+## Amendment (2026-12-26, #1910): CD deploys the observability stack
+
+**Supersedes:** §6 and alternative L, by owner decision on #1910. How it works: ADR-0050, amendment of
+the same day. §2 gives a reason that no longer holds: the stack now goes out under the same deployment
+record as the app. The scan reads `main` for it all the same (below).
+
+A merged observability pin now reaches staging right after the merge and prod with the next release.
+The scan still reads the pins on `main`. So the second gap is smaller on staging, where nobody can
+forget a deploy any more, and it changes on prod: before, both boxes got a new pin on the same day,
+and now prod waits for a release while the scan is already green. It affects only the two images prod
+runs, Alloy and the `alpine` check.
+
+We accept that. To close it, the scan would read `compose.observability.yaml` at each environment's
+deployed commit, and it would need a list of which images each environment runs, because prod runs two
+of the six. That is a change of its own, for when a finding in Alloy waits too long for a release.
+
+A new gap: a deploy whose monitoring step is red leaves no successful record, although the app runs the
+new commit. Until the next green deploy, both halves of the scan read the commit before it.
 
 ## References
 

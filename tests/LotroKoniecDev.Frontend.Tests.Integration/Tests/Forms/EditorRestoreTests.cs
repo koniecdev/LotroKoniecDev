@@ -387,6 +387,30 @@ public sealed class EditorRestoreTests : IClassFixture<ProductionFrontendFactory
     }
 
     [Fact]
+    public async Task Post_ApproveOfALiveProposalOnARowTheGameNoLongerHas_SaysNothingIsLeftToApproveAndSendsNothing()
+    {
+        // Arrange: a second click after an import removed the row. Its text is in no game file, so the page does
+        // not confirm an approval.
+        StubTranslationSystem translationSystem = new() { RowIsRemoved = true, OffersRestore = false };
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(FormPost(
+            EditorPath,
+            antiforgeryToken,
+            ("_handler", "approve-translation"),
+            ("ProposalIdField", LiveProposalId.ToString()),
+            ("UpdatedAtField", PageShowedAt)));
+
+        // Assert
+        posted.StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await PageOfAsync(posted)).ShouldContain("Ten wiersz nie ma już nic do zatwierdzenia.");
+        translationSystem.Requests.ShouldBe([RowRead, HistoryRead]);
+    }
+
+    [Fact]
     public async Task Post_SaveTheApiRefuses_LoadsThePanelAndTheHistoryAfterTheWrite()
     {
         // Arrange: the answer to a post is a page of its own, so it shows what a GET would (#1482).

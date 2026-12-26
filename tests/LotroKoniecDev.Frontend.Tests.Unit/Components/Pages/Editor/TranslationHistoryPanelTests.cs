@@ -124,6 +124,16 @@ public sealed class TranslationHistoryPanelTests : BunitContext
         BadgesOf(entry).ShouldBe(["Zatwierdzona", badge]);
     }
 
+    [Theory]
+    [InlineData(true, "badge badge-success")]
+    [InlineData(false, "badge badge-danger")]
+    public void Render_TheLiveText_ColoursItsBadgeByWhetherItIsInTheGame(bool isLiveTextInTheGame, string liveBadge)
+    {
+        IElement entry = RenderEntry(Entry(Proposal("Tekst") with { IsLive = true }), isLiveTextInTheGame);
+
+        entry.QuerySelectorAll(".badge").Select(badge => badge.ClassName).ShouldBe(["badge badge-neutral", liveBadge]);
+    }
+
     [Fact]
     public void Render_AnEntryOfAKindItDoesNotKnow_ShowsAPlainLineWithItsTimeAndAuthor()
     {

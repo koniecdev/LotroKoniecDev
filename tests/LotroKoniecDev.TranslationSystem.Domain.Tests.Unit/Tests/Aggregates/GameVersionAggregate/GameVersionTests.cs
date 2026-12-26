@@ -51,7 +51,8 @@ public sealed class GameVersionTests
         LotroNotationVersion version = Number("48.0");
 
         // Assert
-        Should.Throw<ArgumentNullException>(() => GameVersion.Create(version, DetectedAt, null!));
+        Should.Throw<ArgumentNullException>(() => GameVersion.Create(version, DetectedAt, null!))
+            .ParamName.ShouldBe("registeredVersions");
     }
 
     [Theory]
@@ -251,19 +252,21 @@ public sealed class GameVersionTests
         version.LotroNotationVersion.Value.ShouldBe("49.2");
     }
 
-    [Fact]
-    public void Renumber_NextToAVersionWithTheSameDate_ShouldNotCompareWithIt()
+    [Theory]
+    [InlineData("48")]
+    [InlineData("51")]
+    public void Renumber_NextToAVersionWithTheSameDate_ShouldNotCompareWithIt(string newNumber)
     {
         // Arrange
         GameVersion sameMoment = Registered("49", day: 0);
         GameVersion mistyped = Registered("50", day: 0);
 
         // Act
-        Result result = mistyped.Renumber(Number("48"), [sameMoment, mistyped]);
+        Result result = mistyped.Renumber(Number(newNumber), [sameMoment, mistyped]);
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
-        mistyped.LotroNotationVersion.Value.ShouldBe("48");
+        mistyped.LotroNotationVersion.Value.ShouldBe(newNumber);
     }
 
     [Fact]
@@ -305,7 +308,8 @@ public sealed class GameVersionTests
         GameVersion gameVersion = CreateGameVersion();
 
         // Assert
-        Should.Throw<ArgumentNullException>(() => gameVersion.Renumber(Number("49"), null!));
+        Should.Throw<ArgumentNullException>(() => gameVersion.Renumber(Number("49"), null!))
+            .ParamName.ShouldBe("registeredVersions");
     }
 
     [Fact]

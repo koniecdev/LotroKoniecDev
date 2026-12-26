@@ -212,6 +212,23 @@ public sealed class GameVersionsTests : BunitContext
             .ShouldContain(ConfirmDeleteUri(other));
     }
 
+    [Fact]
+    public void Render_WhenTheQueryNamesARowWithTheDeleteRel_JoinsOnlyThatRowToTheQuestionBelow()
+    {
+        // layout.css draws the row and the question below it as one row by this class.
+        AuthorizeAs("Sam");
+        GameVersionResponse other = Version("48.1", GameVersionStatus.Unprocessed, canDelete: true);
+        GameVersionResponse named = Version("48.0", GameVersionStatus.Unprocessed, canDelete: true);
+        StubVersions(other, named);
+        Navigation().NavigateTo(ConfirmDeleteUri(named));
+
+        IRenderedComponent<GameVersionsComponent> component = RenderPage();
+
+        IElement[] rows = [.. component.FindAll("table.data-table tbody tr")];
+        rows[0].ClassList.ShouldBeEmpty();
+        rows[1].ClassList.ShouldBe(["has-delete-question"]);
+    }
+
     [Theory]
     [InlineData("3f2504e0-4f89-41d3-9a0c-0305e82c3301")]
     [InlineData("zzz")]
@@ -327,6 +344,23 @@ public sealed class GameVersionsTests : BunitContext
         component.Find($"label[for={input.Id}]").TextContent.ShouldBe("Nowy numer");
         rows[2].QuerySelector("button[type=submit]").ShouldNotBeNull().TextContent.ShouldBe("Zapisz numer");
         rows[2].QuerySelector("a").ShouldNotBeNull().GetAttribute("href").ShouldBe("/game-versions");
+    }
+
+    [Fact]
+    public void Render_WhenTheQueryNamesARowWithTheRenumberRel_JoinsOnlyThatRowToTheFormBelow()
+    {
+        // layout.css draws the row and the form below it as one row by this class.
+        AuthorizeAs("Sam");
+        GameVersionResponse other = Version("50.3", GameVersionStatus.Unprocessed, canRenumber: true);
+        GameVersionResponse named = Version("50", GameVersionStatus.Processed, canRenumber: true);
+        StubVersions(other, named);
+        Navigation().NavigateTo(RenumberUri(named));
+
+        IRenderedComponent<GameVersionsComponent> component = RenderPage();
+
+        IElement[] rows = [.. component.FindAll("table.data-table tbody tr")];
+        rows[0].ClassList.ShouldBeEmpty();
+        rows[1].ClassList.ShouldBe(["has-renumber-form"]);
     }
 
     [Theory]

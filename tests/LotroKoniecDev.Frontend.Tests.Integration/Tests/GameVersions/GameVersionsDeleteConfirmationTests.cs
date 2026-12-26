@@ -163,6 +163,28 @@ public sealed partial class GameVersionsDeleteConfirmationTests : IClassFixture<
     }
 
     [Fact]
+    public async Task Post_TheConfirmForm_WhenTheRowLostItsDeleteLink_ShowsTheListAndSendsNoDelete()
+    {
+        // Arrange: an import ran into the version while the question was open, so its row offers no delete.
+        StubTranslationSystem translationSystem = new();
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(FormPost(
+            $"/game-versions?confirm-delete={ProcessedVersionId}",
+            $"delete-{ProcessedVersionId}",
+            antiforgeryToken));
+
+        // Assert
+        posted.StatusCode.ShouldBe(HttpStatusCode.OK);
+        string page = WebUtility.HtmlDecode(await posted.Content.ReadAsStringAsync());
+        page.ShouldContain("<td class=\"mono\">47.2</td>");
+        translationSystem.Writes.ShouldBe(0);
+    }
+
+    [Fact]
     public async Task Post_TheConfirmForm_WhenTheVersionListFailsToLoad_ShowsTheLoadErrorAndSendsNoDelete()
     {
         // Arrange

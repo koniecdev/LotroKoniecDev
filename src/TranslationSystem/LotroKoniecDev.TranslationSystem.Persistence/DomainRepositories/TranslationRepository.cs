@@ -90,23 +90,31 @@ internal sealed class TranslationRepository : GenericRepository<Translation, Tra
         return translations;
     }
 
-    public async Task<IReadOnlyList<Translation>> GetEmptyRowsWithSourceAsync(
+    public async Task<IReadOnlyList<Translation>> GetRowsToFillAsync(
         TranslationSource source,
         TranslationId exceptId,
+        string storedText,
         CancellationToken cancellationToken)
     {
-        List<Translation> translations = await EmptyRowsWithSource(source, exceptId)
+        List<Translation> translations = await RowsToFill(source, exceptId, storedText)
             .ToListAsync(cancellationToken);
 
         return translations;
     }
 
-    public async Task<int> CountEmptyRowsWithSourceAsync(
+    public async Task<RowsToFillCount> CountRowsToFillAsync(
         TranslationSource source,
         TranslationId exceptId,
+        string storedText,
         CancellationToken cancellationToken)
     {
-        int count = await EmptyRowsWithSource(source, exceptId).CountAsync(cancellationToken);
+        // One statement for both numbers. With no such row the group is missing, and the default is two zeros.
+        RowsToFillCount count = await RowsToFill(source, exceptId, storedText)
+            .GroupBy(_ => 1)
+            .Select(rows => new RowsToFillCount(
+                rows.Count(),
+                rows.Count(translation => translation.Status == TranslationStatus.Draft)))
+            .SingleOrDefaultAsync(cancellationToken);
 
         return count;
     }
@@ -131,11 +139,12 @@ internal sealed class TranslationRepository : GenericRepository<Translation, Tra
     }
 
     /// <summary>
-    /// The live rows still to translate with the same text and args, so the count and the load cannot disagree.
-    /// A row with nothing to translate also has no Polish, and it takes none (#1421).
-    /// C# == on the nullable args is null-safe in EF Core, so a NULL column matches a null value.
+    /// The one rule the count and the load share, so they cannot disagree. The two statuses leave out a row with
+    /// nothing to translate, which takes no Polish (#1421). A draft has nothing live, so its
+    /// <see cref="Translation.TranslatedText"/> is the waiting text. C# == and != are null-safe in EF Core: a
+    /// NULL args column matches a null value, and an empty row differs from every text.
     /// </summary>
-    private IQueryable<Translation> EmptyRowsWithSource(TranslationSource source, TranslationId exceptId)
+    private IQueryable<Translation> RowsToFill(TranslationSource source, TranslationId exceptId, string storedText)
     {
         ArgumentNullException.ThrowIfNull(source);
 
@@ -146,8 +155,8 @@ internal sealed class TranslationRepository : GenericRepository<Translation, Tra
         return DbContext.Set<Translation>()
             .Where(translation => translation.Id != exceptId
                 && translation.RemovedInVersion == null
-                && translation.TranslatedText == null
-                && translation.Status != TranslationStatus.NothingToTranslate
+                && (translation.Status == TranslationStatus.Untranslated || translation.Status == TranslationStatus.Draft)
+                && translation.TranslatedText != storedText
                 && translation.Source.Text == text
                 && translation.Source.ArgsOrder == argsOrder
                 && translation.Source.ArgsId == argsId);

@@ -43,6 +43,10 @@ public static class SignedInSession
     public static string ProtectedTicket(WebApplicationFactory<Program> host, string subject) =>
         ProtectedTicket(host, subject, FarFromExpiry);
 
+    /// <summary>The session of an account with a role, as the sign-in server names it in the ID token.</summary>
+    public static string ProtectedTicketWithRole(WebApplicationFactory<Program> host, string role) =>
+        ProtectedTicket(host, Subject, PropertiesWithTokens(FarFromExpiry), new Claim("role", role));
+
     /// <summary>
     /// A session that ran out a minute ago. The cookie has no end date of its own, so a browser still sends it.
     /// </summary>
@@ -66,10 +70,11 @@ public static class SignedInSession
     private static string ProtectedTicket(
         WebApplicationFactory<Program> host,
         string subject,
-        AuthenticationProperties properties)
+        AuthenticationProperties properties,
+        params Claim[] moreClaims)
     {
         ClaimsPrincipal user = new(new ClaimsIdentity(
-            [new Claim("sub", subject), new Claim("name", UserName)],
+            [new Claim("sub", subject), new Claim("name", UserName), .. moreClaims],
             authenticationType: OpenIdConnectDefaults.AuthenticationScheme,
             nameType: "name",
             roleType: "role"));

@@ -21,6 +21,12 @@ detail a session needs when it changes the website.
 - `scripts/check-ssr-purity.sh` (+ `.ps1` twin) gates all of it in **both** `pr-verify` and `ci`,
   and its self-test proves the guard still fires. Smoke leg 2 fails if a deployed page serves an
   inline script its own CSP blocks.
+- **A form takes at most 1 MB** (`FormBodyLimits.MaxBytes`), which holds the biggest one the site has. A
+  page that needs more raises the limit for itself and for the accounts that need it, never for the whole
+  site, as `ImportUploadSizeMiddleware` does for the game export. On a page that needs a login it also
+  raises it for a request with no user, because without that the proxy shows a 502 instead of the redirect
+  to the sign-in. Never do that on a page anyone may read. Prove it in `FormBodyLimitTests`: the in-memory
+  test server does not hold the limit, so they run on Kestrel.
 - A page that draws a named form only after its data loaded puts `<PostedFormTarget>` in its
   load-failure branch (#1122).
 - A page whose row forms change after a post (the admin's account list, #1488) also redirects

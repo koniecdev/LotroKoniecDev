@@ -232,6 +232,31 @@ public sealed class ApproveTranslationTests : IAsyncLifetime
         (await StatusOfAsync(row.Id)).ShouldBe(TranslationStatus.NeedsReview);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Approve_ATextWithAnotherMarkerCountThanTheNewEnglish_ShouldReturn400AndChangeNothing(bool theLiveText)
+    {
+        // Arrange: the page shows the new English and its time, so the approve is not stale (#1524).
+        SeededRow row = await SeedAsync(
+            gossipId: 1, theLiveText ? SeedStatus.NeedsReview : SeedStatus.Draft, polish: "Witaj");
+        await ChangeTheEnglishAsync(row.Id, "Hello, <--DO_NOT_TOUCH!-->");
+        DateTimeOffset updatedAt = await StoredUpdatedAtAsync(row.Id);
+        int approvedBefore = await ApprovedProposalCountAsync(row.Id);
+        using HttpClient client = AdminClient(Guid.NewGuid());
+
+        // Act
+        HttpResponseMessage response = await client.PostAsJsonAsync(
+            ApproveRoute(row.Id), new ApproveTranslationRequest(row.ProposalId!.Value, updatedAt));
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await ErrorCodeOfAsync(response)).ShouldBe("TranslationEntity.TranslatedText.PlaceholderCountMismatch");
+        (await StatusOfAsync(row.Id)).ShouldBe(TranslationStatus.NeedsReview);
+        (await StoredUpdatedAtAsync(row.Id)).ShouldBe(updatedAt);
+        (await ApprovedProposalCountAsync(row.Id)).ShouldBe(approvedBefore);
+    }
+
     [Fact]
     public async Task Approve_AReplacedProposalWithTheRowsCurrentTime_ShouldReturn409()
     {
@@ -496,13 +521,13 @@ public sealed class ApproveTranslationTests : IAsyncLifetime
     }
 
     /// <summary>The import's write of a changed English, through the same domain method the import uses.</summary>
-    private async Task ChangeTheEnglishAsync(Guid id)
+    private async Task ChangeTheEnglishAsync(Guid id, string english = "English changed by an import")
     {
         using IServiceScope scope = _factory.Services.CreateScope();
         ApplicationWriteDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
         Translation row = await dbContext.Translations.SingleAsync(translation => translation.Id == TranslationId.FromValue(id));
         row.ApplySourceChange(
-            TranslationSource.Create("English changed by an import", null, null).Value, _versionId, DateTimeOffset.UtcNow);
+            TranslationSource.Create(english, null, null).Value, _versionId, DateTimeOffset.UtcNow);
         await dbContext.SaveChangesAsync();
     }
 

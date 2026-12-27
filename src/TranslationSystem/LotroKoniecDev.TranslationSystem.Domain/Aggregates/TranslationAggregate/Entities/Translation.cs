@@ -206,12 +206,11 @@ public sealed class Translation : AggregateRoot<TranslationId>
     }
 
     /// <summary>
-    /// Approves the proposal the caller saw, the waiting or the live one; any other id is a stale page (spec
-    /// 0014). The waiting proposal becomes the live text; the live one of a
-    /// <see cref="TranslationStatus.NeedsReview"/> row is approved again as a new copy, and a waiting proposal
-    /// stays waiting. Either way <see cref="PreviousSourceText"/> is cleared. A row that changed since
-    /// <paramref name="seenUpdatedAt"/> is a conflict, except a repeat of the caller's own approve that already
-    /// took effect after it (spec 0014, "Retries").
+    /// Approves the proposal the caller saw (spec 0014): the waiting one becomes the live text, and the live one
+    /// of a <see cref="TranslationStatus.NeedsReview"/> row is approved again as a new copy. Any other id, or a
+    /// row that changed since <paramref name="seenUpdatedAt"/>, is a conflict, except a repeat of the caller's
+    /// own approve that already took effect. A text whose marker count does not fit the current English is
+    /// refused, because the patcher would skip it (#1524).
     /// </summary>
     public Result<TranslationApproval> Approve(
         TranslationProposalId proposalId,
@@ -238,34 +237,42 @@ public sealed class Translation : AggregateRoot<TranslationId>
             return Result.Failure<TranslationApproval>(DomainErrors.TranslationEntity.CannotApproveWithoutTranslation);
         }
 
+        if (FindApprovableProposal(proposalId) is not { } proposal)
+        {
+            return Result.Failure<TranslationApproval>(DomainErrors.TranslationEntity.StaleProposal);
+        }
+
+        bool isWaitingProposal = proposal.Id == WaitingProposalId;
+
+        // A defensive check: the row and its proposals are read in one statement (ADR-0078).
+        if (isWaitingProposal && !proposal.IsWaiting)
+        {
+            return Result.Failure<TranslationApproval>(DomainErrors.TranslationEntity.ChangedMeanwhile);
+        }
+
+        // One check for every text that becomes live, so it stays before the branches below.
+        Result placeholderCheck = Source.CheckPlaceholderCountOf(proposal.Text.Value);
+        if (placeholderCheck.IsFailure)
+        {
+            return Result.Failure<TranslationApproval>(placeholderCheck.Error);
+        }
+
         DateTimeOffset changedAt = ChangeTime(now);
 
-        if (WaitingProposal is { } waiting && waiting.Id == proposalId)
+        if (isWaitingProposal)
         {
-            // A defensive check: the row and its proposals are read in one statement (ADR-0078).
-            if (!waiting.IsWaiting)
-            {
-                return Result.Failure<TranslationApproval>(DomainErrors.TranslationEntity.ChangedMeanwhile);
-            }
-
-            waiting.MarkApproved(approvedBy, changedAt);
+            proposal.MarkApproved(approvedBy, changedAt);
             SetWaiting(null);
-            PublishLive(waiting, approvedBy, changedAt);
-
-            return Result.Success(new TranslationApproval(false));
+            PublishLive(proposal, approvedBy, changedAt);
         }
-
-        if (LiveProposal is { } live && live.Id == proposalId && Status is TranslationStatus.NeedsReview)
+        else
         {
             TranslationProposal copy = TranslationProposal.CreateApprovedCopy(
-                live, TranslationProposalOrigin.ApprovedAgain, approvedBy, changedAt);
+                proposal, TranslationProposalOrigin.ApprovedAgain, approvedBy, changedAt);
             PublishLive(copy, approvedBy, changedAt);
-
-            return Result.Success(new TranslationApproval(false));
         }
 
-        // An older approved proposal is a restore, which comes with #50.
-        return Result.Failure<TranslationApproval>(DomainErrors.TranslationEntity.StaleProposal);
+        return Result.Success(new TranslationApproval(false));
     }
 
     public static Result<Translation> Create(
@@ -332,6 +339,22 @@ public sealed class Translation : AggregateRoot<TranslationId>
         return (namedIsLive || liveCopiesNamed)
             && live.DecidedById == approvedBy
             && live.DecidedAt > seenUpdatedAt;
+    }
+
+    /// <summary>
+    /// The proposal an approve may take: the waiting one, or the live one of a
+    /// <see cref="TranslationStatus.NeedsReview"/> row. An older approved one is a restore, which comes with #50.
+    /// </summary>
+    private TranslationProposal? FindApprovableProposal(TranslationProposalId proposalId)
+    {
+        if (WaitingProposal is { } waiting && waiting.Id == proposalId)
+        {
+            return waiting;
+        }
+
+        return Status is TranslationStatus.NeedsReview && LiveProposal is { } live && live.Id == proposalId
+            ? live
+            : null;
     }
 
     private void PublishLive(TranslationProposal proposal, TranslatorId approvedBy, DateTimeOffset changedAt)

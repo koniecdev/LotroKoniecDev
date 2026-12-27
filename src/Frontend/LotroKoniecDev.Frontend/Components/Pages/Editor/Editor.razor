@@ -796,7 +796,7 @@
             return true;
         }
 
-        _approveProblem = result.ProblemDetails;
+        _approveProblem = ApproveProblem(result.ProblemDetails);
         return false;
     }
 
@@ -1067,6 +1067,21 @@
         && sourceText.IndexOfAny(['\r', '\n']) < 0
             ? sourceText
             : null;
+
+    /// <summary>
+    /// An old text refused for its marker count, while a newer one waits, gets its own sentence: the text field
+    /// shows the newer text, so the usual "fix it and save" would point at the wrong text (#1524).
+    /// </summary>
+    private ProblemDetails? ApproveProblem(ProblemDetails? problem) =>
+        problem is not null
+        && ApiProblemCopy.ReadErrorCode(problem) == ApiProblemCopy.PlaceholderCountMismatchCode
+        && _detail is { WaitingProposal: not null, LiveProposal: { } live }
+        && live.Id.Value == ProposalIdField
+            ? ApiProblemCopy.FrontendAuthored(
+                $"Nie można ponownie zatwierdzić starego tekstu, bo ma inną liczbę znaczników {PlaceholderAnalyzer.Placeholder} niż obecny tekst angielski.",
+                "Sprawdź nowszy tekst, który czeka na zatwierdzenie.",
+                StatusCodes.Status400BadRequest)
+            : problem;
 
     /// <summary>The limit answer names the copy, so the translator knows the row alone may still fit (spec 0019).</summary>
     private static ProblemDetails? FillProblem(ProblemDetails? problem, int emptyRows) =>

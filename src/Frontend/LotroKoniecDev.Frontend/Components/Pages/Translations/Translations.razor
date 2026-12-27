@@ -203,15 +203,15 @@
             @if (approvedCount > 0)
             {
                 <div class="status-message status-success" role="status">
-                    <p>
-                        Zatwierdzono @approvedCount @TranslationsPlural(approvedCount).@((Skipped ?? 0) > 0 ? $" Pominięto {Skipped}." : "")
-                    </p>
+                    <p>Zatwierdzono @approvedCount @TranslationsPlural(approvedCount).@SkippedCount()</p>
+                    @SkippedReason()
                 </div>
             }
             else
             {
                 <div class="status-message status-warning" role="status">
-                    <p>Nie zatwierdzono żadnego tłumaczenia — wybrane wiersze mogły być już zatwierdzone lub nieaktualne.</p>
+                    <p>Nie zatwierdzono żadnego tłumaczenia.@SkippedCount()</p>
+                    @SkippedReason()
                 </div>
             }
         }
@@ -817,6 +817,25 @@
 
     private static TranslationId? ParseRowId(string? value) =>
         Guid.TryParse(value, out Guid id) ? TranslationId.FromValue(id) : null;
+
+    private string SkippedCount() =>
+        Skipped is > 0 ? $" Pominięto {Skipped}." : string.Empty;
+
+    /// <summary>
+    /// Every reason a row of this list can be skipped for, because the answer counts them together (spec 0014).
+    /// The wording fits one row and many.
+    /// </summary>
+    private RenderFragment SkippedReason() =>
+        @<text>
+            @if (Skipped is > 0)
+            {
+                <p>
+                    Wiersz jest pomijany, gdy zmienił się po wczytaniu listy, jest już zatwierdzony albo jego
+                    tłumaczenie ma inną liczbę znaczników <code class="ph-token">@PlaceholderAnalyzer.Placeholder</code>
+                    niż tekst angielski. Tłumaczenie z inną liczbą znaczników trzeba najpierw poprawić w edytorze.
+                </p>
+            }
+        </text>;
 
     /// <summary>
     /// The note in the saved row's place when the save took it off this page, for example out of a status

@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.Net;
+using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.RegularExpressions;
 using LotroKoniecDev.Frontend.Tests.Integration.Shared;
@@ -13,6 +14,7 @@ using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregat
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslatorAggregate;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
@@ -23,7 +25,8 @@ namespace LotroKoniecDev.Frontend.Tests.Integration.Tests.Forms;
 /// <summary>
 /// "Zapisz i następny" (#1490, spec 0018) and "Następny" (#1585) on a posted form, which bUnit cannot bind:
 /// which button was pressed, the text the form showed, the slip stop and „Zapisz mimo to” (#1571), the save, the
-/// read of the rows after the place and the redirect.
+/// read of the rows after the place and the redirect. Also the approve form, with the answer to a refused
+/// approve (#1524).
 /// </summary>
 public sealed partial class EditorSaveAndNextTests : IClassFixture<ProductionFrontendFactory>
 {
@@ -562,6 +565,121 @@ public sealed partial class EditorSaveAndNextTests : IClassFixture<ProductionFro
         translationSystem.Approves.ShouldHaveSingleItem().ShouldBe(new ApproveTranslationRequest(LiveProposalId, RowUpdatedAt));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Post_Approve_WhenTheTextInTheFieldHasAnotherMarkerCount_AsksToFixItAndShowsTheCounts(
+        bool aProposalWaitsToo)
+    {
+        // Arrange: an import added a marker. The field shows the waiting text, else the live one (#1524).
+        StubTranslationSystem translationSystem = new()
+        {
+            NeedsReviewWithALiveText = true,
+            AlsoWaiting = aProposalWaitsToo,
+            EnglishUnderReview = "Hello, <--DO_NOT_TOUCH!-->.",
+            ApproveRefusedWith = "TranslationEntity.TranslatedText.PlaceholderCountMismatch"
+        };
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(ApprovePost(
+            $"/editor/{RowId}",
+            antiforgeryToken,
+            ApproveFieldsFor(aProposalWaitsToo ? WaitingProposalId : LiveProposalId)));
+
+        // Assert
+        posted.StatusCode.ShouldBe(HttpStatusCode.OK);
+        string page = WebUtility.HtmlDecode(await posted.Content.ReadAsStringAsync());
+        page.ShouldContain("Popraw liczbę znaczników i zapisz ponownie.");
+        page.ShouldContain("w tekście angielskim 1,");
+        page.ShouldNotContain("Nie można ponownie zatwierdzić starego tekstu");
+        translationSystem.Approves.Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Post_Approve_WhenNothingIsLiveAndTheTextHasAnotherMarkerCount_AsksToFixIt()
+    {
+        // Arrange: the row has only the waiting text, so there is no old text to talk about (#1524).
+        StubTranslationSystem translationSystem = new()
+        {
+            Approvable = true,
+            ApproveRefusedWith = "TranslationEntity.TranslatedText.PlaceholderCountMismatch"
+        };
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(
+            ApprovePost($"/editor/{RowId}", antiforgeryToken, ShownApproveFields()));
+
+        // Assert
+        posted.StatusCode.ShouldBe(HttpStatusCode.OK);
+        string page = WebUtility.HtmlDecode(await posted.Content.ReadAsStringAsync());
+        page.ShouldContain("Popraw liczbę znaczników i zapisz ponownie.");
+        page.ShouldNotContain("Nie można ponownie zatwierdzić starego tekstu");
+    }
+
+    [Theory]
+    [InlineData("Witaj, <--DO_NOT_TOUCH!-->.", false)]
+    [InlineData("Witaj.", true)]
+    public async Task Post_ApproveAgain_WhenTheOldTextHasAnotherMarkerCountAndANewerOneWaits_PointsToTheNewerText(
+        string waitingText,
+        bool showsTheCounts)
+    {
+        // Arrange: the field shows the newer text, so "fix it and save" would point at the wrong one (#1524).
+        StubTranslationSystem translationSystem = new()
+        {
+            NeedsReviewWithALiveText = true,
+            AlsoWaiting = true,
+            EnglishUnderReview = "Hello, <--DO_NOT_TOUCH!-->.",
+            WaitingText = waitingText,
+            ApproveRefusedWith = "TranslationEntity.TranslatedText.PlaceholderCountMismatch"
+        };
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(
+            ApprovePost($"/editor/{RowId}", antiforgeryToken, ApproveFieldsFor(LiveProposalId)));
+
+        // Assert
+        posted.StatusCode.ShouldBe(HttpStatusCode.OK);
+        string page = WebUtility.HtmlDecode(await posted.Content.ReadAsStringAsync());
+        page.ShouldContain(
+            "Nie można ponownie zatwierdzić starego tekstu, bo ma inną liczbę znaczników <--DO_NOT_TOUCH!--> niż obecny tekst angielski.");
+        page.ShouldContain("Sprawdź nowszy tekst, który czeka na zatwierdzenie.");
+        page.ShouldNotContain("Popraw liczbę znaczników i zapisz ponownie.");
+        page.Contains("Liczba znaczników się nie zgadza", StringComparison.Ordinal).ShouldBe(showsTheCounts);
+    }
+
+    [Fact]
+    public async Task Post_ApproveAgain_WhenTheApproveIsRefusedForAnotherReason_ShowsThatReason()
+    {
+        // Arrange
+        StubTranslationSystem translationSystem = new()
+        {
+            NeedsReviewWithALiveText = true,
+            AlsoWaiting = true,
+            ApproveRefusedWith = "TranslationEntity.StaleProposal"
+        };
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(
+            ApprovePost($"/editor/{RowId}", antiforgeryToken, ApproveFieldsFor(LiveProposalId)));
+
+        // Assert
+        string page = WebUtility.HtmlDecode(await posted.Content.ReadAsStringAsync());
+        page.ShouldContain("Tłumaczenie zmieniło się po wczytaniu strony, więc niczego nie zatwierdzono.");
+        page.ShouldNotContain("Nie można ponownie zatwierdzić starego tekstu");
+    }
+
     [Fact]
     public async Task Post_SaveAndNext_WhenTheEnglishChangedDuringTheSave_JudgesTheWaitingTextAndStays()
     {
@@ -1004,10 +1122,12 @@ public sealed partial class EditorSaveAndNextTests : IClassFixture<ProductionFro
             TotalCount = 60
         };
 
-    private static Dictionary<string, string> ShownApproveFields() =>
+    private static Dictionary<string, string> ShownApproveFields() => ApproveFieldsFor(WaitingProposalId);
+
+    private static Dictionary<string, string> ApproveFieldsFor(Guid proposalId) =>
         new()
         {
-            ["ProposalIdField"] = WaitingProposalId.ToString(),
+            ["ProposalIdField"] = proposalId.ToString(),
             ["UpdatedAtField"] = RowUpdatedAt.ToString("O", CultureInfo.InvariantCulture)
         };
 
@@ -1061,6 +1181,15 @@ public sealed partial class EditorSaveAndNextTests : IClassFixture<ProductionFro
 
         /// <summary>With <see cref="NeedsReviewWithALiveText"/>, a newer proposal waits too.</summary>
         public bool AlsoWaiting { get; init; }
+
+        /// <summary>With <see cref="NeedsReviewWithALiveText"/>, the row's current English.</summary>
+        public string EnglishUnderReview { get; init; } = SourceText;
+
+        /// <summary>With <see cref="AlsoWaiting"/>, the text of the newer proposal.</summary>
+        public string WaitingText { get; init; } = "Witaj.";
+
+        /// <summary>The error code of a refused approve; null approves.</summary>
+        public string? ApproveRefusedWith { get; init; }
 
         /// <summary>The save answers as the API does on an approved row: this text stays live, the saved one waits.</summary>
         public string? SaveKeepsTheLiveText { get; init; }
@@ -1136,10 +1265,23 @@ public sealed partial class EditorSaveAndNextTests : IClassFixture<ProductionFro
                     .ReadFromJsonAsync<ApproveTranslationRequest>(cancellationToken)
                     ?? throw new InvalidOperationException("An approve with no body.");
                 _approves.Enqueue(approve);
-                return new HttpResponseMessage(HttpStatusCode.NoContent);
+                return ApproveRefusedWith is { } errorCode
+                    ? Refusal(errorCode)
+                    : new HttpResponseMessage(HttpStatusCode.NoContent);
             }
 
             return new HttpResponseMessage(HttpStatusCode.NotFound);
+        }
+
+        /// <summary>The website picks its text by the code alone, so one status serves every refusal.</summary>
+        private static HttpResponseMessage Refusal(string errorCode)
+        {
+            ProblemDetails problem = new() { Status = (int)HttpStatusCode.BadRequest, Title = "Refused" };
+            problem.Extensions["errorCode"] = errorCode;
+            return new HttpResponseMessage(HttpStatusCode.BadRequest)
+            {
+                Content = JsonContent.Create(problem, mediaType: new MediaTypeHeaderValue("application/problem+json"))
+            };
         }
 
         private static TranslationProposalResponse Proposal(
@@ -1190,7 +1332,7 @@ public sealed partial class EditorSaveAndNextTests : IClassFixture<ProductionFro
                     TranslationId.Create(Guid.Parse(RowId)),
                     FileId,
                     GossipId,
-                    SourceText,
+                    EnglishUnderReview,
                     ArgsOrder: null,
                     ArgsId: null,
                     StoredText,
@@ -1204,7 +1346,7 @@ public sealed partial class EditorSaveAndNextTests : IClassFixture<ProductionFro
                     Links = [new LinkDto(UpsertHref.AbsoluteUri, Rels.Upsert, "PUT")],
                     LiveProposal = Proposal(LiveProposalId, StoredText, TranslationProposalOutcome.Approved, approvable: true),
                     WaitingProposal = AlsoWaiting
-                        ? Proposal(WaitingProposalId, "Witaj.", TranslationProposalOutcome.Waiting, approvable: true)
+                        ? Proposal(WaitingProposalId, WaitingText, TranslationProposalOutcome.Waiting, approvable: true)
                         : null
                 };
             }

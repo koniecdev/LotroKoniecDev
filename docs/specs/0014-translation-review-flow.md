@@ -7,7 +7,8 @@
   made after 13 November and the gaps the reviews found, see "Changes of 2026-11-21 and 2026-11-22")
   and 2026-11-24 (#1482: a post that stays on the page loads the history after its write, see
   "Change of 2026-11-24") and 2026-11-30 (#1497: the deploy window is closed, see "Change of
-  2026-11-30")
+  2026-11-30") and 2026-12-24 (#1524: an approve refuses a text whose marker count no longer fits,
+  see "Change of 2026-12-24")
 - **Author:** koniecdev
 - **Ticket:** covers #49 (TP-14 review workflow), #50 (TP-15 history), #1345 (rejection with a
   reason) and the review points of #1332. Implementation tickets: #1476 (trailing line breaks)
@@ -87,7 +88,7 @@ back.
 - **Bulk approve (spec 0007)** approves, for each selected row, the proposal named by its id: the
   waiting proposal, or the live one of a row in "Do ponownego sprawdzenia" (approve again, as bulk
   approve does today). It skips a waiting proposal the caller wrote and counts it in its summary
-  (#1368).
+  (#1368), and so it does with a text whose marker count no longer fits the English (#1524).
 - **Proposals in bulk.** A pattern save (#1372) and an AI upload (#1373) add one proposal per row,
   each marked with its origin and the save or upload it came from. A copy of an identical long text
   (#378, owner decision of 2026-11-13) is a proposal too, marked as a copy, with a link to the
@@ -208,7 +209,9 @@ back.
   sprawdzenia" and its live text leaves `polish.txt` (ADR-0047). A waiting proposal stays waiting.
   A reviewer or the admin can approve the waiting proposal, or approve the live text again ("the
   old Polish still fits"). Any approval, a restore included, clears the invalidation, as approve
-  does today, and leaves a waiting proposal waiting.
+  does today, and leaves a waiting proposal waiting. The one exception (owner decision of
+  2026-12-22, #1524): a text with another number of `<--DO_NOT_TOUCH!-->` markers than the current
+  English cannot be approved until someone saves a corrected one (ADR-0043).
 - **A removed row (soft removal, spec 0001)** takes no new proposals, as today. Its proposals and
   live text are kept, so a restored row comes back with them.
 - **Import writes no proposals.** An import changes only the English and the status (wiki
@@ -276,7 +279,12 @@ back.
     "Do ponownego sprawdzenia", only for a caller the policy allows. On a waiting proposal they
     never appear for its author. `withdraw` appears only on a waiting proposal, and only for its
     author. The role rule lives in the policy; the author rules are state rules (the proposal's
-    author is or is not the caller), so they live in the link factory (#1368).
+    author is or is not the caller), so they live in the link factory (#1368). A wrong marker count
+    does not take `approve` away, although the approve refuses it (#1524), for two reasons. The list
+    draws a checkbox only for a row with the link, and bulk approve has to skip such a row and count
+    it (wiki `Mechanizm-diff`). And the editor keeps the button on an old live text under a waiting
+    one, which the list never sends, because the refusal tells the reviewer why and a missing button
+    tells nothing.
 - **Length.** A proposal keeps the current limit (32767, ADR-0043), with a `CHECK` constraint on the
   proposal table like the one on `Translations` (ADR-0043 §2), because the set-based paths skip the
   validator. A rejection reason has its own limit: 1000 characters.
@@ -324,7 +332,9 @@ back.
   `TranslationProposal.OwnProposal` when the caller wrote the waiting proposal (from #1368, which
   brings the author rule for approve); 409 for any other id, a proposal of another row included, and
   when the row's `UpdatedAt` is not `updatedAt` and the request is not a repeat; 404 for an unknown
-  translation and 422 for a removed row, as today.
+  translation and 422 for a removed row, as today; 400 with the save's code
+  `TranslationEntity.TranslatedText.PlaceholderCountMismatch` when the marker count of the named text
+  is not that of the current English (#1524), tested last.
 - **Errors.** Every 409 above that comes from the domain needs a new error type: today
   `ErrorExtensions.ToProblemDetails` maps `DataConflict` to 422, the code of a removed row, and only
   the `xmin` conflict gives 409. #1384 adds the type, with one error code for a proposal the request
@@ -350,7 +360,8 @@ back.
   and picks the page size: a technical choice, not a question for the owner. Every entry stays
   reachable. An unknown translation is a 404.
   Restore is the `approve` rel on an approved proposal other than the live one, for a caller the
-  policy allows.
+  policy allows. It passes the marker check of #1524 like every approve. A refused restore needs its
+  own sentence in the editor, because the older text is not in the text field (#50).
   - **Request budget.** The editor loads the history on a GET, like the panel of rows with the same
     text. A post that stays on the page (a refused save or approve) loads it after its write, so
     the answer shows the page as a GET would (#1482); a good post redirects to a GET that loads it,
@@ -374,8 +385,11 @@ back.
   Summary `{ requested, approved, skipped, skippedOwn }`: `skipped` stays the total, so
   `approved + skipped = requested` still holds (INV-8.12), and `skippedOwn` is the part of it the
   caller wrote (#1368). Any other id (a stale one, or an approved proposal that is not the live
-  one), a row that changed since the list was loaded and a repeat ("Retries") are skipped. Items are distinct by row id, as the ids are today: only the
-  first item for a row counts, and `requested` counts rows, so the sum still holds.
+  one), a row that changed since the list was loaded, a text with another marker count than the
+  current English (#1524) and a repeat ("Retries") are skipped. The page shows how many, also when it
+  approved none, and one sentence names every reason; #1368 adds its reason there. Items are
+  distinct by row id, as the ids are today: only the first item for a row counts, and `requested`
+  counts rows, so the sum still holds.
 - **Domain (owner decisions of 2026-11-13 and 2026-11-29): `TranslationProposal` is an entity inside
   the `Translation` aggregate, reached through two references, not a separate aggregate root and not
   a collection.** ADR-0078 records it; it supersedes ADR-0073, the separate root of 2026-11-13
@@ -508,7 +522,10 @@ back.
       and `polish.txt` reflects it. The restore shows in the history as a new approved proposal,
       and a waiting proposal stays waiting.
 - [ ] An import that changes English adds no proposals; the row goes to "Do ponownego sprawdzenia",
-      its live text leaves `polish.txt`, and approving the live text again puts it back.
+      its live text leaves `polish.txt`, and approving the live text again puts it back when its
+      marker count fits the new English.
+- [ ] Approving a waiting or a live text with another marker count than the current English answers
+      400 and changes nothing; bulk approve skips the row, counts it and approves the rest (#1524).
 - [ ] Bulk approve approves only the proposals named in the request, whose texts the list showed,
       approves again the live text of rows in "Do ponownego sprawdzenia", and skips and counts the
       caller's own waiting proposals.
@@ -736,6 +753,16 @@ The owner decisions made after 13 November, and the gaps the reviews of this spe
   through `Translation` is gone. #1372 and #1373 keep the set-based bulk paths ADR-0078 §5 decided
   for them. Any other shortcut around the aggregate still needs a measured bottleneck (`CLAUDE.md`,
   "The domain model stays whole").
+
+### Change of 2026-12-24 (#1524)
+
+An import can change the number of `<--DO_NOT_TOUCH!-->` markers under Polish that already exists,
+and the approve did not look at it. Now it refuses such a text with the save's code, and bulk approve
+skips and counts the row (owner decision of 2026-12-22, wiki `Mechanizm-diff`; the decision and the
+options it dropped are in the ADR-0043 amendment of 2026-12-24). The bulk answer keeps its one total,
+`skipped`. In the editor the refused text is usually the one in the text field, so the sentence of a
+refused save fits. It does not fit when the refused text is the old live one and a newer text waits:
+the field shows the newer text, so the editor has its own sentence there.
 
 ### Empirical (answered)
 

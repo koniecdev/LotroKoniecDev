@@ -79,6 +79,12 @@ internal static partial class ApiProblemCopy
     internal const string CannotEditNothingToTranslateCode = "TranslationEntity.CannotEditNothingToTranslate";
 
     /// <summary>
+    /// The API's answer to a save and to an approve of a text whose marker count differs from the English
+    /// (#1437, #1524). The editor gives a refused old text its own sentence.
+    /// </summary>
+    internal const string PlaceholderCountMismatchCode = "TranslationEntity.TranslatedText.PlaceholderCountMismatch";
+
+    /// <summary>
     /// The last resort, for a code with no text here and a status with none either. Reaching it means
     /// <see cref="PolishByErrorCode"/> is missing an entry; <see cref="ReportUnmappedErrorCode"/> logs it.
     /// </summary>
@@ -145,7 +151,7 @@ internal static partial class ApiProblemCopy
                 "Nieprawidłowy identyfikator pliku.",
             ["TranslationEntity.GossipId.Invalid"] =
                 "Nieprawidłowy identyfikator fragmentu.",
-            ["TranslationEntity.TranslatedText.PlaceholderCountMismatch"] =
+            [PlaceholderCountMismatchCode] =
                 "Tłumaczenie musi mieć tyle samo znaczników <--DO_NOT_TOUCH!--> co tekst angielski. "
                 + "Popraw liczbę znaczników i zapisz ponownie.",
             ["Translations.Validation"] =

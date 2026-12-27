@@ -481,7 +481,8 @@ public sealed class ListSameSourceTextTranslationsTests : IAsyncLifetime
         // Assert
         body.Items.ShouldBeEmpty();
         body.TotalCount.ShouldBe(0);
-        body.EmptyIdenticalCount.ShouldBe(0);
+        body.FillableIdenticalCount.ShouldBe(0);
+        body.FillableWithOtherTextCount.ShouldBe(0);
         body.Links.ShouldBeEmpty();
     }
 

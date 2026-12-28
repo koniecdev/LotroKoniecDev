@@ -157,6 +157,24 @@ public sealed class GlossaryFormPostTests : IClassFixture<ProductionFrontendFact
     }
 
     [Fact]
+    public async Task Post_AddForm_WhenTheApiRefusesTheTerm_KeepsTheListOnTheSamePageOfTheSearch()
+    {
+        // Arrange
+        StubTranslationSystem translationSystem = new() { WriteAnswer = Refusal(HttpStatusCode.UnprocessableEntity, "GlossaryEntry.AlreadyExists") };
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(
+            TermPost("/glossary?search=Shirriff&page=2", "add-term", antiforgeryToken, "Shirriff", "Szeryf"));
+
+        // Assert: every read of the list, the one after the refusal too, asks for what the address names.
+        posted.StatusCode.ShouldBe(HttpStatusCode.OK);
+        translationSystem.ListQueries.Distinct().ShouldHaveSingleItem().ShouldBe("?search=Shirriff&page=2&pageSize=100");
+    }
+
+    [Fact]
     public async Task Post_ChangeForm_SendsTheVersionTheFormSawAndGoesBackToTheSamePage()
     {
         // Arrange: the fresh list holds another version than the form was opened with.
@@ -704,6 +722,7 @@ public sealed class GlossaryFormPostTests : IClassFixture<ProductionFrontendFact
         private readonly ConcurrentQueue<CreateGlossaryEntryRequest> _created = new();
         private readonly ConcurrentQueue<UpdateGlossaryEntryRequest> _updated = new();
         private readonly ConcurrentQueue<ImportGlossaryEntriesRequest> _imported = new();
+        private readonly ConcurrentQueue<string> _listQueries = new();
         private int _removals;
 
         public bool ListHasTheEntry { get; set; } = true;
@@ -721,6 +740,8 @@ public sealed class GlossaryFormPostTests : IClassFixture<ProductionFrontendFact
         public IReadOnlyList<UpdateGlossaryEntryRequest> Updated => [.. _updated];
 
         public IReadOnlyList<ImportGlossaryEntriesRequest> Imported => [.. _imported];
+
+        public IReadOnlyList<string> ListQueries => [.. _listQueries];
 
         public int Removals => _removals;
 
@@ -749,6 +770,7 @@ public sealed class GlossaryFormPostTests : IClassFixture<ProductionFrontendFact
 
             if (address == ListHref.AbsoluteUri && request.Method == HttpMethod.Get)
             {
+                _listQueries.Enqueue(uri.Query);
                 return ListLoads ? StubAnswers.HateoasJson(List()) : new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
             }
 

@@ -17,7 +17,7 @@
 # Two segregated networks per box (#506, ADR-0034 amendment): our stack sits alone on `default`
 # (10.60.0.0/24); the guest TheKittySaver stack sits alone on `tks` (10.61.0.0/24). Caddy is the
 # ONLY shared component — it holds a pinned static IP on each network, and the apps trust
-# X-Forwarded-* from that single /32 only. A third network, `obs`, carries the hand-deployed
+# X-Forwarded-* from that single /32 only. A third network, `obs`, carries the
 # observability project (ADR-0050 §2); Caddy sits on it too, unpinned, only so the ingest vhost can
 # reach the backend containers (#755). See the `networks:` block at the bottom.
 #
@@ -473,7 +473,7 @@ networks:
       config:
         - subnet: 10.61.0.0/24
   # obs: the observability project's network (ADR-0050 §2). Declared HERE, not in
-  # compose.observability.yaml, because that project is hand-deployed and may not exist yet when
+  # compose.observability.yaml, because that project is deployed later and may not exist yet when
   # this stack comes up, while this stack always exists before it — the same dependency direction
   # as tks. The obs project joins it as `external`; Caddy joins it so the ingest vhost can reach
   # the backend containers, and stays the only container on more than one network (ADR-0050 §3).

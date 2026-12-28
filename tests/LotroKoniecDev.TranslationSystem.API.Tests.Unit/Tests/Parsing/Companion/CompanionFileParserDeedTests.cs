@@ -121,6 +121,9 @@ public sealed class CompanionFileParserDeedTests
     [InlineData(
         "<objectives><objective index=\"1\"><item oldloreInfo=\"key:1:2\"/></objective></objectives>",
         "objectives/objective/item/@oldloreInfo")]
+    [InlineData(
+        "<objectives><objective index=\"1\"><item oldprogressOverride=\"key:1:2\"/></objective></objectives>",
+        "objectives/objective/item/@oldprogressOverride")]
     [InlineData("<bestower text=\"key:1:2\"/>", "bestower/@text")]
     public async Task ParseAsync_WithTextInAPlaceThatDeedsDoNotHave_ShouldWarnAndNotReadIt(string content, string place)
     {
@@ -131,6 +134,19 @@ public sealed class CompanionFileParserDeedTests
         TextsOf(result.Entries.ShouldHaveSingleItem()).ShouldBe(["Name - 620767446/228870261"]);
         result.Warnings.ShouldBe(
             [new CompanionParseWarning($"Text at '{place}' was not read, because this place is unknown.", 1, Did)]);
+    }
+
+    [Fact]
+    public async Task ParseAsync_WithLoreAndProgressDeepInsideAnObjective_ShouldGiveThemItsNumber()
+    {
+        // Act
+        CompanionParseResult result = await ParseAsync(
+            $"<deeds>{Deed("<objectives><objective index=\"1\"><compoundEvent><item loreInfo=\"key:1:2\" progressOverride=\"key:1:3\"/></compoundEvent></objective></objectives>")}</deeds>");
+
+        // Assert
+        TextsOf(result.Entries.ShouldHaveSingleItem()).ShouldBe(
+            ["Name - 620767446/228870261", "LoreInfo 1 1/2", "ObjectiveProgress 1 1/3"]);
+        result.Warnings.ShouldBeEmpty();
     }
 
     [Fact]

@@ -55,8 +55,10 @@ public sealed class CompanionCategoryListReaderTests
     [InlineData("<entry code=\"7\" name=\"key:1:7\"/>", "<label value=\"Bree\"/>")]
     [InlineData("<entry code=\"7\"/>", "<label key=\"\" value=\"Bree\"/>")]
     [InlineData("<entry code=\"7\" name=\"\"/>", "<label key=\"\" value=\"Bree\"/>")]
+    [InlineData("<entry code=\"7\" name=\" \"/>", "<label key=\" \" value=\"Bree\"/>")]
     [InlineData("<entry name=\"key:1:7\"/>", "<label key=\"key:1:7\" value=\"Bree\"/>")]
     [InlineData("<entry code=\"\" name=\"key:1:7\"/>", "<label key=\"key:1:7\" value=\"Bree\"/>")]
+    [InlineData("<entry code=\" \" name=\"key:1:7\"/>", "<label key=\"key:1:7\" value=\"Bree\"/>")]
     public async Task ReadAsync_WithEntryOrLabelThatIsNotComplete_ShouldGiveNoNameAndNoError(string entry, string label)
     {
         // Act
@@ -67,6 +69,7 @@ public sealed class CompanionCategoryListReaderTests
         CompanionCategoryList list = result.List.ShouldNotBeNull();
         list.Find("7").ShouldBeNull();
         list.Find(string.Empty).ShouldBeNull();
+        list.Find(" ").ShouldBeNull();
     }
 
     [Theory]
@@ -89,6 +92,17 @@ public sealed class CompanionCategoryListReaderTests
         CompanionCategoryListResult result = await ReadAsync(
             "<enum><entry code=\"1\" name=\"key:1:2\"/><entry code=\"1\" name=\"key:1:3\"/></enum>",
             "<labels><label key=\"key:1:2\" value=\"Shire\"/><label key=\"key:1:2\" value=\"Bree\"/><label key=\"key:1:3\" value=\"Moria\"/></labels>");
+
+        // Assert
+        result.List.ShouldNotBeNull().Find("1").ShouldNotBeNull().Value.ShouldBe("Shire");
+    }
+
+    [Fact]
+    public async Task ReadAsync_WithBlankLabelBeforeAGoodOneOfTheSameKey_ShouldTakeTheGoodOne()
+    {
+        // Act
+        CompanionCategoryListResult result = await ReadAsync(
+            GoodList, "<labels><label key=\"key:1:2\" value=\" \"/><label key=\"key:1:2\" value=\"Shire\"/></labels>");
 
         // Assert
         result.List.ShouldNotBeNull().Find("1").ShouldNotBeNull().Value.ShouldBe("Shire");
@@ -235,6 +249,23 @@ public sealed class CompanionCategoryListReaderTests
         // Act & Assert
         await Should.ThrowAsync<OperationCanceledException>(
             () => CompanionCategoryListReader.ReadAsync(ListName, list, labels, cancellation.Token));
+    }
+
+    [Fact]
+    public async Task ReadAsync_WithCancellationInsideTheLabels_ShouldNotReadTheRestOfThem()
+    {
+        // Arrange
+        string content = string.Concat(Enumerable.Repeat("<label/>", 100_000));
+        using CancellationTokenSource cancellation = new();
+        using MemoryStream list = StreamOf(GoodList);
+        using CancellingStream labels = new(Encoding.UTF8.GetBytes($"<labels>{content}</labels>"), cancellation);
+
+        // Act
+        await Should.ThrowAsync<OperationCanceledException>(
+            () => CompanionCategoryListReader.ReadAsync(ListName, list, labels, cancellation.Token));
+
+        // Assert
+        labels.Position.ShouldBeLessThan(labels.Length);
     }
 
     [Fact]

@@ -7,7 +7,7 @@ namespace LotroKoniecDev.TranslationSystem.API.Tests.Unit.Tests.Parsing.Companio
 /// <summary>
 /// How the parser turns the category number of a record into its English name (spec 0008).
 /// </summary>
-public sealed class CompanionCategoryResolutionTests
+public sealed class CompanionFileParserCategoryTests
 {
     private const string QuestList = "QuestCategory";
     private const string DeedList = "DeedCategory";

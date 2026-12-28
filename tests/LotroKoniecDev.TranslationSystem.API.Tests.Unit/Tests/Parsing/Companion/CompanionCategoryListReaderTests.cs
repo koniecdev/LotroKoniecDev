@@ -86,6 +86,17 @@ public sealed class CompanionCategoryListReaderTests
     }
 
     [Fact]
+    public async Task ReadAsync_WithSpacesAroundACode_ShouldNameTheCodeWithoutThem()
+    {
+        // Act
+        CompanionCategoryListResult result =
+            await ReadAsync("<enum><entry code=\" 1 \" name=\"key:1:2\"/></enum>", GoodLabels);
+
+        // Assert
+        result.List.ShouldNotBeNull().Find("1").ShouldNotBeNull().Value.ShouldBe("Shire");
+    }
+
+    [Fact]
     public async Task ReadAsync_WithRepeatedCodeAndRepeatedKey_ShouldTakeTheFirstOfEach()
     {
         // Act

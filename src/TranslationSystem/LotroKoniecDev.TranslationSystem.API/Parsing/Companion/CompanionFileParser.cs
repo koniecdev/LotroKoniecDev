@@ -10,8 +10,8 @@ namespace LotroKoniecDev.TranslationSystem.API.Parsing.Companion;
 internal static class CompanionFileParser
 {
     /// <param name="categoryLists">
-    /// Every category list of the upload. The parser takes only the one that the kind names. Without it, a
-    /// category keeps its number.
+    /// Every category list of the upload, each name only once. The parser takes only the one that the kind names.
+    /// Without it, a category keeps its number.
     /// </param>
     public static async Task<CompanionParseResult> ParseAsync(
         Stream stream,

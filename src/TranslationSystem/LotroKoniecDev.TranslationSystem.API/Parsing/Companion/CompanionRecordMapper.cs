@@ -46,8 +46,8 @@ internal sealed class CompanionRecordMapper
         RecordPosition position = new(lineNumber, did.Value);
 
         int? level = ReadLevel(reader, position);
-        CatalogEntryCategory? namedCategory = _categoryList?.Find(ValueOf(reader, "category"));
-        CatalogEntryCategory? category = namedCategory ?? ReadCategoryNumber(reader, position);
+        CatalogEntryCategory? categoryNumber = ReadCategoryNumber(reader, position);
+        CatalogEntryCategory? categoryName = categoryNumber is null ? null : _categoryList?.Find(categoryNumber.Value);
         CatalogEntryName? name = ReadName(reader, position);
         List<CatalogText> texts = await ReadTextsAsync(reader, position, cancellationToken);
 
@@ -63,12 +63,12 @@ internal sealed class CompanionRecordMapper
             return null;
         }
 
-        if (_categoryList is not null && namedCategory is null && category is not null)
+        if (_categoryList is not null && categoryNumber is not null && categoryName is null)
         {
             _report.CountCategoryWithoutName(did.Value);
         }
 
-        return CatalogEntry.Create(did, _recordMap.Kind, name, category, level, texts).Value;
+        return CatalogEntry.Create(did, _recordMap.Kind, name, categoryName ?? categoryNumber, level, texts).Value;
     }
 
     public CompanionRecordMapper(

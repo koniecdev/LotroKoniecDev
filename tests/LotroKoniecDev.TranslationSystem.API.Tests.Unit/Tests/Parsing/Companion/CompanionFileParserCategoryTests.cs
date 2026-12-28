@@ -123,6 +123,20 @@ public sealed class CompanionFileParserCategoryTests
         result.Warnings.ShouldBeEmpty();
     }
 
+    [Fact]
+    public async Task ParseAsync_WithSpacesAroundTheNumber_ShouldStillNameTheCategory()
+    {
+        // Arrange
+        CompanionCategoryList[] lists = [await ReadCategoryListAsync(QuestList)];
+
+        // Act
+        CompanionParseResult result = await ParseQuestsAsync(Quest(Did, "category=\" 22 \""), lists);
+
+        // Assert
+        CategoriesOf(result).ShouldBe(["Shire"]);
+        result.Warnings.ShouldBeEmpty();
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData("category=\"\"")]

@@ -16,7 +16,8 @@ internal static class CompanionCategoryListReader
     public static string LabelsPathOf(string listName) => $"labels/en/enum-{listName}.xml";
 
     /// <summary>
-    /// Always reads both files, so one answer names the errors of both.
+    /// Always reads both files, so one answer can name the errors of both. When the list breaks, only the labels
+    /// of the codes before the break are checked.
     /// </summary>
     public static async Task<CompanionCategoryListResult> ReadAsync(
         string listName,
@@ -67,7 +68,7 @@ internal static class CompanionCategoryListReader
 
             if (!string.IsNullOrWhiteSpace(code) && !string.IsNullOrWhiteSpace(key))
             {
-                keysByCode.TryAdd(code, key);
+                keysByCode.TryAdd(code.Trim(), key);
             }
         }
     }

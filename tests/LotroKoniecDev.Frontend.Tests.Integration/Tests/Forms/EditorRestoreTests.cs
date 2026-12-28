@@ -613,7 +613,7 @@ public sealed class EditorRestoreTests : IClassFixture<ProductionFrontendFactory
             {
                 _requests.Enqueue(PanelRead);
                 return StubAnswers.HateoasJson(new SameSourceTextTranslationsResponse(
-                    [], TotalCount: 0, HasConflictingTranslations: false, EmptyIdenticalCount: 1)
+                    [], TotalCount: 0, HasConflictingTranslations: false, FillableIdenticalCount: 1, FillableWithOtherTextCount: 1)
                 {
                     Links = [new LinkDto(FillAddress, Rels.FillIdentical, "POST")]
                 });

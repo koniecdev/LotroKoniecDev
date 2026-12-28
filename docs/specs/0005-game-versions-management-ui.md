@@ -15,6 +15,23 @@
 > again). The error is now `GameVersionEntity.ProcessedCannotBeDeleted`. The register duplicate check
 > and the cross-aggregate reference check are unchanged.
 
+> **Amendment 2026-12-26 (#722 / UR-30, ADR-0089): a version moves forward, and a wrong number can be
+> corrected.**
+>
+> - The list is ordered by version number, the highest first.
+> - A register is refused when the number is not higher than every registered one
+>   (`GameVersionEntity.NotHigherThanEarlierVersions`, 422).
+> - Each row has a "Popraw numer" link for an admin, on every status, when the item carries the `renumber`
+>   rel. It opens a form in its own row under the version, at `/game-versions?renumber={id}`: "Nowy numer"
+>   with the current number in it, "Zapisz numer" and "Anuluj". Only one row has the form at a time.
+> - "Zapisz numer" sends `PUT /api/v1/game-versions/{id}/version`. The new number must be free, higher than
+>   the versions registered before this one and lower than the ones registered after it
+>   (`GameVersionEntity.NotLowerThanLaterVersions`, 422). The number the version already has is accepted.
+> - A success redirects to `/game-versions?renumbered=true`. A refusal keeps the form with the typed number
+>   and shows the reason. After any failure the page reads the list again, because a timeout does not say
+>   whether the number was saved.
+> - A post for a form the fresh list no longer draws shows the list and sends nothing (#1488).
+
 ## Business context
 
 After a LOTRO update the admin reacts to detected game versions (spec 0001): a forum watcher
@@ -55,7 +72,8 @@ and delete a still-unprocessed version they registered by mistake.
 
 - **Manual status edit** (mark Processed/Superseded) — status is lifecycle-driven by import/approve
   (spec 0001), not manually editable; the version string is the aggregate's identity. Exposing
-  manual status edits would contradict the lifecycle model.
+  manual status edits would contradict the lifecycle model. *(Amendment 2026-12-26, #722: the identity is
+  `GameVersionId`. The version string is a unique label, and an admin can correct it.)*
 - **Deleting a Processed/Superseded or referenced version** — domain-unsafe: a `GameVersion` is
   referenced by translations (`IntroducedInVersion`, `LastSourceChangeInVersion`, `RemovedInVersion`).
   The guard refuses it.

@@ -30,7 +30,7 @@ public sealed class GlossaryTermsInTranslationDetailTests : IAsyncLifetime
 
         using IServiceScope scope = _factory.Services.CreateScope();
         ApplicationWriteDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
-        GameVersion gameVersion = GameVersion.Create(LotroNotationVersion.Create("48.0").Value, Now).Value;
+        GameVersion gameVersion = GameVersion.Create(LotroNotationVersion.Create("48.0").Value, Now, []).Value;
         dbContext.GameVersions.Add(gameVersion);
         await dbContext.SaveChangesAsync();
         _versionId = gameVersion.Id;

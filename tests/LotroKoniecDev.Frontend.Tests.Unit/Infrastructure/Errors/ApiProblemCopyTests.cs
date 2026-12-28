@@ -121,7 +121,10 @@ public sealed class ApiProblemCopyTests
     }
 
     [Theory]
-    [InlineData("GameVersionEntity.LotroNotationVersion.AlreadyTaken", 422, "Taka wersja gry jest już zarejestrowana.")]
+    [InlineData("GameVersionEntity.LotroNotationVersion.AlreadyTaken", 422, "Taka wersja gry jest już zarejestrowana. Jeśli tamten wpis ma błędny numer, popraw go najpierw.")]
+    [InlineData("GameVersionEntity.NotHigherThanEarlierVersions", 422, "Numer musi być wyższy niż numery wersji zarejestrowanych wcześniej. Jeśli któryś z nich jest błędny, popraw go najpierw.")]
+    [InlineData("GameVersionEntity.NotLowerThanLaterVersions", 422, "Numer musi być niższy niż numery wersji zarejestrowanych później. Jeśli któryś z nich jest błędny, popraw go najpierw.")]
+    [InlineData("GameVersionEntity.LotroNotationVersion.MoreSegmentsThanAllowed", 400, "Numer wersji gry może mieć najwyżej trzy człony, na przykład „47.1.1”.")]
     [InlineData("GameVersionEntity.LotroNotationVersion.InvalidFormat", 400, "Numer wersji gry musi składać się z liczb rozdzielonych kropkami, na przykład „48.0” albo „47.1.1”.")]
     [InlineData("GameVersionEntity.CannotDeleteReferencedVersion", 422, "Tej wersji gry nie można usunąć, bo są z nią powiązane tłumaczenia.")]
     [InlineData("GameVersionEntity.ProcessedCannotBeDeleted", 422, "Tej wersji gry nie można usunąć, bo zaimportowano już do niej teksty.")]

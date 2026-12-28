@@ -40,7 +40,7 @@ public sealed class ImportExportedTextsHandlerTests
             .Returns([]);
 
         // No stacked older versions by default; the supersede tests override this per case.
-        _gameVersionRepository.GetUnprocessedDetectedBeforeAsync(Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
+        _gameVersionRepository.GetUnprocessedOlderThanAsync(Arg.Any<LotroNotationVersion>(), Arg.Any<CancellationToken>())
             .Returns([]);
 
         // The wrapper really runs its operation, so the success path still exercises the COPY and save
@@ -79,10 +79,10 @@ public sealed class ImportExportedTextsHandlerTests
     private static string Export(params string[] lines) => string.Join('\n', lines);
 
     private static GameVersion UnprocessedVersion()
-        => GameVersion.Create(LotroNotationVersion.Create("48.0").Value, new DateTimeOffset(2026, 6, 13, 0, 0, 0, TimeSpan.Zero)).Value;
+        => GameVersion.Create(LotroNotationVersion.Create("48.0").Value, new DateTimeOffset(2026, 6, 13, 0, 0, 0, TimeSpan.Zero), []).Value;
 
     private static GameVersion OlderUnprocessedVersion(string version, DateTimeOffset detectedAt)
-        => GameVersion.Create(LotroNotationVersion.Create(version).Value, detectedAt).Value;
+        => GameVersion.Create(LotroNotationVersion.Create(version).Value, detectedAt, []).Value;
 
     private static Translation ExistingRow(int gossipId, string text)
         => Translation.Create(
@@ -320,13 +320,13 @@ public sealed class ImportExportedTextsHandlerTests
     [Fact]
     public async Task Handle_WhenOlderUnprocessedVersionsExist_ShouldMarkThemSupersededAndWarn()
     {
-        // Arrange: the stub keys on the target's DetectedAt, so this also pins the query argument: a
+        // Arrange: the stub keys on the target's number, so this also pins the query argument: a
         // wrong one falls through to the default empty stub.
         GameVersion target = UnprocessedVersion();
         GivenVersion(target);
         GameVersion olderA = OlderUnprocessedVersion("47.2", new DateTimeOffset(2026, 6, 1, 0, 0, 0, TimeSpan.Zero));
         GameVersion olderB = OlderUnprocessedVersion("47.3", new DateTimeOffset(2026, 6, 5, 0, 0, 0, TimeSpan.Zero));
-        _gameVersionRepository.GetUnprocessedDetectedBeforeAsync(target.DetectedAt, Arg.Any<CancellationToken>())
+        _gameVersionRepository.GetUnprocessedOlderThanAsync(target.LotroNotationVersion, Arg.Any<CancellationToken>())
             .Returns([olderA, olderB]);
 
         // Act

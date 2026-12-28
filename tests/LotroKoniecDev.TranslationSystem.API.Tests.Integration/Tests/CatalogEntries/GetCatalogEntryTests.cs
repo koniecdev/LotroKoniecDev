@@ -51,7 +51,7 @@ public sealed class GetCatalogEntryTests : IAsyncLifetime
         using IServiceScope scope = _factory.Services.CreateScope();
         ApplicationWriteDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
 
-        GameVersion gameVersion = GameVersion.Create(LotroNotationVersion.Create("50.4").Value, Now).Value;
+        GameVersion gameVersion = GameVersion.Create(LotroNotationVersion.Create("50.4").Value, Now, []).Value;
         Translator author = NewTranslator(_authorSubject, AuthorName);
         Translator approver = NewTranslator(_approverSubject, ApproverName);
         dbContext.GameVersions.Add(gameVersion);

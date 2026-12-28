@@ -139,8 +139,8 @@ public sealed class GlossaryTermsInTranslationDetailTests : IAsyncLifetime
         TranslationId rowId = await SeedAsync(1, "Speak with Shirriff Bunce.");
 
         // Act
-        HttpResponseMessage response = await _factory.TranslatorClient().PutAsJsonAsync(
-            TranslatedTextSaving.RouteFor(rowId), new SaveTranslatedTextRequest("Porozmawiaj ze stróżem."));
+        HttpResponseMessage response = await _factory.TranslatorClient().SaveTranslatedTextAsync(
+            rowId, "Porozmawiaj ze stróżem.", await _factory.ShownTextTagAsync(rowId));
 
         // Assert
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
@@ -159,8 +159,11 @@ public sealed class GlossaryTermsInTranslationDetailTests : IAsyncLifetime
         await SeedAsync(2, "Speak with Shirriff Bunce.");
 
         // Act
-        HttpResponseMessage response = await _factory.TranslatorClient().PostAsJsonAsync(
-            $"/api/v1/translations/{rowId.Value}/fill-identical", new FillIdenticalTranslationsRequest("Porozmawiaj z Szeryfem."));
+        HttpResponseMessage response = await _factory.TranslatorClient().SendWithTextTagAsync(
+            HttpMethod.Post,
+            $"/api/v1/translations/{rowId.Value}/fill-identical",
+            new FillIdenticalTranslationsRequest("Porozmawiaj z Szeryfem."),
+            await _factory.ShownTextTagAsync(rowId));
 
         // Assert
         response.StatusCode.ShouldBe(HttpStatusCode.OK);

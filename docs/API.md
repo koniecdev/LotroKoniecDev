@@ -757,7 +757,7 @@ the data in ADR-0090).
   `POST /glossary`, and adds all new pairs or none. One bad entry gives **400** `Glossary.InvalidImportEntry`,
   and the message names its place in the list.
 - Two writes at the same moment: when both add one pair, the second one gets **409**
-  `GlossaryEntry.AlreadyExists`. When both change or remove one entry, the second one loads the entry again and
+  `GlossaryEntry.AlreadyExists`, but an upload reads the pairs again and leaves out the taken one. When both change or remove one entry, the second one loads the entry again and
   gets the answer it would get a moment later: a success for the same text or the same removal, **409**
   `GlossaryEntry.ChangedMeanwhile` for another text. **409** `Db.ConcurrencyConflict` is left for a third write
   in between.

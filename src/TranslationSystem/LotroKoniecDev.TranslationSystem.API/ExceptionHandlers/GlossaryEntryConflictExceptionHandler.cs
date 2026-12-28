@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using LotroKoniecDev.TranslationSystem.API.Extensions;
 using LotroKoniecDev.TranslationSystem.Persistence.Consts;
 using Microsoft.AspNetCore.Diagnostics;
@@ -23,14 +24,7 @@ internal sealed partial class GlossaryEntryConflictExceptionHandler : IException
         Exception exception,
         CancellationToken cancellationToken)
     {
-        if (exception is not DbUpdateException
-            {
-                InnerException: PostgresException
-                {
-                    SqlState: PostgresErrorCodes.UniqueViolation,
-                    ConstraintName: GlossaryEntryIndexNames.OneEntryPerPair
-                } postgresException
-            })
+        if (!IsTakenPair(exception, out PostgresException? refusal))
         {
             return false;
         }
@@ -46,11 +40,11 @@ internal sealed partial class GlossaryEntryConflictExceptionHandler : IException
 
         if (_environment.IsDevelopment() || _environment.IsTesting())
         {
-            problemDetails.Detail = postgresException.MessageText;
+            problemDetails.Detail = refusal.MessageText;
         }
 
         // Information: a double click on the form is enough to cause it (#977).
-        LogGlossaryConflict(_logger, postgresException.MessageText);
+        LogGlossaryConflict(_logger, refusal.MessageText);
 
         httpContext.Response.StatusCode = problemDetails.Status!.Value;
 
@@ -61,6 +55,23 @@ internal sealed partial class GlossaryEntryConflictExceptionHandler : IException
         });
 
         return true;
+    }
+
+    /// <summary>The unique index refused a pair that another write took first.</summary>
+    internal static bool IsTakenPair(Exception exception, [NotNullWhen(true)] out PostgresException? refusal)
+    {
+        refusal = exception is DbUpdateException
+        {
+            InnerException: PostgresException
+            {
+                SqlState: PostgresErrorCodes.UniqueViolation,
+                ConstraintName: GlossaryEntryIndexNames.OneEntryPerPair
+            } postgresException
+        }
+            ? postgresException
+            : null;
+
+        return refusal is not null;
     }
 
     public GlossaryEntryConflictExceptionHandler(

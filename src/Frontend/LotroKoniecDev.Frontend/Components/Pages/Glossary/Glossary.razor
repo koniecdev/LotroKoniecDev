@@ -493,6 +493,15 @@
         }
 
         _actionProblem = result.ProblemDetails;
+
+        // The list was read before the add. The term can be there only since then, for example from the first
+        // click of a double click, and an old list would say that there is none.
+        ApiResult<PaginationResponse<GlossaryEntryResponse>> fresh =
+            await Loader.ListAsync(new ListGlossaryEntriesRequest(Search, CurrentPage), CancellationToken.None);
+        if (fresh.IsSuccess)
+        {
+            _entries = fresh.Value;
+        }
     }
 
     private async Task ChangeAsync(string updateHref, GlossaryEntryId id)

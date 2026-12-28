@@ -2,8 +2,8 @@
 
 - **Status:** Implemented
 - **Date:** 2026-12-26
-- **Author:** Claude Opus 5.6, from the owner decisions in #1369 (body, and the comments of 2026-12-09 and
-  2026-12-23)
+- **Author:** Claude Opus 5.6, from the owner decisions in #1369 (body, and the comments of 2026-12-09,
+  2026-12-23 and 2026-12-28)
 - **Ticket:** #1369
 - **Related:** ADR-0090 (the shape of the data), ADR-0079 (amended for it), ADR-0032 (the data export,
   amended), ADR-0040 (links), wiki `Wersje-systemu` ("Jest glosariusz"), wiki `Słownik` (the first terms),
@@ -166,7 +166,7 @@ The stem of a word, where the first line that fits wins:
 
 The file `scripts/glossary/wiki-terms.json` holds 342 entries. The admin uploads it once on the page
 „Glosariusz”. An upload adds all new pairs or none. It leaves out a pair the glossary already has, so the
-same file can be sent twice. One upload holds at most 1,000 entries. When the answer of an upload is lost, the
+same file can be sent twice, by a double click too. One upload holds at most 1,000 entries. When the answer of an upload is lost, the
 website sends the file again, so the page can say "0 added" for terms that this upload did add.
 
 It was made from the wiki page `Słownik` at the wiki commit `ee544a7`, by these rules:

@@ -8,7 +8,7 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 namespace LotroKoniecDev.TranslationSystem.API.Tests.Integration;
 
 /// <summary>
-/// Commits another write once, right before a request saves its change of one row, as a parallel request
+/// Commits another write once, right before a request saves its change of a row, as a parallel request
 /// would after this one read the row. The request then meets a moved concurrency token (ADR-0078 §6).
 /// The other write must use a context without this interceptor.
 /// </summary>
@@ -38,6 +38,12 @@ internal sealed class OtherWriteBeforeTheRowIsSaved : SaveChangesInterceptor
         TranslationId translationId = TranslationId.FromValue(rowId);
         _savesTheRow = context => context.ChangeTracker.Entries<Translation>()
             .Any(entry => entry.State == EntityState.Modified && entry.Entity.Id == translationId);
+        _otherWrite = otherWrite;
+    }
+
+    public OtherWriteBeforeTheRowIsSaved(Func<DbContext, bool> savesTheRow, Func<CancellationToken, Task> otherWrite)
+    {
+        _savesTheRow = savesTheRow;
         _otherWrite = otherWrite;
     }
 

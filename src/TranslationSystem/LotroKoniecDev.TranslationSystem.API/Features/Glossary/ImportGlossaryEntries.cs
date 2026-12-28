@@ -7,6 +7,7 @@ using LotroKoniecDev.SharedKernel.Monads;
 using LotroKoniecDev.TranslationSystem.API.Auth;
 using LotroKoniecDev.TranslationSystem.API.Auth.Provisioning;
 using LotroKoniecDev.TranslationSystem.API.Common;
+using LotroKoniecDev.TranslationSystem.API.ExceptionHandlers;
 using LotroKoniecDev.TranslationSystem.API.Extensions;
 using LotroKoniecDev.TranslationSystem.Contracts.Glossary;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.GlossaryEntryAggregate.Entities;
@@ -79,40 +80,17 @@ internal sealed class ImportGlossaryEntries : IEndpoint
                 return Result.Failure<ImportGlossaryEntriesResponse>(provisionResult.Error);
             }
 
-            var livePairs = await _readDbContext.GlossaryEntries
-                .Where(entry => !entry.IsRemoved)
-                .Select(entry => new { entry.MatchText, entry.PolishTerm })
-                .ToListAsync(cancellationToken);
-            HashSet<(string MatchText, string PolishTerm)> knownPairs =
-                [.. livePairs.Select(pair => (pair.MatchText, pair.PolishTerm))];
-
-            DateTimeOffset now = _timeProvider.GetUtcNow();
-            List<GlossaryEntry> added = [];
-            foreach (GlossaryEntryText text in textsResult.Value)
+            try
             {
-                if (!knownPairs.Add((GlossaryTermText.LiteralOf(text.EnglishTerm.Value), text.PolishTerm.Value)))
-                {
-                    continue;
-                }
-
-                GlossaryEntry entry = GlossaryEntry.Create(text, provisionResult.Value, now);
-                _glossaryEntryRepository.Insert(entry);
-                added.Add(entry);
+                return await AddMissingAsync(textsResult.Value, provisionResult.Value, cancellationToken);
             }
-
-            if (added.Count > 0)
+            catch (DbUpdateException exception) when (GlossaryEntryConflictExceptionHandler.IsTakenPair(exception, out _))
             {
-                // One transaction, so the first history row tells for all of them whether a commit that ended
-                // in a fault landed.
-                GlossaryChangeId firstChangeId = added[0].NewChanges[^1].Id;
-                await _unitOfWork.SaveChangesInTransactionAsync(
-                    verifyCancellationToken => _readDbContext.GlossaryChanges
-                        .AnyAsync(change => change.Id == firstChangeId, verifyCancellationToken),
-                    cancellationToken);
+                // Another write added one of these pairs after they were read, maybe the first click of a double
+                // click. The second try leaves it out, as it leaves out every pair that is there already.
+                _unitOfWork.ClearChangeTracker();
+                return await AddMissingAsync(textsResult.Value, provisionResult.Value, cancellationToken);
             }
-
-            return Result.Success(
-                new ImportGlossaryEntriesResponse(added.Count, textsResult.Value.Count - added.Count));
         }
 
         public Handler(
@@ -129,6 +107,45 @@ internal sealed class ImportGlossaryEntries : IEndpoint
             _translatorProvisioner = translatorProvisioner;
             _readDbContext = readDbContext;
             _timeProvider = timeProvider;
+        }
+
+        private async Task<Result<ImportGlossaryEntriesResponse>> AddMissingAsync(
+            List<GlossaryEntryText> texts, TranslatorId author, CancellationToken cancellationToken)
+        {
+            var livePairs = await _readDbContext.GlossaryEntries
+                .Where(entry => !entry.IsRemoved)
+                .Select(entry => new { entry.MatchText, entry.PolishTerm })
+                .ToListAsync(cancellationToken);
+            HashSet<(string MatchText, string PolishTerm)> knownPairs =
+                [.. livePairs.Select(pair => (pair.MatchText, pair.PolishTerm))];
+
+            DateTimeOffset now = _timeProvider.GetUtcNow();
+            List<GlossaryEntry> added = [];
+            foreach (GlossaryEntryText text in texts)
+            {
+                if (!knownPairs.Add((GlossaryTermText.LiteralOf(text.EnglishTerm.Value), text.PolishTerm.Value)))
+                {
+                    continue;
+                }
+
+                GlossaryEntry entry = GlossaryEntry.Create(text, author, now);
+                _glossaryEntryRepository.Insert(entry);
+                added.Add(entry);
+            }
+
+            if (added.Count > 0)
+            {
+                // One transaction, so the first history row tells for all of them whether a commit that ended
+                // in a fault landed.
+                GlossaryChangeId firstChangeId = added[0].NewChanges[^1].Id;
+                await _unitOfWork.SaveChangesInTransactionAsync(
+                    verifyCancellationToken => _readDbContext.GlossaryChanges
+                        .AnyAsync(change => change.Id == firstChangeId, verifyCancellationToken),
+                    cancellationToken);
+            }
+
+            return Result.Success(
+                new ImportGlossaryEntriesResponse(added.Count, texts.Count - added.Count));
         }
 
         /// <summary>

@@ -3,7 +3,7 @@
 **Status:** Accepted
 **Date:** 2026-12-26 (§1 and §2 rewritten on 2026-12-28, before the merge)
 **Decision-makers:** Solo maintainer (owner decisions of 2026-11-13, 2026-12-09 and 2026-12-23 on #1369, and of
-2026-12-28 on PR #1913 for the direction of the key); the rest of the shape of the data is this ADR's
+2026-12-28 on #1369 for the direction of the key); the rest of the shape of the data is this ADR's
 **Related:** spec 0024 (the rules); ADR-0079 (amended for `NewChanges`); ADR-0032 (amended: the export lists
 glossary changes); ADR-0004, ADR-0023, ADR-0040, ADR-0074, ADR-0078, ADR-0086; tickets #1369, #385, #1571,
 #1607

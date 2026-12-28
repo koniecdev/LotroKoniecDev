@@ -2,7 +2,10 @@ using System.Text;
 using System.Text.Json;
 using LotroKoniecDev.TranslationSystem.Contracts.Common;
 using LotroKoniecDev.TranslationSystem.Contracts.Glossary;
+using LotroKoniecDev.TranslationSystem.Domain.Aggregates.GlossaryEntryAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.GlossaryEntryAggregate.Enums;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
 
 namespace LotroKoniecDev.TranslationSystem.API.Tests.Integration.Tests.Glossary;
 
@@ -228,10 +231,65 @@ public sealed class ImportGlossaryEntriesTests : IAsyncLifetime
         (await client.GetTermsAsync()).Items.ShouldHaveSingleItem().Id.ShouldNotBe(removed.Id);
     }
 
+    [Fact]
+    public async Task Import_WhenTheSameFileLandsAfterThePairsWereRead_ShouldSucceedAndAddNothing()
+    {
+        // Arrange: the two clicks of a double click both read the pairs before either of them saves.
+        using HttpClient firstClick = _factory.AdminClient();
+        ImportGlossaryEntriesRequest request = new(
+        [
+            new CreateGlossaryEntryRequest("Shirriff", "Szeryf"),
+            new CreateGlossaryEntryRequest("Bounder", "Pogranicznik")
+        ]);
+        OtherWriteBeforeTheRowIsSaved interceptor = new(
+            AddsEntries, cancellationToken => firstClick.PostAsJsonAsync(GlossaryCalls.ImportRoute, request, cancellationToken));
+        await using WebApplicationFactory<Program> host = _factory.WithWriteContextInterceptor(interceptor);
+
+        // Act
+        HttpResponseMessage response = await host.AdminClient().PostAsJsonAsync(GlossaryCalls.ImportRoute, request);
+
+        // Assert
+        interceptor.Ran.ShouldBeTrue();
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await response.Content.ReadFromJsonAsync<ImportGlossaryEntriesResponse>(GlossaryCalls.JsonOptions))
+            .ShouldBe(new ImportGlossaryEntriesResponse(Added: 0, AlreadyPresent: 2));
+        (await firstClick.GetTermsAsync()).TotalCount.ShouldBe(2);
+        (await firstClick.GetChangesAsync()).TotalCount.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task Import_WhenSomeoneAddsOneOfItsPairsAfterThePairsWereRead_ShouldAddTheOtherOnes()
+    {
+        // Arrange
+        using HttpClient reviewer = _factory.ReviewerClient();
+        OtherWriteBeforeTheRowIsSaved interceptor = new(AddsEntries, _ => reviewer.AddTermAsync("Shirriff", "Szeryf"));
+        await using WebApplicationFactory<Program> host = _factory.WithWriteContextInterceptor(interceptor);
+
+        // Act
+        HttpResponseMessage response = await host.AdminClient().PostAsJsonAsync(
+            GlossaryCalls.ImportRoute,
+            new ImportGlossaryEntriesRequest(
+            [
+                new CreateGlossaryEntryRequest("Shirriff", "Szeryf"),
+                new CreateGlossaryEntryRequest("Bounder", "Pogranicznik")
+            ]));
+
+        // Assert
+        interceptor.Ran.ShouldBeTrue();
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await response.Content.ReadFromJsonAsync<ImportGlossaryEntriesResponse>(GlossaryCalls.JsonOptions))
+            .ShouldBe(new ImportGlossaryEntriesResponse(Added: 1, AlreadyPresent: 1));
+        (await reviewer.GetTermsAsync()).TotalCount.ShouldBe(2);
+        (await reviewer.GetChangesAsync()).TotalCount.ShouldBe(2);
+    }
+
     public ImportGlossaryEntriesTests(TranslationSystemApiFactory factory)
     {
         _factory = factory;
     }
+
+    private static bool AddsEntries(DbContext context) =>
+        context.ChangeTracker.Entries<GlossaryEntry>().Any(entry => entry.State == EntityState.Added);
 
     private static List<CreateGlossaryEntryRequest> ReadLoadFile() =>
         JsonSerializer.Deserialize<List<CreateGlossaryEntryRequest>>(

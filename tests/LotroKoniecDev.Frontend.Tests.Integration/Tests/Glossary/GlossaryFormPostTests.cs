@@ -106,6 +106,57 @@ public sealed class GlossaryFormPostTests : IClassFixture<ProductionFrontendFact
     }
 
     [Fact]
+    public async Task Post_AddForm_WhenTheTermAppearedAfterThePageReadTheList_ShowsTheTermNextToTheRefusal()
+    {
+        // Arrange: the first click of a double click adds the term after the second one read an empty glossary.
+        StubTranslationSystem translationSystem = new() { ListHasTheEntry = false };
+        translationSystem.WriteAnswer = () =>
+        {
+            translationSystem.ListHasTheEntry = true;
+            return Refusal(HttpStatusCode.Conflict, "GlossaryEntry.AlreadyExists")();
+        };
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(
+            TermPost("/glossary", "add-term", antiforgeryToken, "Shirriff", "Szeryf"));
+
+        // Assert
+        string page = WebUtility.HtmlDecode(await posted.Content.ReadAsStringAsync());
+        page.ShouldContain("Glosariusz ma już ten termin z tym samym polskim odpowiednikiem.");
+        page.ShouldContain($"id=\"term-{EntryId}\"");
+        page.ShouldNotContain("Brak terminów");
+    }
+
+    [Fact]
+    public async Task Post_AddForm_WhenTheListDoesNotLoadAgainAfterTheRefusal_KeepsThePageAndTheTypedText()
+    {
+        // Arrange
+        StubTranslationSystem translationSystem = new();
+        translationSystem.WriteAnswer = () =>
+        {
+            translationSystem.ListLoads = false;
+            return Refusal(HttpStatusCode.UnprocessableEntity, "GlossaryEntry.AlreadyExists")();
+        };
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(
+            TermPost("/glossary", "add-term", antiforgeryToken, "Shirriff", "Szeryf", note: "moja notatka"));
+
+        // Assert
+        posted.StatusCode.ShouldBe(HttpStatusCode.OK);
+        string page = WebUtility.HtmlDecode(await posted.Content.ReadAsStringAsync());
+        page.ShouldContain("Glosariusz ma już ten termin z tym samym polskim odpowiednikiem.");
+        page.ShouldContain($"id=\"term-{EntryId}\"");
+        page.ShouldContain("value=\"moja notatka\"");
+    }
+
+    [Fact]
     public async Task Post_ChangeForm_SendsTheVersionTheFormSawAndGoesBackToTheSamePage()
     {
         // Arrange: the fresh list holds another version than the form was opened with.
@@ -657,13 +708,13 @@ public sealed class GlossaryFormPostTests : IClassFixture<ProductionFrontendFact
 
         public bool ListHasTheEntry { get; set; } = true;
 
-        public bool ListLoads { get; init; } = true;
+        public bool ListLoads { get; set; } = true;
 
         /// <summary>False gives the list as a plain translator gets it, with no link to a write.</summary>
         public bool CallerMayWrite { get; init; } = true;
 
         /// <summary>The refusal of a write; null when every write goes through.</summary>
-        public Func<HttpResponseMessage>? WriteAnswer { get; init; }
+        public Func<HttpResponseMessage>? WriteAnswer { get; set; }
 
         public IReadOnlyList<CreateGlossaryEntryRequest> Created => [.. _created];
 

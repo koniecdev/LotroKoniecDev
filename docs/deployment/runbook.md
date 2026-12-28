@@ -4194,10 +4194,10 @@ likely reason for a parked e-mail, the mail about it is late too. The `smtp` che
 
 **The OOM kill rule (#1393).** `fleet-oom-kill` (page) reads the host counter
 `node_vmstat_oom_kill`. The kernel raises it for every OOM kill on the box, both when a container
-reaches its own limit and when the whole box runs out of memory. The rule works only after `/opt/obs`
-is synced (above). The mail comes about 3 to 4 minutes after the kill, or up to 5 minutes later than
-that when the other box's alert is already on. A "resolved" mail follows 30 to 35 minutes after the
-last kill, and it does not mean the cause is gone. Another kill on the same box before that sends no
+reaches its own limit and when the whole box runs out of memory. Like every alert rule, it
+works from the staging deploy that brings it to `/opt/obs` (above). The mail comes about 3 to 4 minutes
+after the kill, or up to 5 minutes later than that when the other box's alert is already on. A
+"resolved" mail follows 30 to 35 minutes after the last kill, and it does not mean the cause is gone. Another kill on the same box before that sends no
 new mail. When Prometheus does not answer for some minutes, "resolved" can come early, and the same
 kill then sends a second mail: compare the time in the kernel log.
 

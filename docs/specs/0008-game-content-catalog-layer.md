@@ -159,8 +159,8 @@ catalog entry covers.
   does with a record that has no name. `Category` = resolved English enum label when
   the enum files are present in the zip, else the raw code as string. Quests and deeds have a list each
   (`QuestCategory`, `DeedCategory`), and the same number means different things in them: 9 is "Hoarhallow"
-  for quests and "Class" for deeds. So each kind names its list, and a category name comes only from that
-  list (owner decision on #365, 2026-12-28). A list needs both of its files, `enums/<list>.xml` and
+  for quests and "Class" for deeds. So each kind names its list (owner decision on #365, 2026-12-28), and a
+  category name comes only from that list. A list needs both of its files, `enums/<list>.xml` and
   `labels/en/enum-<list>.xml`. A code that the list gives no name keeps its number, and the import gives one
   warning with a count. `Level` = `level=` when
   present. Two values are codes, not levels: `-1` means the level of the character and `-2` the level of the

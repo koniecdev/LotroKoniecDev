@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -27,8 +28,8 @@ public sealed class GlossaryFormPostTests : IClassFixture<ProductionFrontendFact
     private const string TmsOrigin = "https://tms.staging.invalid";
     private const string AuthOrigin = "https://auth.staging.invalid";
     private const string EntryId = "3f2504e0-4f89-41d3-9a0c-0305e82c3301";
-    private const string LatestChangeId = "0193c4a1-2b3c-7d4e-8f50-61728394a5c1";
-    private const string SeenChangeId = "0193c4a1-2b3c-7d4e-8f50-61728394a5c2";
+    private const int CurrentVersion = 42;
+    private const int SeenVersion = 41;
     private const int TermsInTheLoadFile = 342;
 
     /// <summary>The names ASP.NET Core gives the typed clients, which are internal to the Frontend.</summary>
@@ -116,7 +117,7 @@ public sealed class GlossaryFormPostTests : IClassFixture<ProductionFrontendFact
         // Act
         using HttpResponseMessage posted = await browser.SendAsync(TermPost(
             $"/glossary?search=a&page=2&edit={EntryId}", "change-term", antiforgeryToken, "Shirriff", "Szeryf Shire",
-            seenChangeId: SeenChangeId));
+            seenVersion: SeenVersion));
 
         // Assert
         posted.StatusCode.ShouldBe(HttpStatusCode.Redirect);
@@ -124,7 +125,7 @@ public sealed class GlossaryFormPostTests : IClassFixture<ProductionFrontendFact
             .ShouldEndWith($"/glossary?search=a&page=2&done=changed#term-{EntryId}");
         UpdateGlossaryEntryRequest sent = translationSystem.Updated.ShouldHaveSingleItem();
         sent.PolishTerm.ShouldBe("Szeryf Shire");
-        sent.LatestChangeId.ShouldBe(Guid.Parse(SeenChangeId));
+        sent.Version.ShouldBe(SeenVersion);
     }
 
     [Fact]
@@ -138,7 +139,7 @@ public sealed class GlossaryFormPostTests : IClassFixture<ProductionFrontendFact
 
         // Act
         using HttpResponseMessage posted = await browser.SendAsync(TermPost(
-            $"/glossary?search=a&edit={EntryId}", "change-term", antiforgeryToken, "Shirriff", "Moja wersja", seenChangeId: SeenChangeId));
+            $"/glossary?search=a&edit={EntryId}", "change-term", antiforgeryToken, "Shirriff", "Moja wersja", seenVersion: SeenVersion));
 
         // Assert: with the fresh version in the form, a second press would overwrite the other person's change.
         posted.StatusCode.ShouldBe(HttpStatusCode.OK);
@@ -146,8 +147,8 @@ public sealed class GlossaryFormPostTests : IClassFixture<ProductionFrontendFact
         page.ShouldContain("Ktoś zmienił ten termin po otwarciu formularza.");
         page.ShouldContain($"href=\"/glossary?search=a&edit={EntryId}\">Otwórz termin jeszcze raz</a>");
         page.ShouldContain("value=\"Moja wersja\"");
-        page.ShouldContain($"value=\"{SeenChangeId}\"");
-        page.ShouldNotContain(LatestChangeId);
+        page.ShouldContain($"name=\"TermInput.Version\" value=\"{SeenVersion}\"");
+        page.ShouldNotContain($"name=\"TermInput.Version\" value=\"{CurrentVersion}\"");
     }
 
     [Theory]
@@ -163,7 +164,7 @@ public sealed class GlossaryFormPostTests : IClassFixture<ProductionFrontendFact
 
         // Act
         using HttpResponseMessage posted = await browser.SendAsync(TermPost(
-            $"/glossary?{parameter}={EntryId}", formName, antiforgeryToken, "Shirriff", "Szeryf", seenChangeId: SeenChangeId));
+            $"/glossary?{parameter}={EntryId}", formName, antiforgeryToken, "Shirriff", "Szeryf", seenVersion: SeenVersion));
 
         // Assert
         posted.StatusCode.ShouldBe(HttpStatusCode.OK);
@@ -185,13 +186,13 @@ public sealed class GlossaryFormPostTests : IClassFixture<ProductionFrontendFact
         using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
         string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
         using HttpResponseMessage first = await browser.SendAsync(
-            TermPost(address, formName, antiforgeryToken, "Shirriff", "Pogranicznik", seenChangeId: LatestChangeId));
+            TermPost(address, formName, antiforgeryToken, "Shirriff", "Pogranicznik", seenVersion: CurrentVersion));
         first.StatusCode.ShouldBe(HttpStatusCode.Redirect);
         translationSystem.ListHasTheEntry = false;
 
         // Act
         using HttpResponseMessage second = await browser.SendAsync(
-            TermPost(address, formName, antiforgeryToken, "Shirriff", "Pogranicznik", seenChangeId: LatestChangeId));
+            TermPost(address, formName, antiforgeryToken, "Shirriff", "Pogranicznik", seenVersion: CurrentVersion));
 
         // Assert
         string page = WebUtility.HtmlDecode(await second.Content.ReadAsStringAsync());
@@ -214,7 +215,7 @@ public sealed class GlossaryFormPostTests : IClassFixture<ProductionFrontendFact
 
         // Act
         using HttpResponseMessage posted = await browser.SendAsync(
-            TermPost(address, formName, antiforgeryToken, "Shirriff", "Szeryf", seenChangeId: SeenChangeId));
+            TermPost(address, formName, antiforgeryToken, "Shirriff", "Szeryf", seenVersion: SeenVersion));
 
         // Assert
         posted.StatusCode.ShouldBe(HttpStatusCode.OK);
@@ -331,14 +332,15 @@ public sealed class GlossaryFormPostTests : IClassFixture<ProductionFrontendFact
     [Theory]
     [InlineData(null)]
     [InlineData("zzz")]
-    public async Task Post_ChangeForm_WithNoReadableVersionAndNoTexts_SendsEmptyValuesAndShowsTheRefusal(string? seenChangeId)
+    [InlineData("99999999999")]
+    public async Task Post_ChangeForm_WithNoReadableVersionAndNoTexts_SendsEmptyValuesAndShowsTheRefusal(string? postedVersion)
     {
         // Arrange
         StubTranslationSystem translationSystem = new() { WriteAnswer = Refusal(HttpStatusCode.BadRequest, "Glossary.Validation") };
         using WebApplicationFactory<Program> host = CreateHost(translationSystem);
         using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
         string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
-        Dictionary<string, string> fields = seenChangeId is null ? [] : new() { ["TermInput.LatestChangeId"] = seenChangeId };
+        Dictionary<string, string> fields = postedVersion is null ? [] : new() { ["TermInput.Version"] = postedVersion };
 
         // Act
         using HttpResponseMessage posted = await browser.SendAsync(
@@ -348,7 +350,7 @@ public sealed class GlossaryFormPostTests : IClassFixture<ProductionFrontendFact
         posted.StatusCode.ShouldBe(HttpStatusCode.OK);
         WebUtility.HtmlDecode(await posted.Content.ReadAsStringAsync()).ShouldContain("Podane dane glosariusza są nieprawidłowe.");
         UpdateGlossaryEntryRequest sent = translationSystem.Updated.ShouldHaveSingleItem();
-        (sent.EnglishTerm, sent.PolishTerm, sent.LatestChangeId).ShouldBe((string.Empty, string.Empty, Guid.Empty));
+        (sent.EnglishTerm, sent.PolishTerm, sent.Version).ShouldBe((string.Empty, string.Empty, 0));
     }
 
     [Fact]
@@ -362,7 +364,7 @@ public sealed class GlossaryFormPostTests : IClassFixture<ProductionFrontendFact
 
         // Act
         using HttpResponseMessage posted = await browser.SendAsync(TermPost(
-            $"/glossary?edit={EntryId}", "change-term", antiforgeryToken, "Shirriff", "Stróż", seenChangeId: SeenChangeId));
+            $"/glossary?edit={EntryId}", "change-term", antiforgeryToken, "Shirriff", "Stróż", seenVersion: SeenVersion));
 
         // Assert
         string page = WebUtility.HtmlDecode(await posted.Content.ReadAsStringAsync());
@@ -381,7 +383,7 @@ public sealed class GlossaryFormPostTests : IClassFixture<ProductionFrontendFact
 
         // Act
         using HttpResponseMessage posted = await browser.SendAsync(TermPost(
-            $"/glossary?edit={EntryId}", "change-term", antiforgeryToken, "Shirriff", "Moja wersja", seenChangeId: SeenChangeId));
+            $"/glossary?edit={EntryId}", "change-term", antiforgeryToken, "Shirriff", "Moja wersja", seenVersion: SeenVersion));
 
         // Assert: the page draws the add form too.
         string page = WebUtility.HtmlDecode(await posted.Content.ReadAsStringAsync());
@@ -422,7 +424,7 @@ public sealed class GlossaryFormPostTests : IClassFixture<ProductionFrontendFact
 
         // Act
         using HttpResponseMessage posted = await browser.SendAsync(
-            TermPost(address, formName, antiforgeryToken, "Shirriff", "Stróż", seenChangeId: SeenChangeId));
+            TermPost(address, formName, antiforgeryToken, "Shirriff", "Stróż", seenVersion: SeenVersion));
 
         // Assert
         posted.StatusCode.ShouldBe(HttpStatusCode.OK);
@@ -444,7 +446,7 @@ public sealed class GlossaryFormPostTests : IClassFixture<ProductionFrontendFact
 
         // Act
         using HttpResponseMessage posted = await browser.SendAsync(
-            TermPost(address, formName, antiforgeryToken, "Shirriff", "Stróż", seenChangeId: SeenChangeId));
+            TermPost(address, formName, antiforgeryToken, "Shirriff", "Stróż", seenVersion: SeenVersion));
 
         // Assert
         posted.StatusCode.ShouldBe(HttpStatusCode.OK);
@@ -480,7 +482,7 @@ public sealed class GlossaryFormPostTests : IClassFixture<ProductionFrontendFact
         // Act
         using HttpResponseMessage posted = await browser.SendAsync(TermPost(
             address, formName, antiforgeryToken, "Lore-master", "Moja wersja", note: "moja notatka", otherForms: "Moje formy",
-            seenChangeId: SeenChangeId));
+            seenVersion: SeenVersion));
 
         // Assert
         posted.StatusCode.ShouldBe(HttpStatusCode.OK);
@@ -511,7 +513,7 @@ public sealed class GlossaryFormPostTests : IClassFixture<ProductionFrontendFact
 
         // Act
         using HttpResponseMessage posted = await browser.SendAsync(
-            TermPost(address, formName, antiforgeryToken, "Shirriff", "Szeryf", seenChangeId: SeenChangeId));
+            TermPost(address, formName, antiforgeryToken, "Shirriff", "Szeryf", seenVersion: SeenVersion));
 
         // Assert
         posted.StatusCode.ShouldBe(HttpStatusCode.OK);
@@ -552,7 +554,7 @@ public sealed class GlossaryFormPostTests : IClassFixture<ProductionFrontendFact
 
         // Act
         using HttpResponseMessage posted = await browser.SendAsync(
-            TermPost(address, formName, antiforgeryToken, "Shirriff", "Stróż", seenChangeId: SeenChangeId));
+            TermPost(address, formName, antiforgeryToken, "Shirriff", "Stróż", seenVersion: SeenVersion));
 
         // Assert
         string page = WebUtility.HtmlDecode(await posted.Content.ReadAsStringAsync());
@@ -587,7 +589,7 @@ public sealed class GlossaryFormPostTests : IClassFixture<ProductionFrontendFact
         string note = "",
         string otherForms = "",
         bool warns = true,
-        string? seenChangeId = null)
+        int? seenVersion = null)
     {
         Dictionary<string, string> fields = new()
         {
@@ -601,9 +603,9 @@ public sealed class GlossaryFormPostTests : IClassFixture<ProductionFrontendFact
             fields["TermInput.WarnsWhenMissing"] = "true";
         }
 
-        if (seenChangeId is not null)
+        if (seenVersion is { } version)
         {
-            fields["TermInput.LatestChangeId"] = seenChangeId;
+            fields["TermInput.Version"] = version.ToString(CultureInfo.InvariantCulture);
         }
 
         return FormPost(address, formName, antiforgeryToken, fields);
@@ -747,7 +749,7 @@ public sealed class GlossaryFormPostTests : IClassFixture<ProductionFrontendFact
                 Note: null,
                 OtherPolishForms: [],
                 WarnsWhenMissing: true,
-                GlossaryChangeId.Create(Guid.Parse(LatestChangeId)))
+                CurrentVersion)
             {
                 Links = [new LinkDto(EntryHref.AbsoluteUri, Rels.Update, "PUT"), new LinkDto(EntryHref.AbsoluteUri, Rels.Delete, "DELETE")]
             };

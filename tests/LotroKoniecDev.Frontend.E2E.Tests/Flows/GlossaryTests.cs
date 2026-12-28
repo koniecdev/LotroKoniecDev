@@ -55,6 +55,41 @@ public sealed class GlossaryTests : E2ETestBase
     }
 
     [Fact]
+    public async Task Back_never_puts_an_old_text_into_the_change_form()
+    {
+        // Arrange: the browser never restores the hidden version, so an old field would go out with a newer one.
+        await AuthActions.LoginAsync(Page, Fixture, Fixture.Admin);
+        await Page.GotoAsync($"{Fixture.FrontendBaseUrl}/glossary");
+        await Page.Locator("details.glossary-add > summary").ClickAsync();
+        await Page.Locator("#new-english").FillAsync("Backwater");
+        await Page.Locator("#new-polish").FillAsync("Zatoka");
+        await Page.GetByRole(AriaRole.Button, new() { Name = "Dodaj termin", Exact = true }).ClickAsync();
+        await Page.GetByText("Dodano termin.", new() { Exact = true }).WaitForAsync(LongWait);
+        await Page.GotoAsync($"{Fixture.FrontendBaseUrl}/glossary?search=Backwater");
+        string href = (await Page.GetByRole(AriaRole.Link, new() { Name = "Zmień", Exact = true }).GetAttributeAsync("href"))
+            .ShouldNotBeNull();
+        await Page.GotoAsync(new Uri(new Uri(Fixture.FrontendBaseUrl), href).AbsoluteUri);
+        await Page.Locator("details.glossary-add > summary").ClickAsync();
+        await Page.Locator("#new-forms").FillAsync("Formularz dodawania");
+        await Page.Locator("#edit-polish").FillAsync("Stary polski");
+        await Page.Locator("#edit-forms").FillAsync("Stara forma");
+        await Page.Locator(".glossary-edit .checkbox").ClickAsync();
+        bool warnedBeforeLeaving = await Page.Locator(".glossary-edit [name='TermInput.WarnsWhenMissing']").IsCheckedAsync();
+
+        // Act: full page loads, because Blazor's script patches a link inside the site and drops a typed text.
+        await Page.GotoAsync($"{Fixture.FrontendBaseUrl}/terms");
+        await Page.GoBackAsync(new() { WaitUntil = WaitUntilState.Load });
+        await Page.Locator("#edit-polish").WaitForAsync(LongWait);
+
+        // Assert: the add form proves that this browser restores a text at all.
+        warnedBeforeLeaving.ShouldBeFalse();
+        (await Page.Locator("#new-forms").InputValueAsync()).ShouldBe("Formularz dodawania");
+        (await Page.Locator("#edit-polish").InputValueAsync()).ShouldBe("Zatoka");
+        (await Page.Locator("#edit-forms").InputValueAsync()).ShouldBeEmpty();
+        (await Page.Locator(".glossary-edit [name='TermInput.WarnsWhenMissing']").IsCheckedAsync()).ShouldBeTrue();
+    }
+
+    [Fact]
     public async Task On_a_phone_the_glossary_page_never_scrolls_sideways()
     {
         // Arrange

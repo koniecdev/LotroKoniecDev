@@ -9,7 +9,7 @@
         "Licytatorka"
       ],
       "warnsWhenMissing": false,
-      "latestChangeId": "Guid_2",
+      "version": 1,
       "links": [
         {
           "href": "http://localhost/api/v1/glossary/changes?entryId=Guid_1&page=1&pageSize=50",
@@ -29,26 +29,26 @@
       ]
     },
     {
-      "id": "Guid_3",
+      "id": "Guid_2",
       "englishTerm": "Shirriff",
       "polishTerm": "Szeryf",
       "note": null,
       "otherPolishForms": [],
       "warnsWhenMissing": true,
-      "latestChangeId": "Guid_4",
+      "version": 2,
       "links": [
         {
-          "href": "http://localhost/api/v1/glossary/changes?entryId=Guid_3&page=1&pageSize=50",
+          "href": "http://localhost/api/v1/glossary/changes?entryId=Guid_2&page=1&pageSize=50",
           "rel": "history",
           "method": "GET"
         },
         {
-          "href": "http://localhost/api/v1/glossary/Guid_3",
+          "href": "http://localhost/api/v1/glossary/Guid_2",
           "rel": "update",
           "method": "PUT"
         },
         {
-          "href": "http://localhost/api/v1/glossary/Guid_3",
+          "href": "http://localhost/api/v1/glossary/Guid_2",
           "rel": "delete",
           "method": "DELETE"
         }

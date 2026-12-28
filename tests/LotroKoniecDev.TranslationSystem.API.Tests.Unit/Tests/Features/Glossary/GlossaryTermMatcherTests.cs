@@ -151,5 +151,5 @@ public sealed class GlossaryTermMatcherTests
         WarnsWhenMissing: true,
         GlossaryTermText.LiteralOf(englishTerm),
         IsRemoved: false,
-        GlossaryChangeId.Create());
+        Version: 1);
 }

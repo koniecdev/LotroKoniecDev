@@ -127,12 +127,12 @@ public sealed class GlossaryLoaderTests
         GlossaryLoader loader = new(Substitute.For<IDiscoveryCache>(), CreateClient(handler));
 
         await loader.UpdateAsync(
-            AdvertisedHref, new UpdateGlossaryEntryRequest("Shirriff", "Szeryf", null, [], true, EntryId));
+            AdvertisedHref, new UpdateGlossaryEntryRequest("Shirriff", "Szeryf", null, [], true, Version: 7));
 
         handler.LastRequest!.Method.ShouldBe(HttpMethod.Put);
         handler.LastRequest.RequestUri!.AbsolutePath.ShouldBe(AdvertisedHref);
         JsonSerializer.Deserialize<UpdateGlossaryEntryRequest>(handler.LastRequestBody!, ApiJsonOptions)!
-            .LatestChangeId.ShouldBe(EntryId);
+            .Version.ShouldBe(7);
     }
 
     [Fact]

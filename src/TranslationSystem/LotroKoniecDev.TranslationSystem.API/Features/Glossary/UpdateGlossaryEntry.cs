@@ -34,7 +34,7 @@ internal sealed class UpdateGlossaryEntry : IEndpoint
         string? Note,
         IReadOnlyList<string> OtherPolishForms,
         bool WarnsWhenMissing,
-        GlossaryChangeId SeenChangeId) : ICommand<Result<GlossaryEntryResponse>>;
+        int SeenVersion) : ICommand<Result<GlossaryEntryResponse>>;
 
     /// <summary>
     /// The value objects check the texts, so each problem keeps its own error code.
@@ -47,9 +47,9 @@ internal sealed class UpdateGlossaryEntry : IEndpoint
                 .NotEqual(GlossaryEntryId.Empty)
                 .WithMessage("The glossary entry id is required.");
 
-            RuleFor(command => command.SeenChangeId)
-                .NotEqual(GlossaryChangeId.Empty)
-                .WithMessage("The id of the latest change is required.");
+            RuleFor(command => command.SeenVersion)
+                .GreaterThan(0)
+                .WithMessage("The version of the glossary entry is required.");
 
             // One problem for the whole list, never one for each element: a request can hold millions.
             RuleFor(command => command.OtherPolishForms)
@@ -99,7 +99,7 @@ internal sealed class UpdateGlossaryEntry : IEndpoint
             GlossaryEntry entry = entryMaybe.Value;
             GlossaryEntryText text = textResult.Value;
 
-            Result changeResult = entry.Change(text, provisionResult.Value, command.SeenChangeId, _timeProvider.GetUtcNow());
+            Result changeResult = entry.Change(text, provisionResult.Value, command.SeenVersion, _timeProvider.GetUtcNow());
             if (changeResult.IsFailure)
             {
                 return Result.Failure<GlossaryEntryResponse>(changeResult.Error);
@@ -111,12 +111,15 @@ internal sealed class UpdateGlossaryEntry : IEndpoint
                     DomainErrors.GlossaryEntry.AlreadyExists(text.EnglishTerm.Value, text.PolishTerm.Value));
             }
 
-            // When a fault hides whether the commit landed, the new history row tells: a plain retry would
-            // insert it again and fail on its key.
-            await _unitOfWork.SaveChangesInTransactionAsync(
-                verifyCancellationToken => _readDbContext.GlossaryChanges
-                    .AnyAsync(change => change.Id == entry.LatestChangeId, verifyCancellationToken),
-                cancellationToken);
+            if (entry.NewChanges is [.., { } newChange])
+            {
+                // When a fault hides whether the commit landed, the new history row tells: a plain retry would
+                // insert it again and fail on its key.
+                await _unitOfWork.SaveChangesInTransactionAsync(
+                    verifyCancellationToken => _readDbContext.GlossaryChanges
+                        .AnyAsync(change => change.Id == newChange.Id, verifyCancellationToken),
+                    cancellationToken);
+            }
 
             GlossaryEntryResponse response = await _readDbContext.GlossaryEntries
                 .Where(readModel => readModel.Id == entry.Id)
@@ -158,7 +161,7 @@ internal sealed class UpdateGlossaryEntry : IEndpoint
                     request.Note,
                     request.OtherPolishForms ?? [],
                     request.WarnsWhenMissing,
-                    GlossaryChangeId.FromValue(request.LatestChangeId));
+                    request.Version);
 
                 Result<GlossaryEntryResponse> result = await handler.Handle(command, cancellationToken);
 

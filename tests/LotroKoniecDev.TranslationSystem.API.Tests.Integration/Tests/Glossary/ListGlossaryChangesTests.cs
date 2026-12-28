@@ -1,9 +1,6 @@
 using LotroKoniecDev.TranslationSystem.Contracts.Common;
 using LotroKoniecDev.TranslationSystem.Contracts.Glossary;
-using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.WriteDbContexts;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.GlossaryEntryAggregate.Enums;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
 
 namespace LotroKoniecDev.TranslationSystem.API.Tests.Integration.Tests.Glossary;
 
@@ -64,23 +61,6 @@ public sealed class ListGlossaryChangesTests : IAsyncLifetime
         // Assert
         changes.Items.ShouldHaveSingleItem().Kind.ShouldBe(GlossaryChangeKind.Created);
         changes.TotalCount.ShouldBe(4);
-    }
-
-    [Fact]
-    public async Task EveryChange_ShouldNameAnEntryThatExists()
-    {
-        // Arrange: the column has no foreign key, so this test stands in for it (ADR-0090).
-        using IServiceScope scope = _factory.Services.CreateScope();
-        ApplicationWriteDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
-
-        // Act
-        int changes = await dbContext.GlossaryChanges.CountAsync();
-        int changesOfAnEntry = await dbContext.GlossaryChanges
-            .CountAsync(change => dbContext.GlossaryEntries.Any(entry => entry.Id == change.EntryId));
-
-        // Assert
-        changes.ShouldBe(4);
-        changesOfAnEntry.ShouldBe(changes);
     }
 
     public ListGlossaryChangesTests(TranslationSystemApiFactory factory)

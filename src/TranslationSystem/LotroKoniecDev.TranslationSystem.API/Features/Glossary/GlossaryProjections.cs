@@ -19,7 +19,7 @@ internal static class GlossaryProjections
             entry.Note,
             GlossaryOtherPolishForms.SplitForms(entry.OtherPolishForms),
             entry.WarnsWhenMissing,
-            entry.LatestChangeId);
+            entry.Version);
 
     /// <summary>
     /// A text is there when its English term is, because every entry has one.

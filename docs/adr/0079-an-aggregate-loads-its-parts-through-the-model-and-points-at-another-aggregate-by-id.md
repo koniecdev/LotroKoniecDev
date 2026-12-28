@@ -1,6 +1,6 @@
 # ADR-0079: An aggregate loads its parts through the model and points at another aggregate by id
 
-**Status:** Accepted (amended 2026-12-24, #363; 2026-12-26, #1369)
+**Status:** Accepted (amended 2026-12-24, #363; 2026-12-28, #1369)
 **Date:** 2026-11-29
 **Decision-makers:** Solo maintainer (owner decisions of 2026-11-29, written in #1607)
 **Related:** ADR-0078 (§1, §2, §3, §6, alternatives A, D, E, H); ADR-0004 (local translator
@@ -31,19 +31,26 @@ It loads with the row like any other column. First case: the DID, the name and t
 
 `CatalogAggregateLoadTests` pins both.
 
-## Amendment (2026-12-26, #1369): a change of a glossary entry names its entry without a foreign key
+## Amendment (2026-12-28, #1369): a list of new, unsaved rows is not a history
 
-`GlossaryEntry` is the sixth aggregate (ADR-0090), and §1 to §5 cover it. One key is an exception to §2.
-`GlossaryChange.EntryId` names the entry the change belongs to. Both tables are in one `DbContext` and the
-entry always exists, so §2 asks for a foreign key, as `TranslationProposal.TranslationId` has. This key is a
-plain column with an index. The entry points at its newest change with a foreign key (`LatestChangeId`), and a
-new entry is saved together with its first change. With a key in both directions, EF Core refuses that insert
-as a circular dependency. A translation does not have this problem, because its row exists before its first
-proposal. The history cannot be a collection of the entry instead (§5).
+`GlossaryEntry` is the sixth aggregate (ADR-0090), and §1 to §5 cover it. Its history rows (`GlossaryChange`)
+name the entry with a foreign key, as §2 asks.
 
-The price: the database does not refuse a change whose entry does not exist. Only `GlossaryEntry` creates
-changes, no code deletes an entry, and an integration test checks that every change names an existing entry.
-Any other key to a row that always exists keeps its foreign key.
+EF Core saves a new history row only when it can see it. So the entry has a collection navigation,
+`NewChanges`, with only the changes made on that object. §5 does not forbid it (owner decision of 2026-12-28 on
+PR #1913), because both reasons of §5 are about a list that stands for the whole history. No load fills this
+one, so it does not grow. After a load it is empty, and that is its true value, not missing data.
+
+It stays true under four conditions:
+
+- The name says that the list holds only new rows.
+- It has no `AutoInclude`, and no query includes it.
+- No rule reads it as the history. The history is read through the read models.
+- The key says `Restrict`, and nothing leaves the list. With EF's default for this key, `Cascade`, EF deletes a
+  row that leaves the list.
+
+EF also puts a history row into the list when the same write context tracks one. No production code loads
+history rows there. The model test of #1608 has to let such a navigation pass.
 
 ## Context
 
@@ -171,7 +178,8 @@ helper does, for two tests.
 A history, a list that only grows such as a translation's older proposals, is not a navigation of
 the aggregate. ADR-0078 alternative A gives the reason: a collection would load the whole history on
 every load, or leave the aggregate half loaded with no way to tell. Add one only when a write rule
-must read the whole history in one transaction.
+must read the whole history in one transaction. A list of only the new, unsaved rows is another thing (the
+amendment of 2026-12-28).
 
 ## Consequences
 

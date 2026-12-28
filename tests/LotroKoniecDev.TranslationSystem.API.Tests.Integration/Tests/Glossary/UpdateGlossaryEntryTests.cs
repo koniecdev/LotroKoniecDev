@@ -15,7 +15,7 @@ public sealed class UpdateGlossaryEntryTests : IAsyncLifetime
     public Task DisposeAsync() => Task.CompletedTask;
 
     [Fact]
-    public async Task Update_WithTheChangeIdThatCreateReturned_ShouldSaveAndKeepBothTextsInTheHistory()
+    public async Task Update_WithTheVersionThatCreateReturned_ShouldSaveAndKeepBothTextsInTheHistory()
     {
         // Arrange
         using HttpClient client = _factory.ReviewerClient();
@@ -25,7 +25,7 @@ public sealed class UpdateGlossaryEntryTests : IAsyncLifetime
         HttpResponseMessage response = await client.PutAsJsonAsync(
             GlossaryCalls.RouteOf(entry.Id),
             new UpdateGlossaryEntryRequest(
-                "Bounders", "Pogranicznik", Note: null, ["Pograniczniczka"], WarnsWhenMissing: false, entry.LatestChangeId.Value));
+                "Bounders", "Pogranicznik", Note: null, ["Pograniczniczka"], WarnsWhenMissing: false, entry.Version));
 
         // Assert
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
@@ -38,10 +38,10 @@ public sealed class UpdateGlossaryEntryTests : IAsyncLifetime
         body.Note.ShouldBeNull();
         body.OtherPolishForms.ShouldBe(["Pograniczniczka"]);
         body.WarnsWhenMissing.ShouldBeFalse();
-        body.LatestChangeId.ShouldNotBe(entry.LatestChangeId);
+        body.Version.ShouldBe(2);
 
         GlossaryChangeResponse change = (await client.GetChangesAsync()).Items.First();
-        change.Id.ShouldBe(body.LatestChangeId);
+        change.EntryId.ShouldBe(entry.Id);
         change.Kind.ShouldBe(GlossaryChangeKind.Changed);
         change.Before.ShouldNotBeNull();
         change.Before.EnglishTerm.ShouldBe("Bounder");
@@ -91,6 +91,29 @@ public sealed class UpdateGlossaryEntryTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Update_SentAgainAfterSomeonePutTheOldTextBack_ShouldReturn409AndKeepTheUndo()
+    {
+        // Arrange: the answer to the first PUT got lost, and somebody undid that change before the resend.
+        using HttpClient client = _factory.ReviewerClient();
+        GlossaryEntryResponse seen = await client.AddTermAsync("Bounder", "Strażnik Pogranicza");
+        UpdateGlossaryEntryRequest request = seen.WithPolish("Pogranicznik");
+        await client.PutAsJsonAsync(GlossaryCalls.RouteOf(seen.Id), request);
+        GlossaryEntryResponse changed = (await client.GetTermsAsync()).Items.ShouldHaveSingleItem();
+        HttpResponseMessage undo = await _factory.AdminClient().PutAsJsonAsync(
+            GlossaryCalls.RouteOf(seen.Id), changed.WithPolish("Strażnik Pogranicza"));
+        undo.StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        // Act
+        HttpResponseMessage resent = await client.PutAsJsonAsync(GlossaryCalls.RouteOf(seen.Id), request);
+
+        // Assert
+        resent.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        (await GlossaryCalls.ReadErrorCodeAsync(resent)).ShouldBe("GlossaryEntry.ChangedMeanwhile");
+        (await client.GetTermsAsync()).Items.ShouldHaveSingleItem().PolishTerm.ShouldBe("Strażnik Pogranicza");
+        (await client.GetChangesAsync()).TotalCount.ShouldBe(3);
+    }
+
+    [Fact]
     public async Task Update_ManyDifferentTextsAtOnceFromOneForm_ShouldKeepOneAndRefuseTheRest()
     {
         // Arrange
@@ -137,7 +160,7 @@ public sealed class UpdateGlossaryEntryTests : IAsyncLifetime
         // Act
         HttpResponseMessage response = await client.PutAsJsonAsync(
             GlossaryCalls.RouteOf(entry.Id),
-            new UpdateGlossaryEntryRequest("Shirriff", "Szeryf", "strażnik porządku", [], WarnsWhenMissing: true, entry.LatestChangeId.Value));
+            new UpdateGlossaryEntryRequest("Shirriff", "Szeryf", "strażnik porządku", [], WarnsWhenMissing: true, entry.Version));
 
         // Assert
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
@@ -167,14 +190,14 @@ public sealed class UpdateGlossaryEntryTests : IAsyncLifetime
         // Act
         HttpResponseMessage response = await _factory.ReviewerClient().PutAsJsonAsync(
             GlossaryCalls.RouteOf(GlossaryEntryId.Create()),
-            new UpdateGlossaryEntryRequest("Shirriff", "Szeryf", null, null, WarnsWhenMissing: true, Guid.NewGuid()));
+            new UpdateGlossaryEntryRequest("Shirriff", "Szeryf", null, null, WarnsWhenMissing: true, Version: 1));
 
         // Assert
         response.StatusCode.ShouldBe(HttpStatusCode.NotFound);
     }
 
     [Fact]
-    public async Task Update_WithNoChangeId_ShouldReturn400()
+    public async Task Update_WithNoVersion_ShouldReturn400()
     {
         // Arrange
         using HttpClient client = _factory.ReviewerClient();
@@ -202,7 +225,7 @@ public sealed class UpdateGlossaryEntryTests : IAsyncLifetime
         // Act
         HttpResponseMessage response = await client.PutAsJsonAsync(
             GlossaryCalls.RouteOf(entry.Id),
-            new UpdateGlossaryEntryRequest(englishTerm, polishTerm, null, [], WarnsWhenMissing: true, entry.LatestChangeId.Value));
+            new UpdateGlossaryEntryRequest(englishTerm, polishTerm, null, [], WarnsWhenMissing: true, entry.Version));
 
         // Assert
         response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
@@ -221,7 +244,7 @@ public sealed class UpdateGlossaryEntryTests : IAsyncLifetime
         // Act
         HttpResponseMessage response = await client.PutAsJsonAsync(
             GlossaryCalls.RouteOf(entry.Id),
-            new UpdateGlossaryEntryRequest("Shirriff", "Szeryf", null, forms, WarnsWhenMissing: true, entry.LatestChangeId.Value));
+            new UpdateGlossaryEntryRequest("Shirriff", "Szeryf", null, forms, WarnsWhenMissing: true, entry.Version));
 
         // Assert
         response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
@@ -235,7 +258,7 @@ public sealed class UpdateGlossaryEntryTests : IAsyncLifetime
         // Act
         HttpResponseMessage response = await _factory.ReviewerClient().PutAsJsonAsync(
             GlossaryCalls.RouteOf(GlossaryEntryId.Empty),
-            new UpdateGlossaryEntryRequest("Shirriff", "Szeryf", null, [], WarnsWhenMissing: true, Guid.NewGuid()));
+            new UpdateGlossaryEntryRequest("Shirriff", "Szeryf", null, [], WarnsWhenMissing: true, Version: 1));
 
         // Assert
         response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
@@ -254,7 +277,7 @@ public sealed class UpdateGlossaryEntryTests : IAsyncLifetime
         // Act
         HttpResponseMessage response = await client.PutAsJsonAsync(
             GlossaryCalls.RouteOf(entry.Id),
-            new UpdateGlossaryEntryRequest("Friend", "Znajomy", null, [], WarnsWhenMissing: !warnedBefore, entry.LatestChangeId.Value));
+            new UpdateGlossaryEntryRequest("Friend", "Znajomy", null, [], WarnsWhenMissing: !warnedBefore, entry.Version));
 
         // Assert
         response.StatusCode.ShouldBe(HttpStatusCode.OK);

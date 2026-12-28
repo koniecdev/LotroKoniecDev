@@ -64,8 +64,8 @@ public sealed class CreateGlossaryEntryTests : IAsyncLifetime
         GlossaryEntryResponse entry = await client.AddTermAsync("Shirriff", "Szeryf", "strażnik porządku", ["Szeryfka"]);
 
         // Assert
+        entry.Version.ShouldBe(1);
         GlossaryChangeResponse change = (await client.GetChangesAsync()).Items.ShouldHaveSingleItem();
-        change.Id.ShouldBe(entry.LatestChangeId);
         change.EntryId.ShouldBe(entry.Id);
         change.Kind.ShouldBe(GlossaryChangeKind.Created);
         change.Author.DisplayName.ShouldNotBeNullOrWhiteSpace();

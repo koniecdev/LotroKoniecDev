@@ -70,12 +70,16 @@ internal sealed class RemoveGlossaryEntry : IEndpoint
 
             GlossaryEntry entry = entryMaybe.Value;
             entry.Remove(provisionResult.Value, _timeProvider.GetUtcNow());
+            if (entry.NewChanges is not [.., { } newChange])
+            {
+                return Result.Success();
+            }
 
             // When a fault hides whether the commit landed, the new history row tells: a plain retry would
             // insert it again and fail on its key.
             await _unitOfWork.SaveChangesInTransactionAsync(
                 verifyCancellationToken => _readDbContext.GlossaryChanges
-                    .AnyAsync(change => change.Id == entry.LatestChangeId, verifyCancellationToken),
+                    .AnyAsync(change => change.Id == newChange.Id, verifyCancellationToken),
                 cancellationToken);
 
             return Result.Success();

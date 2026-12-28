@@ -104,7 +104,7 @@ internal sealed class ImportGlossaryEntries : IEndpoint
             {
                 // One transaction, so the first history row tells for all of them whether a commit that ended
                 // in a fault landed.
-                GlossaryChangeId firstChangeId = added[0].LatestChangeId;
+                GlossaryChangeId firstChangeId = added[0].NewChanges[^1].Id;
                 await _unitOfWork.SaveChangesInTransactionAsync(
                     verifyCancellationToken => _readDbContext.GlossaryChanges
                         .AnyAsync(change => change.Id == firstChangeId, verifyCancellationToken),

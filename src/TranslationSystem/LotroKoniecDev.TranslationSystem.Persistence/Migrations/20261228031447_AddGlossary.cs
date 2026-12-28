@@ -12,6 +12,27 @@ namespace LotroKoniecDev.TranslationSystem.Persistence.Migrations
         protected override void Up(MigrationBuilder migrationBuilder)
         {
             migrationBuilder.CreateTable(
+                name: "GlossaryEntries",
+                schema: "translation",
+                columns: table => new
+                {
+                    Id = table.Column<Guid>(type: "uuid", nullable: false),
+                    PolishTerm = table.Column<string>(type: "character varying(100)", maxLength: 100, nullable: false),
+                    WarnsWhenMissing = table.Column<bool>(type: "boolean", nullable: false),
+                    MatchText = table.Column<string>(type: "character varying(100)", maxLength: 100, nullable: false),
+                    IsRemoved = table.Column<bool>(type: "boolean", nullable: false),
+                    Version = table.Column<int>(type: "integer", nullable: false),
+                    xmin = table.Column<uint>(type: "xid", rowVersion: true, nullable: false),
+                    EnglishTerm = table.Column<string>(type: "character varying(100)", maxLength: 100, nullable: false),
+                    Note = table.Column<string>(type: "character varying(500)", maxLength: 500, nullable: true),
+                    OtherPolishForms = table.Column<string>(type: "character varying(2019)", maxLength: 2019, nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_GlossaryEntries", x => x.Id);
+                });
+
+            migrationBuilder.CreateTable(
                 name: "GlossaryChanges",
                 schema: "translation",
                 columns: table => new
@@ -36,38 +57,17 @@ namespace LotroKoniecDev.TranslationSystem.Persistence.Migrations
                 {
                     table.PrimaryKey("PK_GlossaryChanges", x => x.Id);
                     table.ForeignKey(
+                        name: "FK_GlossaryChanges_GlossaryEntries_EntryId",
+                        column: x => x.EntryId,
+                        principalSchema: "translation",
+                        principalTable: "GlossaryEntries",
+                        principalColumn: "Id",
+                        onDelete: ReferentialAction.Restrict);
+                    table.ForeignKey(
                         name: "FK_GlossaryChanges_Translators_AuthorId",
                         column: x => x.AuthorId,
                         principalSchema: "translation",
                         principalTable: "Translators",
-                        principalColumn: "Id",
-                        onDelete: ReferentialAction.Restrict);
-                });
-
-            migrationBuilder.CreateTable(
-                name: "GlossaryEntries",
-                schema: "translation",
-                columns: table => new
-                {
-                    Id = table.Column<Guid>(type: "uuid", nullable: false),
-                    PolishTerm = table.Column<string>(type: "character varying(100)", maxLength: 100, nullable: false),
-                    WarnsWhenMissing = table.Column<bool>(type: "boolean", nullable: false),
-                    MatchText = table.Column<string>(type: "character varying(100)", maxLength: 100, nullable: false),
-                    IsRemoved = table.Column<bool>(type: "boolean", nullable: false),
-                    LatestChangeId = table.Column<Guid>(type: "uuid", nullable: false),
-                    xmin = table.Column<uint>(type: "xid", rowVersion: true, nullable: false),
-                    EnglishTerm = table.Column<string>(type: "character varying(100)", maxLength: 100, nullable: false),
-                    Note = table.Column<string>(type: "character varying(500)", maxLength: 500, nullable: true),
-                    OtherPolishForms = table.Column<string>(type: "character varying(2019)", maxLength: 2019, nullable: false)
-                },
-                constraints: table =>
-                {
-                    table.PrimaryKey("PK_GlossaryEntries", x => x.Id);
-                    table.ForeignKey(
-                        name: "FK_GlossaryEntries_GlossaryChanges_LatestChangeId",
-                        column: x => x.LatestChangeId,
-                        principalSchema: "translation",
-                        principalTable: "GlossaryChanges",
                         principalColumn: "Id",
                         onDelete: ReferentialAction.Restrict);
                 });
@@ -91,12 +91,6 @@ namespace LotroKoniecDev.TranslationSystem.Persistence.Migrations
                 columns: new[] { "EntryId", "ChangedAt" });
 
             migrationBuilder.CreateIndex(
-                name: "IX_GlossaryEntries_LatestChangeId",
-                schema: "translation",
-                table: "GlossaryEntries",
-                column: "LatestChangeId");
-
-            migrationBuilder.CreateIndex(
                 name: "IX_GlossaryEntries_OneEntryPerPair",
                 schema: "translation",
                 table: "GlossaryEntries",
@@ -109,11 +103,11 @@ namespace LotroKoniecDev.TranslationSystem.Persistence.Migrations
         protected override void Down(MigrationBuilder migrationBuilder)
         {
             migrationBuilder.DropTable(
-                name: "GlossaryEntries",
+                name: "GlossaryChanges",
                 schema: "translation");
 
             migrationBuilder.DropTable(
-                name: "GlossaryChanges",
+                name: "GlossaryEntries",
                 schema: "translation");
         }
     }

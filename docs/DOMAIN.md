@@ -254,12 +254,14 @@ własną notatką.
 | `WarnsWhenMissing` | `bool` | czy zapis bez tego terminu zatrzymuje się na ostrzeżeniu |
 | `MatchText` | `string` | co musi być w angielskim tekście (`GlossaryTermText.LiteralOf`); zapisana kopia tej reguły |
 | `IsRemoved` | `bool` | wpis usunięty zostaje w tabeli dla historii |
-| `LatestChangeId` / `LatestChange` | `GlossaryChangeId` / `GlossaryChange` | ostatnia zmiana; jej id to też wersja, którą widział formularz |
+| `Version` | `int` | rośnie o 1 przy każdej zmianie; formularz odsyła wersję, którą widział |
+| `NewChanges` | `IReadOnlyList<GlossaryChange>` | tylko zmiany zrobione na tym obiekcie, do zapisu; po wczytaniu pusta, więc to nie historia (ADR-0079) |
 
 `Create`, `Change` i `Remove` same dodają wpis historii (`GlossaryChange`: kto, kiedy, tekst przed i po),
 więc żaden handler nie może o nim zapomnieć. `Change` odmawia (409), gdy ktoś zmienił termin po otwarciu
-formularza, a ten sam tekst jeszcze raz to sukces bez zapisu. Starszych zmian nie wczytuje żadne
-załadowanie, bo żadna reguła ich nie czyta.
+formularza, a ten sam tekst jeszcze raz to sukces bez zapisu. Historii nie wczytuje żadne załadowanie, bo
+żadna reguła jej nie czyta. Każdy wpis historii wskazuje swój termin kluczem obcym (`EntryId`), a termin nie
+wskazuje historii.
 
 ---
 

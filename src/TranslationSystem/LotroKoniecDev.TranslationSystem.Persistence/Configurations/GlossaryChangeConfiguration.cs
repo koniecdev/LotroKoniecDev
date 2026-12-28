@@ -17,8 +17,7 @@ internal sealed class GlossaryChangeConfiguration : IEntityTypeConfiguration<Glo
         builder.Property(change => change.Id)
             .ValueGeneratedNever();
 
-        // No foreign key, the one exception to ADR-0079 §2: the entry points at its latest change, and EF
-        // cannot insert a new entry and its first change when the keys go both ways (ADR-0090).
+        // Its foreign key is in GlossaryEntryConfiguration, on the entry's navigation.
         builder.Property(change => change.EntryId)
             .HasColumnName(nameof(GlossaryChange.EntryId));
 

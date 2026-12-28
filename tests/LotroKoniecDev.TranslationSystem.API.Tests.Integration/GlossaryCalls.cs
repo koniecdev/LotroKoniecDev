@@ -19,9 +19,11 @@ internal static class GlossaryCalls
     public const string ChangesRoute = "/api/v1/glossary/changes";
     public const string ImportRoute = "/api/v1/glossary/import";
 
-    /// <summary>Both glossary tables point at a translator, so the cascade empties them too.</summary>
+    /// <summary>
+    /// The entries are named here because no other table empties them. The cascade takes the history with them.
+    /// </summary>
     public const string TruncateSql =
-        "TRUNCATE translation.\"Translations\", translation.\"GameVersions\", translation.\"Translators\" CASCADE;";
+        "TRUNCATE translation.\"Translations\", translation.\"GameVersions\", translation.\"Translators\", translation.\"GlossaryEntries\" CASCADE;";
 
     public static readonly JsonSerializerOptions JsonOptions =
         new(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } };
@@ -60,7 +62,7 @@ internal static class GlossaryCalls
     }
 
     public static UpdateGlossaryEntryRequest WithPolish(this GlossaryEntryResponse entry, string polishTerm) =>
-        new(entry.EnglishTerm, polishTerm, entry.Note, entry.OtherPolishForms, entry.WarnsWhenMissing, entry.LatestChangeId.Value);
+        new(entry.EnglishTerm, polishTerm, entry.Note, entry.OtherPolishForms, entry.WarnsWhenMissing, entry.Version);
 
     public static string RouteOf(GlossaryEntryId id) => $"{Route}/{id.Value}";
 

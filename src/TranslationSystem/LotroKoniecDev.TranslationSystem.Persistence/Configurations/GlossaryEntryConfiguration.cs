@@ -56,17 +56,13 @@ internal sealed class GlossaryEntryConfiguration : IEntityTypeConfiguration<Glos
         builder.Property(entry => entry.MatchText)
             .HasMaxLength(GlossaryEnglishTerm.MaxLength);
 
-        builder.Property(entry => entry.LatestChangeId)
-            .HasColumnName(nameof(GlossaryEntry.LatestChangeId));
-
-        builder.HasOne(entry => entry.LatestChange)
-            .WithMany()
-            .HasForeignKey(entry => entry.LatestChangeId)
+        // Only for the save of the new changes, so no AutoInclude: a load leaves the list empty (ADR-0079 §5).
+        // Restrict, because the history must keep its entry. With EF's default, Cascade, a list that loses a
+        // change would also delete its row.
+        builder.HasMany(entry => entry.NewChanges)
+            .WithOne()
+            .HasForeignKey(change => change.EntryId)
             .OnDelete(DeleteBehavior.Restrict);
-
-        // Every load brings the change that the entry points at (ADR-0079 §1). The older ones are the
-        // history, and no rule of the entry reads them (§5).
-        builder.Navigation(entry => entry.LatestChange).AutoInclude();
 
         // One live entry per pair; a removed one does not block the same pair again. The match text also
         // serves the list's order.

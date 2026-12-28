@@ -42,7 +42,7 @@ public sealed class GlossaryContractSnapshotTests : IAsyncLifetime
         shirriff.Change(
             GlossaryEntryText.Create("Shirriff", "Szeryf", null, [], warnsWhenMissing: true).Value,
             author.Id,
-            shirriff.LatestChangeId,
+            shirriff.Version,
             Now.AddDays(2));
         await dbContext.SaveChangesAsync();
     }

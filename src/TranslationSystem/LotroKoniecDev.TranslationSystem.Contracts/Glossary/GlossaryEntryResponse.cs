@@ -5,8 +5,7 @@ namespace LotroKoniecDev.TranslationSystem.Contracts.Glossary;
 
 /// <summary>
 /// One entry of the glossary (spec 0024). An English term can have more than one entry, each with its own
-/// note. <see cref="LatestChangeId"/> is the version a form sends back with
-/// <see cref="UpdateGlossaryEntryRequest"/>.
+/// note. A form sends <see cref="Version"/> back with <see cref="UpdateGlossaryEntryRequest"/>.
 /// </summary>
 public sealed record GlossaryEntryResponse(
     GlossaryEntryId Id,
@@ -15,7 +14,7 @@ public sealed record GlossaryEntryResponse(
     string? Note,
     IReadOnlyList<string> OtherPolishForms,
     bool WarnsWhenMissing,
-    GlossaryChangeId LatestChangeId) : ILinksResponse
+    int Version) : ILinksResponse
 {
     public IReadOnlyCollection<LinkDto> Links { get; set; } = [];
 }

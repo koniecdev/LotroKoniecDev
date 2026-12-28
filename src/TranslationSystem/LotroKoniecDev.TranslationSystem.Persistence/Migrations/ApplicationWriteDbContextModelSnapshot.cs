@@ -305,10 +305,6 @@ namespace LotroKoniecDev.TranslationSystem.Persistence.Migrations
                     b.Property<bool>("IsRemoved")
                         .HasColumnType("boolean");
 
-                    b.Property<Guid>("LatestChangeId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("LatestChangeId");
-
                     b.Property<string>("MatchText")
                         .IsRequired()
                         .HasMaxLength(100)
@@ -318,6 +314,9 @@ namespace LotroKoniecDev.TranslationSystem.Persistence.Migrations
                         .IsRequired()
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("integer");
 
                     b.Property<bool>("WarnsWhenMissing")
                         .HasColumnType("boolean");
@@ -360,8 +359,6 @@ namespace LotroKoniecDev.TranslationSystem.Persistence.Migrations
                         });
 
                     b.HasKey("Id");
-
-                    b.HasIndex("LatestChangeId");
 
                     b.HasIndex("MatchText", "PolishTerm")
                         .IsUnique()
@@ -702,17 +699,12 @@ namespace LotroKoniecDev.TranslationSystem.Persistence.Migrations
                         .HasForeignKey("AuthorId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
-                });
 
-            modelBuilder.Entity("LotroKoniecDev.TranslationSystem.Domain.Aggregates.GlossaryEntryAggregate.Entities.GlossaryEntry", b =>
-                {
-                    b.HasOne("LotroKoniecDev.TranslationSystem.Domain.Aggregates.GlossaryEntryAggregate.Entities.GlossaryChange", "LatestChange")
-                        .WithMany()
-                        .HasForeignKey("LatestChangeId")
+                    b.HasOne("LotroKoniecDev.TranslationSystem.Domain.Aggregates.GlossaryEntryAggregate.Entities.GlossaryEntry", null)
+                        .WithMany("NewChanges")
+                        .HasForeignKey("EntryId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
-
-                    b.Navigation("LatestChange");
                 });
 
             modelBuilder.Entity("LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Entities.Translation", b =>
@@ -856,6 +848,11 @@ namespace LotroKoniecDev.TranslationSystem.Persistence.Migrations
             modelBuilder.Entity("LotroKoniecDev.TranslationSystem.Domain.Aggregates.CatalogEntryAggregate.Entities.CatalogEntry", b =>
                 {
                     b.Navigation("TextSlots");
+                });
+
+            modelBuilder.Entity("LotroKoniecDev.TranslationSystem.Domain.Aggregates.GlossaryEntryAggregate.Entities.GlossaryEntry", b =>
+                {
+                    b.Navigation("NewChanges");
                 });
 #pragma warning restore 612, 618
         }

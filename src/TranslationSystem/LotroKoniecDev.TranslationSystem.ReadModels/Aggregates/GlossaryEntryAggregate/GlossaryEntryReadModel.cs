@@ -15,4 +15,4 @@ public sealed record GlossaryEntryReadModel(
     bool WarnsWhenMissing,
     string MatchText,
     bool IsRemoved,
-    GlossaryChangeId LatestChangeId);
+    int Version);

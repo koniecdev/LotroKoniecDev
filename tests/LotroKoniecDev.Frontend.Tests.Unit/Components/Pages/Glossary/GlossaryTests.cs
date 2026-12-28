@@ -1,3 +1,4 @@
+using System.Globalization;
 using AngleSharp.Dom;
 using Bunit.TestDoubles;
 using LotroKoniecDev.Frontend.Components.Pages.Glossary;
@@ -125,8 +126,9 @@ public sealed class GlossaryTests : BunitContext
         form.QuerySelector("[name='TermInput.Note']").ShouldNotBeNull().GetAttribute("value").ShouldBe("zawód");
         form.QuerySelector("[name='TermInput.OtherPolishForms']").ShouldNotBeNull().TextContent.ShouldBe("Licytatorka\nLicytatorki");
         form.QuerySelector("[name='TermInput.WarnsWhenMissing']").ShouldNotBeNull().HasAttribute("checked").ShouldBeFalse();
-        form.QuerySelector("[name='TermInput.LatestChangeId']").ShouldNotBeNull().GetAttribute("value")
-            .ShouldBe(entry.LatestChangeId.Value.ToString());
+        form.QuerySelector("[name='TermInput.Version']").ShouldNotBeNull().GetAttribute("value")
+            .ShouldBe(entry.Version.ToString(CultureInfo.InvariantCulture));
+        form.GetAttribute("autocomplete").ShouldBe("off");
         form.QuerySelector("a").ShouldNotBeNull().GetAttribute("href").ShouldBe("/glossary?search=a&page=2");
         component.Find($"#term-{entry.Id.Value} span.is-disabled").TextContent.ShouldBe("Zmień");
     }
@@ -463,7 +465,7 @@ public sealed class GlossaryTests : BunitContext
 
     private static GlossaryEntryResponse Entry(
         string englishTerm, string polishTerm, string? note = null, string[]? otherPolishForms = null, bool warnsWhenMissing = true) =>
-        new(GlossaryEntryId.Create(), englishTerm, polishTerm, note, otherPolishForms ?? [], warnsWhenMissing, GlossaryChangeId.Create());
+        new(GlossaryEntryId.Create(), englishTerm, polishTerm, note, otherPolishForms ?? [], warnsWhenMissing, Version: 7);
 
     private static GlossaryEntryResponse ChangeableEntry(
         string englishTerm, string polishTerm, string? note = null, string[]? otherPolishForms = null, bool warnsWhenMissing = true)

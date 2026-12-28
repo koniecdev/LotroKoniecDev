@@ -48,7 +48,7 @@ public sealed class ExportMyContributionDataTests : IAsyncLifetime
     public async Task InitializeAsync()
     {
         await _factory.ResetDatabaseAsync(
-            "TRUNCATE translation.\"Translations\", translation.\"GameVersions\", translation.\"Translators\" CASCADE;");
+            "TRUNCATE translation.\"Translations\", translation.\"GameVersions\", translation.\"Translators\", translation.\"GlossaryEntries\" CASCADE;");
 
         _callerIdentity = Guid.NewGuid();
 
@@ -134,7 +134,7 @@ public sealed class ExportMyContributionDataTests : IAsyncLifetime
         // Arrange
         GlossaryEntry entry = GlossaryEntry.Create(
             GlossaryEntryText.Create("Shirriff", "Stróż", null, [], warnsWhenMissing: true).Value, _callerId, Now);
-        GlossaryChange created = entry.LatestChange;
+        GlossaryChange created = entry.NewChanges[^1];
         await InWriteContextAsync(dbContext => dbContext.GlossaryEntries.Add(entry));
         GlossaryChange changedByTheOther = null!;
         await InWriteContextAsync(dbContext =>
@@ -142,15 +142,15 @@ public sealed class ExportMyContributionDataTests : IAsyncLifetime
             GlossaryEntry loaded = dbContext.GlossaryEntries.Single();
             loaded.Change(
                 GlossaryEntryText.Create("Shirriff", "Szeryf", null, [], warnsWhenMissing: true).Value,
-                _otherId, loaded.LatestChangeId, Now.AddHours(1));
-            changedByTheOther = loaded.LatestChange;
+                _otherId, loaded.Version, Now.AddHours(1));
+            changedByTheOther = loaded.NewChanges[^1];
         });
         GlossaryChange removed = null!;
         await InWriteContextAsync(dbContext =>
         {
             GlossaryEntry loaded = dbContext.GlossaryEntries.Single();
             loaded.Remove(_callerId, Now.AddHours(2));
-            removed = loaded.LatestChange;
+            removed = loaded.NewChanges[^1];
         });
 
         // Act

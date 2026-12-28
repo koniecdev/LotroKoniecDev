@@ -7,12 +7,13 @@ using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.WriteDbContexts;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.GlossaryEntryAggregate.Enums;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
 
 namespace LotroKoniecDev.TranslationSystem.API.Tests.Integration.Tests.Persistence;
 
 /// <summary>
-/// A load through the write context brings the whole aggregate (ADR-0079 §1), and the history keeps the
-/// text before and after each change, missing parts included (ADR-0090).
+/// A load through the write context brings the whole entry and none of its history (ADR-0079 §5). The history
+/// keeps the text before and after each change, missing parts included, and the entry it names (ADR-0090).
 /// </summary>
 [Collection("TranslationApi")]
 public sealed class GlossaryEntryLoadTests : IAsyncLifetime
@@ -37,7 +38,7 @@ public sealed class GlossaryEntryLoadTests : IAsyncLifetime
     public Task DisposeAsync() => Task.CompletedTask;
 
     [Fact]
-    public async Task Load_NewEntryWithEveryPart_ShouldBringItWithItsFirstChange()
+    public async Task Load_NewEntryWithEveryPart_ShouldBringItWithoutItsHistory()
     {
         // Arrange
         GlossaryEntry entry = GlossaryEntry.Create(
@@ -58,13 +59,8 @@ public sealed class GlossaryEntryLoadTests : IAsyncLifetime
             loaded.WarnsWhenMissing.ShouldBeFalse();
             loaded.MatchText.ShouldBe("auctioneer");
             loaded.IsRemoved.ShouldBeFalse();
-            loaded.LatestChangeId.ShouldBe(entry.LatestChangeId);
-            loaded.LatestChange.EntryId.ShouldBe(entry.Id);
-            loaded.LatestChange.Kind.ShouldBe(GlossaryChangeKind.Created);
-            loaded.LatestChange.AuthorId.ShouldBe(_author.Id);
-            loaded.LatestChange.ChangedAt.ShouldBe(Now);
-            loaded.LatestChange.Before.ShouldBeNull();
-            loaded.LatestChange.After.ShouldBe(entry.LatestChange.After);
+            loaded.Version.ShouldBe(1);
+            loaded.NewChanges.ShouldBeEmpty();
             dbContext.ChangeTracker.HasChanges().ShouldBeFalse();
         });
     }
@@ -80,7 +76,7 @@ public sealed class GlossaryEntryLoadTests : IAsyncLifetime
         await InContextAsync(async dbContext =>
         {
             GlossaryEntry loaded = await dbContext.GlossaryEntries.SingleAsync();
-            loaded.Change(second, _author.Id, loaded.LatestChangeId, Now.AddHours(1)).IsSuccess.ShouldBeTrue();
+            loaded.Change(second, _author.Id, loaded.Version, Now.AddHours(1)).IsSuccess.ShouldBeTrue();
             await dbContext.SaveChangesAsync();
         });
         await InContextAsync(async dbContext =>
@@ -104,7 +100,26 @@ public sealed class GlossaryEntryLoadTests : IAsyncLifetime
             changes.Select(change => change.Before).ShouldBe([null, first, second]);
             changes.Select(change => change.After).ShouldBe([first, second, null]);
             changes.ShouldAllBe(change => change.EntryId == entry.Id);
-            loaded.LatestChangeId.ShouldBe(changes[^1].Id);
+            loaded.Version.ShouldBe(3);
+        });
+    }
+
+    [Fact]
+    public async Task Delete_AnEntryWithAHistory_ShouldBeRefusedByTheDatabase()
+    {
+        // Arrange
+        await InsertAsync(GlossaryEntry.Create(Text("Shirriff", "Szeryf", note: null, [], warnsWhenMissing: true), _author.Id, Now));
+
+        await InContextAsync(async dbContext =>
+        {
+            dbContext.Remove(await dbContext.GlossaryEntries.SingleAsync());
+
+            // Act
+            DbUpdateException refusal = await Should.ThrowAsync<DbUpdateException>(() => dbContext.SaveChangesAsync());
+
+            // Assert
+            refusal.InnerException.ShouldBeOfType<PostgresException>()
+                .ConstraintName.ShouldBe("FK_GlossaryChanges_GlossaryEntries_EntryId");
         });
     }
 

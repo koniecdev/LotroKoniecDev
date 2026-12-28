@@ -30,63 +30,81 @@ public sealed class GlossaryEntryTests
         entry.WarnsWhenMissing.ShouldBeTrue();
         entry.MatchText.ShouldBe("shirriff");
         entry.IsRemoved.ShouldBeFalse();
-        ShouldBeTheLatestChangeOf(entry, GlossaryChangeKind.Created, before: null, after: First, Author, Now);
+        entry.Version.ShouldBe(1);
+        entry.NewChanges.Count.ShouldBe(1);
+        ShouldBeTheLastNewChangeOf(entry, GlossaryChangeKind.Created, before: null, after: First, Author, Now);
     }
 
     [Fact]
-    public void Change_WithTheLatestChangeId_ShouldTakeTheTextAndRecordBothTexts()
+    public void Change_WithTheCurrentVersion_ShouldTakeTheTextAndRecordBothTexts()
     {
         // Arrange
         GlossaryEntry entry = GlossaryEntry.Create(First, Author, Now);
-        GlossaryChangeId seen = entry.LatestChangeId;
 
         // Act
-        Result result = entry.Change(Second, SomeoneElse, seen, Now.AddHours(1));
+        Result result = entry.Change(Second, SomeoneElse, seenVersion: 1, Now.AddHours(1));
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
         entry.EnglishTerm.ShouldBe(Second.EnglishTerm);
         entry.PolishTerm.ShouldBe(Second.PolishTerm);
         entry.MatchText.ShouldBe("shirriffs");
-        entry.LatestChangeId.ShouldNotBe(seen);
-        ShouldBeTheLatestChangeOf(entry, GlossaryChangeKind.Changed, First, Second, SomeoneElse, Now.AddHours(1));
+        entry.Version.ShouldBe(2);
+        entry.NewChanges.Count.ShouldBe(2);
+        ShouldBeTheLastNewChangeOf(entry, GlossaryChangeKind.Changed, First, Second, SomeoneElse, Now.AddHours(1));
     }
 
     [Fact]
-    public void Change_WithAnOlderChangeId_ShouldBeRefusedAndChangeNothing()
+    public void Change_WithAnOlderVersion_ShouldBeRefusedAndChangeNothing()
     {
         // Arrange
         GlossaryEntry entry = GlossaryEntry.Create(First, Author, Now);
-        GlossaryChangeId seen = entry.LatestChangeId;
-        entry.Change(Second, SomeoneElse, seen, Now.AddHours(1));
-        GlossaryChange latest = entry.LatestChange;
+        entry.Change(Second, SomeoneElse, seenVersion: 1, Now.AddHours(1));
 
         // Act
-        Result result = entry.Change(Text("Shirriff", "Stróż"), Author, seen, Now.AddHours(2));
+        Result result = entry.Change(Text("Shirriff", "Stróż"), Author, seenVersion: 1, Now.AddHours(2));
 
         // Assert
         result.IsFailure.ShouldBeTrue();
         result.Error.Code.ShouldBe("GlossaryEntry.ChangedMeanwhile");
         result.Error.Type.ShouldBe(TypeOfError.Conflict);
         entry.PolishTerm.ShouldBe(Second.PolishTerm);
-        entry.LatestChange.ShouldBeSameAs(latest);
+        entry.Version.ShouldBe(2);
+        entry.NewChanges.Count.ShouldBe(2);
     }
 
     [Fact]
-    public void Change_ToTheTextItHas_ShouldSucceedAndRecordNothingEvenWithAnOlderChangeId()
+    public void Change_AfterSomeonePutTheOldTextBack_ShouldRefuseTheVersionFromBefore()
+    {
+        // Arrange: the text is the one the form saw again, but the form did not see the change and its undo.
+        GlossaryEntry entry = GlossaryEntry.Create(First, Author, Now);
+        entry.Change(Second, Author, seenVersion: 1, Now.AddHours(1));
+        entry.Change(First, SomeoneElse, seenVersion: 2, Now.AddHours(2));
+
+        // Act
+        Result result = entry.Change(Second, Author, seenVersion: 1, Now.AddHours(3));
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        result.Error.Code.ShouldBe("GlossaryEntry.ChangedMeanwhile");
+        entry.PolishTerm.ShouldBe(First.PolishTerm);
+        entry.NewChanges.Count.ShouldBe(3);
+    }
+
+    [Fact]
+    public void Change_ToTheTextItHas_ShouldSucceedAndRecordNothingEvenWithAnOlderVersion()
     {
         // Arrange: the website sends the same PUT again when the first answer got lost.
         GlossaryEntry entry = GlossaryEntry.Create(First, Author, Now);
-        GlossaryChangeId seen = entry.LatestChangeId;
-        entry.Change(Second, Author, seen, Now.AddHours(1));
-        GlossaryChange latest = entry.LatestChange;
+        entry.Change(Second, Author, seenVersion: 1, Now.AddHours(1));
 
         // Act
-        Result result = entry.Change(Second, Author, seen, Now.AddHours(2));
+        Result result = entry.Change(Second, Author, seenVersion: 1, Now.AddHours(2));
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
-        entry.LatestChange.ShouldBeSameAs(latest);
+        entry.Version.ShouldBe(2);
+        entry.NewChanges.Count.ShouldBe(2);
     }
 
     [Fact]
@@ -100,7 +118,9 @@ public sealed class GlossaryEntryTests
 
         // Assert
         entry.IsRemoved.ShouldBeTrue();
-        ShouldBeTheLatestChangeOf(entry, GlossaryChangeKind.Removed, First, after: null, SomeoneElse, Now.AddHours(1));
+        entry.Version.ShouldBe(2);
+        entry.NewChanges.Count.ShouldBe(2);
+        ShouldBeTheLastNewChangeOf(entry, GlossaryChangeKind.Removed, First, after: null, SomeoneElse, Now.AddHours(1));
     }
 
     [Fact]
@@ -109,13 +129,13 @@ public sealed class GlossaryEntryTests
         // Arrange
         GlossaryEntry entry = GlossaryEntry.Create(First, Author, Now);
         entry.Remove(Author, Now.AddHours(1));
-        GlossaryChange latest = entry.LatestChange;
 
         // Act
         entry.Remove(SomeoneElse, Now.AddHours(2));
 
         // Assert
-        entry.LatestChange.ShouldBeSameAs(latest);
+        entry.Version.ShouldBe(2);
+        entry.NewChanges.Count.ShouldBe(2);
     }
 
     [Fact]
@@ -126,7 +146,7 @@ public sealed class GlossaryEntryTests
         entry.Remove(Author, Now.AddHours(1));
 
         // Act
-        Result result = entry.Change(First, Author, entry.LatestChangeId, Now.AddHours(2));
+        Result result = entry.Change(First, Author, entry.Version, Now.AddHours(2));
 
         // Assert
         result.IsFailure.ShouldBeTrue();
@@ -148,7 +168,7 @@ public sealed class GlossaryEntryTests
         Should.Throw<ArgumentException>(() => GlossaryEntry.Create(First, Author, default));
     }
 
-    private static void ShouldBeTheLatestChangeOf(
+    private static void ShouldBeTheLastNewChangeOf(
         GlossaryEntry entry,
         GlossaryChangeKind kind,
         GlossaryEntryText? before,
@@ -156,13 +176,14 @@ public sealed class GlossaryEntryTests
         TranslatorId author,
         DateTimeOffset changedAt)
     {
-        entry.LatestChange.Id.ShouldBe(entry.LatestChangeId);
-        entry.LatestChange.EntryId.ShouldBe(entry.Id);
-        entry.LatestChange.Kind.ShouldBe(kind);
-        entry.LatestChange.Before.ShouldBe(before);
-        entry.LatestChange.After.ShouldBe(after);
-        entry.LatestChange.AuthorId.ShouldBe(author);
-        entry.LatestChange.ChangedAt.ShouldBe(changedAt);
+        GlossaryChange change = entry.NewChanges[^1];
+        change.Id.ShouldNotBe(GlossaryChangeId.Empty);
+        change.EntryId.ShouldBe(entry.Id);
+        change.Kind.ShouldBe(kind);
+        change.Before.ShouldBe(before);
+        change.After.ShouldBe(after);
+        change.AuthorId.ShouldBe(author);
+        change.ChangedAt.ShouldBe(changedAt);
     }
 
     private static GlossaryEntryText Text(string englishTerm, string polishTerm) =>

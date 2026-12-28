@@ -13,9 +13,6 @@ namespace LotroKoniecDev.TranslationSystem.Domain.Aggregates.GlossaryEntryAggreg
 /// </summary>
 public sealed class GlossaryChange : Entity<GlossaryChangeId>
 {
-    /// <summary>
-    /// No foreign key in the database, because the entry already points at its latest change (ADR-0090).
-    /// </summary>
     public GlossaryEntryId EntryId { get; }
 
     public GlossaryChangeKind Kind { get; }

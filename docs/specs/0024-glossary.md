@@ -90,7 +90,7 @@ The history shows names, because every signed-in user sees authors in the list t
 
 ### Two people change one entry
 
-The form sends the version it was opened with (`latestChangeId`). When somebody changed the entry in the
+The form sends the version it was opened with (`version`). When somebody changed the entry in the
 meantime, the answer is 409, the typed text stays, and a link opens the entry again. The same text sent
 twice is a success and makes one row of the history, because the website sends a PUT again when it gets no
 answer.

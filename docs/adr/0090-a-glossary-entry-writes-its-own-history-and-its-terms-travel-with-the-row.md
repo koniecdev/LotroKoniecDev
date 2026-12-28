@@ -1,10 +1,10 @@
 # ADR-0090: A glossary entry writes its own history, and its terms travel with the row
 
 **Status:** Accepted
-**Date:** 2026-12-26
-**Decision-makers:** Solo maintainer (owner decisions of 2026-11-13, 2026-12-09 and 2026-12-23 on #1369);
-the shape of the data is this ADR's
-**Related:** spec 0024 (the rules); ADR-0079 (amended for `EntryId`); ADR-0032 (amended: the export lists
+**Date:** 2026-12-26 (§1 and §2 rewritten on 2026-12-28, before the merge)
+**Decision-makers:** Solo maintainer (owner decisions of 2026-11-13, 2026-12-09 and 2026-12-23 on #1369, and of
+2026-12-28 on PR #1913 for the direction of the key); the rest of the shape of the data is this ADR's
+**Related:** spec 0024 (the rules); ADR-0079 (amended for `NewChanges`); ADR-0032 (amended: the export lists
 glossary changes); ADR-0004, ADR-0023, ADR-0040, ADR-0074, ADR-0078, ADR-0086; tickets #1369, #385, #1571,
 #1607
 
@@ -24,26 +24,28 @@ The website gets a glossary (spec 0024). Four questions about its shape have mor
 
 ### 1. The entry writes its history
 
-`GlossaryEntry` is an aggregate. `Create`, `Change` and `Remove` each build a new `GlossaryChange` and set it
-as `LatestChange`, and only the entry can build one. So a handler that saves the entry saves the history, and
-none can forget it.
+`GlossaryEntry` is an aggregate. `Create`, `Change` and `Remove` each build a new `GlossaryChange` and add it to
+`NewChanges`, and only the entry can build one. So a handler that saves the entry saves the history, and none
+can forget it.
 
-Every load brings `LatestChange` through `AutoInclude`. The older changes stay out, because no rule reads
-them.
+`NewChanges` holds only the changes made on that object. A load leaves it empty, so it is not the history, and
+no rule reads it as one (ADR-0079, amendment of 2026-12-28). It is empty too when a call changed nothing, such as
+the same text again. Then the handler has nothing to save.
 
-`Change` takes the `LatestChangeId` the form saw, and refuses another one with a conflict. The id is new on
-every write, so it needs no exact time and no guard for a clock that moves back. The same text again is a
-success that writes nothing. That check comes first, because the website sends a PUT again when the first
-answer got lost.
+### 2. A change names its entry with a foreign key, and the entry has a version
 
-### 2. A change names its entry without a foreign key
+`GlossaryChange.EntryId` is a foreign key. The database refuses a history row with no entry, and refuses to
+delete an entry that has a history.
 
-The entry points at its latest change with a foreign key. With a second key back, EF Core refuses to insert a
-new entry with its first change ("a circular dependency was detected"; tried on EF Core 10 and PostgreSQL
-18). So `GlossaryChange.EntryId` is a plain indexed column, the one exception to ADR-0079 §2.
+The entry holds no pointer to its history. A pointer to the latest change needs a second key, and with keys in
+both directions EF Core refuses to insert a new entry with its first change ("a circular dependency was
+detected"). Nothing needs the pointer: the entry holds its own current text, and the latest change is the newest
+row that names it.
 
-The price is that the database does not refuse a change whose entry does not exist. Only `GlossaryEntry`
-builds changes, no code deletes an entry, and an integration test checks that every change names an entry.
+`Version` is a number that goes up by one on every write, in the one method that adds the history row. A form
+sends back the version it saw, and `Change` refuses another one with a conflict. The same text again is a success
+that writes nothing. That check comes first, because the website sends a PUT again when the first answer got
+lost. `xmin` still catches two writes at the same moment.
 
 ### 3. The entry stores what a text must hold
 
@@ -78,7 +80,8 @@ with `RemovedInVersion`.
 
 ### Negative / Accepted Trade-offs
 
-- `EntryId` has no foreign key (§2).
+- `NewChanges` is a list of history rows on the entry, and only its name and ADR-0079 say that it is not the
+  history.
 - Every read of a row's detail runs one more query. With 20,000 entries and the longest game text it takes
   about 34 ms (spec 0024).
 - A query that forgets `IsRemoved` would show a removed entry. An integration test covers the list, the
@@ -88,17 +91,28 @@ with `RemovedInVersion`.
 
 ## Alternatives Considered
 
-**A. The history as a collection of the entry, with a real foreign key and `AutoInclude`.** It works, and it
-needs no `LatestChangeId`. Rejected by the owner decision that a history is not a navigation (#1607,
-ADR-0079 §5): every load would bring a list that only grows.
+**A. The whole history as a collection of the entry, with `AutoInclude`.** Rejected by the owner decision that a
+history is not a navigation (#1607, ADR-0079 §5): every load would bring a list that only grows.
 
 **B. The handlers write the history row.** The simplest tables. Rejected: every writer must remember it, and
 that is the kind of rule a later writer forgets.
 
-**C. The terms from their own endpoint and link, like the rows with the same text.** Rejected: one more
+**C. The key the other way: the entry points at its latest change, and a change names its entry in a plain
+column.** This was the first version of this PR. It works, but the database accepts a history row with no entry,
+and every load brings a change that no code reads.
+
+**D. The history as its own aggregate.** The keys are the same as in §2. Rejected for the reason of B: each
+handler has to add the second aggregate. It has no rules of its own either.
+
+**E. A domain event that a subscriber writes down in the same transaction.** No handler can forget it. Rejected
+for now: it needs an in-house dispatcher (ADR-0002 §5), and its one subscriber would copy the event into a row
+of the same shape. It is the better choice when a second thing must react to a change of the glossary. It must
+then take each event off the entry when it hands it out, because a save runs again after a lost connection.
+
+**F. The terms from their own endpoint and link, like the rows with the same text.** Rejected: one more
 request on each editor open and one before each save.
 
-**D. The website keeps the whole glossary in memory.** One container makes every write, so it could clear its
+**G. The website keeps the whole glossary in memory.** One container makes every write, so it could clear its
 copy. Rejected: the copy goes stale when the answer to a write is lost, and #385 would put about 20,000 terms
 in it.
 
@@ -110,6 +124,12 @@ Rejected in one line each:
 - **Only the text after a change:** each history page would need a window query, and the owner asked for both
   texts.
 - **`UpdatedAt` as the version a form saw:** it needs exact microseconds and a guard for the clock.
+- **The id of the latest change as the version:** the same strength as a number, but it reads like a key to the
+  history.
+- **A hash of the entry's texts as the version, as #1589 plans for a translation row:** no column, but it takes
+  an old text that somebody put back for the text the form saw. A PUT that the website sends again would then
+  silently undo that person's change.
+- **`xmin` as the version:** the entry cannot see it, so each handler would have to remember the check.
 - **The rule for `…` inside the SQL:** the same rule in two languages.
 - **All entries read and matched in C#:** fine for 342 entries, poor for 20,000.
 - **A global query filter for removed entries:** the first in the repo, and the unit tests' fake context does

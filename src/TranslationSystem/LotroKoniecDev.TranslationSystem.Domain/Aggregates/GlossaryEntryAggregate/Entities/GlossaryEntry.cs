@@ -14,6 +14,8 @@ namespace LotroKoniecDev.TranslationSystem.Domain.Aggregates.GlossaryEntryAggreg
 /// </summary>
 public sealed class GlossaryEntry : AggregateRoot<GlossaryEntryId>
 {
+    private readonly List<GlossaryChange> _newChanges = [];
+
     public GlossaryEnglishTerm EnglishTerm { get; private set; }
     public GlossaryPolishTerm PolishTerm { get; private set; }
     public GlossaryNote? Note { get; private set; }
@@ -29,17 +31,21 @@ public sealed class GlossaryEntry : AggregateRoot<GlossaryEntryId>
     public bool IsRemoved { get; private set; }
 
     /// <summary>
-    /// Also the version a form saw: every write sets a new one.
+    /// One higher on every write. A form sends back the one it saw.
     /// </summary>
-    public GlossaryChangeId LatestChangeId { get; private set; }
+    public int Version { get; private set; }
 
-    public GlossaryChange LatestChange { get; private set; }
+    /// <summary>
+    /// Only the changes made on this object, for the save. A load never fills the list, so it is not the
+    /// history, and no rule may read it as one (ADR-0079 §5).
+    /// </summary>
+    public IReadOnlyList<GlossaryChange> NewChanges => _newChanges;
 
     /// <summary>
     /// The same text again is a success that writes nothing, and it is checked before
-    /// <paramref name="seenChangeId"/>, because the website sends a PUT again when it gets no answer.
+    /// <paramref name="seenVersion"/>, because the website sends a PUT again when it gets no answer.
     /// </summary>
-    public Result Change(GlossaryEntryText text, TranslatorId changedBy, GlossaryChangeId seenChangeId, DateTimeOffset now)
+    public Result Change(GlossaryEntryText text, TranslatorId changedBy, int seenVersion, DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(text);
 
@@ -54,7 +60,7 @@ public sealed class GlossaryEntry : AggregateRoot<GlossaryEntryId>
             return Result.Success();
         }
 
-        if (LatestChangeId != seenChangeId)
+        if (Version != seenVersion)
         {
             return Result.Failure(DomainErrors.GlossaryEntry.ChangedMeanwhile);
         }
@@ -100,7 +106,6 @@ public sealed class GlossaryEntry : AggregateRoot<GlossaryEntryId>
         PolishTerm = null!;
         OtherPolishForms = null!;
         MatchText = null!;
-        LatestChange = null!;
     }
 
     private GlossaryEntryText CurrentText() => new(EnglishTerm, PolishTerm, Note, OtherPolishForms, WarnsWhenMissing);
@@ -116,10 +121,9 @@ public sealed class GlossaryEntry : AggregateRoot<GlossaryEntryId>
         MatchText = GlossaryTermText.LiteralOf(text.EnglishTerm.Value);
     }
 
-    [MemberNotNull(nameof(LatestChange))]
     private void Record(GlossaryChange change)
     {
-        LatestChange = change;
-        LatestChangeId = change.Id;
+        _newChanges.Add(change);
+        Version++;
     }
 }

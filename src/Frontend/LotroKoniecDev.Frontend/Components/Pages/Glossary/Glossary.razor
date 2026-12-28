@@ -219,12 +219,14 @@
                                    on the post (#1122). *@
                                 <tr class="glossary-edit">
                                     <td colspan="4">
-                                        <form method="post" class="glossary-form" @formname="@ChangeFormName"
+                                        @* autocomplete="off" on the whole form: on Back the browser would put the old
+                                           fields next to a newer version, because it never restores a hidden field. *@
+                                        <form method="post" class="glossary-form" autocomplete="off" @formname="@ChangeFormName"
                                               @onsubmit="() => ChangeAsync(openUpdateLink.Href, entry.Id)">
                                             <AntiforgeryToken/>
                                             @* The version the person saw. A refused form keeps it, so a second press never
                                                overwrites a change made in between. *@
-                                            <input type="hidden" name="TermInput.LatestChangeId" value="@shown.LatestChangeId"/>
+                                            <input type="hidden" name="TermInput.Version" value="@shown.Version"/>
                                             @TermFields(shown, "edit")
                                             <div class="editor-actions">
                                                 <button type="submit" class="btn btn-primary">Zapisz zmianę</button>
@@ -504,7 +506,7 @@
                 posted.Note,
                 posted.OtherFormLines(),
                 posted.WarnsWhenMissing,
-                Guid.TryParse(posted.LatestChangeId, out Guid seenChangeId) ? seenChangeId : Guid.Empty),
+                int.TryParse(posted.Version, NumberStyles.None, CultureInfo.InvariantCulture, out int seenVersion) ? seenVersion : 0),
             CancellationToken.None);
         if (result.IsSuccess)
         {
@@ -681,8 +683,8 @@
         /// <summary>A browser sends no field for an empty checkbox, so a missing one binds as false.</summary>
         public bool WarnsWhenMissing { get; set; }
 
-        /// <summary>Text, so a value that is not an id gets the API's refusal instead of a failed page.</summary>
-        public string? LatestChangeId { get; set; }
+        /// <summary>Text, so a value that is not a number gets the API's refusal instead of a failed page.</summary>
+        public string? Version { get; set; }
 
         public string[] OtherFormLines() =>
             (OtherPolishForms ?? string.Empty)
@@ -695,7 +697,7 @@
             Note = entry.Note,
             OtherPolishForms = string.Join('\n', entry.OtherPolishForms),
             WarnsWhenMissing = entry.WarnsWhenMissing,
-            LatestChangeId = entry.LatestChangeId.Value.ToString()
+            Version = entry.Version.ToString(CultureInfo.InvariantCulture)
         };
     }
 

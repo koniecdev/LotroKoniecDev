@@ -15,6 +15,7 @@ using LotroKoniecDev.TranslationSystem.Domain.Aggregates.GlossaryEntryAggregate.
 using LotroKoniecDev.TranslationSystem.Domain.Core.Errors;
 using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.Abstractions;
 using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.ReadDbContexts;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.GlossaryEntryAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslatorAggregate;
 using Microsoft.EntityFrameworkCore;
 
@@ -91,9 +92,10 @@ internal sealed class CreateGlossaryEntry : IEndpoint
 
             // When a fault hides whether the commit landed, the new history row tells: a plain retry would
             // insert it again and fail on its key.
+            GlossaryChangeId newChangeId = entry.NewChanges[^1].Id;
             await _unitOfWork.SaveChangesInTransactionAsync(
                 verifyCancellationToken => _readDbContext.GlossaryChanges
-                    .AnyAsync(change => change.Id == entry.LatestChangeId, verifyCancellationToken),
+                    .AnyAsync(change => change.Id == newChangeId, verifyCancellationToken),
                 cancellationToken);
 
             GlossaryEntryResponse response = await _readDbContext.GlossaryEntries

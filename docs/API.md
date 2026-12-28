@@ -741,11 +741,12 @@ the data in ADR-0090).
   case and looks in the English, the Polish, the other forms and the note. In the English a curly apostrophe
   counts as a straight one, and three dots as `…`. The order is alphabetical by the
   English term. Removed entries never come back.
-- **An entry:** `{ id, englishTerm, polishTerm, note, otherPolishForms, warnsWhenMissing, latestChangeId }`.
+- **An entry:** `{ id, englishTerm, polishTerm, note, otherPolishForms, warnsWhenMissing, version }`. `version`
+  starts at 1 and goes up by one on every change.
 - **`POST /glossary`** takes `{ englishTerm, polishTerm, note, otherPolishForms, warnsWhenMissing }`; only the
   two terms are required, and `warnsWhenMissing` is `true` when it is left out. A pair that is there already
   gives **422** `GlossaryEntry.AlreadyExists`.
-- **`PUT /glossary/{id}`** takes the whole entry and the `latestChangeId` the caller saw. When somebody
+- **`PUT /glossary/{id}`** takes the whole entry and the `version` the caller saw. When somebody
   changed the entry since, the answer is **409** `GlossaryEntry.ChangedMeanwhile`. The same text sent again is
   a **200** that writes nothing.
 - **`DELETE`** keeps the entry for the history. A second one is a **204** that writes nothing.

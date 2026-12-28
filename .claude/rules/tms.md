@@ -16,10 +16,6 @@ This file holds the detail a session needs when it changes the translation syste
 - The TMS deliberately duplicates the few tiny building blocks it needs from the patcher
   (Result/Maybe/Error shapes, messaging interfaces, in the SharedKernel); consolidating that is an
   opt-in cleanup, not a mandate.
-- **A request body holds at most 1 MB** (`TranslationSystemApiLimits.MaxRequestBodyBytes`). An endpoint that
-  takes a file raises the limit for itself with `RequestSizeLimitAttribute`, as the import does. The website
-  refuses a longer JSON body before it sends it (`JsonBodyLimitDelegatingHandler`), so a JSON endpoint that
-  needs more changes both. Prove a limit in `RequestBodyLimitTests`: the in-memory test server holds none.
 - **Who wrote a row.** `Translation.SubmittedById` and `ApprovedById` describe the text in
   `TranslatedText`: the live text, or the waiting text on a row with nothing live (ADR-0078).
 - **The domain model stays whole** (#1600, ADR-0079). No rule reads a translation's older
@@ -28,3 +24,7 @@ This file holds the detail a session needs when it changes the translation syste
   owner decision took before it stays, such as the import's `COPY` of new rows (a full import took
   about 3 minutes through EF; ADR-0011, spec 0004) and the set-based bulk paths of ADR-0078 §5.
   Data backfills in migrations (ADR-0023) are not domain writes.
+- **A request body holds at most 1 MB** (`TranslationSystemApiLimits.MaxRequestBodyBytes`). An endpoint that
+  takes a file raises the limit for itself with `RequestSizeLimitAttribute`, as the import does. The website
+  refuses a longer JSON body before it sends it (`JsonBodyLimitDelegatingHandler`), so a JSON endpoint that
+  needs more changes both. Prove a limit in `RequestBodyLimitTests`: the in-memory test server holds none.

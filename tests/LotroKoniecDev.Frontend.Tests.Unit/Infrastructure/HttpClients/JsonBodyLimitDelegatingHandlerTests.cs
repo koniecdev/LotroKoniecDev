@@ -12,7 +12,7 @@ namespace LotroKoniecDev.Frontend.Tests.Unit.Infrastructure.HttpClients;
 
 /// <summary>
 /// A JSON body over an API's limit never leaves the website. The tests go through the real
-/// <c>AddHttpClients</c> registration, because the order of the handlers decides the result.
+/// <c>AddHttpClients</c> registration, because each client has the limit of its own API.
 /// </summary>
 public sealed class JsonBodyLimitDelegatingHandlerTests
 {

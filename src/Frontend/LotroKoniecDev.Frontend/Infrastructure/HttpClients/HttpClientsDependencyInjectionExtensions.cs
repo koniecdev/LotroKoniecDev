@@ -101,7 +101,7 @@ public static class HttpClientsDependencyInjectionExtensions
                 new Uri(readBaseUrl(serviceProvider.GetRequiredService<IOptions<TSettings>>().Value)),
                 serviceProvider.GetRequiredService<ILogger<SameOriginDelegatingHandler>>()));
 
-        /// <summary>It must be outside the resilience handler, so a refusal is never retried.</summary>
+        /// <summary>Outside the resilience handler, so the answer is the same while an endpoint is paused (#1549).</summary>
         internal IHttpClientBuilder AddJsonBodyLimitHandler(long maxBodyBytes) =>
             builder.AddHttpMessageHandler(() => new JsonBodyLimitDelegatingHandler(maxBodyBytes));
 

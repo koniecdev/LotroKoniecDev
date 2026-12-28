@@ -69,6 +69,19 @@ public sealed class CompanionCategoryListReaderTests
         list.Find(string.Empty).ShouldBeNull();
     }
 
+    [Theory]
+    [InlineData("<other code=\"7\" name=\"key:1:7\"/>", "<label key=\"key:1:7\" value=\"Bree\"/>")]
+    [InlineData("<entry code=\"7\" name=\"key:1:7\"/>", "<other key=\"key:1:7\" value=\"Bree\"/>")]
+    public async Task ReadAsync_WithElementThatIsNoEntryOrLabel_ShouldNotReadIt(string listElement, string labelsElement)
+    {
+        // Act
+        CompanionCategoryListResult result =
+            await ReadAsync($"<enum>{listElement}</enum>", $"<labels>{labelsElement}</labels>");
+
+        // Assert
+        result.List.ShouldNotBeNull().Find("7").ShouldBeNull();
+    }
+
     [Fact]
     public async Task ReadAsync_WithRepeatedCodeAndRepeatedKey_ShouldTakeTheFirstOfEach()
     {
@@ -180,6 +193,23 @@ public sealed class CompanionCategoryListReaderTests
 
         // Assert
         result.Errors.Count.ShouldBe(expectedErrors);
+    }
+
+    [Fact]
+    public async Task ReadAsync_WithOneHundredErrors_ShouldNotReadTheRestOfTheLabels()
+    {
+        // Arrange
+        int[] numbers = [.. Enumerable.Range(1, 100)];
+        string entries = string.Concat(numbers.Select(number => $"<entry code=\"{number}\" name=\"key:1:{number}\"/>"));
+        string tooLongNames = string.Concat(numbers.Select(number => Label($"key:1:{number}", 101)));
+        using MemoryStream list = StreamOf($"<enum>{entries}</enum>");
+        using MemoryStream labels = StreamOf($"<labels>{tooLongNames}{new string(' ', 1_000_000)}</labels>");
+
+        // Act
+        await CompanionCategoryListReader.ReadAsync(ListName, list, labels, CancellationToken.None);
+
+        // Assert
+        labels.Position.ShouldBeLessThan(labels.Length);
     }
 
     [Fact]

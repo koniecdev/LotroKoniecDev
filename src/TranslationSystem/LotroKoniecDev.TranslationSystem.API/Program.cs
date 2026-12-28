@@ -20,6 +20,7 @@ using LotroKoniecDev.TranslationSystem.API.Messaging;
 using LotroKoniecDev.TranslationSystem.API.Middleware;
 using LotroKoniecDev.TranslationSystem.API.Services.RateLimiting;
 using LotroKoniecDev.TranslationSystem.API.Settings;
+using LotroKoniecDev.TranslationSystem.Contracts.Common;
 using LotroKoniecDev.TranslationSystem.Persistence.Settings;
 using LotroKoniecDev.Logging.Redaction;
 
@@ -44,6 +45,10 @@ try
         options.ValidateScopes = true;
         options.ValidateOnBuild = true;
     });
+
+    // Kestrel's own default is 30 MB, far more than a call here needs. The import raises it for itself.
+    builder.WebHost.ConfigureKestrel(kestrelOptions =>
+        kestrelOptions.Limits.MaxRequestBodySize = TranslationSystemApiLimits.MaxRequestBodyBytes);
 
     string? otlpEndpoint = builder.Configuration["OTEL_EXPORTER_OTLP_ENDPOINT"];
     bool otlpExportEnabled = !string.IsNullOrWhiteSpace(otlpEndpoint);

@@ -132,6 +132,9 @@ Content-Type: application/json             # JSON request bodies
 Content-Type: multipart/form-data          # the import upload only
 ```
 
+Both APIs read a request body of at most **1 MB**, and answer a larger one with **413**. Only the import of
+`exported.txt` takes more (§8.3).
+
 ### 2.4 Rate limiting
 
 Both APIs turn the limiter off in Development and Testing. Elsewhere:

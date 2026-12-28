@@ -218,7 +218,7 @@ owner's computer anyway. Rejected, and the owner decided for his computer.
 ### B. Grafana rules that compare with the last 7 days
 
 The least code. But each rule would read 7 days of logs on every check, a rule by path fails at 500
-paths, no CI job tests the rule files, every tuning needs a deploy by hand, and there is no file for
+paths, no CI job tests the rule files, every tuning needs a deploy of the monitoring, and there is no file for
 #1694 to read. Rejected.
 
 ### C. An ssh tunnel to Prometheus and Loki, with the queries on the computer
@@ -249,8 +249,8 @@ values for a week. Rejected.
   `scripts/tests/day-numbers.tests.sh`. A renamed property or a moved id fails there.
 - `scripts/watch/daily-report.conf` is not a build input (`classify-changes.sh`), and a push that
   changes only that file starts no CI on `main`.
-- `/opt/obs` is deployed by hand (ADR-0050 §2), so a change to the command or to
-  `compose.observability.yaml` works only after that deploy.
+- CD deploys `/opt/obs` after its own smoke test (ADR-0050 §2, #1910), so a change to the command or to
+  `compose.observability.yaml` works from the next staging deploy on.
 
 ## References
 

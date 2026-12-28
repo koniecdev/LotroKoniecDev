@@ -4027,8 +4027,8 @@ stops Grafana at its next start, and that can be our next deploy.
 **The Grafana container has no shell and no `wget`** (ADR-0076, amendment of 2026-12-24), so
 `docker exec obs-grafana sh …` and `docker exec obs-grafana wget …` fail
 (`docker exec obs-grafana grafana cli …` still works). Query Grafana, Loki and Prometheus (port 9090)
-from the box itself, on the loopback address (Loki and Prometheus from the first deploy of `/opt/obs`
-after #1692 on). Tempo publishes no port, so ask it by its container address. (`wget` in `obs-prometheus` does not find the other containers by name: "bad address".)
+from the box itself, on the loopback address (Loki and Prometheus from the first staging
+deploy with #1692 on). Tempo publishes no port, so ask it by its container address. (`wget` in `obs-prometheus` does not find the other containers by name: "bad address".)
 
 ```bash
 ssh lotro-staging 'curl -s http://127.0.0.1:3000/metrics'
@@ -4344,9 +4344,10 @@ message to a private Discord channel. On a normal day nothing pings. It uses fix
 On Windows `~` is the user's folder (`C:\Users\<name>`). **A report holds account ids, so never paste one
 into an issue, a pull request or a chat.**
 
-**Install on the server (once, as root on `lotro-staging`).** First check that nothing else uses the two
-ports: `ss -ltn | grep -E ':(3100|9090) '` prints nothing. Then deploy `/opt/obs` as described
-[above](#the-observability-stack), so that the script and the ports are there. Then:
+**Install on the server (once, as root on `lotro-staging`).** Before the change merges,
+check that nothing else uses the two ports: `ss -ltn | grep -E ':(3100|9090) '` prints nothing. The
+staging deploy after the merge brings the script and the ports
+([The observability stack](#the-observability-stack)). Then:
 
 ```bash
 apt-get install -y jq

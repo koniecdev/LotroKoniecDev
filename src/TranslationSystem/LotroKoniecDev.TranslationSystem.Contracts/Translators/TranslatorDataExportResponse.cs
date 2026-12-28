@@ -1,4 +1,6 @@
 using LotroKoniecDev.SharedKernel.StronglyTypedIds;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.GlossaryEntryAggregate;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.GlossaryEntryAggregate.Enums;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslatorAggregate;
@@ -40,7 +42,16 @@ public sealed record ContributionSummaryDto(
     public IReadOnlyList<ContributionProposalDto> Proposals { get; init; } = [];
 
     public IReadOnlyList<ContributionProposalDto> DecidedProposals { get; init; } = [];
+
+    /// <summary>Every change of the glossary the person made (spec 0024).</summary>
+    public IReadOnlyList<ContributionGlossaryChangeDto> GlossaryChanges { get; init; } = [];
 }
+
+public sealed record ContributionGlossaryChangeDto(
+    GlossaryChangeId ChangeId,
+    GlossaryEntryId EntryId,
+    GlossaryChangeKind Kind,
+    DateTimeOffset ChangedAt);
 
 public sealed record ContributionRowDto(
     TranslationId Id,

@@ -120,6 +120,21 @@ public sealed class BulkApproveTranslationsHandlerTests
         await _unitOfWork.DidNotReceive().SaveChangesInTransactionAsync(Arg.Any<Func<CancellationToken, Task<bool>>>(), Arg.Any<CancellationToken>());
     }
 
+    [Fact]
+    public async Task Handle_WhenTooManyItemsAreAllEmpty_ShouldNameOnlyTheLimit()
+    {
+        // Arrange
+        BulkApproveTranslations.Item empty = new(TranslationId.Empty, TranslationProposalId.Empty, default);
+
+        // Act
+        Result<BulkApproveTranslationsResponse> result = await CreateHandler().Handle(
+            CommandFor([.. Enumerable.Repeat(empty, BulkApproveTranslations.MaxItems + 1)]), CancellationToken.None);
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        result.Error.Message.ShouldBe("A bulk approve carries at most 100 translations.");
+    }
+
     [Theory]
     [InlineData(true, false, false)]
     [InlineData(false, true, false)]

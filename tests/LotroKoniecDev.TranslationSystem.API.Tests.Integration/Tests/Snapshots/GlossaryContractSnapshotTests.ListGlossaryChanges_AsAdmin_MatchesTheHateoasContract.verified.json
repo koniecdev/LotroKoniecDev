@@ -1,0 +1,79 @@
+﻿{
+  "items": [
+    {
+      "id": "Guid_1",
+      "entryId": "Guid_2",
+      "kind": "Changed",
+      "author": {
+        "id": "Guid_3",
+        "displayName": "Seed Author"
+      },
+      "changedAt": "{Timestamp}+00:00",
+      "before": {
+        "englishTerm": "Shirriff",
+        "polishTerm": "Stróż",
+        "note": null,
+        "otherPolishForms": [],
+        "warnsWhenMissing": true
+      },
+      "after": {
+        "englishTerm": "Shirriff",
+        "polishTerm": "Szeryf",
+        "note": null,
+        "otherPolishForms": [],
+        "warnsWhenMissing": true
+      }
+    },
+    {
+      "id": "Guid_4",
+      "entryId": "Guid_2",
+      "kind": "Created",
+      "author": {
+        "id": "Guid_3",
+        "displayName": "Seed Author"
+      },
+      "changedAt": "{Timestamp}+00:00",
+      "before": null,
+      "after": {
+        "englishTerm": "Shirriff",
+        "polishTerm": "Stróż",
+        "note": null,
+        "otherPolishForms": [],
+        "warnsWhenMissing": true
+      }
+    },
+    {
+      "id": "Guid_5",
+      "entryId": "Guid_6",
+      "kind": "Created",
+      "author": {
+        "id": "Guid_3",
+        "displayName": "Seed Author"
+      },
+      "changedAt": "{Timestamp}+00:00",
+      "before": null,
+      "after": {
+        "englishTerm": "Auctioneer",
+        "polishTerm": "Licytator",
+        "note": "zawód",
+        "otherPolishForms": [
+          "Licytatorka"
+        ],
+        "warnsWhenMissing": false
+      }
+    }
+  ],
+  "page": 1,
+  "pageSize": 50,
+  "totalCount": 3,
+  "totalPages": 1,
+  "hasNextPage": false,
+  "hasPreviousPage": false,
+  "links": [
+    {
+      "href": "http://localhost/api/v1/glossary/changes?page=1&pageSize=50",
+      "rel": "self",
+      "method": "GET"
+    }
+  ]
+}

@@ -1,6 +1,6 @@
 # ADR-0079: An aggregate loads its parts through the model and points at another aggregate by id
 
-**Status:** Accepted (amended 2026-12-24, #363)
+**Status:** Accepted (amended 2026-12-24, #363; 2026-12-28, #1369)
 **Date:** 2026-11-29
 **Decision-makers:** Solo maintainer (owner decisions of 2026-11-29, written in #1607)
 **Related:** ADR-0078 (§1, §2, §3, §6, alternatives A, D, E, H); ADR-0004 (local translator
@@ -30,6 +30,27 @@ It loads with the row like any other column. First case: the DID, the name and t
   its private field. EF Core 10 needs a list that it can fill there, and a public one could be changed.
 
 `CatalogAggregateLoadTests` pins both.
+
+## Amendment (2026-12-28, #1369): a temporary list of unsaved history rows
+
+`GlossaryEntry` is the sixth aggregate (ADR-0090), and §1 to §5 cover it. Its history rows (`GlossaryChange`)
+name the entry with a foreign key, as §2 asks.
+
+There is one temporary exception to §5. EF Core saves a new history row only when it can reach it, so the entry
+has a collection navigation, `NewChanges`, with only the changes made on that object. The owner decided on
+2026-12-28 that a domain event replaces it. #1917 does that and ends the exception.
+
+Until then the reasons of §5 do not apply to this list. No load fills it, so it does not grow, and after a load
+it is empty because nothing new was made, not because data is missing. That holds under four conditions:
+
+- The name says that the list holds only new rows.
+- It has no `AutoInclude`, and no query includes it.
+- No rule reads it as the history. The history is read through the read models.
+- The key says `Restrict`, and nothing leaves the list. With EF's default for this key, `Cascade`, EF deletes a
+  row that leaves the list.
+
+EF also puts a history row into the list when the same write context tracks one. No production code loads
+history rows there.
 
 ## Context
 
@@ -157,7 +178,8 @@ helper does, for two tests.
 A history, a list that only grows such as a translation's older proposals, is not a navigation of
 the aggregate. ADR-0078 alternative A gives the reason: a collection would load the whole history on
 every load, or leave the aggregate half loaded with no way to tell. Add one only when a write rule
-must read the whole history in one transaction.
+must read the whole history in one transaction. One temporary exception: the amendment of
+2026-12-28.
 
 ## Consequences
 

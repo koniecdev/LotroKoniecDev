@@ -43,6 +43,9 @@ internal sealed class BulkApproveTranslations : IEndpoint
     {
         public Validator()
         {
+            // The items are read only when there are not too many of them.
+            ClassLevelCascadeMode = CascadeMode.Stop;
+
             RuleFor(command => command.Items)
                 .NotEmpty()
                 .WithMessage("At least one translation is required.");

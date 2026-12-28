@@ -8,6 +8,8 @@ COPY [".editorconfig", "."]
 
 COPY ["src/", "src/"]
 COPY ["tests/", "tests/"]
+# The glossary's load file, which the integration tests of the translation API read.
+COPY ["scripts/glossary/", "scripts/glossary/"]
 
 RUN dotnet restore tests/LotroKoniecDev.TranslationSystem.Domain.Tests.Unit/LotroKoniecDev.TranslationSystem.Domain.Tests.Unit.csproj && \
     dotnet restore tests/LotroKoniecDev.TranslationSystem.API.Tests.Integration/LotroKoniecDev.TranslationSystem.API.Tests.Integration.csproj && \

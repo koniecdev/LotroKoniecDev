@@ -108,7 +108,7 @@ is nothing left to lift. The sections above stay as the record of how the TMS be
 - **`Calculators`** — adoption-domain computation with no TMS equivalent.
 - **Domain events** — KittySaver dispatches them via Mediator notifications; the TMS core loop
   (import → edit → approve → export) needs none, and if a need appears the dispatcher is designed
-  in-house via ADR first.
+  in-house via ADR first. The owner decided on 2026-12-28 to build it: #1917, with its own ADR.
 
 **Amendment (2026-06-12) — `ReadModels(+EF)` and per-system `Primitives` moved to lifts.** Both
 originally sat on this list. Maintainer decision: the CQRS read/write split is part of the lifted

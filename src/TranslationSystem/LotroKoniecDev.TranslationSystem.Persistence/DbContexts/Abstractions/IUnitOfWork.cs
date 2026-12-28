@@ -34,7 +34,8 @@ public interface IUnitOfWork
 
     /// <summary>
     /// A retrying transaction whose chunks clear the tracker calls this first, so a re-run after a
-    /// failed commit never saves leftovers from the attempt before.
+    /// failed commit never saves leftovers from the attempt before. A handler that loads a row again after a
+    /// concurrency conflict calls it too, or it would get the old row back.
     /// </summary>
     void ClearChangeTracker();
 }

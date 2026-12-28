@@ -24,7 +24,7 @@ by Damien Morcellet (`dmorcellet`), org `github.com/LotroCompanion` (19 repos). 
 
 | Repo | Role | Relevance |
 |---|---|---|
-| **`lotro-data`** | **The published dataset itself** — `lore/*.xml` + `lore/labels/{de,en,es,fr,ru}/` + `lore/enums/`. Git history shows updates **within days of every LOTRO patch** (e.g. "Updated for Update 48.8" extracted 2026-07-01; Russian labels v335 2026-07-04). | **Primary data source for us** |
+| **`lotro-data`** | **The published dataset itself** — `lore/*.xml` + `lore/labels/{de,en,es,fr,ru,zh}/` (`zh` since 2026-11-02, Update 50) + `lore/enums/`. Git history shows updates **within days of every LOTRO patch** (e.g. "Updated for Update 48.8" extracted 2026-07-01; Russian labels v335 2026-07-04). | **Primary data source for us** |
 | **`lotro-tools`** | The DAT→XML extraction pipeline (quest/deed loaders, the i18n label writer — the code that generates the `key:T:K` tokens). | Evidence + role taxonomy |
 | **`lotro-core`** | Data-access library (XML schema constants, runtime label resolution). | Schema reference |
 | `lotro-items-db`, `lotro-maps-db` | Items and maps live in separate repos (per `lotro-data/README.txt`). | Only if we extend beyond quests/deeds |
@@ -43,7 +43,7 @@ Two parallel trees, both language-neutral keyed:
    **`key:<FileId>:<GossipId>` token** in attributes such as `rawName`, `description`, bestower
    `text`, `objective[@index]/text`, `dialog/text`, `progressOverride`, `billboardOverride`,
    `questArc`, `pluralName`, `loreInfo`, NPC `title`, emote `description`.
-2. **Label files** — `lore/labels/<locale>/<set>.xml` (`de,en,es,fr,ru` — **no `pl`**): flat
+2. **Label files** — `lore/labels/<locale>/<set>.xml` (`de,en,es,fr,ru`, and `zh` since 2026-11-02 — **no `pl`**): flat
    `<label key="…" value="…"/>` lists resolving those tokens per locale. **Identical key sets in
    every locale** (216,563 labels in each `labels/*/quests.xml`). Two key forms coexist: the raw
    object DID (object *names* only — a convenience alias) and the verbatim `key:T:K` string
@@ -73,6 +73,17 @@ A third indirection exists for **enum-coded metadata**: `category="22"` →
 `lore/enums/QuestCategory.xml` maps code 22 to `name="key:620757000:…"` → resolved in
 `labels/en/enum-QuestCategory.xml`. Region/territory/area names in `geoAreas.xml` are inline
 strings (not tokens).
+
+**Quests and deeds have a category list each** (checked 2026-12-28 at `cc65135`, for #365): `QuestCategory`
+and `DeedCategory`. The same number means different things in them: 22 is "Shire" for quests and "Moria Upper
+Levels" for deeds. The file name tells the lists apart: inside, `DeedCategory.xml` calls itself
+`AccomplishmentUITab`.
+- **Some codes share a key.** Quest codes 200 and 201 are both "Fangorn", and four more pairs do the same. A
+  lookup from the key back to one code would lose names.
+- **One code has no name.** Quest code 174 holds the plain text `Rohan_East` instead of a key, and no quest uses
+  it. Companion would show that text. The catalog keeps the number, because the text is no English name.
+- **`quests.xml` and `deeds.xml` each exist seven times** in `lore/`: the data file, and one label file of the
+  same name for each of the six languages.
 
 ## Code evidence — where the token comes from
 
@@ -259,6 +270,27 @@ quest names at most 112 texts and one deed 163. Three quests and one deed name m
 one bulk approve takes. One text is in at most 29 quests, or 171 items. The quests' own files in the game hold
 more texts than Companion names (#1895).
 
+## Where `deeds.xml` holds texts (counted 2026-12-28, for #365)
+
+Counted in `lore/deeds.xml` at the commit of the quest table above (`b843503d`): 36,776 tokens in 5,536 deeds,
+none of them malformed. All of them are texts of deeds:
+
+| Place in the record | Tokens |
+|---|---|
+| `@rawName` / `@description` | 5,536 / 5,287 |
+| `objectives/objective/@text` | 4,042 |
+| `objectives/objective/@loreOverride` / `@billboardOverride` / `@progressOverride` | 37 / 8 / 30 |
+| `loreInfo` on elements inside an objective | 10,412 |
+| `progressOverride` on elements inside an objective | 11,424 |
+
+- **`loreInfo` and `loreOverride` are the same kind of text:** the story text of a step, such as one page of a
+  book. `loreOverride` stands on the objective itself (`Quest_ObjectiveLoreOverride` in
+  `DatObjectivesLoader.java`).
+- On an element that has both, `loreInfo` always stands before `progressOverride`.
+- No lore text and no progress text stands outside an objective today.
+- Four texts are not in the text file of their own deed, unlike quests: one each in deeds 1879114136,
+  1879114137, 1879114138 and 1879239085.
+
 ## Data acquisition for the TMS
 
 - **Primary: the `lotro-data` GitHub repo** — raw fetch
@@ -276,8 +308,8 @@ more texts than Companion names (#1895).
    that Companion does not name (#1895).
 2. **Join on keys, never on text.** Their label *values* render arguments as named variables
    (`${PLAYER}`, `${NUMBER}`) where our export uses positional `<--DO_NOT_TOUCH!-->` markers.
-   Text equality holds only for argless strings. We don't need their label values at all — our
-   English source comes from our own export.
+   Text equality holds only for argless strings. We need their label values only for the names of the
+   categories — our English source comes from our own export.
 3. **Token width:** their `getTokenId()` is a Java `int` (max observed 266,424,533); our
    `GossipId` is stored as `long`. If an id > 2^31 ever appears, verify their decimal rendering —
    non-issue today.

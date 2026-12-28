@@ -26,9 +26,9 @@ Detailed analysis: [russian-project.md](russian-project.md)
 Detailed analysis: [lotro-companion-data-model.md](lotro-companion-data-model.md)
 - Their published XML stores each translatable game-object field it writes as the literal token `key:<FileId>:<GossipId>` — **deterministic, zero-heuristic join** with our `Translations` identity, proven three ways (their labels ⇔ our export; structural tokens ⇔ live 48.7 export; locale-stable keys)
 - **A DID is unique only together with its kind** (checked 2026-12-24, ADR-0086): every bird and every consumable is also an item with the same DID. The page has the counts per file: records, texts, tokens on inner elements
-- **It does not name every text** (checked 2026-12-25): 86,830 of the 268,221 rows in the quests' own text files (32%) are not in `quests.xml`, and 12% for deeds. The page also counts every place in `quests.xml` that holds a text
+- **It does not name every text** (checked 2026-12-25): 86,830 of the 268,221 rows in the quests' own text files (32%) are not in `quests.xml`, and 12% for deeds. The page also counts every place in `quests.xml` and `deeds.xml` that holds a text
 - Records keyed by DID (`1879xxxxxx`); quests (14,974) + deeds (5,394) ≈ 215k token refs with semantic roles (name/description/objective N/dialog/progress); our TMS layer is named **Catalog** (never "entity")
-- `lotro-data` GitHub repo **is** the live dataset (updated within days of each patch); labels not needed — our English comes from our own export
+- `lotro-data` GitHub repo **is** the live dataset (updated within days of each patch); labels needed only for category names — our English comes from our own export
 - Caveats: subset coverage, join on keys never text (`${PLAYER}` vs `<--DO_NOT_TOUCH!-->`), version skew tolerated as dangling refs, no LICENSE (attribution = courtesy decision)
 
 ### Grammar marks at the end of game texts — desk research, no live test yet (2026-11-16)

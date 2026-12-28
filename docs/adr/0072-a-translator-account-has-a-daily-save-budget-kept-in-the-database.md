@@ -1,6 +1,6 @@
 # ADR-0072: A translator account has a daily save budget, kept in the database
 
-**Status:** Accepted (amended 2026-11-21 — see "Amendment: a Reviewer has no budget either"; amended 2026-11-27 — see "Amendment: a copy into identical rows counts each saved row"; two sentences amended 2026-11-28, #1384; amended 2026-12-24 — see "Amendment: a copy into a draft is an overwrite"; the lines about the alert rules' deploy amended 2026-12-26, #1910)
+**Status:** Accepted (amended 2026-11-21 — see "Amendment: a Reviewer has no budget either"; amended 2026-11-27 — see "Amendment: a copy into identical rows counts each saved row"; two sentences amended 2026-11-28, #1384; amended 2026-12-24 — see "Amendment: a copy into a draft is an overwrite" and "Amendment: a save that changes nothing spends nothing"; the lines about the alert rules' deploy amended 2026-12-26, #1910)
 **Date:** 2026-11-13
 **Decision-makers:** Solo maintainer (owner decision recorded in #687, 2026-11-13)
 **Related:** `TranslationSystem.API/Features/Translations/UpsertTranslation.cs`,
@@ -339,6 +339,20 @@ rows and rows in "Do ponownego sprawdzenia" are still never filled.
 Tests: `FillIdenticalTranslationsHandlerTests` (the permits of a mixed group, the refusal on overwrites
 alone, one line per draft, one Warning per budget), `FillIdenticalTranslationsTests` (the same limits and
 the parallel approve and save against PostgreSQL).
+
+## Amendment: a save that changes nothing spends nothing (2026-12-24, #1589)
+
+Since #1589 a save names the text it replaces, and a save of the text the row already shows writes nothing
+(ADR-0040, amendment of the same date). Both checks run before the permit, so:
+
+- **A save with the same text spends nothing.** This replaces "even when the new text is the same" and "also
+  one with the same text" in §1. A save that adds a proposal still spends a permit.
+- **A save refused because the row's text changed (412), or because it names no text (428), spends nothing**,
+  as every refusal before the permit (§4).
+- **The retried save.** A retry after a first attempt that committed finds its own text in the row and spends
+  nothing, so the trade-off "A retried first save counts as an overwrite" is gone. A retry that overlaps an
+  attempt still running can still spend a second permit and end as a 409.
+- **The second press after a refusal** is a save over Polish, so it counts as an overwrite.
 
 ## References
 

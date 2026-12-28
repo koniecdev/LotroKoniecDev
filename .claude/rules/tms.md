@@ -21,6 +21,10 @@ This file holds the detail a session needs when it changes the translation syste
   whose length an earlier rule already stopped at (`CascadeMode.Stop`).
 - **Who wrote a row.** `Translation.SubmittedById` and `ApprovedById` describe the text in
   `TranslatedText`: the live text, or the waiting text on a row with nothing live (ADR-0078).
+- **A write of a row's Polish that a person sends names the text its page showed** (`If-Match`, #1589).
+  `TranslationSaveBudgetGate.CheckShownText` is the one check, before the save permit. The tag
+  (`TranslatedTextETag`) is a hash of the shown text and of nothing else, so an approval or an import never
+  refuses a translator. Its shape is a contract with the website (`docs/API.md`).
 - **The domain model stays whole** (#1600, ADR-0079). No load brings a translation's older
   proposals (ADR-0078 §2): only the restore reads one, by its id, as read-only input
   (`GetProposalAsync`, #50). "The table will grow" or "it loads 5,000 rows at

@@ -20,7 +20,13 @@ internal sealed record TranslationListRow(
 
     /// <summary>
     /// The item without a place, which only the translation list knows. A text of a catalog entry is the same
-    /// item, so anything else a list row shows is set here.
+    /// item, so anything else a list row shows is set here. The tag is of the text the row shows, so a save
+    /// from the list can name it (#1589).
     /// </summary>
-    public TranslationListItemResponse ToResponse() => Item with { ProposalToApprove = ProposalToApprove };
+    public TranslationListItemResponse ToResponse() =>
+        Item with
+        {
+            ProposalToApprove = ProposalToApprove,
+            TranslatedTextETag = TranslatedTextETag.Of(WaitingProposal?.Text ?? Item.TranslatedText)
+        };
 }

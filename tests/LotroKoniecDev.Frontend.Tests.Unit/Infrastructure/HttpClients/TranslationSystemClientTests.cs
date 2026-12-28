@@ -54,6 +54,19 @@ public sealed class TranslationSystemClientTests
         result.ProblemDetails!.Status.ShouldBe(503);
     }
 
+    [Fact]
+    public async Task PostApiResultAsync_WithATagAndNoBody_ThrowsAndSendsNothing()
+    {
+        StubHttpMessageHandler handler = StubHttpMessageHandler.RespondWith(HttpStatusCode.OK, "{}");
+        ITranslationSystemClient client = CreateClient(handler);
+
+        ArgumentNullException exception = await Should.ThrowAsync<ArgumentNullException>(
+            async () => await client.PostApiResultAsync<object>("rows/1/fill", null!, "\"abc\""));
+
+        exception.ParamName.ShouldBe("body");
+        handler.LastRequest.ShouldBeNull();
+    }
+
     private static ITranslationSystemClient CreateClient(StubHttpMessageHandler handler)
     {
         HttpClient httpClient = new(handler)

@@ -22,9 +22,13 @@ internal sealed class TranslationRowsSeed
     internal const int GlossaryFileId = 620_756_999;
     internal const int CopyTextFileId = 620_757_000;
     internal const int HistoryFileId = 620_757_001;
+    internal const int StaleSaveFileId = 620_757_002;
 
     /// <summary>One row the long-named author saves, and one that ends with a change waiting (#1544).</summary>
     internal const int AuthorColumnRows = 2;
+
+    /// <summary>One row per flow of the stale save (#1589).</summary>
+    internal const int StaleSaveRows = 2;
 
     /// <summary>
     /// Each fill group's rows share one English, so a row of the group offers to fill the other ones (#1587).
@@ -81,6 +85,8 @@ internal sealed class TranslationRowsSeed
         $"""  'You keep  <--DO_NOT_TOUCH!--> & <b>{CopyTextToken}</b>.\n\n\qRest now.\q'[ps] """;
 
     public string HistoryToken { get; } = NewToken("histr");
+
+    public string StaleSaveToken { get; } = NewToken("stlsv");
 
     /// <summary>The page must already be signed in as the admin.</summary>
     public async Task EnsureSeededAsync(IPage page, string frontendBaseUrl)
@@ -139,6 +145,8 @@ internal sealed class TranslationRowsSeed
                 : string.Create(CultureInfo.InvariantCulture, $"{CopyTextFileId}||{gossipId}||Row {gossipId:00} of {CopyTextToken}||NULL||NULL||1"));
         string historyLine = string.Create(
             CultureInfo.InvariantCulture, $"{HistoryFileId}||1||Row 01 of {HistoryToken}||NULL||NULL||1");
+        IEnumerable<string> staleSaveLines = Enumerable.Range(1, StaleSaveRows).Select(gossipId =>
+            string.Create(CultureInfo.InvariantCulture, $"{StaleSaveFileId}||{gossipId}||Row {gossipId:00} of {StaleSaveToken}||NULL||NULL||1"));
         string exported = string.Join(
             '\n',
             wayBackLines
@@ -149,7 +157,8 @@ internal sealed class TranslationRowsSeed
                 .Concat(authorColumnLines)
                 .Append(glossaryLine)
                 .Concat(copyTextLines)
-                .Append(historyLine));
+                .Append(historyLine)
+                .Concat(staleSaveLines));
 
         await page.GotoAsync($"{frontendBaseUrl}/import-export");
         await page.GetByLabel("Plik exported.txt", new() { Exact = true }).SetInputFilesAsync(new FilePayload

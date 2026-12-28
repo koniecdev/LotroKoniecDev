@@ -604,7 +604,7 @@ public sealed class EditorTests : BunitContext
         Guid id = Guid.NewGuid();
         StubLoad(BuildDetail(sourceText: "Hello.", translatedText: "Cześć.", canEdit: true));
         _client
-            .PutApiResultAsync<TranslationDetailResponse>(SaveHref, Arg.Any<object>(), Arg.Any<CancellationToken>())
+            .PutApiResultAsync<TranslationDetailResponse>(SaveHref, Arg.Any<object>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
             .Returns(ApiResult.Success(BuildDetail("Hello.", "Cześć.", canEdit: true)));
         BunitNavigationManager navigation = Navigation();
         IRenderedComponent<EditorComponent> component = RenderEditor(id);
@@ -656,7 +656,7 @@ public sealed class EditorTests : BunitContext
         Guid id = Guid.NewGuid();
         StubLoad(BuildDetail(sourceText: "Hello.", translatedText: "Cześć.", canEdit: true));
         _client
-            .PutApiResultAsync<TranslationDetailResponse>(Arg.Any<string>(), Arg.Any<object>(), Arg.Any<CancellationToken>())
+            .PutApiResultAsync<TranslationDetailResponse>(Arg.Any<string>(), Arg.Any<object>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
             .Returns(ApiResult.Failure<TranslationDetailResponse>(new() { Title = "Zapis odrzucony." }));
         BunitNavigationManager navigation = Navigation();
         string uriBeforeSubmit = navigation.Uri;
@@ -676,7 +676,7 @@ public sealed class EditorTests : BunitContext
         Guid id = Guid.NewGuid();
         StubLoad(BuildDetail(sourceText: "Hello.", translatedText: "Cześć.", canEdit: true));
         _client
-            .PutApiResultAsync<TranslationDetailResponse>(Arg.Any<string>(), Arg.Any<object>(), Arg.Any<CancellationToken>())
+            .PutApiResultAsync<TranslationDetailResponse>(Arg.Any<string>(), Arg.Any<object>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
             .Returns(ApiResult.Failure<TranslationDetailResponse>(new()
             {
                 Title = "Validation Error",
@@ -737,7 +737,7 @@ public sealed class EditorTests : BunitContext
                 ApiResult.Success(BuildDetail(sourceText: "Hello.", translatedText: "Cześć.", canEdit: true)),
                 ApiResult.Failure<TranslationDetailResponse>(new() { Title = "Nie znaleziono." }));
         _client
-            .PutApiResultAsync<TranslationDetailResponse>(Arg.Any<string>(), Arg.Any<object>(), Arg.Any<CancellationToken>())
+            .PutApiResultAsync<TranslationDetailResponse>(Arg.Any<string>(), Arg.Any<object>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
             .Returns(ApiResult.Failure<TranslationDetailResponse>(new() { Title = "Zapis odrzucony." }));
         IRenderedComponent<EditorComponent> component = RenderEditor();
 
@@ -763,7 +763,7 @@ public sealed class EditorTests : BunitContext
                 ApiResult.Success(BuildDetail(sourceText: "Hello.", translatedText: "Cześć.", canEdit: true)),
                 ApiResult.Failure<TranslationDetailResponse>(new() { Title = "Nie znaleziono." }));
         _client
-            .PutApiResultAsync<TranslationDetailResponse>(Arg.Any<string>(), Arg.Any<object>(), Arg.Any<CancellationToken>())
+            .PutApiResultAsync<TranslationDetailResponse>(Arg.Any<string>(), Arg.Any<object>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
             .Returns(ApiResult.Failure<TranslationDetailResponse>(new() { Title = "Zapis odrzucony." }));
         Navigation().NavigateTo($"/editor/{id}?{ListState}&place=azoxOjI");
         IRenderedComponent<EditorComponent> component = RenderEditor(id);
@@ -784,7 +784,7 @@ public sealed class EditorTests : BunitContext
                 ApiResult.Success(BuildDetail(sourceText: "Hello.", translatedText: "Cześć.", canEdit: true)),
                 ApiResult.Failure<TranslationDetailResponse>(new() { Title = "Nie znaleziono." }));
         _client
-            .PutApiResultAsync<TranslationDetailResponse>(Arg.Any<string>(), Arg.Any<object>(), Arg.Any<CancellationToken>())
+            .PutApiResultAsync<TranslationDetailResponse>(Arg.Any<string>(), Arg.Any<object>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
             .Returns(ApiResult.Failure<TranslationDetailResponse>(new() { Title = "Zapis odrzucony." }));
         IRenderedComponent<EditorComponent> component = RenderEditor();
 
@@ -807,7 +807,7 @@ public sealed class EditorTests : BunitContext
                 ApiResult.Success(BuildDetail(sourceText: "Hello.", translatedText: "Cześć.", canEdit: true)),
                 ApiResult.Failure<TranslationDetailResponse>(new() { Title = "Nie znaleziono." }));
         _client
-            .PutApiResultAsync<TranslationDetailResponse>(Arg.Any<string>(), Arg.Any<object>(), Arg.Any<CancellationToken>())
+            .PutApiResultAsync<TranslationDetailResponse>(Arg.Any<string>(), Arg.Any<object>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
             .Returns(ApiResult.Failure<TranslationDetailResponse>(new() { Title = "Zapis odrzucony." }));
         BunitNavigationManager navigation = Navigation();
         IRenderedComponent<EditorComponent> component = RenderEditor(id);
@@ -819,7 +819,7 @@ public sealed class EditorTests : BunitContext
 
         // Only the first submit's PUT: the resubmit never reached the client.
         await _client.Received(1).PutApiResultAsync<TranslationDetailResponse>(
-            Arg.Any<string>(), Arg.Any<object>(), Arg.Any<CancellationToken>());
+            Arg.Any<string>(), Arg.Any<object>(), Arg.Any<string?>(), Arg.Any<CancellationToken>());
         component.Find(".error-message").TextContent.ShouldContain("Nie znaleziono.");
         component.FindAll("textarea#translated-recovery").Count.ShouldBe(1);
         navigation.Uri.ShouldNotContain("saved=true");
@@ -967,7 +967,7 @@ public sealed class EditorTests : BunitContext
             TotalCount: 1,
             HasConflictingTranslations: true));
         _client
-            .PutApiResultAsync<TranslationDetailResponse>(Arg.Any<string>(), Arg.Any<object>(), Arg.Any<CancellationToken>())
+            .PutApiResultAsync<TranslationDetailResponse>(Arg.Any<string>(), Arg.Any<object>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
             .Returns(ApiResult.Failure<TranslationDetailResponse>(new() { Title = "Zapis odrzucony." }));
         IRenderedComponent<EditorComponent> component = RenderEditorOnAPost(Guid.NewGuid());
 
@@ -1004,7 +1004,7 @@ public sealed class EditorTests : BunitContext
             TotalCount: 1,
             HasConflictingTranslations: true));
         _client
-            .PutApiResultAsync<TranslationDetailResponse>(SaveHref, Arg.Any<object>(), Arg.Any<CancellationToken>())
+            .PutApiResultAsync<TranslationDetailResponse>(SaveHref, Arg.Any<object>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
             .Returns(ApiResult.Success(BuildDetail("Stout-axe[D]", "Topór wojenny", hasSameSourceText: true)));
         BunitNavigationManager navigation = Navigation();
         IRenderedComponent<EditorComponent> component = RenderEditorOnAPost(id);
@@ -1022,7 +1022,7 @@ public sealed class EditorTests : BunitContext
         StubLoad(BuildDetail(sourceText: "Stout-axe[D]", translatedText: "Topór wojenny", hasSameSourceText: true));
         StubSameSourceTextFailure();
         _client
-            .PutApiResultAsync<TranslationDetailResponse>(Arg.Any<string>(), Arg.Any<object>(), Arg.Any<CancellationToken>())
+            .PutApiResultAsync<TranslationDetailResponse>(Arg.Any<string>(), Arg.Any<object>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
             .Returns(ApiResult.Failure<TranslationDetailResponse>(new() { Title = "Zapis odrzucony." }));
         IRenderedComponent<EditorComponent> component = RenderEditorOnAPost(Guid.NewGuid());
 
@@ -1353,7 +1353,7 @@ public sealed class EditorTests : BunitContext
         Guid id = Guid.NewGuid();
         StubLoad(BuildDetail(sourceText: "Hello.", translatedText: "Cześć.", canEdit: true));
         _client
-            .PutApiResultAsync<TranslationDetailResponse>(SaveHref, Arg.Any<object>(), Arg.Any<CancellationToken>())
+            .PutApiResultAsync<TranslationDetailResponse>(SaveHref, Arg.Any<object>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
             .Returns(ApiResult.Success(BuildDetail("Hello.", "Cześć.", canEdit: true)));
         BunitNavigationManager navigation = Navigation();
         navigation.NavigateTo($"/editor/{id}?{ListState}&approved=true");

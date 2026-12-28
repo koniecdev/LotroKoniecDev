@@ -1,9 +1,11 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Json;
 using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Account;
 using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Password;
 using LotroKoniecDev.Frontend.Infrastructure.HttpClients;
 using LotroKoniecDev.Frontend.Infrastructure.HttpClients.AuthSystemHttpClients;
+using LotroKoniecDev.Frontend.Infrastructure.HttpClients.TranslationSystemHttpClients;
 using LotroKoniecDev.Frontend.Settings;
 using LotroKoniecDev.TranslationSystem.Contracts.Translations;
 using Microsoft.AspNetCore.Http;
@@ -196,6 +198,20 @@ public sealed class HttpClientsResilienceTests
     }
 
     [Fact]
+    public async Task TranslationSystemClient_WhenASaveIsRetried_NamesTheSameTextOnEveryAttempt()
+    {
+        // The first attempt may have landed, so the retry must still say which text the page showed (#1589).
+        IfMatchRecordingHandler primary = new();
+        await using ServiceProvider provider = BuildTranslationClientProvider(primary);
+        ITranslationSystemClient client = provider.GetRequiredService<ITranslationSystemClient>();
+
+        await client.PutApiResultAsync<TranslationDetailResponse>(
+            "api/v1/translations/x/translated-text", new SaveTranslatedTextRequest("Cześć."), "\"abc\"");
+
+        primary.IfMatches.ShouldBe(["\"abc\"", "\"abc\"", "\"abc\""]);
+    }
+
+    [Fact]
     public async Task AuthSystemClient_WhenCallsHangPastTheTimeLimit_OpensTheCircuitBreaker()
     {
         // Arrange: no connection ever opens, so only the pipeline's own 10-second limit ends an attempt. The
@@ -262,6 +278,40 @@ public sealed class HttpClientsResilienceTests
             .ConfigurePrimaryHttpMessageHandler(() => primary);
 
         return services.BuildServiceProvider();
+    }
+
+    private static ServiceProvider BuildTranslationClientProvider(HttpMessageHandler primary)
+    {
+        IConfiguration configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                [$"{TranslationSystemSettings.ConfigurationSection}:BaseUrl"] = "https://tms.lotro.test/"
+            })
+            .Build();
+
+        ServiceCollection services = new();
+        services.AddLogging();
+        services.AddHttpContextAccessor();
+        services.Configure<TranslationSystemSettings>(configuration.GetSection(TranslationSystemSettings.ConfigurationSection));
+        services.AddHttpClients();
+        services.AddHttpClient<ITranslationSystemClient, TranslationSystemClient>()
+            .ConfigurePrimaryHttpMessageHandler(() => primary);
+
+        return services.BuildServiceProvider();
+    }
+
+    /// <summary>Fails every attempt with a 500 and keeps what each one named in <c>If-Match</c>.</summary>
+    private sealed class IfMatchRecordingHandler : HttpMessageHandler
+    {
+        private readonly ConcurrentQueue<string> _ifMatches = new();
+
+        public IReadOnlyList<string> IfMatches => [.. _ifMatches];
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            _ifMatches.Enqueue(request.Headers.IfMatch.ToString());
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.InternalServerError));
+        }
     }
 
     private sealed class CountingHttpMessageHandler : HttpMessageHandler

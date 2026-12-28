@@ -34,7 +34,8 @@
           "text": "Witaj w Śródziemiu!",
           "author": null,
           "outcome": "Waiting"
-        }
+        },
+        "translatedTextETag": "\"8d58291be990d0ea\""
       }
     },
     {
@@ -53,7 +54,8 @@
         "submitter": null,
         "updatedAt": "{Timestamp}+00:00",
         "place": null,
-        "proposalToApprove": null
+        "proposalToApprove": null,
+        "translatedTextETag": "\"none\""
       }
     },
     {

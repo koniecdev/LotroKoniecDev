@@ -19,7 +19,9 @@ using LotroKoniecDev.TranslationSystem.Persistence.SaveBudget;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslatorAggregate;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Net.Http.Headers;
 
 namespace LotroKoniecDev.TranslationSystem.API.Features.Translations;
 
@@ -28,13 +30,17 @@ namespace LotroKoniecDev.TranslationSystem.API.Features.Translations;
 /// args are the same, in one action (#1587, #1648, spec 0019): empty rows and drafts, whoever wrote them.
 /// Every write is a waiting proposal, so nothing changes the game file (spec 0014). A row with nothing to
 /// translate is never touched (#1421). A row gets a proposal only when the text differs from the one its
-/// form shows (the waiting proposal, else the live text); each copy links to the proposal it copies. Its own
+/// form shows (the waiting proposal, else the live text); each copy links to the proposal it copies. A fill
+/// whose <c>If-Match</c> does not name the text this row shows writes nothing, as a save (#1589). Its own
 /// endpoint, not an option on the save, because it changes more rows than its address names (ADR-0040
 /// amendment).
 /// </summary>
 internal sealed partial class FillIdenticalTranslations : IEndpoint
 {
-    internal sealed record Command(TranslationId Id, string TranslatedText)
+    internal sealed record Command(
+        TranslationId Id,
+        string TranslatedText,
+        IReadOnlyList<EntityTagHeaderValue> SeenTags)
         : ICommand<Result<FillIdenticalTranslationsResponse>>;
 
     internal sealed class Validator : AbstractValidator<Command>
@@ -99,13 +105,22 @@ internal sealed partial class FillIdenticalTranslations : IEndpoint
             }
 
             TranslatorId translatorId = provisionResult.Value;
+
+            Result shownTextResult = TranslationSaveBudgetGate.CheckShownText(
+                _logger, translatorId, translation, command.TranslatedText, command.SeenTags);
+            if (shownTextResult.IsFailure)
+            {
+                return Result.Failure<FillIdenticalTranslationsResponse>(shownTextResult.Error);
+            }
+
             TranslationStatus previousStatus = translation.Status;
             DateTimeOffset now = _timeProvider.GetUtcNow();
 
-            // The text as the save stores it (#1476), made once and shared by every row. It is compared with the
-            // text the form shows, so an untouched field adds no proposal and spends no overwrite.
+            // The text as the save stores it (#1476), made once and shared by every row to fill.
             string storedText = translation.Source.RemoveTrailingLineBreaksFrom(command.TranslatedText);
-            bool changed = !string.Equals(translation.ShownText, storedText, StringComparison.Ordinal);
+
+            // An untouched field adds no proposal and spends no overwrite.
+            bool changed = !translation.Shows(command.TranslatedText);
             bool replacesPolish = changed && translation.TranslatedText is not null;
 
             // A copy that cannot fit is refused on two counts, before the rows to fill are loaded (ADR-0072
@@ -284,10 +299,12 @@ internal sealed partial class FillIdenticalTranslations : IEndpoint
         endpointRouteBuilder.MapPost("/api/v1/translations/{id:guid}/fill-identical", async (
                 Guid id,
                 FillIdenticalTranslationsRequest request,
+                [FromHeader(Name = TranslatedTextETag.RequestHeader)] string? ifMatch,
                 ICommandHandler<Command, Result<FillIdenticalTranslationsResponse>> handler,
                 CancellationToken cancellationToken) =>
             {
-                Command command = new(TranslationId.FromValue(id), request.TranslatedText);
+                Command command = new(
+                    TranslationId.FromValue(id), request.TranslatedText, TranslatedTextETag.SentIn(ifMatch));
 
                 Result<FillIdenticalTranslationsResponse> result = await handler.Handle(command, cancellationToken);
 
@@ -303,7 +320,9 @@ internal sealed partial class FillIdenticalTranslations : IEndpoint
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired)
             .ProducesProblem(StatusCodes.Status429TooManyRequests);
     }
 }

@@ -91,7 +91,7 @@ public sealed class TranslationEditorLoaderTests
     }
 
     [Fact]
-    public async Task SaveAsync_PutsTheRequestBodyToTheProvidedUpsertHref()
+    public async Task SaveAsync_PutsTheRequestBodyAndTheSeenTagToTheProvidedUpsertHref()
     {
         TranslationEditorLoader loader = CreateLoader(
             HttpStatusCode.OK,
@@ -99,11 +99,12 @@ public sealed class TranslationEditorLoaderTests
             out StubHttpMessageHandler handler);
         SaveTranslatedTextRequest request = new("Masz <--DO_NOT_TOUCH!--> złota");
 
-        await loader.SaveAsync(UpsertHref, request);
+        await loader.SaveAsync(UpsertHref, request, "\"abc\"");
 
         handler.LastRequest.ShouldNotBeNull();
         handler.LastRequest!.Method.ShouldBe(HttpMethod.Put);
         handler.LastRequest.RequestUri!.ToString().ShouldBe(UpsertHref);
+        handler.LastRequest.Headers.IfMatch.ToString().ShouldBe("\"abc\"");
         handler.LastRequestBody.ShouldNotBeNull();
         // System.Text.Json escapes '<', '>' and non-ASCII, so only a round trip can compare the text.
         JsonSerializer.Deserialize<SaveTranslatedTextRequest>(handler.LastRequestBody!, ApiJsonOptions)
@@ -119,7 +120,7 @@ public sealed class TranslationEditorLoaderTests
             out _);
 
         ApiResult<TranslationDetailResponse> result =
-            await loader.SaveAsync(UpsertHref, new SaveTranslatedTextRequest("x"));
+            await loader.SaveAsync(UpsertHref, new SaveTranslatedTextRequest("x"), "\"abc\"");
 
         result.IsSuccess.ShouldBeTrue();
         result.Value.Id.Value.ShouldBe(TranslationGuid);
@@ -134,10 +135,29 @@ public sealed class TranslationEditorLoaderTests
             out _);
 
         ApiResult<TranslationDetailResponse> result =
-            await loader.SaveAsync(UpsertHref, new SaveTranslatedTextRequest(""));
+            await loader.SaveAsync(UpsertHref, new SaveTranslatedTextRequest(""), "\"abc\"");
 
         result.IsFailure.ShouldBeTrue();
         result.ProblemDetails!.Status.ShouldBe(422);
+    }
+
+    [Fact]
+    public async Task FillIdenticalAsync_PostsTheRequestBodyAndTheSeenTagToTheProvidedHref()
+    {
+        const string fillHref = "https://tms.example/hateoas/translations/abc/fill-identical";
+        TranslationEditorLoader loader = CreateLoader(
+            HttpStatusCode.OK,
+            JsonSerializer.Serialize(new FillIdenticalTranslationsResponse(DetailFixture(), 2, true), ApiJsonOptions),
+            out StubHttpMessageHandler handler);
+
+        ApiResult<FillIdenticalTranslationsResponse> result =
+            await loader.FillIdenticalAsync(fillHref, new FillIdenticalTranslationsRequest("Wlocznia"), "\"abc\"");
+
+        result.Value.FilledCount.ShouldBe(2);
+        handler.LastRequest!.Method.ShouldBe(HttpMethod.Post);
+        handler.LastRequest.RequestUri!.ToString().ShouldBe(fillHref);
+        handler.LastRequest.Headers.IfMatch.ToString().ShouldBe("\"abc\"");
+        handler.LastRequestBody.ShouldBe("""{"translatedText":"Wlocznia"}""");
     }
 
     [Fact]

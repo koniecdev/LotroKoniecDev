@@ -22,6 +22,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
+using Microsoft.Net.Http.Headers;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 using Npgsql;
@@ -86,7 +87,7 @@ public sealed class FillIdenticalTranslationsHandlerTests
 
         // Act
         Result<FillIdenticalTranslationsResponse> result = await CreateHandler().Handle(
-            new FillIdenticalTranslations.Command(TranslationId.Empty, Polish), CancellationToken.None);
+            new FillIdenticalTranslations.Command(TranslationId.Empty, Polish, SeenTextTags.Of(null)), CancellationToken.None);
 
         // Assert
         result.Error.Code.ShouldBe("Translations.Validation");
@@ -138,7 +139,7 @@ public sealed class FillIdenticalTranslationsHandlerTests
 
         // Act
         Result<FillIdenticalTranslationsResponse> result = await CreateHandler().Handle(
-            new FillIdenticalTranslations.Command(TranslationId.Create(), Polish), CancellationToken.None);
+            new FillIdenticalTranslations.Command(TranslationId.Create(), Polish, SeenTextTags.Of(null)), CancellationToken.None);
 
         // Assert
         result.Error.Code.ShouldBe("TranslationEntity.NotFound");
@@ -855,7 +856,8 @@ public sealed class FillIdenticalTranslationsHandlerTests
         _saveLedger.CancelAfterRecord = clientLeaves;
 
         // Act
-        await CreateHandler().Handle(new FillIdenticalTranslations.Command(row.Id, Polish), clientLeaves.Token);
+        await CreateHandler().Handle(
+            new FillIdenticalTranslations.Command(row.Id, Polish, SeenTextTags.Of(null)), clientLeaves.Token);
 
         // Assert
         await _unitOfWork.Received(1).SaveChangesInTransactionAsync(
@@ -927,6 +929,113 @@ public sealed class FillIdenticalTranslationsHandlerTests
             $"({FileId}, 1) into 3 rows with the same English and no approved translation, 1 of them drafts, row saved True");
     }
 
+    [Fact]
+    public async Task Handle_WhenTheRowShowsAnotherTextThanThePage_ShouldRefuseAndFillNoRow()
+    {
+        // Arrange (#1589)
+        Translation row = Row(1, polish: "Tekst innej osoby");
+        Translation twin = Row(2);
+        GivenRows(row, twin);
+
+        // Act
+        Result<FillIdenticalTranslationsResponse> result = await Fill(row, Polish, SeenTextTags.Of(null));
+
+        // Assert
+        result.Error.Code.ShouldBe("Translations.StaleText");
+        row.ShownText.ShouldBe("Tekst innej osoby");
+        twin.ShownText.ShouldBeNull();
+        _saveLedger.RecordCalls.ShouldBe(0);
+        CapturingLoggerFactory.LogEntry line = _loggerFactory.Entries.ShouldHaveSingleItem();
+        line.EventId.Id.ShouldBe(EventIds.TranslationSaveRefusedAsStale);
+        line.Level.ShouldBe(LogLevel.Information);
+    }
+
+    [Fact]
+    public async Task Handle_WhenTheRequestNamesNoText_ShouldAskForTheTagAndFillNoRow()
+    {
+        // Arrange
+        Translation row = Row(1);
+        Translation twin = Row(2);
+        GivenRows(row, twin);
+
+        // Act
+        Result<FillIdenticalTranslationsResponse> result = await Fill(row, Polish, []);
+
+        // Assert
+        result.Error.Code.ShouldBe("Translations.TextTagRequired");
+        row.ShownText.ShouldBeNull();
+        twin.ShownText.ShouldBeNull();
+        _saveLedger.RecordCalls.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task Handle_WhenTheRequestNamesNoTextAndTheRowAlreadyShowsTheTypedOne_ShouldStillAskForTheTag()
+    {
+        // Arrange
+        Translation row = Row(1, polish: Polish);
+        Translation twin = Row(2);
+        GivenRows(row, twin);
+
+        // Act
+        Result<FillIdenticalTranslationsResponse> result = await Fill(row, Polish, []);
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        result.Error.Code.ShouldBe("Translations.TextTagRequired");
+        twin.ShownText.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task Handle_WhenTheTextIsStaleAndHasAnotherPlaceholderCount_ShouldNameThePlaceholdersFirst()
+    {
+        // Arrange: the 400 and 422 checks come before the tag (ADR-0040 amendment of 2026-12-24).
+        Translation row = Row(1, polish: "Tekst innej osoby");
+        GivenRows(row, Row(2));
+
+        // Act
+        Result<FillIdenticalTranslationsResponse> result = await Fill(
+            row, "Polski <--DO_NOT_TOUCH!-->", SeenTextTags.Of(null));
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        result.Error.Code.ShouldBe("TranslationEntity.TranslatedText.PlaceholderCountMismatch");
+    }
+
+    [Fact]
+    public async Task Handle_WhenTheTextIsStaleAndTheFillDoesNotFitTheBudget_ShouldNameTheStaleTextFirst()
+    {
+        // Arrange: two saves do not fit a budget of one (ADR-0072), but the tag is checked before the budget.
+        _budgetSettings = SmallBudget(saveLimit: 1);
+        Translation row = Row(1, polish: "Tekst innej osoby");
+        GivenRows(row, Row(2), Row(3));
+
+        // Act
+        Result<FillIdenticalTranslationsResponse> result = await Fill(row, Polish, SeenTextTags.Of(null));
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        result.Error.Code.ShouldBe("Translations.StaleText");
+    }
+
+    [Fact]
+    public async Task Handle_WhenSomeoneElseAlreadySavedTheSameText_ShouldFillOnlyTheEmptyRows()
+    {
+        // Arrange: the page showed an empty row, and the typed text is in the row by now.
+        Translation row = Row(1, polish: Polish, author: TranslatorId.Create());
+        Translation twin = Row(2);
+        GivenRows(row, twin);
+        TranslationProposalId? waitingId = row.WaitingProposalId;
+
+        // Act
+        Result<FillIdenticalTranslationsResponse> result = await Fill(row, Polish, SeenTextTags.Of(null));
+
+        // Assert
+        result.Value.TranslationSaved.ShouldBeFalse();
+        result.Value.FilledCount.ShouldBe(1);
+        row.WaitingProposalId.ShouldBe(waitingId);
+        twin.ShownText.ShouldBe(Polish);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -942,7 +1051,7 @@ public sealed class FillIdenticalTranslationsHandlerTests
                 Arg.Any<Func<CancellationToken, Task<bool>>>(), Arg.Any<CancellationToken>()))
             .Do(call => verifySucceeded = call.Arg<Func<CancellationToken, Task<bool>>>());
         await CreateHandler(new FakeTimeProvider(FillTime))
-            .Handle(new FillIdenticalTranslations.Command(row.Id, Polish), CancellationToken.None);
+            .Handle(new FillIdenticalTranslations.Command(row.Id, Polish, SeenTextTags.Of(Polish)), CancellationToken.None);
         if (commitLanded)
         {
             TranslationProposal copy = twin.WaitingProposal.ShouldNotBeNull();
@@ -973,8 +1082,14 @@ public sealed class FillIdenticalTranslationsHandlerTests
                 Microsoft.Extensions.Options.Options.Create(_budgetSettings)),
             new Logger<FillIdenticalTranslations.Handler>(_loggerFactory));
 
+    /// <summary>From a page that shows the row as it is now.</summary>
     private Task<Result<FillIdenticalTranslationsResponse>> Fill(Translation row, string typedText)
-        => CreateHandler().Handle(new FillIdenticalTranslations.Command(row.Id, typedText), CancellationToken.None).AsTask();
+        => Fill(row, typedText, SeenTextTags.Of(row.ShownText));
+
+    private Task<Result<FillIdenticalTranslationsResponse>> Fill(
+        Translation row, string typedText, IReadOnlyList<EntityTagHeaderValue> seenTags)
+        => CreateHandler().Handle(
+            new FillIdenticalTranslations.Command(row.Id, typedText, seenTags), CancellationToken.None).AsTask();
 
     private void GivenRows(Translation row, params Translation[] twins) => GivenRowsForText(Polish, row, twins);
 

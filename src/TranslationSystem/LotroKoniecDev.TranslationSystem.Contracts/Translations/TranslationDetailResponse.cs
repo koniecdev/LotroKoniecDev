@@ -34,6 +34,12 @@ public sealed record TranslationDetailResponse(
     public TranslationProposalResponse? WaitingProposal { get; init; }
 
     /// <summary>
+    /// The entity tag of the text the row shows: the waiting text, else <see cref="TranslatedText"/> (#1589). A
+    /// save copies it as it is into <c>If-Match</c>. It is a quoted run of 1 to 64 ASCII letters or digits.
+    /// </summary>
+    public string TranslatedTextETag { get; init; } = string.Empty;
+
+    /// <summary>
     /// The glossary terms in <see cref="SourceText"/>, in their order in the text (spec 0024). They come with
     /// the row, so the editor and the list check the Polish with no request of their own.
     /// </summary>

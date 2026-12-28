@@ -86,11 +86,13 @@ internal sealed class TranslationListLoader
 
     /// <summary>
     /// Follows the <c>upsert</c> href the row offers (#1588). A row with no link gives the refusal its status
-    /// calls for and sends nothing.
+    /// calls for and sends nothing. <paramref name="seenTextTag"/> is the tag the form rendered, never the
+    /// tag of <paramref name="row"/>, which was read after the post (#1589).
     /// </summary>
     public async Task<ApiResult<TranslationDetailResponse>> SaveAsync(
         TranslationDetailResponse row,
         string translatedText,
+        string? seenTextTag,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(row);
@@ -104,6 +106,7 @@ internal sealed class TranslationListLoader
         return await _client.PutApiResultAsync<TranslationDetailResponse>(
             upsertLink.Href,
             new SaveTranslatedTextRequest(translatedText),
+            seenTextTag,
             cancellationToken);
     }
 }

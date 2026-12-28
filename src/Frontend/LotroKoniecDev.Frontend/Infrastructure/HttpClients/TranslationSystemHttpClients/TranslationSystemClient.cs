@@ -46,6 +46,16 @@ internal sealed class TranslationSystemClient : ITranslationSystemClient
         return _httpClient.PostApiResultAsync<T>(relativeUri, body, cancellationToken);
     }
 
+    public Task<ApiResult<T>> PostApiResultAsync<T>(
+        string relativeUri,
+        object body,
+        string? ifMatch,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        return _httpClient.PostApiResultAsync<T>(relativeUri, body, ifMatch, cancellationToken);
+    }
+
     public Task<ApiResult> PutApiResultAsync(
         string relativeUri,
         object body,
@@ -62,6 +72,16 @@ internal sealed class TranslationSystemClient : ITranslationSystemClient
     {
         ArgumentNullException.ThrowIfNull(body);
         return _httpClient.PutApiResultAsync<T>(relativeUri, body, cancellationToken);
+    }
+
+    public Task<ApiResult<T>> PutApiResultAsync<T>(
+        string relativeUri,
+        object body,
+        string? ifMatch,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        return _httpClient.PutApiResultAsync<T>(relativeUri, body, ifMatch, cancellationToken);
     }
 
     public Task<ApiResult> PutApiResultAsync(

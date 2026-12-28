@@ -14,7 +14,7 @@ namespace LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregat
 
 /// <summary>
 /// One mutable row per <see cref="FragmentKey"/>, with version pointers, so rows are not duplicated on
-/// every patch (spec 0001). Every save is a <see cref="TranslationProposal"/> inside this aggregate; the
+/// every patch (spec 0001). A saved text is a <see cref="TranslationProposal"/> inside this aggregate; the
 /// row holds the live one and the waiting one, and decides what an approve may take (spec 0014, ADR-0078).
 /// </summary>
 public sealed class Translation : AggregateRoot<TranslationId>
@@ -125,6 +125,13 @@ public sealed class Translation : AggregateRoot<TranslationId>
             ? Result.Failure(DomainErrors.TranslationEntity.CannotEditNothingToTranslate)
             : Result.Success();
     }
+
+    /// <summary>
+    /// The row already shows this text, in the form a save would store it (#1476). A save of it has nothing to
+    /// propose, whatever the status (#1589).
+    /// </summary>
+    public bool Shows(string typedText) =>
+        string.Equals(ShownText, Source.RemoveTrailingLineBreaksFrom(typedText), StringComparison.Ordinal);
 
     /// <summary>
     /// Adds a waiting proposal and replaces the one that waited (spec 0014, Q2). A save never changes the

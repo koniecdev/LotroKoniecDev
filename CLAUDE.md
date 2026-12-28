@@ -81,8 +81,10 @@ A **new** TMS slice mirrors the nearest existing sibling slice, and "Anatomy of 
 below gives its shape: a record on the in-house `ICommand`/`IQuery`, a handler whose closed
 interface is registered in DI explicitly, and validation and logging inside the handler.
 
-**Deliberately absent (YAGNI; revisit only on a real, present need):** domain events. If a need
-appears, design an in-house dispatcher via ADR first.
+**Domain events: decided, not built yet (owner decision 2026-12-28).** #1917 builds our own small
+mechanism, with no MediatR and no event sourcing. After it, a change that has a next step which more
+than one place has to remember raises an event (#1918, #1919, #1422). Until #1917 is merged, build no
+dispatcher in another ticket.
 
 ## Source of truth — the wiki outranks specs, ADRs and code
 

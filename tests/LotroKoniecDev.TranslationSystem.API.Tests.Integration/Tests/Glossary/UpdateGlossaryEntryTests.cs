@@ -186,6 +186,28 @@ public sealed class UpdateGlossaryEntryTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Update_WhenAnotherEntryTakesThePairAfterTheCheck_ShouldReturn409AlreadyExistsAndChangeNothing()
+    {
+        // Arrange: the check finds no such pair, so only the unique index can refuse the save.
+        using HttpClient client = _factory.ReviewerClient();
+        GlossaryEntryResponse entry = await client.AddTermAsync("Bounder", "Strażnik Pogranicza");
+        OtherWriteBeforeTheRowIsSaved interceptor = new(entry.Id, _ => client.AddTermAsync("Bounder", "Pogranicznik"));
+        await using WebApplicationFactory<Program> host = _factory.WithWriteContextInterceptor(interceptor);
+
+        // Act
+        HttpResponseMessage response = await host.ReviewerClient().PutAsJsonAsync(
+            GlossaryCalls.RouteOf(entry.Id), entry.WithPolish("Pogranicznik"));
+
+        // Assert
+        interceptor.Ran.ShouldBeTrue();
+        response.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        (await GlossaryCalls.ReadErrorCodeAsync(response)).ShouldBe("GlossaryEntry.AlreadyExists");
+        (await client.GetTermsAsync()).Items.Select(term => term.PolishTerm)
+            .ShouldBe(["Strażnik Pogranicza", "Pogranicznik"], ignoreOrder: true);
+        (await client.GetChangesAsync()).TotalCount.ShouldBe(2);
+    }
+
+    [Fact]
     public async Task Update_ManyDifferentTextsAtOnceFromOneForm_ShouldKeepOneAndRefuseTheRest()
     {
         // Arrange

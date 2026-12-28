@@ -49,7 +49,7 @@ Kluczowe cechy:
   `DomainErrors.*`. Guardy (`Ensure`, `ArgumentNullException`) są tylko na błędy programisty.
 - **Brak prymitywnej obsesji.** Koncept z ograniczeniem lub tożsamością to `ValueObject` albo
   strongly-typed ID, nigdy surowy `string`/`int`/`Guid`.
-- **Brak domain eventów** (ADR-0002 §5): rdzeniowa pętla ich nie potrzebuje.
+- **Domain eventów jeszcze nie ma.** Własny, mały mechanizm zbuduje #1917 (decyzja właściciela z 2026-12-28).
 
 Kierunek zależności (warstwy TMS):
 

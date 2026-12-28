@@ -21,6 +21,7 @@ internal sealed class TranslationRowsSeed
     internal const int AuthorColumnFileId = 620_756_998;
     internal const int GlossaryFileId = 620_756_999;
     internal const int CopyTextFileId = 620_757_000;
+    internal const int HistoryFileId = 620_757_001;
 
     /// <summary>One row the long-named author saves, and one that ends with a change waiting (#1544).</summary>
     internal const int AuthorColumnRows = 2;
@@ -79,6 +80,8 @@ internal sealed class TranslationRowsSeed
     public string CopyTextEnglish =>
         $"""  'You keep  <--DO_NOT_TOUCH!--> & <b>{CopyTextToken}</b>.\n\n\qRest now.\q'[ps] """;
 
+    public string HistoryToken { get; } = NewToken("histr");
+
     /// <summary>The page must already be signed in as the admin.</summary>
     public async Task EnsureSeededAsync(IPage page, string frontendBaseUrl)
     {
@@ -134,6 +137,8 @@ internal sealed class TranslationRowsSeed
             gossipId == CopyTextGossipId
                 ? string.Create(CultureInfo.InvariantCulture, $"{CopyTextFileId}||{gossipId}||{CopyTextEnglish.Replace(@"\", @"\\", StringComparison.Ordinal)}||1||1||1")
                 : string.Create(CultureInfo.InvariantCulture, $"{CopyTextFileId}||{gossipId}||Row {gossipId:00} of {CopyTextToken}||NULL||NULL||1"));
+        string historyLine = string.Create(
+            CultureInfo.InvariantCulture, $"{HistoryFileId}||1||Row 01 of {HistoryToken}||NULL||NULL||1");
         string exported = string.Join(
             '\n',
             wayBackLines
@@ -143,7 +148,8 @@ internal sealed class TranslationRowsSeed
                 .Append(approveLayoutLine)
                 .Concat(authorColumnLines)
                 .Append(glossaryLine)
-                .Concat(copyTextLines));
+                .Concat(copyTextLines)
+                .Append(historyLine));
 
         await page.GotoAsync($"{frontendBaseUrl}/import-export");
         await page.GetByLabel("Plik exported.txt", new() { Exact = true }).SetInputFilesAsync(new FilePayload

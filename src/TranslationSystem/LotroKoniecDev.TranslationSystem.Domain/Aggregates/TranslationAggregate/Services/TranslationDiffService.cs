@@ -12,8 +12,9 @@ namespace LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregat
 /// comes back with our Polish as its "source". Without the guard every translated row would look
 /// source-changed on every update, be invalidated, and get Polish written over its English. A row
 /// that matches <see cref="StoredSourceDigest.EchoHash"/> is treated as unchanged (or restored).
-/// The guard knows only the current Polish: an older Polish still in the DAT after a re-edit looks
-/// like a real change and poisons the source (the case #564 repairs; TP-15 / #50 would catch it).
+/// The guard knows only the row's current Polish. An older approved Polish still in the DAT looks like a
+/// real change and puts Polish in the source (the case #564 repairs): the import does not read the row's
+/// older proposals (#1901).
 /// </remarks>
 public static class TranslationDiffService
 {

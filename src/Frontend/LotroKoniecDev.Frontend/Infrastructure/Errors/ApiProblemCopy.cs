@@ -67,6 +67,12 @@ internal static partial class ApiProblemCopy
     internal const string StaleProposalCode = "TranslationEntity.StaleProposal";
 
     /// <summary>
+    /// A restore can get this refusal too. The editor gives a refused restore its own sentence
+    /// (<c>TranslationRestoreProblems</c>, #50).
+    /// </summary>
+    internal const string CannotApproveRemovedCode = "TranslationEntity.CannotApproveRemoved";
+
+    /// <summary>
     /// The API's answer to a save on a removed row. The website gives it too, through
     /// <see cref="ReadOnlyRowRefusal"/>, when the row it loaded offers no save (#1588).
     /// </summary>
@@ -80,7 +86,7 @@ internal static partial class ApiProblemCopy
 
     /// <summary>
     /// The API's answer to a save and to an approve of a text whose marker count differs from the English
-    /// (#1437, #1524). The editor gives a refused old text its own sentence.
+    /// (#1437, #1524). The editor gives a refused old text and a refused restore (#50) their own sentences.
     /// </summary>
     internal const string PlaceholderCountMismatchCode = "TranslationEntity.TranslatedText.PlaceholderCountMismatch";
 
@@ -146,7 +152,7 @@ internal static partial class ApiProblemCopy
                 "Tego wiersza nie można tłumaczyć — w tekście angielskim nie ma nic do przetłumaczenia.",
             ["TranslationEntity.CannotApproveWithoutTranslation"] =
                 "Nie można zatwierdzić pustego tłumaczenia — najpierw wpisz polski tekst.",
-            ["TranslationEntity.CannotApproveRemoved"] =
+            [CannotApproveRemovedCode] =
                 "Tego tłumaczenia nie można zatwierdzić — odpowiadający mu tekst został usunięty z gry.",
             [StaleProposalCode] =
                 "Tłumaczenie zmieniło się po wczytaniu strony, więc niczego nie zatwierdzono. "

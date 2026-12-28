@@ -18,6 +18,11 @@
           "method": "GET"
         },
         {
+          "href": "http://localhost/api/v1/translations/Guid_1/history",
+          "rel": "history",
+          "method": "GET"
+        },
+        {
           "href": "http://localhost/api/v1/translations/Guid_1/translated-text",
           "rel": "upsert",
           "method": "PUT"

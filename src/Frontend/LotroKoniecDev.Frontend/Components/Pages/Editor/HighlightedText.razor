@@ -1,0 +1,20 @@
+@* A game text with every placeholder marked, so a missing one is easy to see. The text is shown with its own
+   spaces and line breaks, so this markup adds none. *@
+@foreach (PlaceholderSegment segment in PlaceholderAnalyzer.Segment(Text))
+{
+    if (segment.IsPlaceholder)
+    {
+        <span class="ph-token">@segment.Text</span>
+    }
+    else
+    {
+        @segment.Text
+    }
+}
+
+@code
+{
+    [Parameter]
+    [EditorRequired]
+    public string Text { get; set; } = null!;
+}

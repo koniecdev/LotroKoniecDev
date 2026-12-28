@@ -118,6 +118,9 @@ One test class per flow, in `Flows/`:
 - `EditorLayoutTests`: the editor's English and Polish boxes are 24 px apart side by side and 20 px
   apart stacked on a phone (#1572); on a phone every button of the save row stays inside the form with
   its label on one line (#1585).
+- `EditorHistoryTests`: the admin saves and approves two texts on a phone, puts the older one back from
+  the history, and the history shows it on top as the text in the game; a long text and the restore button
+  stay inside a 390 px page (#50).
 - `TranslationsFilterLayoutTests`: the translation list's filter row keeps every control inside the
   form and the search and status fields wide enough on every desktop width, shares one row on a wide
   screen, and stacks its fields on a phone.
@@ -142,7 +145,7 @@ One test class per flow, in `Flows/`:
   Polish stops the save once and „Zapisz mimo to” saves it, and a text with the Polish saves at once; on a
   phone the glossary page never scrolls sideways; and Back never puts an old text into the form that changes
   a term, next to a newer version (#1369).
-- Both list flows, `EditorLayoutTests`, `EditorSaveAndNextTests` and `GlossaryTests` get their rows from `TranslationRowsSeed`
+- Both list flows, `EditorLayoutTests`, `EditorSaveAndNextTests`, `EditorHistoryTests` and `GlossaryTests` get their rows from `TranslationRowsSeed`
   (`PlaywrightStackFixture.TranslationRows`):
   the first flow that needs them signs in as the admin the auth host seeds
   (`PlaywrightStackFixture.Admin`), registers a game version and uploads one `exported.txt` built in

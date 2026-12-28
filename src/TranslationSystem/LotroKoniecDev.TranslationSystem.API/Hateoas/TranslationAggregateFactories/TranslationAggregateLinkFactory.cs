@@ -37,6 +37,13 @@ internal sealed class TranslationAggregateLinkFactory : ITranslationAggregateLin
             method: HttpMethods.Get,
             values: new { id = id.Value }));
 
+        // Before the return below: a row that takes no Polish any more still has its history (spec 0014).
+        links.AddIfPresent(await _linkFactory.CreateAsync(
+            endpoint: nameof(ListTranslationHistory),
+            rel: Rels.History,
+            method: HttpMethods.Get,
+            values: new { id = id.Value }));
+
         // A soft-removed row can be neither edited nor approved (spec 0001), and a row with nothing to translate
         // takes no Polish (#1421). The website tells the two apart by the row's status
         // (ApiProblemCopy.ReadOnlyRowRefusal), so a new state rule here changes that copy.
@@ -63,6 +70,7 @@ internal sealed class TranslationAggregateLinkFactory : ITranslationAggregateLin
     public async ValueTask<List<LinkDto>> CreateProposalLinksAsync(
         TranslationId translationId,
         TranslationProposalOutcome outcome,
+        bool isLive,
         TranslationStatus status,
         bool isRemoved,
         bool callerIsAdmin)
@@ -70,7 +78,7 @@ internal sealed class TranslationAggregateLinkFactory : ITranslationAggregateLin
         List<LinkDto> links = [];
 
         bool approvable = outcome is TranslationProposalOutcome.Waiting
-            || outcome is TranslationProposalOutcome.Approved && status is TranslationStatus.NeedsReview;
+            || outcome is TranslationProposalOutcome.Approved && (!isLive || status is TranslationStatus.NeedsReview);
 
         // ILinkFactory checks the approve policy (#608); the role check only saves work, as on the row. When
         // #1368 lets a reviewer approve, it changes this check with the policy.

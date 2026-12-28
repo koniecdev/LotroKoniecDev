@@ -1,0 +1,134 @@
+@using System.Globalization
+@using LotroKoniecDev.Frontend.Infrastructure.Hateoas
+@using LotroKoniecDev.TranslationSystem.Contracts.Common
+@using LotroKoniecDev.TranslationSystem.Contracts.Hateoas
+@using LotroKoniecDev.TranslationSystem.Contracts.Translations
+
+@* It draws the restore buttons only; the editor owns the form around them (#50). *@
+<section class="panel translation-history" id="@ElementId" aria-labelledby="translation-history-title">
+    <header class="panel-head">
+        <h2 id="translation-history-title">Historia tłumaczenia</h2>
+        <span class="panel-aside">@History.TotalCount.ToString(CultureInfo.InvariantCulture)</span>
+    </header>
+    <div class="panel-body">
+        @if (History.Items.Count == 0)
+        {
+            <p class="text-dim">Na tej stronie historii nie ma żadnego wpisu.</p>
+            @if (History.Links.HasLink(Rels.FirstPage))
+            {
+                <p><a class="btn btn-ghost btn-sm" href="@PageHref(ListTranslationHistoryRequest.FirstPage)">Pokaż najnowsze wpisy</a></p>
+            }
+        }
+        else
+        {
+            <ol class="history-entries">
+                @foreach (TranslationHistoryEntryResponse entry in History.Items)
+                {
+                    <li class="history-entry">
+                        @if (entry is { Kind: TranslationHistoryEntryKinds.Proposal, Proposal: { } proposal })
+                        {
+                            string timeId = string.Create(CultureInfo.InvariantCulture, $"history-time-{proposal.Id.Value:D}");
+                            <div class="history-entry-head">
+                                <span class="history-time" id="@timeId">@TranslationHistoryDisplay.TimeText(entry.CreatedAt, proposal)</span>
+                                <span class="badge @TranslationHistoryDisplay.OutcomeBadgeClass(proposal.Outcome)">
+                                    <span class="dot"></span>@TranslationHistoryDisplay.OutcomeLabel(proposal.Outcome)
+                                </span>
+                                @if (proposal.IsLive)
+                                {
+                                    <span class="badge @TranslationHistoryDisplay.LiveBadgeClass(IsLiveTextInTheGame)">
+                                        <span class="dot"></span>@TranslationHistoryDisplay.LiveLabel(IsLiveTextInTheGame)
+                                    </span>
+                                }
+                            </div>
+                            <div class="history-entry-people">
+                                @if (TranslationHistoryDisplay.OriginLine(proposal) is { } originLine)
+                                {
+                                    <p class="text-dim">@originLine</p>
+                                }
+                                <p class="text-dim">@TranslationHistoryDisplay.AuthorLine(entry)</p>
+                                @if (TranslationHistoryDisplay.DecisionLine(entry) is { } decisionLine)
+                                {
+                                    <p class="text-dim">@decisionLine</p>
+                                }
+                            </div>
+                            <div class="editor-source"><HighlightedText Text="@proposal.Text"/></div>
+                            @if (OffersRestore(entry))
+                            {
+                                <div>
+                                    <button type="submit" class="btn btn-ghost btn-sm" name="@RestoreFieldName"
+                                            value="@proposal.Id" aria-describedby="@timeId">Przywróć tę wersję</button>
+                                </div>
+                            }
+                        }
+                        else
+                        {
+                            @* A kind this website does not know, from a newer API (spec 0014). *@
+                            <div class="history-entry-head">
+                                <span class="history-time">@TranslationHistoryDisplay.TimeText(entry.CreatedAt, null)</span>
+                            </div>
+                            <div class="history-entry-people">
+                                <p class="text-dim">Inna zmiana wiersza: @entry.Author.DisplayName</p>
+                            </div>
+                        }
+                    </li>
+                }
+            </ol>
+
+            @* The pager follows the server's links, never the counts (#158). *@
+            @if (History.Links.HasLink(Rels.PreviousPage) || History.Links.HasLink(Rels.NextPage))
+            {
+                <nav class="pager" aria-label="Strony historii">
+                    @if (History.Links.HasLink(Rels.PreviousPage))
+                    {
+                        <a class="btn btn-ghost" href="@PageHref(History.Page - 1)" rel="prev">← Nowsze</a>
+                    }
+                    else
+                    {
+                        <span class="btn btn-ghost is-disabled" aria-disabled="true">← Nowsze</span>
+                    }
+
+                    <span class="pager-status">Strona @History.Page.ToString(CultureInfo.InvariantCulture) z @History.TotalPages.ToString(CultureInfo.InvariantCulture)</span>
+
+                    @if (History.Links.HasLink(Rels.NextPage))
+                    {
+                        <a class="btn btn-ghost" href="@PageHref(History.Page + 1)" rel="next">Starsze →</a>
+                    }
+                    else
+                    {
+                        <span class="btn btn-ghost is-disabled" aria-disabled="true">Starsze →</span>
+                    }
+                </nav>
+            }
+        }
+    </div>
+</section>
+
+@code
+{
+    /// <summary>The panel's id, so a page link of the history can open the editor at the panel.</summary>
+    internal const string ElementId = "historia";
+
+    [Parameter]
+    [EditorRequired]
+    public PaginationResponse<TranslationHistoryEntryResponse> History { get; set; } = null!;
+
+    /// <summary>False when the row's status or its removal keeps the live text out of the game file.</summary>
+    [Parameter]
+    [EditorRequired]
+    public bool IsLiveTextInTheGame { get; set; }
+
+    /// <summary>Whether the entry gets a restore button.</summary>
+    [Parameter]
+    [EditorRequired]
+    public Func<TranslationHistoryEntryResponse, bool> OffersRestore { get; set; } = null!;
+
+    /// <summary>The address of the editor with another page of the history.</summary>
+    [Parameter]
+    [EditorRequired]
+    public Func<int, string> PageHref { get; set; } = null!;
+
+    /// <summary>The form field a restore button sends its proposal's id in.</summary>
+    [Parameter]
+    [EditorRequired]
+    public string RestoreFieldName { get; set; } = null!;
+}

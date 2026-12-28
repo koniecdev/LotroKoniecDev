@@ -127,7 +127,7 @@ From the body of #1585 (2026-11-27):
     a failed next read keeps the translator on the row with only the „Nie udało się otworzyć…” line.
   - It stays on the row after „Zapisz”, after „Zatwierdź” and after a failed save.
   - A press costs the same API reads as an unchanged „Zapisz i następny”: the row on the post, the rows
-    after the place, then the next row and its panel of rows with the same English.
+    after the place, then the next row, its panel of rows with the same English and, since #50, its history.
 - **A fast double click.** Two posts one after the other open the same next row; the second one saves
   again only when the text changed, and spends one more permit. A truly simultaneous double click can
   answer the second post with an error (409) although the first save went through, as „Zapisz” does

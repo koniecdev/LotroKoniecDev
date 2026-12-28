@@ -68,8 +68,9 @@ player's patcher downloads a translation file that never shows outdated text in 
   rejection upheld; ADR-0030 records the instrumented-manual decision and the reconsider triggers.)*
 - Crowdsourced game-version reports & two-source confirmation (#84, #31) — post-MVP as labeled;
   the forum is the sole detection source for now.
-- `TranslationHistory` / full audit trail of content changes (#50, post-MVP). This spec stores at
-  most a single previous-source snapshot per row (Q3), not a history table.
+- `TranslationHistory` / full audit trail of content changes. This spec stores at
+  most a single previous-source snapshot per row (Q3), not a history table. *(The Polish texts have a
+  history since #1384 and #50, spec 0014. The English has none.)*
 - Per-version snapshots of all translations — anti-bloat rule below.
 - Any change to the `||` file format itself (ADR-gated contract; this spec only *consumes* it).
 - Multi-language beyond `pl` (the shape allows it; no second language ships now).
@@ -183,13 +184,13 @@ For every row of the uploaded export, compared against the stored source state b
   re-translation; supplying and approving a new Polish text clears the invalidation (the approve
   slice #101 gains this rule). The stale Polish is **kept** as the draft starting point, and the
   superseded English is stored in a single `PreviousSourceText` column so the translator sees
-  old-vs-new source side by side — one column, not a history table (#50 stays post-MVP).
+  old-vs-new source side by side — one column, not a history table.
 - **Multi-update-before-review:** when a row is reworded by several patches before anyone reviews
   it, `PreviousSourceText` is **frozen at the first invalidation** — the English the still-current
   Polish was written against — not overwritten by each intermediate source the translator never
   saw. It refreshes only when the row is re-drafted (upsert against the new English), so it always
-  tracks the baseline the current Polish actually corresponds to. Per-patch history stays #50,
-  post-MVP. *(Since #1384 a save keeps the row "Do ponownego sprawdzenia", so this refresh no longer
+  tracks the baseline the current Polish actually corresponds to. There is no history of the English
+  per patch. *(Since #1384 a save keeps the row "Do ponownego sprawdzenia", so this refresh no longer
   happens: owner decision of 2026-11-29, spec 0014.)*
 - Worst case is by design: every patch may invalidate some translations; that is the system
   working, not failing.
@@ -391,5 +392,5 @@ For every row of the uploaded export, compared against the stored source state b
 - **New tickets:** **#107** (M2-19) GameVersion endpoints (list + manual register fallback),
   **#108** (M2-20) CLI auto-download (launch sync; freeze amendment), **#109** (M1-15) GossipId
   int-overflow hardening — `int`→`ulong` in the patcher parser + domain `[resolved 2026-06-21]`.
-- **Post-MVP unchanged:** #84/#31 (crowdsource reports), #50 (TranslationHistory), #30 (XML
+- **Post-MVP unchanged:** #84/#31 (crowdsource reports), #30 (XML
   contexts), #38/#39 (glossary/UX).

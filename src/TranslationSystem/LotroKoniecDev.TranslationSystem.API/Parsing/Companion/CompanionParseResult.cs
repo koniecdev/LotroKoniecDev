@@ -3,13 +3,15 @@ using LotroKoniecDev.TranslationSystem.Domain.Aggregates.CatalogEntryAggregate.E
 namespace LotroKoniecDev.TranslationSystem.API.Parsing.Companion;
 
 /// <summary>
-/// <see cref="LineNumber"/> is the line where the record starts, or the line where the XML breaks.
-/// <see cref="Did"/> is <see langword="null"/> when the record has no usable id, and for broken XML.
+/// <see cref="LineNumber"/> is the line where the record or the category label starts, or the line where the XML
+/// breaks. <see cref="Did"/> is <see langword="null"/> when the record has no usable id, for broken XML, and for
+/// every error of a category list.
 /// </summary>
 internal sealed record CompanionParseError(int LineNumber, int? Did, string Message);
 
 /// <summary>
-/// Something the parser did not read, with how often it happened and the DID of the first record.
+/// Something the parser left out, or a category that kept its number, with how often it happened and the DID of
+/// the first record.
 /// </summary>
 internal sealed record CompanionParseWarning(string Message, int Count, int FirstDid);
 

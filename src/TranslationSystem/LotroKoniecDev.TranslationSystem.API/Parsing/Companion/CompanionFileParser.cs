@@ -9,29 +9,30 @@ namespace LotroKoniecDev.TranslationSystem.API.Parsing.Companion;
 /// </summary>
 internal static class CompanionFileParser
 {
-    private static readonly XmlReaderSettings ReaderSettings = new()
-    {
-        Async = true,
-        DtdProcessing = DtdProcessing.Prohibit,
-        XmlResolver = null,
-        IgnoreWhitespace = true
-    };
-
+    /// <param name="categoryLists">
+    /// Every category list of the upload. The parser takes only the one that the kind names. Without it, a
+    /// category keeps its number.
+    /// </param>
     public static async Task<CompanionParseResult> ParseAsync(
         Stream stream,
         ICompanionRecordMap recordMap,
+        IReadOnlyCollection<CompanionCategoryList> categoryLists,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(stream);
         ArgumentNullException.ThrowIfNull(recordMap);
+        ArgumentNullException.ThrowIfNull(categoryLists);
+
+        CompanionCategoryList? categoryList =
+            categoryLists.SingleOrDefault(list => list.Name == recordMap.CategoryListName);
 
         List<CatalogEntry> entries = [];
         CompanionParseReport report = new();
-        CompanionRecordMapper mapper = new(recordMap, report);
+        CompanionRecordMapper mapper = new(recordMap, categoryList, report);
 
         try
         {
-            using XmlReader reader = XmlReader.Create(stream, ReaderSettings);
+            using XmlReader reader = CompanionXml.CreateReader(stream);
 
             while (!report.IsFull && await reader.ReadAsync())
             {
@@ -61,9 +62,7 @@ internal static class CompanionFileParser
         }
         catch (XmlException exception)
         {
-            // An empty file has no line of its own, and the exception then says 0.
-            int lineNumber = Math.Max(1, exception.LineNumber);
-            report.AddError(new CompanionParseError(lineNumber, null, $"The XML is broken: {exception.Message}"));
+            report.AddError(CompanionXml.ToError(exception));
         }
 
         return report.ToResult(entries);

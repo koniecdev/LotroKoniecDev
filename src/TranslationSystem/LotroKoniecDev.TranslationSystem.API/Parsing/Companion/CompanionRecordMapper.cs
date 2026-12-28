@@ -25,6 +25,7 @@ internal sealed class CompanionRecordMapper
     internal const int MaxPathLength = 200;
 
     private readonly ICompanionRecordMap _recordMap;
+    private readonly CompanionCategoryList? _categoryList;
     private readonly CompanionParseReport _report;
 
     /// <summary>
@@ -45,7 +46,8 @@ internal sealed class CompanionRecordMapper
         RecordPosition position = new(lineNumber, did.Value);
 
         int? level = ReadLevel(reader, position);
-        CatalogEntryCategory? category = ReadCategory(reader, position);
+        CatalogEntryCategory? namedCategory = _categoryList?.Find(ValueOf(reader, "category"));
+        CatalogEntryCategory? category = namedCategory ?? ReadCategoryNumber(reader, position);
         CatalogEntryName? name = ReadName(reader, position);
         List<CatalogText> texts = await ReadTextsAsync(reader, position, cancellationToken);
 
@@ -61,12 +63,21 @@ internal sealed class CompanionRecordMapper
             return null;
         }
 
+        if (_categoryList is not null && namedCategory is null && category is not null)
+        {
+            _report.CountCategoryWithoutName(did.Value);
+        }
+
         return CatalogEntry.Create(did, _recordMap.Kind, name, category, level, texts).Value;
     }
 
-    public CompanionRecordMapper(ICompanionRecordMap recordMap, CompanionParseReport report)
+    public CompanionRecordMapper(
+        ICompanionRecordMap recordMap,
+        CompanionCategoryList? categoryList,
+        CompanionParseReport report)
     {
         _recordMap = recordMap;
+        _categoryList = categoryList;
         _report = report;
     }
 
@@ -109,7 +120,7 @@ internal sealed class CompanionRecordMapper
         return null;
     }
 
-    private CatalogEntryCategory? ReadCategory(XmlReader reader, RecordPosition position)
+    private CatalogEntryCategory? ReadCategoryNumber(XmlReader reader, RecordPosition position)
     {
         Result<CatalogEntryCategory> categoryResult = CatalogEntryCategory.Create(ValueOf(reader, "category"));
         if (categoryResult.IsSuccess)

@@ -1,8 +1,10 @@
 using System.Globalization;
 using System.Text;
 using LotroKoniecDev.TranslationSystem.API.Parsing.Companion;
+using LotroKoniecDev.TranslationSystem.API.Tests.Unit.Shared;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.CatalogEntryAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.CatalogEntryAggregate.Enums;
+using static LotroKoniecDev.TranslationSystem.API.Tests.Unit.Shared.CompanionTestFiles;
 
 namespace LotroKoniecDev.TranslationSystem.API.Tests.Unit.Tests.Parsing.Companion;
 
@@ -592,7 +594,7 @@ public sealed class CompanionFileParserTests
         using MemoryStream stream = new(Encoding.UTF8.GetBytes($"<quests>{records}{new string(' ', 1_000_000)}</quests>"));
 
         // Act
-        await CompanionFileParser.ParseAsync(stream, new QuestRecordMap(), CancellationToken.None);
+        await CompanionFileParser.ParseAsync(stream, new QuestRecordMap(), [], CancellationToken.None);
 
         // Assert
         stream.Position.ShouldBeLessThan(stream.Length);
@@ -751,7 +753,7 @@ public sealed class CompanionFileParserTests
         using AsyncOnlyStream stream = new(Encoding.UTF8.GetBytes($"<quests>{record}<quest id=\"next\"/></quests>"));
 
         // Act
-        CompanionParseResult result = await CompanionFileParser.ParseAsync(stream, new QuestRecordMap(), CancellationToken.None);
+        CompanionParseResult result = await CompanionFileParser.ParseAsync(stream, new QuestRecordMap(), [], CancellationToken.None);
 
         // Assert
         result.Errors.Count.ShouldBe(2);
@@ -843,7 +845,7 @@ public sealed class CompanionFileParserTests
         using MemoryStream stream = new(content);
 
         // Act
-        CompanionParseResult result = await CompanionFileParser.ParseAsync(stream, new QuestRecordMap(), CancellationToken.None);
+        CompanionParseResult result = await CompanionFileParser.ParseAsync(stream, new QuestRecordMap(), [], CancellationToken.None);
 
         // Assert
         result.Errors.ShouldHaveSingleItem().Message.ShouldStartWith("The XML is broken: ");
@@ -870,7 +872,7 @@ public sealed class CompanionFileParserTests
 
         // Act & Assert
         await Should.ThrowAsync<OperationCanceledException>(
-            () => CompanionFileParser.ParseAsync(stream, new QuestRecordMap(), cancellation.Token));
+            () => CompanionFileParser.ParseAsync(stream, new QuestRecordMap(), [], cancellation.Token));
     }
 
     [Theory]
@@ -885,7 +887,7 @@ public sealed class CompanionFileParserTests
 
         // Act
         await Should.ThrowAsync<OperationCanceledException>(
-            () => CompanionFileParser.ParseAsync(stream, new QuestRecordMap(), cancellation.Token));
+            () => CompanionFileParser.ParseAsync(stream, new QuestRecordMap(), [], cancellation.Token));
 
         // Assert
         stream.Position.ShouldBeLessThan(stream.Length);
@@ -896,7 +898,7 @@ public sealed class CompanionFileParserTests
     {
         // Act
         ArgumentNullException exception = await Should.ThrowAsync<ArgumentNullException>(
-            () => CompanionFileParser.ParseAsync(null!, new QuestRecordMap(), CancellationToken.None));
+            () => CompanionFileParser.ParseAsync(null!, new QuestRecordMap(), [], CancellationToken.None));
 
         // Assert
         exception.ParamName.ShouldBe("stream");
@@ -910,7 +912,7 @@ public sealed class CompanionFileParserTests
 
         // Act
         ArgumentNullException exception = await Should.ThrowAsync<ArgumentNullException>(
-            () => CompanionFileParser.ParseAsync(stream, null!, CancellationToken.None));
+            () => CompanionFileParser.ParseAsync(stream, null!, [], CancellationToken.None));
 
         // Assert
         exception.ParamName.ShouldBe("recordMap");
@@ -918,17 +920,16 @@ public sealed class CompanionFileParserTests
 
     private static async Task<CompanionParseResult> ParseFixtureAsync()
     {
-        string path = Path.Combine(AppContext.BaseDirectory, "TestData", "companion", "quests-sample.xml");
-        await using FileStream stream = File.OpenRead(path);
+        await using FileStream stream = Open("quests-sample.xml");
 
-        return await CompanionFileParser.ParseAsync(stream, new QuestRecordMap(), CancellationToken.None);
+        return await CompanionFileParser.ParseAsync(stream, new QuestRecordMap(), [], CancellationToken.None);
     }
 
     private static async Task<CompanionParseResult> ParseAsync(string xml)
     {
         using MemoryStream stream = new(Encoding.UTF8.GetBytes(xml));
 
-        return await CompanionFileParser.ParseAsync(stream, new QuestRecordMap(), CancellationToken.None);
+        return await CompanionFileParser.ParseAsync(stream, new QuestRecordMap(), [], CancellationToken.None);
     }
 
     private static string Quest(int did, string content = "", string attributes = "") =>
@@ -936,36 +937,6 @@ public sealed class CompanionFileParserTests
 
     private static string Nested(int levels, string content) =>
         $"{string.Concat(Enumerable.Repeat("<a>", levels))}{content}{string.Concat(Enumerable.Repeat("</a>", levels))}";
-
-    private static CatalogEntry EntryOf(CompanionParseResult result, int did) =>
-        result.Entries.Single(entry => entry.Did.Value == did);
-
-    private static IReadOnlyList<string> TextsOf(CatalogEntry entry) =>
-        [.. entry.TextSlots.Select(slot => $"{slot.Role} {slot.ObjectiveIndex?.ToString() ?? "-"} {slot.FragmentKey}")];
-
-    /// <summary>
-    /// Refuses a synchronous read, like the body of a request does. It gives a few bytes at a time, so the
-    /// parser has to read again inside a small record.
-    /// </summary>
-    private sealed class AsyncOnlyStream : MemoryStream
-    {
-        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
-
-        public override int Read(Span<byte> buffer) => throw new NotSupportedException();
-
-        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
-        {
-            byte[] bytes = new byte[Math.Min(buffer.Length, 16)];
-            int count = base.Read(bytes, 0, bytes.Length);
-            bytes.CopyTo(buffer);
-
-            return ValueTask.FromResult(count);
-        }
-
-        public AsyncOnlyStream(byte[] content) : base(content)
-        {
-        }
-    }
 
     /// <summary>
     /// Cancels at its second read, when the parser is already inside the content.

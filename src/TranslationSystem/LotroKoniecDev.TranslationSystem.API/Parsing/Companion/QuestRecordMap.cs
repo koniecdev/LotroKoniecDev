@@ -21,6 +21,8 @@ internal sealed class QuestRecordMap : ICompanionRecordMap
 
     public CatalogKind Kind => CatalogKind.Quest;
 
+    public string CategoryListName => "QuestCategory";
+
     public CatalogTextRole? FindRole(string place) => place switch
     {
         "@rawName" => CompanionTextRoles.Name,

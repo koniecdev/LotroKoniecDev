@@ -6,7 +6,9 @@ using LotroKoniecDev.SharedKernel.Monads;
 using LotroKoniecDev.TranslationSystem.API.Auth;
 using LotroKoniecDev.TranslationSystem.API.Common;
 using LotroKoniecDev.TranslationSystem.API.Extensions;
+using LotroKoniecDev.TranslationSystem.API.Hateoas.CatalogEntryAggregateFactories;
 using LotroKoniecDev.TranslationSystem.API.Hateoas.TranslationAggregateFactories;
+using LotroKoniecDev.TranslationSystem.Contracts.CatalogEntries;
 using LotroKoniecDev.TranslationSystem.Contracts.Translations;
 using LotroKoniecDev.TranslationSystem.Domain.Core.Errors;
 using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.ReadDbContexts;
@@ -51,6 +53,7 @@ internal sealed class GetTranslation : IEndpoint
                 Guid id,
                 IQueryHandler<Query, Result<TranslationDetailRow>> handler,
                 ITranslationAggregateLinkFactory translationLinkFactory,
+                ICatalogEntryAggregateLinkFactory catalogEntryLinkFactory,
                 ClaimsPrincipal user,
                 CancellationToken cancellationToken) =>
             {
@@ -80,6 +83,12 @@ internal sealed class GetTranslation : IEndpoint
                             response.Status,
                             row.IsRemoved,
                             callerIsAdmin);
+                    }
+
+                    foreach (CatalogEntryMembershipResponse membership in response.Memberships)
+                    {
+                        membership.Links = await catalogEntryLinkFactory.CreateMembershipLinksAsync(
+                            membership.Kind, membership.Did);
                     }
                 });
             })

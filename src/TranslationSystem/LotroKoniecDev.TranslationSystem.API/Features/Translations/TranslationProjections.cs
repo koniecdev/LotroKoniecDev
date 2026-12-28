@@ -7,7 +7,8 @@ namespace LotroKoniecDev.TranslationSystem.API.Features.Translations;
 /// <summary>
 /// The shared views of a translation (ADR-0004), so every slice that returns one builds it the same way.
 /// <see cref="ToVisitorListRow"/> is <see cref="ToListRow"/> without any author, its proposals' authors included
-/// (#1543): change the pair together. Proposals come from the two pointers (spec 0014).
+/// (#1543): change the pair together. Proposals come from the two pointers (spec 0014). The detail is not here:
+/// <see cref="TranslationDetailReader"/> reads it with its memberships.
 /// </summary>
 internal static class TranslationProjections
 {

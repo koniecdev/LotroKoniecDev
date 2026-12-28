@@ -254,6 +254,11 @@ Compared by those files, Companion does not name every text:
   which of these texts it still shows.
 - What the catalog does with these texts is an owner question: #1895.
 
+**Texts per record, counting only what Companion names** (counted 2026-12-25 for #368, in the same files). One
+quest names at most 112 texts and one deed 163. Three quests and one deed name more than 100, which is the most
+one bulk approve takes. One text is in at most 29 quests, or 171 items. The quests' own files in the game hold
+more texts than Companion names (#1895).
+
 ## Data acquisition for the TMS
 
 - **Primary: the `lotro-data` GitHub repo** — raw fetch

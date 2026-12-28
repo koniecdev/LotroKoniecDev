@@ -6,6 +6,7 @@ using LotroKoniecDev.SharedKernel.Authorization;
 using LotroKoniecDev.SharedKernel.StronglyTypedIds;
 using LotroKoniecDev.TranslationSystem.API.Features.TranslationFiles;
 using LotroKoniecDev.TranslationSystem.Contracts.Translations;
+using LotroKoniecDev.TranslationSystem.Domain.Aggregates.CatalogEntryAggregate.Enums;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.GameVersionAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.GameVersionAggregate.ValueObjects;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Entities;
@@ -84,6 +85,29 @@ public sealed class SaveTranslatedTextTests : IAsyncLifetime
         body.TranslatedText.ShouldBe("Witaj w Srodziemiu!");
         body.Submitter.ShouldNotBeNull();
         body.Submitter.DisplayName.ShouldBe(TranslationSystemApiFactory.TestUserDisplayName);
+    }
+
+    [Fact]
+    public async Task Save_OnARowACatalogEntryUses_ShouldReturnItsMemberships()
+    {
+        // Arrange: an empty list would say that no entry uses the row.
+        await SeedAsync(gossipId: 1, source: "Welcome to Middle-earth!", SeedStatus.Untranslated);
+        using (IServiceScope scope = _factory.Services.CreateScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>().SeedCatalogEntryAsync(
+                CatalogKind.Quest, 1879048439, "The Bird and Baby", [("Bestowal", null, FileId, 1)]);
+        }
+
+        using HttpClient client = TranslatorClient(Guid.NewGuid());
+
+        // Act
+        HttpResponseMessage response = await client.SaveTranslatedTextAsync(_factory, FileId, 1, "Witaj w Srodziemiu!");
+        TranslationDetailResponse? body = await response.Content.ReadFromJsonAsync<TranslationDetailResponse>(JsonOptions);
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        body.ShouldNotBeNull().Memberships.Select(membership => (membership.Did, membership.Role))
+            .ShouldBe([(1879048439, "Bestowal")]);
     }
 
     [Fact]

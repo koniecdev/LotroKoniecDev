@@ -191,6 +191,18 @@ public sealed class CompanionCategoryListReaderTests
         result.List.ShouldNotBeNull().Find("1").ShouldNotBeNull().Value.ShouldBe("Shire");
     }
 
+    [Fact]
+    public async Task ReadAsync_WithRepeatOverTheLimitOfAKeyThatHasItsName_ShouldKeepTheFirstName()
+    {
+        // Act
+        CompanionCategoryListResult result = await ReadAsync(
+            GoodList, $"<labels><label key=\"key:1:2\" value=\"Shire\"/>{Label("key:1:2", 101)}</labels>");
+
+        // Assert
+        result.Errors.ShouldBeEmpty();
+        result.List.ShouldNotBeNull().Find("1").ShouldNotBeNull().Value.ShouldBe("Shire");
+    }
+
     [Theory]
     [InlineData(99, 99)]
     [InlineData(100, 100)]

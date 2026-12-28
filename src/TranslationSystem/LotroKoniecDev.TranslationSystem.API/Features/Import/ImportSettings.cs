@@ -21,7 +21,8 @@ internal sealed class ImportSettings
 
     /// <summary>
     /// Rows per load-change-save-clear round, so memory stays flat however many rows changed (spec
-    /// 0006 gives 2,000 to 5,000). Configurable mostly so tests can force a chunk boundary cheaply.
+    /// 0006 gives 2,000 to 5,000). Configurable mostly so tests can force a chunk boundary cheaply. The step
+    /// for the old rows with nothing to translate reads its pages by it too (#1822).
     /// </summary>
     public int ApplyChunkSize { get; init; } = 5_000;
 }

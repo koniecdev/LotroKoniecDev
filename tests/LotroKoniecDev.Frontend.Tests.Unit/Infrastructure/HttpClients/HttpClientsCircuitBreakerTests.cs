@@ -183,6 +183,44 @@ public sealed class HttpClientsCircuitBreakerTests
     }
 
     [Fact]
+    public async Task TranslationSystemClient_WhileAnEndpointIsPaused_StillSaysThatABodyIsTooLarge()
+    {
+        // Arrange: a refusal inside the resilience handler would be reported as an API that is not available.
+        const string saveHref = RowHref + "/translated-text";
+        FailingAddressHandler transport = new(saveHref);
+        await using ServiceProvider provider = BuildProvider(transport);
+        ITranslationSystemClient client = provider.GetRequiredService<ITranslationSystemClient>();
+        await Task.WhenAll(Enumerable.Range(0, FailingCalls).Select(_ => client.PutApiResultAsync(saveHref, new { })));
+
+        // Act
+        ApiResult save = await client.PutApiResultAsync(saveHref, new { text = new string('a', 1024 * 1024) });
+
+        // Assert
+        save.ProblemDetails.ShouldNotBeNull().Status.ShouldBe((int)HttpStatusCode.RequestEntityTooLarge);
+        transport.FailureCount.ShouldBeGreaterThanOrEqualTo(
+            HttpClientsDependencyInjectionExtensions.CircuitBreakerMinimumThroughput);
+    }
+
+    [Fact]
+    public async Task AuthSystemClient_WhileAnEndpointIsPaused_StillSaysThatABodyIsTooLarge()
+    {
+        // Arrange
+        const string accountHref = AuthBaseUrl + "auth/account/change-email";
+        FailingAddressHandler transport = new(accountHref);
+        await using ServiceProvider provider = BuildProvider(transport);
+        IAuthSystemClient client = provider.GetRequiredService<IAuthSystemClient>();
+        await Task.WhenAll(Enumerable.Range(0, FailingCalls).Select(_ => client.PostApiResultAsync(accountHref, new { })));
+
+        // Act
+        ApiResult change = await client.PostApiResultAsync(accountHref, new { text = new string('a', 1024 * 1024) });
+
+        // Assert
+        change.ProblemDetails.ShouldNotBeNull().Status.ShouldBe((int)HttpStatusCode.RequestEntityTooLarge);
+        transport.FailureCount.ShouldBeGreaterThanOrEqualTo(
+            HttpClientsDependencyInjectionExtensions.CircuitBreakerMinimumThroughput);
+    }
+
+    [Fact]
     public async Task TranslationSystemClient_WhenAFillKeepsFailing_StillSendsEachOne()
     {
         // Arrange

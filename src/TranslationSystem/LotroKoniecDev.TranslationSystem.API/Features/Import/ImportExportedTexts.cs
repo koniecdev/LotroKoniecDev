@@ -450,7 +450,7 @@ internal sealed partial class ImportExportedTexts : IEndpoint
 
     public void MapEndpoint(IEndpointRouteBuilder endpointRouteBuilder)
     {
-        // Replaces Kestrel's 30 MB default body limit (spec 0003, #208). A full import takes minutes;
+        // Replaces the API's own body limit from Program.cs (spec 0003, #208). A full import takes minutes;
         // the server has no request timeout, and the Frontend's is raised in
         // HttpClientsDependencyInjectionExtensions.
         long maxUploadBytes = endpointRouteBuilder.ServiceProvider

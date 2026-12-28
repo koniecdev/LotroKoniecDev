@@ -341,7 +341,7 @@ internal static partial class ApiProblemCopy
             [StatusCodes.Status408RequestTimeout] = "Serwer nie doczekał się całego żądania. Spróbuj ponownie.",
             [StatusCodes.Status409Conflict] = "Operacja jest w konflikcie z aktualnym stanem danych.",
             [StatusCodes.Status415UnsupportedMediaType] = "Serwer nie przyjmuje pliku w tym formacie.",
-            [StatusCodes.Status413PayloadTooLarge] = "Wysyłany plik jest za duży.",
+            [StatusCodes.Status413PayloadTooLarge] = "Wysyłane dane są za duże.",
             [StatusCodes.Status422UnprocessableEntity] = "Operacja jest w konflikcie z aktualnym stanem danych.",
             [StatusCodes.Status429TooManyRequests] = "Zbyt wiele żądań. Odczekaj chwilę i spróbuj ponownie.",
             [StatusCodes.Status500InternalServerError] = "Wystąpił nieoczekiwany błąd serwera. Spróbuj ponownie za chwilę.",

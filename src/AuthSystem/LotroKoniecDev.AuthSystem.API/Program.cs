@@ -22,6 +22,7 @@ using LotroKoniecDev.AuthSystem.API.Middleware;
 using LotroKoniecDev.AuthSystem.API.Services.RateLimiting;
 using LotroKoniecDev.AuthSystem.API.Services.Sessions;
 using LotroKoniecDev.AuthSystem.API.Settings;
+using LotroKoniecDev.AuthSystem.Contracts.Common;
 using LotroKoniecDev.AuthSystem.Persistence.Settings;
 using LotroKoniecDev.Logging.Redaction;
 
@@ -46,6 +47,10 @@ try
         options.ValidateScopes = true;
         options.ValidateOnBuild = true;
     });
+
+    // Kestrel's own default is 30 MB, far more than a form or a call here needs.
+    builder.WebHost.ConfigureKestrel(kestrelOptions =>
+        kestrelOptions.Limits.MaxRequestBodySize = AuthSystemApiLimits.MaxRequestBodyBytes);
 
     // Optional git-ignored per-developer overrides, such as the AdminUser:* seed credentials. It
     // survives `docker compose down -v`, so a local admin is created again on the next start.

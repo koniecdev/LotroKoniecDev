@@ -50,6 +50,10 @@ Full project inventory (17 projects):
 > red. A hang inside a fixture names no test. The time a container needs to start counts too, so pull
 > the images first on a slow connection. In `pr-verify` the job's own 25-minute limit can come first.
 
+> **`RequestBodyLimitTests` of both API integration suites runs on Kestrel on a free local port**, because the
+> in-memory test server holds no body limit. A new limit is proven there. `tests/Shared/AskedContent.cs` shows
+> whether the server wanted a body.
+
 > **The auth integration suite runs in four groups at the same time** (#1621). The classes that derive
 > from `EndpointsTestBase` or carry `[Collection("AuthApi")]` are split over the groups. A group has its
 > own server, database and data protection keys, and runs one test at a time. `AuthApiCollectionFactory`

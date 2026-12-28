@@ -53,6 +53,9 @@ and have it imported, without the request being rejected for its size or aborted
   account, takes at most 1 MB (`FormBodyLimits.MaxBytes`); a page refuses a bigger one with a 400, and
   the server reads no more of it than the limit. An admin whose session ended while the page was open
   still gets to the sign-in: a request there with no user keeps the ceiling, and nothing reads its form.
+- **The API reads at most 1 MB on every other endpoint (2026-12-28).** `TranslationSystemApiLimits` holds the
+  number, and the import raises it for itself. The website refuses a longer JSON body before it sends it. The
+  sign-in server has the same limit and no exception (`AuthSystemApiLimits`).
 - No server-side request timeout is added: a full-catalog import legitimately runs for minutes.
 
 ## Contract

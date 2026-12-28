@@ -12,6 +12,11 @@ paths:
 The rules are in the root `CLAUDE.md` → "Project house rules". This file holds the detail a
 session needs when it changes the sign-in server, its Razor Pages or its tests.
 
+## A request body holds at most 1 MB
+
+`AuthSystemApiLimits.MaxRequestBodyBytes` holds for every page, `connect/token` and every JSON endpoint. The
+website refuses a longer JSON body before it sends it (`JsonBodyLimitDelegatingHandler`).
+
 ## Caller values in `asp-route-*` (#681, #682)
 
 Razor writes a tag-helper attribute through `WriteLiteral`, the page-output sink CodeQL's

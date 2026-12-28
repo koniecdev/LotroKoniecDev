@@ -55,6 +55,11 @@
             "method": "GET"
           },
           {
+            "href": "http://localhost/api/v1/translations/Guid_1/history",
+            "rel": "history",
+            "method": "GET"
+          },
+          {
             "href": "http://localhost/api/v1/translations/Guid_1/translated-text",
             "rel": "upsert",
             "method": "PUT"
@@ -88,6 +93,11 @@
           {
             "href": "http://localhost/api/v1/translations/Guid_4",
             "rel": "self",
+            "method": "GET"
+          },
+          {
+            "href": "http://localhost/api/v1/translations/Guid_4/history",
+            "rel": "history",
             "method": "GET"
           },
           {

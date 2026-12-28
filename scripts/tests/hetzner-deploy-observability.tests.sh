@@ -1417,14 +1417,15 @@ pass 'is the one that the script copies'
 
 CASE='the ports of the real parts'
 # The stub of curl answers on every port, so the real config has to say where each part listens. A
-# wrong port here would roll every deploy back.
+# wrong port here would roll every deploy back. Only Grafana's port is read from its published one, and
+# Loki and Prometheus publish theirs too, so that line looks only at Grafana's own part of the file.
 while read -r service port; do
     [ -n "$port" ] || fail "the port of $service cannot be read from the real files"
     called "http://$service.address:$port/" || fail "the script does not ask $service on port $port (ready_address)"
 done << PORTS
 alloy $(sed -nE 's/^ *- --server\.http\.listen-addr=.*:([0-9]+)$/\1/p' "$REAL_COMPOSE")
 prometheus $(sed -nE 's/^ *- --web\.listen-address=.*:([0-9]+)$/\1/p' "$REAL_COMPOSE")
-grafana $(sed -nE 's/^ *- "127\.0\.0\.1:.*:([0-9]+)"$/\1/p' "$REAL_COMPOSE")
+grafana $(sed -nE '/^  grafana:$/,/^ {0,2}[a-z]/s/^ *- "127\.0\.0\.1:.*:([0-9]+)"$/\1/p' "$REAL_COMPOSE")
 loki $(sed -nE 's/^ *http_listen_port: ([0-9]+)$/\1/p' "$REAL_FILES/loki/loki.yaml")
 tempo $(sed -nE 's/^ *http_listen_port: ([0-9]+)$/\1/p' "$REAL_FILES/tempo/tempo.yaml")
 PORTS

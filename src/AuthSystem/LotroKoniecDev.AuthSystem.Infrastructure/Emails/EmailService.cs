@@ -40,6 +40,7 @@ internal sealed partial class EmailService : IEmailService
             try
             {
                 await SendOnceAsync(message, secureOptions, cancellationToken);
+                LogEmailSent(_logger, subject);
                 return Result.Success();
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -178,4 +179,10 @@ internal sealed partial class EmailService : IEmailService
         Level = LogLevel.Debug,
         Message = "Failed to cleanly disconnect SMTP session after send")]
     private static partial void LogEmailDisconnectWarning(ILogger logger, Exception exception);
+
+    [LoggerMessage(
+        EventId = EventIds.EmailSent,
+        Level = LogLevel.Information,
+        Message = "Email with subject '{Subject}' was accepted by the mail server")]
+    private static partial void LogEmailSent(ILogger logger, string subject);
 }

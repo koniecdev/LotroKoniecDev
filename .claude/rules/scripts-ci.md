@@ -2,6 +2,7 @@
 paths:
   - "scripts/**"
   - ".github/**"
+  - ".docker/observability/report/**"
 ---
 
 # Scripts, guards and CI — detail

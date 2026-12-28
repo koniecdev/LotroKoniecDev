@@ -2,8 +2,6 @@ using LotroKoniecDev.SharedKernel.BuildingBlocks;
 using LotroKoniecDev.SharedKernel.Monads;
 using LotroKoniecDev.TranslationSystem.Domain.Core.Errors;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.GlossaryEntryAggregate;
-using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
-using LotroKoniecDev.TranslationSystem.Primitives.Texts;
 
 namespace LotroKoniecDev.TranslationSystem.Domain.Aggregates.GlossaryEntryAggregate.ValueObjects;
 
@@ -43,7 +41,7 @@ public sealed class GlossaryOtherPolishForms : ValueObject
         List<string> cleaned =
         [
             .. forms
-                .Select(form => OneLineText.From(UnsupportedCharacters.RemoveFrom(form)))
+                .Select(GlossaryTermText.Clean)
                 .Distinct(StringComparer.Ordinal)
                 .Take(MaxForms + 1)
         ];

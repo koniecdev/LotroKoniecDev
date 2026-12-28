@@ -13,6 +13,7 @@ public sealed class GlossaryEnglishTermTests
     [InlineData("... Trainer", "… Trainer")]
     [InlineData("Hunter’s Lodge", "Hunter's Lodge")]
     [InlineData(@"\qHunter\q", "Hunter")]
+    [InlineData("\uFEFFShirriff\u200B", "Shirriff")]
     public void Create_UsableTerm_ShouldKeepItOnOneLineInTheSignsOfTheGame(string value, string expected)
     {
         // Act
@@ -29,6 +30,7 @@ public sealed class GlossaryEnglishTermTests
     [InlineData("")]
     [InlineData("  ")]
     [InlineData("\0")]
+    [InlineData("\u200B")]
     public void Create_Blank_ShouldFail(string? value)
     {
         // Act

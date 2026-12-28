@@ -1,3 +1,5 @@
+using System.Globalization;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Constants;
 using LotroKoniecDev.TranslationSystem.Primitives.Texts;
 
@@ -22,6 +24,14 @@ public static class GlossaryTermText
     private const char CurlyApostrophe = '’';
 
     /// <summary>
+    /// How every text of an entry is stored: on one line, and with no character that nobody sees, such as a
+    /// zero-width space. A paste from a page or a chat can hold one, and no text would ever have a term with it.
+    /// No text is an empty one.
+    /// </summary>
+    public static string Clean(string? text) =>
+        OneLineText.From(WithoutInvisible(UnsupportedCharacters.RemoveFrom(text) ?? string.Empty));
+
+    /// <summary>
     /// The game writes a line break and a quote as two typed characters. Without this step the letter of
     /// <c>\nHunter</c> stands right before the name, and the name does not look like a whole word. The marker of
     /// an argument holds words of its own, and the game puts other words in its place.
@@ -30,7 +40,7 @@ public static class GlossaryTermText
     {
         ArgumentNullException.ThrowIfNull(text);
 
-        return OneLineText.From(text
+        return OneLineText.From(WithoutInvisible(text)
             .Replace(DatFormatConstants.Placeholder, PatternSign.ToString(), StringComparison.Ordinal)
             .Replace(TypedPatternSign, PatternSign.ToString(), StringComparison.Ordinal)
             .Replace(TypedLineBreak, " ", StringComparison.Ordinal)
@@ -56,4 +66,10 @@ public static class GlossaryTermText
 
         return Flatten(text).Any(char.IsLetterOrDigit);
     }
+
+    private static string WithoutInvisible(string text) =>
+        text.Any(IsInvisible) ? string.Concat(text.Where(character => !IsInvisible(character))) : text;
+
+    private static bool IsInvisible(char character) =>
+        CharUnicodeInfo.GetUnicodeCategory(character) is UnicodeCategory.Format;
 }

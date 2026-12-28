@@ -10,6 +10,7 @@ public sealed class GlossaryEntryTextTests
     [InlineData("")]
     [InlineData("  \n")]
     [InlineData("\0")]
+    [InlineData("\u200B")]
     public void Create_WithABlankNote_ShouldHaveNoNote(string? note)
     {
         // Act

@@ -3018,7 +3018,9 @@ nothing the account wrote over is lost.
 What an account can break: a **translator** cannot approve, so it cannot put text into the game
 file. Its damage is rubbish in waiting proposals: since #1384 a save on an approved row waits for
 approval and leaves the live text in the file. An **admin** account can approve, so its damage can
-reach the file. A whole-database
+reach the file. A **reviewer** account, and an admin's too, can also change and remove glossary terms at once,
+with no approval. That puts nothing into the game file, but the editor then asks every translator for the
+wrong word (step 5). A whole-database
 restore is never the answer: it would also undo every honest change since, account deletions
 included (wiki: Import do TMS). Put back only the damaged rows.
 
@@ -3155,8 +3157,19 @@ times.
    The account's own honest edits after `SINCE` are in the list too; read before you replace them.
    The editor's save removes trailing line breaks itself (#1476), so a text from an older copy needs no
    cleaning.
-5. **The translation file** rebuilds by itself a few seconds after each approve in the editor.
-6. **Clean up:** `unset PGPASSWORD`, `rm -f damaged-ids.tsv before.tsv`, then delete the branch or
+5. **The glossary.** List what the account changed there, on the prod translation database:
+
+   ```sql
+   SELECT "ChangedAt", "Kind", "BeforeEnglishTerm", "BeforePolishTerm", "AfterEnglishTerm", "AfterPolishTerm"
+   FROM translation."GlossaryChanges"
+   WHERE "AuthorId" = '<profile id>' AND "ChangedAt" > '<a time you trust>' ORDER BY "ChangedAt";
+   ```
+
+   Put each term back by hand on the page „Glosariusz”: change it to the text before, add a removed one again,
+   remove an added one. „Historia glosariusza” shows every text before and after, the notes and the other forms
+   too. No scratch database is needed.
+6. **The translation file** rebuilds by itself a few seconds after each approve in the editor.
+7. **Clean up:** `unset PGPASSWORD`, `rm -f damaged-ids.tsv before.tsv`, then delete the branch or
    [remove the scratch container and its volume](#restore-into-a-scratch-database). Unlock the
    account only once its owner has a new password.
 

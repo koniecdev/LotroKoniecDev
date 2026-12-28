@@ -2,7 +2,6 @@ using LotroKoniecDev.SharedKernel.BuildingBlocks;
 using LotroKoniecDev.SharedKernel.Monads;
 using LotroKoniecDev.TranslationSystem.Domain.Core.Errors;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.GlossaryEntryAggregate;
-using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
 
 namespace LotroKoniecDev.TranslationSystem.Domain.Aggregates.GlossaryEntryAggregate.ValueObjects;
 
@@ -16,9 +15,9 @@ public sealed class GlossaryEnglishTerm : ValueObject
 
     public static Result<GlossaryEnglishTerm> Create(string value)
     {
-        value = UnsupportedCharacters.RemoveFrom(value);
+        value = GlossaryTermText.Clean(value);
 
-        if (string.IsNullOrWhiteSpace(value))
+        if (value.Length is 0)
         {
             return Result.Failure<GlossaryEnglishTerm>(DomainErrors.GlossaryEntry.EnglishTermProperty.NullOrEmpty);
         }

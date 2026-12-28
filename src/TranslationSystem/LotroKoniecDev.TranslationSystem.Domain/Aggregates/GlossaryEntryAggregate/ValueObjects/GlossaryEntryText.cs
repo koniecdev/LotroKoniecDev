@@ -1,6 +1,6 @@
 using LotroKoniecDev.SharedKernel.BuildingBlocks;
 using LotroKoniecDev.SharedKernel.Monads;
-using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.GlossaryEntryAggregate;
 
 namespace LotroKoniecDev.TranslationSystem.Domain.Aggregates.GlossaryEntryAggregate.ValueObjects;
 
@@ -42,8 +42,8 @@ public sealed class GlossaryEntryText : ValueObject
         }
 
         GlossaryNote? noteValue = null;
-        note = UnsupportedCharacters.RemoveFrom(note);
-        if (!string.IsNullOrWhiteSpace(note))
+        note = GlossaryTermText.Clean(note);
+        if (note.Length > 0)
         {
             Result<GlossaryNote> noteResult = GlossaryNote.Create(note);
             if (noteResult.IsFailure)

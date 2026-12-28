@@ -77,6 +77,7 @@ public sealed class ListGlossaryEntriesTests : IAsyncLifetime
     [InlineData("Stock_% …", "Stock_% ...", "Stock_% …")]
     [InlineData("… Trainer", "…", "… Trainer")]
     [InlineData("... Trainer", "...", "… Trainer")]
+    [InlineData("Quarter\u200Bmaster", "\uFEFFQuartermaster", "Quartermaster")]
     public async Task List_WithTheEnglishTypedWithOtherSigns_ShouldFindTheTerm(string typedTerm, string search, string expectedTerm)
     {
         // Arrange: the add form calls these spellings one term, so the search must too.

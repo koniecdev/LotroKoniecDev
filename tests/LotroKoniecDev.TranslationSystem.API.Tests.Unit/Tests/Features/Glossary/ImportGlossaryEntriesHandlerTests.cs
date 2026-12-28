@@ -34,7 +34,7 @@ public sealed class ImportGlossaryEntriesHandlerTests
         DbUpdateException exception = await Should.ThrowAsync<DbUpdateException>(
             async () => await CreateHandler().Handle(OneTerm, CancellationToken.None));
 
-        // Assert: the API turns it into a 409, so the page asks to try again.
+        // Assert: the API turns it into a 409. Nothing was added, and the file can be sent again.
         exception.ShouldBeSameAs(secondRefusal);
     }
 

@@ -480,8 +480,8 @@ typ na tym samym wierszu, nie osobna tabela. `TranslationReadModel` dołącza `S
 zapisu.
 
 Tabele (PostgreSQL, schemat `translation`): `GameVersions`, `Translations`, `TranslationProposals`,
-`Translators`, `TranslationArtifacts`, `TranslationSaves`, `CatalogEntries`, `CatalogTextSlots`,
-`CompanionDatasets`. Trzy ostatnie to katalog treści gry z plików LOTRO Companion (ADR-0086).
+`Translators`, `TranslationArtifacts`, `TranslationSaves`, `GlossaryEntries`, `GlossaryChanges`,
+`CatalogEntries`, `CatalogTextSlots`, `CompanionDatasets`. Trzy ostatnie to katalog treści gry z plików LOTRO Companion (ADR-0086).
 
 ---
 

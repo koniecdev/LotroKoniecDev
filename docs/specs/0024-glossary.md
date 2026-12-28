@@ -71,6 +71,8 @@ check adds no write, and in the editor no request.
 
 ### An entry
 
+- **Every text** is stored on one line. Characters that nobody sees, such as a zero-width space from a paste, are
+  dropped.
 - **English term:** 1 to 100 characters, at least one letter or digit. The sign `…`, or three dots, at an
   end stands for "any words here". The form on the page says so. The term is stored as step 1 of "Finding the
   terms of a text" reads it, so it has one spelling, whatever a phone or a keyboard typed.

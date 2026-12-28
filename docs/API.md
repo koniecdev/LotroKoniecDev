@@ -748,7 +748,8 @@ the data in ADR-0090).
   gives **422** `GlossaryEntry.AlreadyExists`.
 - **`PUT /glossary/{id}`** takes the whole entry and the `version` the caller saw. When somebody
   changed the entry since, the answer is **409** `GlossaryEntry.ChangedMeanwhile`. The same text sent again is
-  a **200** that writes nothing.
+  a **200** that writes nothing. A missing `warnsWhenMissing` means `false` here, because the body is the whole
+  entry.
 - **`DELETE`** keeps the entry for the history. A second one is a **204** that writes nothing.
 - **`GET /glossary/changes`** takes `entryId`, `page` and `pageSize` (50 by default, 100 at most), newest
   first. Each change is `{ id, entryId, kind, author, changedAt, before, after }`. `before` is `null` for a new

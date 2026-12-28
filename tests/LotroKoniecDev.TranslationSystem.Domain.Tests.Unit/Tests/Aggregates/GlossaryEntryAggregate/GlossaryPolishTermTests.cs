@@ -10,7 +10,7 @@ public sealed class GlossaryPolishTermTests
     public void Create_UsableTerm_ShouldKeepItOnOneLine()
     {
         // Act
-        Result<GlossaryPolishTerm> result = GlossaryPolishTerm.Create(" Zakon \n Oka ");
+        Result<GlossaryPolishTerm> result = GlossaryPolishTerm.Create(" Zakon \n O\u200Bka ");
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
@@ -23,6 +23,7 @@ public sealed class GlossaryPolishTermTests
     [InlineData("")]
     [InlineData(" \t")]
     [InlineData("\0")]
+    [InlineData("\u200B")]
     public void Create_Blank_ShouldFail(string? value)
     {
         // Act

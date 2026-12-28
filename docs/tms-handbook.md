@@ -1049,10 +1049,11 @@ API gateway (ADR-0041). Rel names are therefore a public contract that never get
 
 ### 6.1 Two databases, one server
 
-- **`lotro_translation`** — the TMS. Schema `translation`, nine tables:
+- **`lotro_translation`** — the TMS. Schema `translation`, eleven tables:
   `Translations` (~790k rows), `TranslationProposals` (the saved texts of each row, ADR-0078),
   `GameVersions`, `Translators`, `TranslationArtifacts` (one row per language — the pre-built file),
-  `TranslationSaves` (the daily save budget, ADR-0072), and the game-content catalog:
+  `TranslationSaves` (the daily save budget, ADR-0072), `GlossaryEntries` and `GlossaryChanges` (the agreed
+  terms and their history, ADR-0090), and the game-content catalog:
   `CatalogEntries`, `CatalogTextSlots` and `CompanionDatasets` (ADR-0086).
 - **`lotro_auth`** — the auth system: ASP.NET Identity tables (users, roles), OpenIddict tables
   (clients, authorizations, reference tokens), the sign-in sessions (ADR-0062), and the outbox and

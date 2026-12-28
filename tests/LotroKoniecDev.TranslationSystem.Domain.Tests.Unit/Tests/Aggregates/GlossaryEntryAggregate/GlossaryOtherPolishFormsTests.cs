@@ -10,7 +10,7 @@ public sealed class GlossaryOtherPolishFormsTests
     {
         // Act
         Result<GlossaryOtherPolishForms> result =
-            GlossaryOtherPolishForms.Create([" Gry  Potworem", "Grze\nPotworem", "Gry Potworem"]);
+            GlossaryOtherPolishForms.Create([" Gry  Potworem", "Grze\nPotworem", "Gry Potworem\u200B"]);
 
         // Assert
         result.IsSuccess.ShouldBeTrue();

@@ -10,7 +10,7 @@ public sealed class GlossaryNoteTests
     public void Create_UsableNote_ShouldKeepItOnOneLine()
     {
         // Act
-        Result<GlossaryNote> result = GlossaryNote.Create(" lud, \n nie broń ");
+        Result<GlossaryNote> result = GlossaryNote.Create(" lud, \n nie\u200B broń ");
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
@@ -23,6 +23,7 @@ public sealed class GlossaryNoteTests
     [InlineData("")]
     [InlineData(" \t")]
     [InlineData("\0")]
+    [InlineData("\u200B")]
     public void Create_Blank_ShouldFail(string? value)
     {
         // Act: an entry with no note has none, never an empty one.

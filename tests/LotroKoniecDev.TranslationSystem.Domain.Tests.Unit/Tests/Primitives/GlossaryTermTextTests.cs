@@ -24,6 +24,8 @@ public sealed class GlossaryTermTextTests
     [InlineData("Hunter’s Pond", "Hunter's Pond")]
     [InlineData("Wait... what?", "Wait… what?")]
     [InlineData("Slay <--DO_NOT_TOUCH!--> Wolves", "Slay … Wolves")]
+    [InlineData("Shir\u00ADriff\u200B", "Shirriff")]
+    [InlineData("\uFEFFWait.\u2060.. what?", "Wait… what?")]
     public void Flatten_ASignWithTwoForms_ShouldGetOneOfThem(string text, string expected)
     {
         // Act

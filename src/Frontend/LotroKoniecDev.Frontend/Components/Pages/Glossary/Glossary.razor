@@ -303,7 +303,9 @@
                         <div class="form-row">
                             <div class="field">
                                 <label for="terms-file">Plik z terminami</label>
-                                <input id="terms-file" name="ImportInput.File" type="file" accept=".json"/>
+                                <input id="terms-file" name="ImportInput.File" type="file" accept=".json"
+                                       aria-describedby="terms-file-hint"/>
+                                <p id="terms-file-hint" class="field-hint">Plik .json, najwyżej 512 KB.</p>
                             </div>
                             <div class="filter-actions">
                                 <button type="submit" class="btn btn-primary">Wczytaj</button>

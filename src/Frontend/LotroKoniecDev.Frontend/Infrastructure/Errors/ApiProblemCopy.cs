@@ -67,12 +67,9 @@ internal static partial class ApiProblemCopy
     internal const string StaleProposalCode = "TranslationEntity.StaleProposal";
 
     /// <summary>
-    /// Two refusals a restore shares with the approve and the save. The editor gives a refused restore its own
-    /// sentences (<c>TranslationRestoreProblems</c>, #50).
+    /// A restore can get this refusal too. The editor gives a refused restore its own sentence
+    /// (<c>TranslationRestoreProblems</c>, #50).
     /// </summary>
-    internal const string PlaceholderCountMismatchCode = "TranslationEntity.TranslatedText.PlaceholderCountMismatch";
-
-    /// <inheritdoc cref="PlaceholderCountMismatchCode"/>
     internal const string CannotApproveRemovedCode = "TranslationEntity.CannotApproveRemoved";
 
     /// <summary>
@@ -89,7 +86,7 @@ internal static partial class ApiProblemCopy
 
     /// <summary>
     /// The API's answer to a save and to an approve of a text whose marker count differs from the English
-    /// (#1437, #1524). The editor gives a refused old text its own sentence.
+    /// (#1437, #1524). The editor gives a refused old text and a refused restore (#50) their own sentences.
     /// </summary>
     internal const string PlaceholderCountMismatchCode = "TranslationEntity.TranslatedText.PlaceholderCountMismatch";
 

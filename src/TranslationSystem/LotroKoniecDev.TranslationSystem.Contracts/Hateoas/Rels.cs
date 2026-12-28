@@ -40,8 +40,9 @@ public static class Rels
     public const string FillIdentical = "fill-identical";
 
     /// <summary>
-    /// Every proposal of the row, newest first (#50). A restore is the <see cref="Approve"/> link on an older
-    /// approved proposal there.
+    /// What was saved before, newest first. On a translation: every proposal of the row, where a restore is the
+    /// <see cref="Approve"/> link on an older approved one (#50). On the glossary: every change of it, and on an
+    /// entry the changes of that entry (#1369).
     /// </summary>
     public const string History = "history";
 
@@ -53,15 +54,9 @@ public static class Rels
     public const string Delete = "delete";
     public const string Import = "import";
 
-    // Glossary actions. An entry also has Delete, and the list has Import.
+    // Glossary actions. An entry also has Delete and History, and the list has Import and History.
     public const string Create = "create";
     public const string Update = "update";
-
-    /// <summary>
-    /// What was saved before, newest first. On the glossary: every change of it, and on an entry the changes
-    /// of that entry (#1369).
-    /// </summary>
-    public const string History = "history";
 
     // Collection / pagination navigation
     public const string FirstPage = "first-page";

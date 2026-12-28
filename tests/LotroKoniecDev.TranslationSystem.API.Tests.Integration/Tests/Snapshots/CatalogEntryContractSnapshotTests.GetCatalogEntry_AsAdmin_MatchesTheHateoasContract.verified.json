@@ -48,6 +48,7 @@
             }
           ]
         },
+        "translatedTextETag": "\"8d58291be990d0ea\"",
         "links": [
           {
             "href": "http://localhost/api/v1/translations/Guid_1",
@@ -89,6 +90,7 @@
         "updatedAt": "{Timestamp}+00:00",
         "place": null,
         "proposalToApprove": null,
+        "translatedTextETag": "\"none\"",
         "links": [
           {
             "href": "http://localhost/api/v1/translations/Guid_4",

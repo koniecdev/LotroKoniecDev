@@ -141,6 +141,15 @@ internal static class HttpClientApiExtensions
             return await SendForApiResultAsync(httpClient, request, cancellationToken);
         }
 
+        public async Task<ApiResult<T>> PutApiResultAsync<T>(
+            string uri,
+            object body,
+            CancellationToken cancellationToken = default)
+        {
+            using HttpRequestMessage request = CreateJsonRequest(HttpMethod.Put, uri, body);
+            return await SendForApiResultAsync<T>(httpClient, request, cancellationToken);
+        }
+
         /// <summary>A write that names the version it replaces in <c>If-Match</c> (#1589).</summary>
         public async Task<ApiResult<T>> PutApiResultAsync<T>(
             string uri,

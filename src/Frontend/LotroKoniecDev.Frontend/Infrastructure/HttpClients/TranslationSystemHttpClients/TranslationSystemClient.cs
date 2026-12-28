@@ -68,6 +68,15 @@ internal sealed class TranslationSystemClient : ITranslationSystemClient
     public Task<ApiResult<T>> PutApiResultAsync<T>(
         string relativeUri,
         object body,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        return _httpClient.PutApiResultAsync<T>(relativeUri, body, cancellationToken);
+    }
+
+    public Task<ApiResult<T>> PutApiResultAsync<T>(
+        string relativeUri,
+        object body,
         string? ifMatch,
         CancellationToken cancellationToken = default)
     {

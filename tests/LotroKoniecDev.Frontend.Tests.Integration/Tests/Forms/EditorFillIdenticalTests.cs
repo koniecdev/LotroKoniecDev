@@ -334,7 +334,7 @@ public sealed partial class EditorFillIdenticalTests : IClassFixture<ProductionF
     public async Task Post_Fill_WithoutTheAgreedPolishOfATerm_SendsNothingAndWarns()
     {
         // Arrange
-        StubTranslationSystem translationSystem = new() { EmptyRows = 3, RowTerms = [Shirriff] };
+        StubTranslationSystem translationSystem = new() { RowsToFill = 3, RowTerms = [Shirriff] };
         using WebApplicationFactory<Program> host = CreateHost(translationSystem);
         using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
         string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");

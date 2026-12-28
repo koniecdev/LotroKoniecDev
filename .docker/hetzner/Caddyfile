@@ -19,6 +19,20 @@
 		# it needs UDP 443, and compose and the firewall open only TCP. #1802 is about opening it.
 		protocols h1 h2
 	}
+	# Once one site has handle_errors, Caddy writes the errors of ALL sites at the DEBUG level, which its
+	# default log drops. For an app that did not answer, that line is the proxy's only record, so this
+	# second log keeps them (a refused telemetry push gets a line too). It must have a name: a log block
+	# without one replaces the default log, and the certificate and reload lines are gone. A line keeps
+	# the site, the path and the visitor's address (ADR-0084); the query and the headers do not help to
+	# see which app failed.
+	log proxy_errors {
+		include http.log.error
+		level DEBUG
+		format filter {
+			request>uri regexp \?.* ""
+			request>headers delete
+		}
+	}
 }
 
 # SEO crawler control (#531): every LOTRO vhost that serves pages stamps X-Robots-Tag from the
@@ -30,13 +44,83 @@
 	header X-Robots-Tag "{$XROBOTS:all}"
 }
 
+# The page a browser gets while an app does not answer (#1349, ADR-0034 amendment of 2026-12-24). Every
+# deploy restarts the apps, and the website is then away for about 20 seconds. Caddy cannot tell a
+# deploy from an outage, so the text must be true in both.
+#   * Only a client that asks for text/html gets it. Any other one keeps the empty 502.
+#   * An error page an app sent itself is a normal answer here, and it passes through unchanged.
+#   * It never refreshes by itself and has no refresh link: after a failed save, both would load the
+#     page without the typed text. The browser's own refresh sends the form again.
+#   * It loads nothing, because the app that would serve it is the one that is away.
+# {args[0]} is the heading, {args[1]} says what does not answer (a feminine noun, for "ją"), and
+# {args[2]} is one more paragraph of HTML, or "". .docker/caddy/Caddyfile has the same block and the
+# same imports; UnavailablePageTests compares them.
+(unavailable_page) {
+	handle_errors 502 503 504 {
+		@browser header Accept *text/html*
+		handle @browser {
+			header {
+				Content-Type "text/html; charset=utf-8"
+				Cache-Control "no-store"
+				Content-Security-Policy "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+				Referrer-Policy "no-referrer"
+				X-Content-Type-Options "nosniff"
+			}
+			respond <<HTML
+				<!DOCTYPE html>
+				<html lang="pl">
+				<head>
+				<meta charset="utf-8">
+				<meta name="viewport" content="width=device-width, initial-scale=1">
+				<title>{args[0]} — lotro-translator.pl</title>
+				<style>
+				* { box-sizing: border-box; }
+				body {
+					margin: 0;
+					min-height: 100vh;
+					padding: 24px;
+					display: flex;
+					align-items: center;
+					justify-content: center;
+					background: oklch(0.16 0.011 80);
+					color: oklch(0.96 0.008 85);
+					font: 15px/1.6 ui-sans-serif, system-ui, -apple-system, sans-serif;
+				}
+				main {
+					max-width: 34rem;
+					padding: 32px;
+					background: oklch(0.23 0.014 80);
+					border: 1px solid oklch(0.34 0.016 80);
+					border-radius: 14px;
+				}
+				h1 { margin: 0 0 12px; font-size: 1.35rem; }
+				p { margin: 0 0 12px; color: oklch(0.80 0.012 85); }
+				a { color: oklch(0.78 0.11 84); }
+				</style>
+				</head>
+				<body>
+				<main>
+				<h1>{args[0]}</h1>
+				<p>{args[1]} chwilowo nie odpowiada, najczęściej dlatego, że właśnie ją aktualizujemy. Zwykle trwa to mniej niż minutę.</p>
+				<p>Odśwież stronę za chwilę. Jeśli właśnie zapisujesz tekst albo wysyłasz inny formularz, przeglądarka zapyta, czy wysłać dane ponownie. Zgódź się, a wpisany tekst nie przepadnie.</p>
+				{args[2]}
+				</main>
+				</body>
+				</html>
+				HTML
+		}
+	}
+}
+
 {$DOMAIN_APP} {
 	import seo_headers
+	import unavailable_page "Zaraz wracamy" "Strona" ""
 	reverse_proxy frontend:8080
 }
 
 {$DOMAIN_AUTH} {
 	import seo_headers
+	import unavailable_page "Logowanie chwilowo niedostępne" "Usługa logowania" `<p><a href="https://{$DOMAIN_APP}/">Wróć na stronę główną</a></p>`
 	reverse_proxy auth-api:8080
 }
 

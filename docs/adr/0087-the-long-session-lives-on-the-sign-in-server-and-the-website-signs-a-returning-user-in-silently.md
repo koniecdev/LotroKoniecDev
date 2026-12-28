@@ -125,8 +125,9 @@ the things the handler checks: with no call there is nothing to check.
 ### Negative / Accepted Trade-offs
 
 - **After a failed trip public pages show the user signed out**, until one click on "Zaloguj" or on a
-  page that needs a login. No password is needed. The failed trip itself is one empty page while the
-  sign-in server is down, until #1208 puts a readable page there. It can also meet a user who is active
+  page that needs a login. No password is needed. While the sign-in server is down, the failed trip
+  itself ends on the proxy's page „Logowanie chwilowo niedostępne”, with a link back to the website
+  (#1349). It can also meet a user who is active
   right now, when their access token runs out during the outage. A trip that never comes back costs the
   same click, for example when the user closes the tab or opens another address in the middle of it.
 - **Two calls per trip** (authorize and token), out of the 10 a minute that one visitor address has. Up

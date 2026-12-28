@@ -43,7 +43,8 @@ Code and measurement facts that constrain the choice:
   while an agent also tails Docker logs puts every app log line into Loki twice.
 - **Caddy sees every response status and logs none of them.** `.docker/hetzner/Caddyfile` has no
   `log` directive, so there is no access log today — but turning one on gives a per-vhost 5xx rate
-  for both projects and both environments, with no app instrumentation at all.
+  for both projects and both environments, with no app instrumentation at all. (Since #1349 it has one,
+  for the calls that Caddy itself fails. There is still no access log.)
 
 ## Decision
 

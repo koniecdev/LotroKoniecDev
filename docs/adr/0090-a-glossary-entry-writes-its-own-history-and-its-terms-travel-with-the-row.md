@@ -46,7 +46,10 @@ row that names it.
 `Version` is a number that goes up by one on every write, in the one method that adds the history row. A form
 sends back the version it saw, and `Change` refuses another one with a conflict. The same text again is a success
 that writes nothing. That check comes first, because the website sends a PUT again when the first answer got
-lost. `xmin` still catches two writes at the same moment.
+lost.
+
+`xmin` still catches two writes at the same moment. The handler then loads the entry again and asks it once more,
+so the second click of a double click is a success, not "somebody else changed this".
 
 ### 3. The entry stores what a text must hold
 

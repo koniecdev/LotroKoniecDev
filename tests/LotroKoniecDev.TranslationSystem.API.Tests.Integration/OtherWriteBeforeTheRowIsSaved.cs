@@ -1,4 +1,6 @@
+using LotroKoniecDev.TranslationSystem.Domain.Aggregates.GlossaryEntryAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Entities;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.GlossaryEntryAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -12,7 +14,7 @@ namespace LotroKoniecDev.TranslationSystem.API.Tests.Integration;
 /// </summary>
 internal sealed class OtherWriteBeforeTheRowIsSaved : SaveChangesInterceptor
 {
-    private readonly TranslationId _rowId;
+    private readonly Func<DbContext, bool> _savesTheRow;
     private readonly Func<CancellationToken, Task> _otherWrite;
     private int _ran;
 
@@ -23,9 +25,7 @@ internal sealed class OtherWriteBeforeTheRowIsSaved : SaveChangesInterceptor
         InterceptionResult<int> result,
         CancellationToken cancellationToken = default)
     {
-        bool writesTheRow = eventData.Context!.ChangeTracker.Entries<Translation>()
-            .Any(entry => entry.State == EntityState.Modified && entry.Entity.Id == _rowId);
-        if (writesTheRow && Interlocked.Exchange(ref _ran, 1) == 0)
+        if (_savesTheRow(eventData.Context!) && Interlocked.Exchange(ref _ran, 1) == 0)
         {
             await _otherWrite(cancellationToken);
         }
@@ -35,7 +35,16 @@ internal sealed class OtherWriteBeforeTheRowIsSaved : SaveChangesInterceptor
 
     public OtherWriteBeforeTheRowIsSaved(Guid rowId, Func<CancellationToken, Task> otherWrite)
     {
-        _rowId = TranslationId.FromValue(rowId);
+        TranslationId translationId = TranslationId.FromValue(rowId);
+        _savesTheRow = context => context.ChangeTracker.Entries<Translation>()
+            .Any(entry => entry.State == EntityState.Modified && entry.Entity.Id == translationId);
+        _otherWrite = otherWrite;
+    }
+
+    public OtherWriteBeforeTheRowIsSaved(GlossaryEntryId entryId, Func<CancellationToken, Task> otherWrite)
+    {
+        _savesTheRow = context => context.ChangeTracker.Entries<GlossaryEntry>()
+            .Any(entry => entry.State == EntityState.Modified && entry.Entity.Id == entryId);
         _otherWrite = otherWrite;
     }
 }

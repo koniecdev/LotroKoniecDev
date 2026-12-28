@@ -32,7 +32,14 @@ public sealed class GlossaryEntryTests
         entry.IsRemoved.ShouldBeFalse();
         entry.Version.ShouldBe(1);
         entry.NewChanges.Count.ShouldBe(1);
-        ShouldBeTheLastNewChangeOf(entry, GlossaryChangeKind.Created, before: null, after: First, Author, Now);
+        GlossaryChange change = entry.NewChanges[^1];
+        change.Id.ShouldNotBe(GlossaryChangeId.Empty);
+        change.EntryId.ShouldBe(entry.Id);
+        change.Kind.ShouldBe(GlossaryChangeKind.Created);
+        change.Before.ShouldBeNull();
+        change.After.ShouldBe(First);
+        change.AuthorId.ShouldBe(Author);
+        change.ChangedAt.ShouldBe(Now);
     }
 
     [Fact]
@@ -51,7 +58,14 @@ public sealed class GlossaryEntryTests
         entry.MatchText.ShouldBe("shirriffs");
         entry.Version.ShouldBe(2);
         entry.NewChanges.Count.ShouldBe(2);
-        ShouldBeTheLastNewChangeOf(entry, GlossaryChangeKind.Changed, First, Second, SomeoneElse, Now.AddHours(1));
+        GlossaryChange change = entry.NewChanges[^1];
+        change.Id.ShouldNotBe(GlossaryChangeId.Empty);
+        change.EntryId.ShouldBe(entry.Id);
+        change.Kind.ShouldBe(GlossaryChangeKind.Changed);
+        change.Before.ShouldBe(First);
+        change.After.ShouldBe(Second);
+        change.AuthorId.ShouldBe(SomeoneElse);
+        change.ChangedAt.ShouldBe(Now.AddHours(1));
     }
 
     [Fact]
@@ -137,7 +151,14 @@ public sealed class GlossaryEntryTests
         entry.IsRemoved.ShouldBeTrue();
         entry.Version.ShouldBe(2);
         entry.NewChanges.Count.ShouldBe(2);
-        ShouldBeTheLastNewChangeOf(entry, GlossaryChangeKind.Removed, First, after: null, SomeoneElse, Now.AddHours(1));
+        GlossaryChange change = entry.NewChanges[^1];
+        change.Id.ShouldNotBe(GlossaryChangeId.Empty);
+        change.EntryId.ShouldBe(entry.Id);
+        change.Kind.ShouldBe(GlossaryChangeKind.Removed);
+        change.Before.ShouldBe(First);
+        change.After.ShouldBeNull();
+        change.AuthorId.ShouldBe(SomeoneElse);
+        change.ChangedAt.ShouldBe(Now.AddHours(1));
     }
 
     [Fact]
@@ -183,24 +204,6 @@ public sealed class GlossaryEntryTests
     {
         // Assert: a history row always says when.
         Should.Throw<ArgumentException>(() => GlossaryEntry.Create(First, Author, default));
-    }
-
-    private static void ShouldBeTheLastNewChangeOf(
-        GlossaryEntry entry,
-        GlossaryChangeKind kind,
-        GlossaryEntryText? before,
-        GlossaryEntryText? after,
-        TranslatorId author,
-        DateTimeOffset changedAt)
-    {
-        GlossaryChange change = entry.NewChanges[^1];
-        change.Id.ShouldNotBe(GlossaryChangeId.Empty);
-        change.EntryId.ShouldBe(entry.Id);
-        change.Kind.ShouldBe(kind);
-        change.Before.ShouldBe(before);
-        change.After.ShouldBe(after);
-        change.AuthorId.ShouldBe(author);
-        change.ChangedAt.ShouldBe(changedAt);
     }
 
     private static GlossaryEntryText Text(string englishTerm, string polishTerm) =>

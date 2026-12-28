@@ -1,6 +1,7 @@
 using LotroKoniecDev.TranslationSystem.Contracts.Glossary;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.GlossaryEntryAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.GlossaryEntryAggregate.Enums;
+using Microsoft.AspNetCore.Mvc.Testing;
 
 namespace LotroKoniecDev.TranslationSystem.API.Tests.Integration.Tests.Glossary;
 
@@ -50,6 +51,50 @@ public sealed class RemoveGlossaryEntryTests : IAsyncLifetime
         // Assert
         response.StatusCode.ShouldBe(HttpStatusCode.NoContent);
         (await client.GetChangesAsync()).TotalCount.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task Remove_WhenTheSameRemovalLandsAfterTheEntryWasRead_ShouldSucceedAndWriteOneHistoryRow()
+    {
+        // Arrange: the two clicks of a double click both read the entry before either of them saves.
+        using HttpClient firstClick = _factory.ReviewerClient();
+        GlossaryEntryResponse entry = await firstClick.AddTermAsync("Shirriff", "Szeryf");
+        OtherWriteBeforeTheRowIsSaved interceptor = new(
+            entry.Id, cancellationToken => firstClick.DeleteAsync(GlossaryCalls.RouteOf(entry.Id), cancellationToken));
+        await using WebApplicationFactory<Program> host = _factory.WithWriteContextInterceptor(interceptor);
+
+        // Act
+        HttpResponseMessage response = await host.ReviewerClient().DeleteAsync(GlossaryCalls.RouteOf(entry.Id));
+
+        // Assert
+        interceptor.Ran.ShouldBeTrue();
+        response.StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        (await firstClick.GetChangesAsync()).Items.Select(change => change.Kind)
+            .ShouldBe([GlossaryChangeKind.Removed, GlossaryChangeKind.Created]);
+    }
+
+    [Fact]
+    public async Task Remove_WhenAChangeLandsAfterTheEntryWasRead_ShouldRemoveTheChangedTerm()
+    {
+        // Arrange: a removal checks no version (spec 0024), so the change does not stop it.
+        using HttpClient client = _factory.ReviewerClient();
+        GlossaryEntryResponse entry = await client.AddTermAsync("Shirriff", "Stróż");
+        OtherWriteBeforeTheRowIsSaved interceptor = new(
+            entry.Id,
+            cancellationToken => client.PutAsJsonAsync(
+                GlossaryCalls.RouteOf(entry.Id), entry.WithPolish("Szeryf"), cancellationToken));
+        await using WebApplicationFactory<Program> host = _factory.WithWriteContextInterceptor(interceptor);
+
+        // Act
+        HttpResponseMessage response = await host.ReviewerClient().DeleteAsync(GlossaryCalls.RouteOf(entry.Id));
+
+        // Assert: the history names the text that was really removed.
+        interceptor.Ran.ShouldBeTrue();
+        response.StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        (await client.GetTermsAsync()).Items.ShouldBeEmpty();
+        GlossaryChangeResponse removal = (await client.GetChangesAsync()).Items.First();
+        removal.Kind.ShouldBe(GlossaryChangeKind.Removed);
+        removal.Before.ShouldNotBeNull().PolishTerm.ShouldBe("Szeryf");
     }
 
     [Fact]

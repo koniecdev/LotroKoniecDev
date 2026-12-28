@@ -90,39 +90,26 @@ internal sealed class UpdateGlossaryEntry : IEndpoint
                 return Result.Failure<GlossaryEntryResponse>(provisionResult.Error);
             }
 
-            Maybe<GlossaryEntry> entryMaybe = await _glossaryEntryRepository.GetByIdAsync(command.Id, cancellationToken);
-            if (entryMaybe.HasNoValue)
+            Result changeResult;
+            try
             {
-                return Result.Failure<GlossaryEntryResponse>(DomainErrors.GlossaryEntry.NotFound(command.Id));
+                changeResult = await ChangeAsync(command, textResult.Value, provisionResult.Value, cancellationToken);
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                // Another write landed after the load, maybe the first click of a double click. The fresh entry
+                // knows the right answer: a success for the same text, a conflict for another one.
+                _unitOfWork.ClearChangeTracker();
+                changeResult = await ChangeAsync(command, textResult.Value, provisionResult.Value, cancellationToken);
             }
 
-            GlossaryEntry entry = entryMaybe.Value;
-            GlossaryEntryText text = textResult.Value;
-
-            Result changeResult = entry.Change(text, provisionResult.Value, command.SeenVersion, _timeProvider.GetUtcNow());
             if (changeResult.IsFailure)
             {
                 return Result.Failure<GlossaryEntryResponse>(changeResult.Error);
             }
 
-            if (await _glossaryEntryRepository.ExistsPairAsync(text.EnglishTerm, text.PolishTerm, entry.Id, cancellationToken))
-            {
-                return Result.Failure<GlossaryEntryResponse>(
-                    DomainErrors.GlossaryEntry.AlreadyExists(text.EnglishTerm.Value, text.PolishTerm.Value));
-            }
-
-            if (entry.NewChanges is [.., { } newChange])
-            {
-                // When a fault hides whether the commit landed, the new history row tells: a plain retry would
-                // insert it again and fail on its key.
-                await _unitOfWork.SaveChangesInTransactionAsync(
-                    verifyCancellationToken => _readDbContext.GlossaryChanges
-                        .AnyAsync(change => change.Id == newChange.Id, verifyCancellationToken),
-                    cancellationToken);
-            }
-
             GlossaryEntryResponse response = await _readDbContext.GlossaryEntries
-                .Where(readModel => readModel.Id == entry.Id)
+                .Where(readModel => readModel.Id == command.Id)
                 .Select(GlossaryProjections.ToEntryResponse)
                 .FirstAsync(cancellationToken);
 
@@ -143,6 +130,40 @@ internal sealed class UpdateGlossaryEntry : IEndpoint
             _translatorProvisioner = translatorProvisioner;
             _readDbContext = readDbContext;
             _timeProvider = timeProvider;
+        }
+
+        private async Task<Result> ChangeAsync(
+            Command command, GlossaryEntryText text, TranslatorId changedBy, CancellationToken cancellationToken)
+        {
+            Maybe<GlossaryEntry> entryMaybe = await _glossaryEntryRepository.GetByIdAsync(command.Id, cancellationToken);
+            if (entryMaybe.HasNoValue)
+            {
+                return Result.Failure(DomainErrors.GlossaryEntry.NotFound(command.Id));
+            }
+
+            GlossaryEntry entry = entryMaybe.Value;
+            Result changeResult = entry.Change(text, changedBy, command.SeenVersion, _timeProvider.GetUtcNow());
+            if (changeResult.IsFailure)
+            {
+                return changeResult;
+            }
+
+            if (await _glossaryEntryRepository.ExistsPairAsync(text.EnglishTerm, text.PolishTerm, entry.Id, cancellationToken))
+            {
+                return Result.Failure(DomainErrors.GlossaryEntry.AlreadyExists(text.EnglishTerm.Value, text.PolishTerm.Value));
+            }
+
+            if (entry.NewChanges is [.., { } newChange])
+            {
+                // When a fault hides whether the commit landed, the new history row tells: a plain retry would
+                // insert it again and fail on its key.
+                await _unitOfWork.SaveChangesInTransactionAsync(
+                    verifyCancellationToken => _readDbContext.GlossaryChanges
+                        .AnyAsync(change => change.Id == newChange.Id, verifyCancellationToken),
+                    cancellationToken);
+            }
+
+            return Result.Success();
         }
     }
 

@@ -349,8 +349,8 @@ internal static partial class ApiProblemCopy
 
     /// <summary>
     /// The mapped codes whose English message carries data the Polish text cannot: a line number, a row
-    /// key, a duplicate fragment key, the removal counters, the place of a glossary entry in its file. Only for those is the API wording shown
-    /// (ADR-0044 §4, #703); elsewhere it only restates the Polish headline.
+    /// key, a duplicate fragment key, the removal counters, the place of a glossary entry in its file. Only
+    /// for those is the API wording shown (ADR-0044 §4, #703); elsewhere it only restates the Polish headline.
     /// <para>
     /// A few other codes carry a runtime message too (the Identity failures behind <c>Auth.*Failed</c>,
     /// the rule names behind <c>*.Validation</c>). Hiding those is the accepted cost, paid back in Polish

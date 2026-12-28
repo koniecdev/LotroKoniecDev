@@ -62,27 +62,17 @@ internal sealed class RemoveGlossaryEntry : IEndpoint
                 return Result.Failure(provisionResult.Error);
             }
 
-            Maybe<GlossaryEntry> entryMaybe = await _glossaryEntryRepository.GetByIdAsync(command.Id, cancellationToken);
-            if (entryMaybe.HasNoValue)
+            try
             {
-                return Result.Failure(DomainErrors.GlossaryEntry.NotFound(command.Id));
+                return await RemoveAsync(command.Id, provisionResult.Value, cancellationToken);
             }
-
-            GlossaryEntry entry = entryMaybe.Value;
-            entry.Remove(provisionResult.Value, _timeProvider.GetUtcNow());
-            if (entry.NewChanges is not [.., { } newChange])
+            catch (DbUpdateConcurrencyException)
             {
-                return Result.Success();
+                // Another write landed after the load, maybe the first click of a double click. The fresh entry
+                // knows whether there is still something to remove.
+                _unitOfWork.ClearChangeTracker();
+                return await RemoveAsync(command.Id, provisionResult.Value, cancellationToken);
             }
-
-            // When a fault hides whether the commit landed, the new history row tells: a plain retry would
-            // insert it again and fail on its key.
-            await _unitOfWork.SaveChangesInTransactionAsync(
-                verifyCancellationToken => _readDbContext.GlossaryChanges
-                    .AnyAsync(change => change.Id == newChange.Id, verifyCancellationToken),
-                cancellationToken);
-
-            return Result.Success();
         }
 
         public Handler(
@@ -99,6 +89,32 @@ internal sealed class RemoveGlossaryEntry : IEndpoint
             _translatorProvisioner = translatorProvisioner;
             _readDbContext = readDbContext;
             _timeProvider = timeProvider;
+        }
+
+        private async Task<Result> RemoveAsync(
+            GlossaryEntryId id, TranslatorId removedBy, CancellationToken cancellationToken)
+        {
+            Maybe<GlossaryEntry> entryMaybe = await _glossaryEntryRepository.GetByIdAsync(id, cancellationToken);
+            if (entryMaybe.HasNoValue)
+            {
+                return Result.Failure(DomainErrors.GlossaryEntry.NotFound(id));
+            }
+
+            GlossaryEntry entry = entryMaybe.Value;
+            entry.Remove(removedBy, _timeProvider.GetUtcNow());
+            if (entry.NewChanges is not [.., { } newChange])
+            {
+                return Result.Success();
+            }
+
+            // When a fault hides whether the commit landed, the new history row tells: a plain retry would
+            // insert it again and fail on its key.
+            await _unitOfWork.SaveChangesInTransactionAsync(
+                verifyCancellationToken => _readDbContext.GlossaryChanges
+                    .AnyAsync(change => change.Id == newChange.Id, verifyCancellationToken),
+                cancellationToken);
+
+            return Result.Success();
         }
     }
 

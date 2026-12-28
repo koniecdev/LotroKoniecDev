@@ -2,6 +2,7 @@ using LotroKoniecDev.TranslationSystem.Contracts.Common;
 using LotroKoniecDev.TranslationSystem.Contracts.Glossary;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.GlossaryEntryAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.GlossaryEntryAggregate.Enums;
+using Microsoft.AspNetCore.Mvc.Testing;
 
 namespace LotroKoniecDev.TranslationSystem.API.Tests.Integration.Tests.Glossary;
 
@@ -111,6 +112,77 @@ public sealed class UpdateGlossaryEntryTests : IAsyncLifetime
         (await GlossaryCalls.ReadErrorCodeAsync(resent)).ShouldBe("GlossaryEntry.ChangedMeanwhile");
         (await client.GetTermsAsync()).Items.ShouldHaveSingleItem().PolishTerm.ShouldBe("Strażnik Pogranicza");
         (await client.GetChangesAsync()).TotalCount.ShouldBe(3);
+    }
+
+    [Fact]
+    public async Task Update_WhenTheSameChangeLandsAfterTheEntryWasRead_ShouldSucceedAndWriteOneHistoryRow()
+    {
+        // Arrange: the two clicks of a double click both read the entry before either of them saves.
+        using HttpClient firstClick = _factory.ReviewerClient();
+        GlossaryEntryResponse entry = await firstClick.AddTermAsync("Bounder", "Strażnik Pogranicza");
+        UpdateGlossaryEntryRequest request = entry.WithPolish("Pogranicznik");
+        OtherWriteBeforeTheRowIsSaved interceptor = new(
+            entry.Id, cancellationToken => firstClick.PutAsJsonAsync(GlossaryCalls.RouteOf(entry.Id), request, cancellationToken));
+        await using WebApplicationFactory<Program> host = _factory.WithWriteContextInterceptor(interceptor);
+        using HttpClient secondClick = host.ReviewerClient();
+
+        // Act
+        HttpResponseMessage response = await secondClick.PutAsJsonAsync(GlossaryCalls.RouteOf(entry.Id), request);
+
+        // Assert
+        interceptor.Ran.ShouldBeTrue();
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        GlossaryEntryResponse? body =
+            await response.Content.ReadFromJsonAsync<GlossaryEntryResponse>(GlossaryCalls.JsonOptions);
+        body.ShouldNotBeNull().Version.ShouldBe(2);
+        body.PolishTerm.ShouldBe("Pogranicznik");
+        (await firstClick.GetChangesAsync()).Items.Select(change => change.Kind)
+            .ShouldBe([GlossaryChangeKind.Changed, GlossaryChangeKind.Created]);
+    }
+
+    [Fact]
+    public async Task Update_WhenAnotherTextLandsAfterTheEntryWasRead_ShouldReturn409ChangedMeanwhileAndKeepThatText()
+    {
+        // Arrange
+        using HttpClient client = _factory.ReviewerClient();
+        GlossaryEntryResponse entry = await client.AddTermAsync("Bounder", "Strażnik Pogranicza");
+        OtherWriteBeforeTheRowIsSaved interceptor = new(
+            entry.Id,
+            cancellationToken => client.PutAsJsonAsync(
+                GlossaryCalls.RouteOf(entry.Id), entry.WithPolish("Pogranicznik"), cancellationToken));
+        await using WebApplicationFactory<Program> host = _factory.WithWriteContextInterceptor(interceptor);
+
+        // Act
+        HttpResponseMessage response = await host.ReviewerClient().PutAsJsonAsync(
+            GlossaryCalls.RouteOf(entry.Id), entry.WithPolish("Graniczny"));
+
+        // Assert: this code, unlike the general one, gets the page's link that opens the term again.
+        interceptor.Ran.ShouldBeTrue();
+        response.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        (await GlossaryCalls.ReadErrorCodeAsync(response)).ShouldBe("GlossaryEntry.ChangedMeanwhile");
+        (await client.GetTermsAsync()).Items.ShouldHaveSingleItem().PolishTerm.ShouldBe("Pogranicznik");
+        (await client.GetChangesAsync()).TotalCount.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task Update_WhenARemovalLandsAfterTheEntryWasRead_ShouldReturn404AndKeepItRemoved()
+    {
+        // Arrange
+        using HttpClient client = _factory.ReviewerClient();
+        GlossaryEntryResponse entry = await client.AddTermAsync("Bounder", "Strażnik Pogranicza");
+        OtherWriteBeforeTheRowIsSaved interceptor = new(
+            entry.Id, cancellationToken => client.DeleteAsync(GlossaryCalls.RouteOf(entry.Id), cancellationToken));
+        await using WebApplicationFactory<Program> host = _factory.WithWriteContextInterceptor(interceptor);
+
+        // Act
+        HttpResponseMessage response = await host.ReviewerClient().PutAsJsonAsync(
+            GlossaryCalls.RouteOf(entry.Id), entry.WithPolish("Pogranicznik"));
+
+        // Assert
+        interceptor.Ran.ShouldBeTrue();
+        response.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (await GlossaryCalls.ReadErrorCodeAsync(response)).ShouldBe("GlossaryEntry.NotFound");
+        (await client.GetTermsAsync()).Items.ShouldBeEmpty();
     }
 
     [Fact]

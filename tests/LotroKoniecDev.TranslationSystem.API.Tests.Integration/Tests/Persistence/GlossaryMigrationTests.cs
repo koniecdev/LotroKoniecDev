@@ -84,6 +84,22 @@ public sealed class GlossaryMigrationTests
         ], ignoreOrder: true);
     }
 
+    [Fact]
+    public void AddGlossary_ShouldCreateExactlyThePlannedForeignKeys()
+    {
+        // Act
+        string[] foreignKeys = [.. ReadOperations().OfType<CreateTableOperation>()
+            .SelectMany(table => table.ForeignKeys)
+            .Select(key => $"{key.Table} ({string.Join(", ", key.Columns)}) -> {key.PrincipalTable} on delete {key.OnDelete}")];
+
+        // Assert: Restrict keeps the history and the name of its author.
+        foreignKeys.ShouldBe(
+        [
+            "GlossaryChanges (EntryId) -> GlossaryEntries on delete Restrict",
+            "GlossaryChanges (AuthorId) -> Translators on delete Restrict",
+        ], ignoreOrder: true);
+    }
+
     public GlossaryMigrationTests(TranslationSystemApiFactory factory)
     {
         _factory = factory;

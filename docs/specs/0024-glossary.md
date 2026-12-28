@@ -58,6 +58,12 @@ From the comment of 2026-12-23:
 - In the first load, a cell with several English names becomes one entry per name. A cell with a pattern,
   such as `… Trainer`, is loaded without the warning.
 
+From the comment of 2026-12-28:
+
+- A row of the history points at its term, and the term does not point at its history.
+- The form sends back a version number, and an old one is refused.
+- Domain events write the history later, in #1917.
+
 From #1571: the editor and the list follow one rule. A save stops once, and „Zapisz mimo to” saves. The
 check adds no write, and in the editor no request.
 
@@ -93,7 +99,7 @@ The history shows names, because every signed-in user sees authors in the list t
 The form sends the version it was opened with (`version`). When somebody changed the entry in the
 meantime, the answer is 409, the typed text stays, and a link opens the entry again. The same text sent
 twice is a success and makes one row of the history, because the website sends a PUT again when it gets no
-answer.
+answer. That holds for a double click too, when both requests read the entry before either of them saves.
 
 A removal sends no version, on purpose: it needs a second click, the history keeps the last text, and the
 pair can be added again.

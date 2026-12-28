@@ -215,7 +215,7 @@ public sealed class NothingToTranslateMarkerTests : IAsyncLifetime
     {
         // Arrange: the step leaves row 1 as it is, so only row 2 can show that the commit landed.
         await SeedOldRowsAsync(Line(1, "Alpha"), Line(2, "..."));
-        LoseTheFirstCommit lostCommit = new(afterTheCommit: true);
+        LoseTheFirstCommit lostCommit = new(afterTheCommit: true, WritesTranslations);
         await using WebApplicationFactory<Program> host = CreateHost(lostCommit);
 
         // Act

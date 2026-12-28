@@ -33,6 +33,7 @@ using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Account;
 using LotroKoniecDev.AuthSystem.Domain.Aggregates.ApplicationUsers.Entities;
 using LotroKoniecDev.AuthSystem.Persistence.Identity;
 using LotroKoniecDev.Hateoas;
+using LotroKoniecDev.Hateoas.ExceptionHandlers;
 using LotroKoniecDev.SharedKernel.Messaging;
 using LotroKoniecDev.SharedKernel.Monads;
 using LotroKoniecDev.SharedKernel.StronglyTypedIds;
@@ -55,7 +56,11 @@ internal static class ApiDependencyInjection
 
             // Must stay before AddProblemDetails(); BrowserErrorPageWriter says why.
             services.AddSingleton<IProblemDetailsWriter, BrowserErrorPageWriter>();
-            services.AddProblemDetails(options => options.CustomizeProblemDetails = OpenIddictErrorProblemDetails.Add);
+            services.AddProblemDetails(options => options.CustomizeProblemDetails = context =>
+            {
+                OpenIddictErrorProblemDetails.Add(context);
+                PayloadTooLargeProblemDetails.Complete(context);
+            });
 
             services.ConfigureHttpJsonOptions(jsonOptions =>
             {

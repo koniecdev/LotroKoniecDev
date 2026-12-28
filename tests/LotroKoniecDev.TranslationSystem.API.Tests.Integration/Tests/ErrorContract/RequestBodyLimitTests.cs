@@ -3,6 +3,7 @@ using System.Text;
 using LotroKoniecDev.SharedKernel.Authorization;
 using LotroKoniecDev.Tests.Shared;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Testing;
 
 namespace LotroKoniecDev.TranslationSystem.API.Tests.Integration.Tests.ErrorContract;
@@ -28,9 +29,9 @@ public sealed class RequestBodyLimitTests : IAsyncLifetime
     public async Task DisposeAsync() => await _host.DisposeAsync();
 
     [Theory]
-    [InlineData(Limit, true, HttpStatusCode.NotFound)]
-    [InlineData(Limit + 1, false, HttpStatusCode.RequestEntityTooLarge)]
-    public async Task Put_OfATranslatedText_IsReadUpToTheLimit(int size, bool isRead, HttpStatusCode expected)
+    [InlineData(Limit, true, HttpStatusCode.NotFound, "TranslationEntity.NotFound")]
+    [InlineData(Limit + 1, false, HttpStatusCode.RequestEntityTooLarge, "Http.PayloadTooLarge")]
+    public async Task Put_OfATranslatedText_IsReadUpToTheLimit(int size, bool isRead, HttpStatusCode expected, string expectedCode)
     {
         // Arrange: white space after the JSON, so only the size differs. No such row, so a body that was read
         // gets a 404.
@@ -46,6 +47,8 @@ public sealed class RequestBodyLimitTests : IAsyncLifetime
         // Assert
         body.WasWanted.ShouldBe(isRead);
         response.StatusCode.ShouldBe(expected);
+        ProblemDetails? problem = await response.Content.ReadFromJsonAsync<ProblemDetails>();
+        problem.ShouldNotBeNull().Extensions["errorCode"].ShouldNotBeNull().ToString().ShouldBe(expectedCode);
     }
 
     [Fact]

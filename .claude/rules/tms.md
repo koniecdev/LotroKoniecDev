@@ -27,4 +27,4 @@ This file holds the detail a session needs when it changes the translation syste
 - **A request body holds at most 1 MB** (`TranslationSystemApiLimits.MaxRequestBodyBytes`). An endpoint that
   takes a file raises the limit for itself with `RequestSizeLimitAttribute`, as the import does. The website
   refuses a longer JSON body before it sends it (`JsonBodyLimitDelegatingHandler`), so a JSON endpoint that
-  needs more changes both. Prove a limit in `RequestBodyLimitTests`: the in-memory test server holds none.
+  needs more changes both.

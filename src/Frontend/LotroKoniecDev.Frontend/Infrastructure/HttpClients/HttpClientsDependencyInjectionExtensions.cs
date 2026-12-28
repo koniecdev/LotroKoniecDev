@@ -103,7 +103,9 @@ public static class HttpClientsDependencyInjectionExtensions
 
         /// <summary>Outside the resilience handler, so the answer is the same while an endpoint is paused (#1549).</summary>
         internal IHttpClientBuilder AddJsonBodyLimitHandler(long maxBodyBytes) =>
-            builder.AddHttpMessageHandler(() => new JsonBodyLimitDelegatingHandler(maxBodyBytes));
+            builder.AddHttpMessageHandler(serviceProvider => new JsonBodyLimitDelegatingHandler(
+                maxBodyBytes,
+                serviceProvider.GetRequiredService<ILogger<JsonBodyLimitDelegatingHandler>>()));
 
         /// <summary>One box has one key today, but each API's settings carry their own copy (ADR-0054).</summary>
         internal IHttpClientBuilder AddFrontendCallerHandler<TSettings>(Func<TSettings, string?> readCallerKey)
@@ -192,7 +194,7 @@ public static class HttpClientsDependencyInjectionExtensions
         };
 
     /// <summary>
-    /// Names the circuit breaker of a call (#1549). Every id is masked, or each row would get a breaker of its
+    /// Names the circuit breaker of a call (#1549), and the call in a log line. Every id is masked, or each row would get a breaker of its
     /// own. The name goes into the logs, so it holds no value from the query.
     /// </summary>
     internal static string EndpointOf(HttpRequestMessage request)

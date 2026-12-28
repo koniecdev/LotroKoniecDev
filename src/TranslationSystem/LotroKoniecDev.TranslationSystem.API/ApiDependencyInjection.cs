@@ -9,6 +9,7 @@ using Microsoft.IdentityModel.Protocols;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 using Microsoft.IdentityModel.Tokens;
 using LotroKoniecDev.Hateoas;
+using LotroKoniecDev.Hateoas.ExceptionHandlers;
 using LotroKoniecDev.Options;
 using LotroKoniecDev.SharedKernel.Authorization;
 using LotroKoniecDev.SharedKernel.Messaging;
@@ -56,7 +57,7 @@ internal static class ApiDependencyInjection
             services.AddExceptionHandler<DbUpdateConcurrencyExceptionHandler>();
             services.AddExceptionHandler<TranslationProposalConflictExceptionHandler>();
             services.AddExceptionHandler<GlobalExceptionHandler>();
-            services.AddProblemDetails();
+            services.AddProblemDetails(options => options.CustomizeProblemDetails = PayloadTooLargeProblemDetails.Complete);
 
             services.ConfigureHttpJsonOptions(jsonOptions =>
             {

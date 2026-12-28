@@ -4,8 +4,10 @@ using LotroKoniecDev.Frontend.Infrastructure.HttpClients;
 using LotroKoniecDev.Frontend.Infrastructure.HttpClients.AuthSystemHttpClients;
 using LotroKoniecDev.Frontend.Infrastructure.HttpClients.TranslationSystemHttpClients;
 using LotroKoniecDev.Frontend.Settings;
+using LotroKoniecDev.Frontend.Tests.Unit.Shared;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace LotroKoniecDev.Frontend.Tests.Unit.Infrastructure.HttpClients;
@@ -96,6 +98,23 @@ public sealed class JsonBodyLimitDelegatingHandlerTests
     }
 
     [Fact]
+    public async Task TranslationSystemClient_ForABodyOverTheLimit_LogsTheEndpointAndTheSizeWithoutTheText()
+    {
+        // Arrange
+        using CapturingLoggerProvider log = new();
+        await using ServiceProvider provider = BuildProvider(new CountingHandler(), log);
+        ITranslationSystemClient client = provider.GetRequiredService<ITranslationSystemClient>();
+
+        // Act
+        await client.PutApiResultAsync(SaveHref, BodyOf(Limit + 1));
+
+        // Assert
+        log.Entries.Where(entry => entry.Level == LogLevel.Information && entry.Message.StartsWith("Refused", StringComparison.Ordinal))
+            .ShouldHaveSingleItem().Message.ShouldBe(
+                "Refused a body of 1048577 bytes for PUT /api/v1/translations/{id}/translated-text before it was sent: the API reads at most 1048576.");
+    }
+
+    [Fact]
     public async Task TranslationSystemClient_AfterManyBodiesOverTheLimit_StillSendsTheSaveOfAnotherRow()
     {
         // Arrange
@@ -135,10 +154,16 @@ public sealed class JsonBodyLimitDelegatingHandlerTests
 
     private static object BodyOf(int size) => new { text = new string('a', size - BytesAroundTheText) };
 
-    private static ServiceProvider BuildProvider(HttpMessageHandler transport)
+    private static ServiceProvider BuildProvider(HttpMessageHandler transport, ILoggerProvider? log = null)
     {
         ServiceCollection services = new();
-        services.AddLogging();
+        services.AddLogging(logging =>
+        {
+            if (log is not null)
+            {
+                logging.AddProvider(log);
+            }
+        });
         services.AddSingleton<IOptions<AuthSystemSettings>>(Microsoft.Extensions.Options.Options.Create(new AuthSystemSettings
         {
             BaseUrl = AuthBaseUrl,

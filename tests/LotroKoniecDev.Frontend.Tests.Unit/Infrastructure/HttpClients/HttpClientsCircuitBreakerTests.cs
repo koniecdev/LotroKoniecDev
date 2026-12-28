@@ -197,6 +197,8 @@ public sealed class HttpClientsCircuitBreakerTests
 
         // Assert
         save.ProblemDetails.ShouldNotBeNull().Status.ShouldBe((int)HttpStatusCode.RequestEntityTooLarge);
+        transport.FailureCount.ShouldBeGreaterThanOrEqualTo(
+            HttpClientsDependencyInjectionExtensions.CircuitBreakerMinimumThroughput);
     }
 
     [Fact]
@@ -214,6 +216,8 @@ public sealed class HttpClientsCircuitBreakerTests
 
         // Assert
         change.ProblemDetails.ShouldNotBeNull().Status.ShouldBe((int)HttpStatusCode.RequestEntityTooLarge);
+        transport.FailureCount.ShouldBeGreaterThanOrEqualTo(
+            HttpClientsDependencyInjectionExtensions.CircuitBreakerMinimumThroughput);
     }
 
     [Fact]

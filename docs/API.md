@@ -132,8 +132,9 @@ Content-Type: application/json             # JSON request bodies
 Content-Type: multipart/form-data          # the import upload only
 ```
 
-Both APIs read a request body of at most **1 MB**, and answer a larger one with **413**. Only the import of
-`exported.txt` takes more (§8.3).
+Both APIs read a request body of at most **1 MB**, and refuse a larger one with **413**. Only the import of
+`exported.txt` takes more (§8.3). A refusal also closes the connection, so a client that still sends the body
+can see a broken connection in place of the 413.
 
 ### 2.4 Rate limiting
 

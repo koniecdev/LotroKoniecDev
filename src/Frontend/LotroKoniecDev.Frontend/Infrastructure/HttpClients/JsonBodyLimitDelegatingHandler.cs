@@ -12,11 +12,6 @@ internal sealed class JsonBodyLimitDelegatingHandler : DelegatingHandler
 {
     private readonly long _maxBodyBytes;
 
-    public JsonBodyLimitDelegatingHandler(long maxBodyBytes)
-    {
-        _maxBodyBytes = maxBodyBytes;
-    }
-
     protected override async Task<HttpResponseMessage> SendAsync(
         HttpRequestMessage request,
         CancellationToken cancellationToken)
@@ -33,5 +28,10 @@ internal sealed class JsonBodyLimitDelegatingHandler : DelegatingHandler
         }
 
         return await base.SendAsync(request, cancellationToken);
+    }
+
+    public JsonBodyLimitDelegatingHandler(long maxBodyBytes)
+    {
+        _maxBodyBytes = maxBodyBytes;
     }
 }

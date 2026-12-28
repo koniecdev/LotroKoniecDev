@@ -1,5 +1,5 @@
-using System.Net.Http.Headers;
 using System.Text;
+using LotroKoniecDev.Tests.Shared;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 
@@ -31,17 +31,28 @@ public sealed class RequestBodyLimitTests : IAsyncLifetime
     [InlineData("Account/Login", Form, "text=")]
     [InlineData("connect/token", Form, "grant_type=")]
     [InlineData("auth/forgot-password", Json, "{ }")]
-    public async Task Post_AtTheLimit_IsReadAndOneByteMoreIsRefusedUnread(string path, string mediaType, string start)
+    public async Task Post_AtTheLimit_IsRead(string path, string mediaType, string start)
     {
         // Act
-        (HttpStatusCode atTheLimit, bool wantedAtTheLimit) = await PostAsync(path, mediaType, start, Limit);
-        (HttpStatusCode overTheLimit, bool wantedOverTheLimit) = await PostAsync(path, mediaType, start, Limit + 1);
+        (HttpStatusCode status, bool wasWanted) = await PostAsync(path, mediaType, start, Limit);
 
         // Assert: no body here is a good one, so one that was read gets a 400.
-        wantedAtTheLimit.ShouldBeTrue();
-        atTheLimit.ShouldBe(HttpStatusCode.BadRequest);
-        wantedOverTheLimit.ShouldBeFalse();
-        overTheLimit.ShouldBe(HttpStatusCode.RequestEntityTooLarge);
+        wasWanted.ShouldBeTrue();
+        status.ShouldBe(HttpStatusCode.BadRequest);
+    }
+
+    [Theory]
+    [InlineData("Account/Login", Form, "text=")]
+    [InlineData("connect/token", Form, "grant_type=")]
+    [InlineData("auth/forgot-password", Json, "{ }")]
+    public async Task Post_OverTheLimit_IsRefusedUnread(string path, string mediaType, string start)
+    {
+        // Act
+        (HttpStatusCode status, bool wasWanted) = await PostAsync(path, mediaType, start, Limit + 1);
+
+        // Assert
+        wasWanted.ShouldBeFalse();
+        status.ShouldBe(HttpStatusCode.RequestEntityTooLarge);
     }
 
     public RequestBodyLimitTests(AuthSystemApiFactory factory)
@@ -53,45 +64,13 @@ public sealed class RequestBodyLimitTests : IAsyncLifetime
 
     private async Task<(HttpStatusCode Status, bool WasWanted)> PostAsync(string path, string mediaType, string start, int size)
     {
-        using HttpClient client = new(new SocketsHttpHandler
-        {
-            AllowAutoRedirect = false,
-
-            // Longer than any answer takes: by default the client gives up after a second and sends the body.
-            Expect100ContinueTimeout = TimeSpan.FromMinutes(1)
-        });
+        using HttpClient client = AskedContent.CreateClient(_host.ClientOptions.BaseAddress);
         AskedContent content = new(Encoding.UTF8.GetBytes(start.PadRight(size)), mediaType);
-        using HttpRequestMessage request = new(HttpMethod.Post, new Uri(_host.ClientOptions.BaseAddress, path));
+        using HttpRequestMessage request = new(HttpMethod.Post, new Uri(path, UriKind.Relative));
         request.Content = content;
         request.Headers.ExpectContinue = true;
 
         using HttpResponseMessage response = await client.SendAsync(request);
         return (response.StatusCode, content.WasWanted);
-    }
-
-    /// <summary>A body that shows whether the server wanted it.</summary>
-    private sealed class AskedContent : HttpContent
-    {
-        private readonly byte[] _body;
-
-        public bool WasWanted { get; private set; }
-
-        protected override async Task SerializeToStreamAsync(Stream stream, TransportContext? context)
-        {
-            WasWanted = true;
-            await stream.WriteAsync(_body);
-        }
-
-        protected override bool TryComputeLength(out long length)
-        {
-            length = _body.Length;
-            return true;
-        }
-
-        public AskedContent(byte[] body, string mediaType)
-        {
-            _body = body;
-            Headers.ContentType = new MediaTypeHeaderValue(mediaType);
-        }
     }
 }

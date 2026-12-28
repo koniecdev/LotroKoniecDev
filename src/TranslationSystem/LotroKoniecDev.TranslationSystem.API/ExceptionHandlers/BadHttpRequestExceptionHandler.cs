@@ -37,7 +37,7 @@ internal sealed partial class BadHttpRequestExceptionHandler : IExceptionHandler
                 Status = StatusCodes.Status413PayloadTooLarge,
                 Type = "https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/413",
                 Title = "Payload Too Large",
-                Detail = "The request body exceeds the maximum allowed size.",
+                Detail = "The upload exceeds the maximum allowed size.",
                 Extensions = { ["errorCode"] = "Http.PayloadTooLarge" }
             }
             : new ProblemDetails

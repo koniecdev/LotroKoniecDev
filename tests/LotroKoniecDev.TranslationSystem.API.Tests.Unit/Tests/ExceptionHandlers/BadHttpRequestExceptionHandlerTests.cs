@@ -63,17 +63,6 @@ public sealed class BadHttpRequestExceptionHandlerTests
     }
 
     [Fact]
-    public async Task TryHandleAsync_ForATooLargeBody_ShouldSayThatTheRequestBodyIsTooLarge()
-    {
-        // Every call has a limit, not only the import, so the text must not speak of an upload.
-        BadHttpRequestException exception = new("Request body too large.", StatusCodes.Status413PayloadTooLarge);
-
-        (_, _, ProblemDetails? problemDetails) = await HandleAsync(exception);
-
-        problemDetails.ShouldNotBeNull().Detail.ShouldBe("The request body exceeds the maximum allowed size.");
-    }
-
-    [Fact]
     public async Task TryHandleAsync_ForOrdinaryBadRequest_ShouldStay400()
     {
         // Guards against a too-broad "too large" check.

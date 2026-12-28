@@ -1,6 +1,7 @@
 using System.Net.Http.Headers;
 using System.Text;
 using LotroKoniecDev.SharedKernel.Authorization;
+using LotroKoniecDev.Tests.Shared;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 
@@ -27,22 +28,23 @@ public sealed class RequestBodyLimitTests : IAsyncLifetime
     public async Task DisposeAsync() => await _host.DisposeAsync();
 
     [Theory]
-    [InlineData(Limit, HttpStatusCode.NotFound)]
-    [InlineData(Limit + 1, HttpStatusCode.RequestEntityTooLarge)]
-    public async Task Put_OfATranslatedText_IsReadUpToTheLimit(int size, HttpStatusCode expected)
+    [InlineData(Limit, true, HttpStatusCode.NotFound)]
+    [InlineData(Limit + 1, false, HttpStatusCode.RequestEntityTooLarge)]
+    public async Task Put_OfATranslatedText_IsReadUpToTheLimit(int size, bool isRead, HttpStatusCode expected)
     {
         // Arrange: white space after the JSON, so only the size differs. No such row, so a body that was read
         // gets a 404.
         using HttpClient client = CreateClient();
+        AskedContent body = new(Encoding.UTF8.GetBytes("""{ "translatedText": "Miecz" }""".PadRight(size)), "application/json");
         using HttpRequestMessage request = new(HttpMethod.Put, $"/api/v1/translations/{Guid.NewGuid()}/translated-text");
-        request.Content = new StringContent("""{ "translatedText": "Topór" }""".PadRight(size - 1), Encoding.UTF8, "application/json");
-        request.Content.Headers.ContentLength.ShouldBe(size);
+        request.Content = body;
         request.Headers.ExpectContinue = true;
 
         // Act
         using HttpResponseMessage response = await client.SendAsync(request);
 
         // Assert
+        body.WasWanted.ShouldBe(isRead);
         response.StatusCode.ShouldBe(expected);
     }
 
@@ -67,17 +69,9 @@ public sealed class RequestBodyLimitTests : IAsyncLifetime
         _host = factory.WithWebHostBuilder(builder => builder.UseUrls("http://127.0.0.1:0"));
     }
 
-    /// <summary>
-    /// Waits for the server's go-ahead before it sends a body that asks first. The server refuses a long one
-    /// from its length alone and closes the connection, and a client that already sends gets a broken pipe
-    /// instead of the answer.
-    /// </summary>
     private HttpClient CreateClient()
     {
-        HttpClient client = new(new SocketsHttpHandler { Expect100ContinueTimeout = TimeSpan.FromMinutes(1) })
-        {
-            BaseAddress = _host.ClientOptions.BaseAddress
-        };
+        HttpClient client = AskedContent.CreateClient(_host.ClientOptions.BaseAddress);
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
             "Bearer", TranslationSystemApiFactory.CreateAccessToken(AuthConstants.Roles.Admin, subject: Guid.NewGuid()));
 

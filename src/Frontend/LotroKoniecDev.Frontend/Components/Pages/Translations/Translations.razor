@@ -259,6 +259,7 @@
                 </form>
             }
 
+            <div class="visually-hidden" role="status" data-copy-text-status></div>
             <div class="table-wrap">
                 <table class="data-table">
                     <thead>
@@ -312,7 +313,16 @@
                                 }
                                 <td class="col-num mono"><FileIdLink FileId="item.FileId"/></td>
                                 <td class="col-num mono">@item.GossipId</td>
-                                <td class="col-text">@item.SourceText</td>
+                                <td class="col-text">
+                                    @* js/copy-text.js copies the whole content of this span, so only the English goes
+                                       in it. The same file shows the button (#1683). *@
+                                    <span data-copy-source>@item.SourceText</span>
+                                    @if (!string.IsNullOrWhiteSpace(item.SourceText))
+                                    {
+                                        <button type="button" class="copy-text" data-copy-text aria-label="Kopiuj tekst angielski"
+                                                title="Kopiuj tekst angielski" hidden></button>
+                                    }
+                                </td>
                                 <td class="col-text" id="@(saved ? TranslationListQuery.SavedNoteElementId(item.Id) : null)">
                                     @if (string.IsNullOrWhiteSpace(ShownText(item)))
                                     {

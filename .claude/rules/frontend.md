@@ -17,7 +17,20 @@ detail a session needs when it changes the website.
 - **No inline `<script>` (#670).** The Frontend's CSP sends `script-src 'self'`, so an inline
   script is dead and only the browser console says so. Put the code in a file under `wwwroot` and
   load it with `src=`. If one truly must be inline, add a nonce in `SecurityHeadersMiddleware`,
-  never `'unsafe-inline'`. That is also why `App.razor` has no import-map component.
+  never `'unsafe-inline'`. That is also why `App.razor` has no import-map component. The CSP blocks
+  an inline handler (`onclick=`) too.
+- **A small script file is allowed for an extra the page works without (owner decision 2026-12-09,
+  #1683).** "Without" means without our file: a streamed page still needs `blazor.web.js` to show its
+  rows. Interactivity a page depends on stays ADR-first. `wwwroot/js/copy-text.js`, the copy buttons
+  of the translation list, is the template:
+  - `App.razor` loads it with `defer`. Blazor changes pages in place, so a page's own `<script>`
+    would be missed or would run again on every visit.
+  - It is wired by `data-*` attributes and one listener on `document`, because Blazor replaces the
+    rows. The control is rendered `hidden`, and one style rule from the script
+    (`document.adoptedStyleSheets`) shows it. A class or an attribute set on `<html>` or `<body>`
+    does not survive a page change, and an error in an `enhancedload` listener stops Blazor's update.
+  - The control's class sets no `display`: any value would show it without the script.
+  - A visible control keeps its `hidden` attribute, so a browser test looks for it by its role.
 - `scripts/check-ssr-purity.sh` (+ `.ps1` twin) gates all of it in **both** `pr-verify` and `ci`,
   and its self-test proves the guard still fires. Smoke leg 2 fails if a deployed page serves an
   inline script its own CSP blocks.

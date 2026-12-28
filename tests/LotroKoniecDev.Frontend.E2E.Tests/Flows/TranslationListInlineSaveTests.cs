@@ -9,8 +9,8 @@ using Shouldly;
 namespace LotroKoniecDev.Frontend.E2E.Tests.Flows;
 
 /// <summary>
-/// #1493: a translator saves a short text from the list's own row form and stays on the same list. The page
-/// has no script of its own, so only the browser shows where it lands: the address's fragment scrolls to
+/// #1493: a translator saves a short text from the list's own row form and stays on the same list. No script
+/// of ours scrolls the page, so only the browser shows where it lands: the address's fragment scrolls to
 /// the row, clear of the sticky navbar. Each flow works on a row below the fold of a 25-row page, so a
 /// page that did not scroll fails. The rows come from the shared seed (<see cref="TranslationRowsSeed"/>).
 /// The flows touch different rows, or a row whose status no flow checks, so their order does not matter.

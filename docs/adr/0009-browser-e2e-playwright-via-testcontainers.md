@@ -187,6 +187,8 @@ processes — exactly the orchestration Testcontainers does cleanly in-process.
   admin/clients) with `OpenIddict__Issuer`/`WebClient__RedirectUris__0` pointed at the in-network
   HTTPS origins and `Email__Host=mailpit`; tms/frontend run `Development` with their `AuthSystem` /
   `TranslationSystem` URLs overridden to the in-network HTTPS aliases.
+  **Amendment (2026-12-24, #1683):** the frontend runs `Testing`, so it sends its real security
+  headers and the browser flows run under its CSP.
 - Markup: `data-testid` on `register-success`, `confirm-email-success`, and the two Register consent
   checkboxes (`Pages/Account/Register.cshtml`, `ConfirmEmail.cshtml`); FE nav reached by role.
 - Flow: `RegisterConfirmLoginLogoutTests` + infra helpers (`PlaywrightStackFixture`, `E2EConfig`,

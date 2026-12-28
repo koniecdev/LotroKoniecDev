@@ -25,6 +25,8 @@ postgres ─ migrator ─ rabbitmq ─ auth-api ─ tms-api ─ frontend ─ mai
 - HTTPS is required, because the OIDC correlation cookie is `SameSite=None`. The cert is
   **generated in C#** (SAN: the service names), and the back-channel services trust it via an
   inline root entrypoint.
+- The Frontend and the auth host run in `Testing`, not `Development`, so both send their real CSP
+  (#693, #1683).
 - **Mailpit** receives the confirmation e-mail, so registration is real (not auto-confirmed) and so
   is the confirm-link step. The host test reads the link through Mailpit's HTTP API.
 
@@ -119,6 +121,12 @@ One test class per flow, in `Flows/`:
 - `TranslationsFilterLayoutTests`: the translation list's filter row keeps every control inside the
   form and the search and status fields wide enough on every desktop width, shares one row on a wide
   screen, and stacks its fields on a phone.
+- `TranslationListCopyTextTests`: one click on the copy icon puts the row's exact English on the
+  clipboard, and „Skopiowano” shows for two seconds, for a screen reader too; the next page and Back; a
+  second click; leaving the list while the label shows; a refused copy; our script file blocked, or a
+  browser that cannot copy, which shows no icon; the label, whole on a phone and under the top bar, with no
+  row moved, and next to its icon when the page scrolls; the icon, in high contrast too; and the website's
+  own CSP, which must not block any of it (#1683).
 - `TranslationListWayBackTests`: search + status + page 2 on the list → "Edytuj" → save →
   "Wróć do listy" shows the same list (#1452); a click on a FileId opens the whole file in a new tab,
   and the first tab keeps its address and an unsent tick (#1756).

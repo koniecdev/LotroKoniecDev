@@ -74,6 +74,23 @@ public sealed class GlossaryEntryTests
     }
 
     [Fact]
+    public void Change_WithAVersionTheEntryDoesNotHaveYet_ShouldBeRefusedAndChangeNothing()
+    {
+        // Arrange
+        GlossaryEntry entry = GlossaryEntry.Create(First, Author, Now);
+
+        // Act
+        Result result = entry.Change(Second, SomeoneElse, seenVersion: 2, Now.AddHours(1));
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        result.Error.Code.ShouldBe("GlossaryEntry.ChangedMeanwhile");
+        entry.PolishTerm.ShouldBe(First.PolishTerm);
+        entry.Version.ShouldBe(1);
+        entry.NewChanges.Count.ShouldBe(1);
+    }
+
+    [Fact]
     public void Change_AfterSomeonePutTheOldTextBack_ShouldRefuseTheVersionFromBefore()
     {
         // Arrange: the text is the one the form saw again, but the form did not see the change and its undo.

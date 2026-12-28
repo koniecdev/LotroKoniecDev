@@ -30,7 +30,8 @@ can forget it.
 
 `NewChanges` holds only the changes made on that object. A load leaves it empty, so it is not the history, and
 no rule reads it as one (ADR-0079, amendment of 2026-12-28). It is empty too when a call changed nothing, such as
-the same text again. Then the handler has nothing to save.
+the same text again. Then the handler has nothing to save. The list is temporary: #1917 replaces it with a domain
+event.
 
 ### 2. A change names its entry with a foreign key, and the entry has a version
 
@@ -104,10 +105,10 @@ and every load brings a change that no code reads.
 **D. The history as its own aggregate.** The keys are the same as in §2. Rejected for the reason of B: each
 handler has to add the second aggregate. It has no rules of its own either.
 
-**E. A domain event that a subscriber writes down in the same transaction.** No handler can forget it. Rejected
-for now: it needs an in-house dispatcher (ADR-0002 §5), and its one subscriber would copy the event into a row
-of the same shape. It is the better choice when a second thing must react to a change of the glossary. It must
-then take each event off the entry when it hands it out, because a save runs again after a lost connection.
+**E. A domain event that a subscriber writes down in the same transaction.** No handler can forget it, and the
+entry needs no `NewChanges`. The owner chose it (2026-12-28), as a ticket of its own after this one (#1917),
+because it needs an in-house dispatcher and its own ADR (ADR-0002 §5). The tables stay the same, so it needs no
+migration.
 
 **F. The terms from their own endpoint and link, like the rows with the same text.** Rejected: one more
 request on each editor open and one before each save.

@@ -31,17 +31,17 @@ It loads with the row like any other column. First case: the DID, the name and t
 
 `CatalogAggregateLoadTests` pins both.
 
-## Amendment (2026-12-28, #1369): a list of new, unsaved rows is not a history
+## Amendment (2026-12-28, #1369): a temporary list of unsaved history rows
 
 `GlossaryEntry` is the sixth aggregate (ADR-0090), and §1 to §5 cover it. Its history rows (`GlossaryChange`)
 name the entry with a foreign key, as §2 asks.
 
-EF Core saves a new history row only when it can see it. So the entry has a collection navigation,
-`NewChanges`, with only the changes made on that object. §5 does not forbid it (owner decision of 2026-12-28 on
-PR #1913), because both reasons of §5 are about a list that stands for the whole history. No load fills this
-one, so it does not grow. After a load it is empty, and that is its true value, not missing data.
+There is one temporary exception to §5. EF Core saves a new history row only when it can reach it, so the entry
+has a collection navigation, `NewChanges`, with only the changes made on that object. The owner decided on
+2026-12-28 that a domain event replaces it. #1917 does that and ends the exception.
 
-It stays true under four conditions:
+Until then the reasons of §5 do not apply to this list. No load fills it, so it does not grow, and after a load
+it is empty because nothing new was made, not because data is missing. That holds under four conditions:
 
 - The name says that the list holds only new rows.
 - It has no `AutoInclude`, and no query includes it.
@@ -50,7 +50,7 @@ It stays true under four conditions:
   row that leaves the list.
 
 EF also puts a history row into the list when the same write context tracks one. No production code loads
-history rows there. The model test of #1608 has to let such a navigation pass.
+history rows there.
 
 ## Context
 
@@ -178,8 +178,8 @@ helper does, for two tests.
 A history, a list that only grows such as a translation's older proposals, is not a navigation of
 the aggregate. ADR-0078 alternative A gives the reason: a collection would load the whole history on
 every load, or leave the aggregate half loaded with no way to tell. Add one only when a write rule
-must read the whole history in one transaction. A list of only the new, unsaved rows is another thing (the
-amendment of 2026-12-28).
+must read the whole history in one transaction. One temporary exception: the amendment of
+2026-12-28.
 
 ## Consequences
 

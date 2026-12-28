@@ -27,6 +27,11 @@ detail a session needs when it changes the website.
   raises it for a request with no user, because without that the proxy shows a 502 instead of the redirect
   to the sign-in. Never do that on a page anyone may read. Prove it in `FormBodyLimitTests`: the in-memory
   test server does not hold the limit, so they run on Kestrel.
+- **A JSON body to either API holds at most what that API reads** (1 MB, `TranslationSystemApiLimits` and
+  `AuthSystemApiLimits`). `JsonBodyLimitDelegatingHandler` answers a longer one with a 413 itself. Without it
+  the API closes the connection in the middle of the body, and the resilience handler takes that for an API
+  that does not answer. A new client to an API that has a limit gets the handler too, outside the resilience
+  handler.
 - A page that draws a named form only after its data loaded puts `<PostedFormTarget>` in its
   load-failure branch (#1122).
 - A page whose row forms change after a post (the admin's account list, #1488) also redirects

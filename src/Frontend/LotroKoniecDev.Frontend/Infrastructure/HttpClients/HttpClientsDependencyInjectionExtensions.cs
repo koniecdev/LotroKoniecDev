@@ -1,10 +1,12 @@
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
+using LotroKoniecDev.AuthSystem.Contracts.Common;
 using LotroKoniecDev.AuthSystem.Contracts.Features.Auth;
 using LotroKoniecDev.Frontend.Infrastructure.HttpClients.AuthSystemHttpClients;
 using LotroKoniecDev.Frontend.Infrastructure.HttpClients.TranslationSystemHttpClients;
 using LotroKoniecDev.Frontend.Settings;
+using LotroKoniecDev.TranslationSystem.Contracts.Common;
 using LotroKoniecDev.TranslationSystem.Contracts.Translations;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Http;
@@ -62,6 +64,7 @@ public static class HttpClientsDependencyInjectionExtensions
                 })
                 .SetHandlerLifetime(Timeout.InfiniteTimeSpan)
                 .AddSameOriginHandler<TranslationSystemSettings>(settings => settings.BaseUrl)
+                .AddJsonBodyLimitHandler(TranslationSystemApiLimits.MaxRequestBodyBytes)
                 .AddHttpMessageHandler<TranslationContentNegotiationAndAuthDelegatingHandler>()
                 // Outside the resilience handler, so a retry never adds the caller headers twice (ADR-0054).
                 .AddFrontendCallerHandler<TranslationSystemSettings>(settings => settings.CallerKey)
@@ -79,6 +82,7 @@ public static class HttpClientsDependencyInjectionExtensions
                 })
                 .SetHandlerLifetime(Timeout.InfiniteTimeSpan)
                 .AddSameOriginHandler<AuthSystemSettings>(settings => settings.BaseUrl)
+                .AddJsonBodyLimitHandler(AuthSystemApiLimits.MaxRequestBodyBytes)
                 .AddHttpMessageHandler<AuthContentNegotiationAndAuthDelegatingHandler>()
                 // Outside the resilience handler, so a retry never adds the caller headers twice (ADR-0054).
                 .AddFrontendCallerHandler<AuthSystemSettings>(settings => settings.CallerKey)
@@ -96,6 +100,10 @@ public static class HttpClientsDependencyInjectionExtensions
             builder.AddHttpMessageHandler(serviceProvider => new SameOriginDelegatingHandler(
                 new Uri(readBaseUrl(serviceProvider.GetRequiredService<IOptions<TSettings>>().Value)),
                 serviceProvider.GetRequiredService<ILogger<SameOriginDelegatingHandler>>()));
+
+        /// <summary>It must be outside the resilience handler, so a refusal is never retried.</summary>
+        internal IHttpClientBuilder AddJsonBodyLimitHandler(long maxBodyBytes) =>
+            builder.AddHttpMessageHandler(() => new JsonBodyLimitDelegatingHandler(maxBodyBytes));
 
         /// <summary>One box has one key today, but each API's settings carry their own copy (ADR-0054).</summary>
         internal IHttpClientBuilder AddFrontendCallerHandler<TSettings>(Func<TSettings, string?> readCallerKey)

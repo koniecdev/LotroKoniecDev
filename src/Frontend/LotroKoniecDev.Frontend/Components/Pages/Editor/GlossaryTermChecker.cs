@@ -31,7 +31,7 @@ internal static class GlossaryTermChecker
             return [];
         }
 
-        HashSet<string> textWords = [.. WordsOf(polish)];
+        string[] textWords = [.. WordsOf(polish).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
 
         // Two entries of one term are two meanings, and nobody can tell which one the text means. So any form
         // of any of them is enough, and one entry with its warning off speaks for all.
@@ -61,12 +61,25 @@ internal static class GlossaryTermChecker
     /// The order of the words does not count, because Polish moves them. A form with no word is never there,
     /// so it cannot switch a warning off.
     /// </summary>
-    private static bool IsPresent(string form, HashSet<string> textWords)
+    private static bool IsPresent(string form, string[] sortedTextWords)
     {
         List<string> stems = [.. WordsOf(form).Select(StemOf)];
 
         return stems.Count > 0
-               && stems.All(stem => textWords.Any(word => word.StartsWith(stem, StringComparison.Ordinal)));
+               && stems.All(stem => IsStartOfAWord(stem, sortedTextWords));
+    }
+
+    /// <summary>
+    /// A binary search, because a long text against many forms would take seconds word by word. In ordinal
+    /// order the words that start with the stem come right at the place where the stem itself would stand.
+    /// </summary>
+    private static bool IsStartOfAWord(string stem, string[] sortedTextWords)
+    {
+        int found = Array.BinarySearch(sortedTextWords, stem, StringComparer.Ordinal);
+        int place = found >= 0 ? found : ~found;
+
+        return place < sortedTextWords.Length
+               && sortedTextWords[place].StartsWith(stem, StringComparison.Ordinal);
     }
 
     /// <summary>

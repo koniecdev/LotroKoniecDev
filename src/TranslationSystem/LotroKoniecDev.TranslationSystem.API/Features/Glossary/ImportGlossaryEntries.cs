@@ -7,7 +7,6 @@ using LotroKoniecDev.SharedKernel.Monads;
 using LotroKoniecDev.TranslationSystem.API.Auth;
 using LotroKoniecDev.TranslationSystem.API.Auth.Provisioning;
 using LotroKoniecDev.TranslationSystem.API.Common;
-using LotroKoniecDev.TranslationSystem.API.ExceptionHandlers;
 using LotroKoniecDev.TranslationSystem.API.Extensions;
 using LotroKoniecDev.TranslationSystem.Contracts.Glossary;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.GlossaryEntryAggregate.Entities;
@@ -84,7 +83,7 @@ internal sealed class ImportGlossaryEntries : IEndpoint
             {
                 return await AddMissingAsync(textsResult.Value, provisionResult.Value, cancellationToken);
             }
-            catch (DbUpdateException exception) when (GlossaryEntryConflictExceptionHandler.IsTakenPair(exception, out _))
+            catch (DbUpdateException exception) when (TakenGlossaryPair.IsCauseOf(exception, out _))
             {
                 // Another write added one of these pairs after they were read, maybe the first click of a double
                 // click. The second try leaves it out, as it leaves out every pair that is there already.

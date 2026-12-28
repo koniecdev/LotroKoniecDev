@@ -437,7 +437,8 @@ save row on a phone, on the slip stop too (#1571); and the copy of one text into
 save row on a phone at a five-digit count and on the slip stop, six buttons since #1571. The editor's approve row and its panel head stay on one line on a phone (#1384). An author with a 150-letter name does not make the list scroll sideways at 1366 and 1920 px, where the name is cut and its tooltip holds it whole, and the editor wraps the name inside its Polish panel (#1544). The list flows and the editor flows seed
 their rows once per stack through the import page as the seeded admin, in one shared import
 (`Infrastructure/TranslationRowsSeed.cs`), because an import removes every row it does not carry
-(ADR-0009 §5 amendment).
+(ADR-0009 §5 amendment). The glossary flow adds a term, stops one save on it, and checks that Back never puts
+an old text next to a newer version (#1369).
 Topology, local runs and image clean-up: the project's `README.md`.
 
 Locators follow Playwright's guidance: `GetByRole` / `GetByLabel` first, `data-testid` only where

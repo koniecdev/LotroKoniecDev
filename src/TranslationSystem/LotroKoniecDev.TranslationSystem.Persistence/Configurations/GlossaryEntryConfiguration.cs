@@ -15,7 +15,7 @@ internal sealed class GlossaryEntryConfiguration : IEntityTypeConfiguration<Glos
     {
         builder.ToTable("GlossaryEntries");
 
-        // Two changes at the same moment: the second one gets a 409, as on a translation row.
+        // Two writes at the same moment: the second one is refused, and its handler loads the entry again.
         // HasColumnType is needed because no convention maps "xid".
         builder.Property<uint>(ConcurrencyTokenColumn)
             .HasColumnName(ConcurrencyTokenColumn)

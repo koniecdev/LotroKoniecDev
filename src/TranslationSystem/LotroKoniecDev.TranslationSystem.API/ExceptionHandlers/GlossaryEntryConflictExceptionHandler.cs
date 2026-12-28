@@ -1,9 +1,7 @@
-using System.Diagnostics.CodeAnalysis;
 using LotroKoniecDev.TranslationSystem.API.Extensions;
-using LotroKoniecDev.TranslationSystem.Persistence.Consts;
+using LotroKoniecDev.TranslationSystem.API.Features.Glossary;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 using Npgsql;
 
 namespace LotroKoniecDev.TranslationSystem.API.ExceptionHandlers;
@@ -24,7 +22,7 @@ internal sealed partial class GlossaryEntryConflictExceptionHandler : IException
         Exception exception,
         CancellationToken cancellationToken)
     {
-        if (!IsTakenPair(exception, out PostgresException? refusal))
+        if (!TakenGlossaryPair.IsCauseOf(exception, out PostgresException? refusal))
         {
             return false;
         }
@@ -55,23 +53,6 @@ internal sealed partial class GlossaryEntryConflictExceptionHandler : IException
         });
 
         return true;
-    }
-
-    /// <summary>The unique index refused a pair that another write took first.</summary>
-    internal static bool IsTakenPair(Exception exception, [NotNullWhen(true)] out PostgresException? refusal)
-    {
-        refusal = exception is DbUpdateException
-        {
-            InnerException: PostgresException
-            {
-                SqlState: PostgresErrorCodes.UniqueViolation,
-                ConstraintName: GlossaryEntryIndexNames.OneEntryPerPair
-            } postgresException
-        }
-            ? postgresException
-            : null;
-
-        return refusal is not null;
     }
 
     public GlossaryEntryConflictExceptionHandler(

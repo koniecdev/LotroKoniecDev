@@ -57,6 +57,11 @@ time, or the count means nothing.
 | `type-infra` | Build, CI/CD, deployment, tooling or repo scripts |
 | `type-docs` | Documentation only |
 
+GitHub's own issue types (`Task`, `Bug`, `Feature`) do not replace these labels, and we do not set
+them: `scripts/release-changes.sh` reads the next version number from the labels, and a ticket can
+have only one issue type. The one type we use is `Epic` (**Title convention**). A type that somebody
+else set can stay, because no tool of ours reads it.
+
 ## `area-*` — which part of the system
 
 | Label | Meaning |
@@ -84,12 +89,11 @@ only the identifier list and the examples are per-repo (#787).
   `[Epic] …`. They are also this repo's release-gate tracking (see `post-mvp` below), so
   never drop them, and never invent a new one without a real cross-reference behind it.
 - **An epic carries three signals and needs all three**: the `epic` label, an `[Epic] ` title
-  prefix, and a trailing `tracking)` marker (extra words in the same parenthetical are fine, as in
-  `(post-M7, tracking)`). For the tooling the first two are redundant: the picker skips a ticket
-  with the `epic` label *or* a title that starts `[Epic]`/`[Tracking]`
-  (`scripts/claude/next-ticket.sh`). Both are required for the person reading the list: GitHub has
-  no native epic, the label chip is easy to miss, and an epic without the prefix reads as ordinary
-  work. The suffix says the ticket has no work of its own.
+  prefix, and the GitHub issue type `Epic` (`gh issue edit <n> --type Epic`). The first two keep the
+  loop off it: the picker skips a ticket with the `epic` label *or* a title that starts
+  `[Epic]`/`[Tracking]` (`scripts/claude/next-ticket.sh`), so each one covers for the other when
+  somebody forgets it. No tool reads the type. It is for the person reading the list, who sees it
+  beside the title and can filter by `type:Epic`.
 
 ## One bug class per ticket
 
@@ -168,7 +172,7 @@ bullets. Two sources of completion state, one live and one ticked by hand, drift
 
 | Label | Meaning |
 |---|---|
-| `epic` | Tracking parent that only groups child tickets; the loop never works it. The title carries `[Epic] ` and ` (tracking)` too (**Title convention**), and the children are sub-issues (**Epics**) |
+| `epic` | Tracking parent that only groups child tickets; the loop never works it. It also needs the `[Epic] ` title prefix and the issue type `Epic` (**Title convention**), and the children are sub-issues (**Epics**) |
 | `audit` | Finding from an autonomous audit session; triage before `/backlog` |
 | `loop-blocked` | `claude-loop`: needs human input |
 | `escaped-to-prod` | Found in production, not caught by CI — the escape-rate signal |

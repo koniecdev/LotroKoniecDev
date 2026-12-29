@@ -282,31 +282,34 @@ public sealed class CompanionZipReaderTests
         Error error = await ReadRefusedAsync(zip);
 
         // Assert
-        error.Code.ShouldBeOneOf("CatalogImport.ParseFailed", "CatalogImport.DamagedFile");
+        error.Code.ShouldBe("CatalogImport.ParseFailed");
     }
 
     [Theory]
-    [InlineData(CompanionZip.Quests, "quests.xml")]
-    [InlineData(CompanionZip.QuestCategories, "enums/QuestCategory.xml or labels/en/enum-QuestCategory.xml")]
-    [InlineData(CompanionZip.QuestCategoryLabels, "enums/QuestCategory.xml or labels/en/enum-QuestCategory.xml")]
-    public async Task ReadAsync_WithAFileThatCannotBeUnpacked_ShouldRefuseAndNameIt(string path, string expectedFile)
+    [InlineData(CompanionZip.Quests, false, "quests.xml")]
+    [InlineData(CompanionZip.Quests, true, "quests.xml")]
+    [InlineData(CompanionZip.QuestCategories, false, "enums/QuestCategory.xml or labels/en/enum-QuestCategory.xml")]
+    [InlineData(CompanionZip.QuestCategories, true, "enums/QuestCategory.xml or labels/en/enum-QuestCategory.xml")]
+    [InlineData(CompanionZip.QuestCategoryLabels, false, "enums/QuestCategory.xml or labels/en/enum-QuestCategory.xml")]
+    [InlineData(CompanionZip.QuestCategoryLabels, true, "enums/QuestCategory.xml or labels/en/enum-QuestCategory.xml")]
+    public async Task ReadAsync_WithAFileThatCannotBeUnpacked_ShouldRefuseAndNameIt(
+        string path, bool hasUnknownCompression, string expectedFile)
     {
-        // Arrange
-        (string, string)[] files =
-            [(CompanionZip.Quests, OneQuest), (CompanionZip.QuestCategories, List), (CompanionZip.QuestCategoryLabels, Labels)];
-        byte[] withBrokenHeader = CompanionZip.Of(files);
-        withBrokenHeader[ReadInt32(withBrokenHeader, path, LocalHeaderPositionOffset)] = 0;
-        byte[] withUnknownCompression = CompanionZip.Of(files);
-        withUnknownCompression[HeaderOf(withUnknownCompression, path) + CompressionMethodOffset] = 12;
+        // Arrange: either a compression that .NET does not know, or a file whose own header is damaged.
+        byte[] zip = CompanionZip.Of(
+            (CompanionZip.Quests, OneQuest), (CompanionZip.QuestCategories, List), (CompanionZip.QuestCategoryLabels, Labels));
+        int damagedByte = hasUnknownCompression
+            ? HeaderOf(zip, path) + CompressionMethodOffset
+            : ReadInt32(zip, path, LocalHeaderPositionOffset);
+        zip[damagedByte] = hasUnknownCompression ? (byte)12 : (byte)0;
 
         // Act
-        Error brokenHeader = await ReadRefusedAsync(withBrokenHeader);
-        Error unknownCompression = await ReadRefusedAsync(withUnknownCompression);
+        Error error = await ReadRefusedAsync(zip);
 
         // Assert
-        brokenHeader.Code.ShouldBe("CatalogImport.DamagedFile");
-        brokenHeader.Message.ShouldContain($": {expectedFile} cannot be unpacked.");
-        unknownCompression.ShouldBe(brokenHeader);
+        error.Code.ShouldBe("CatalogImport.DamagedFile");
+        error.Type.ShouldBe(TypeOfError.DataConflict);
+        error.Message.ShouldContain($": {expectedFile} cannot be unpacked.");
     }
 
     [Theory]
@@ -428,14 +431,7 @@ public sealed class CompanionZipReaderTests
 
     private static async Task<CompanionUpload> ReadGoodAsync(byte[] zip) => (await ReadAsync(zip, NoLimit)).Value;
 
-    // Every refusal is a 422 (spec 0008).
-    private static async Task<Error> ReadRefusedAsync(byte[] zip)
-    {
-        Error error = (await ReadAsync(zip, NoLimit)).Error;
-        error.Type.ShouldBe(TypeOfError.DataConflict);
-
-        return error;
-    }
+    private static async Task<Error> ReadRefusedAsync(byte[] zip) => (await ReadAsync(zip, NoLimit)).Error;
 
     private static byte[] Stored(string path, string content)
     {

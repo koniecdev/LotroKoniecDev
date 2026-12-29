@@ -15,7 +15,7 @@ using NSubstitute;
 namespace LotroKoniecDev.TranslationSystem.API.Tests.Unit.Tests.Features.CatalogEntries;
 
 /// <summary>
-/// What stops an import before it opens the transaction that deletes. The write itself runs against a real
+/// What stops an import before it opens the transaction, whose first steps lock a table and delete. The write itself runs against a real
 /// database in <c>ImportCatalogTests</c>.
 /// </summary>
 public sealed class ImportCatalogHandlerTests
@@ -31,7 +31,8 @@ public sealed class ImportCatalogHandlerTests
         // Assert
         result.Error.Code.ShouldBe("CatalogImport.Validation");
         result.Error.Type.ShouldBe(TypeOfError.Validation);
-        await ShouldNotWriteAsync();
+        await _unitOfWork.DidNotReceive()
+            .ExecuteInTransactionAsync(Arg.Any<Func<CancellationToken, Task>>(), Arg.Any<CancellationToken>());
     }
 
     [Theory]
@@ -49,7 +50,8 @@ public sealed class ImportCatalogHandlerTests
         // Assert
         result.Error.Code.ShouldBe("CompanionDataset.Label.NullOrEmpty");
         result.Error.Type.ShouldBe(TypeOfError.Validation);
-        await ShouldNotWriteAsync();
+        await _unitOfWork.DidNotReceive()
+            .ExecuteInTransactionAsync(Arg.Any<Func<CancellationToken, Task>>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -65,7 +67,8 @@ public sealed class ImportCatalogHandlerTests
 
         // Assert
         result.Error.ShouldBe(noProfile);
-        await ShouldNotWriteAsync();
+        await _unitOfWork.DidNotReceive()
+            .ExecuteInTransactionAsync(Arg.Any<Func<CancellationToken, Task>>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -79,7 +82,8 @@ public sealed class ImportCatalogHandlerTests
 
         // Assert
         result.Error.Code.ShouldBe("CatalogImport.NoEntries");
-        await ShouldNotWriteAsync();
+        await _unitOfWork.DidNotReceive()
+            .ExecuteInTransactionAsync(Arg.Any<Func<CancellationToken, Task>>(), Arg.Any<CancellationToken>());
     }
 
     private async Task<Result<CatalogImportSummary>> HandleAsync(
@@ -97,9 +101,4 @@ public sealed class ImportCatalogHandlerTests
 
         return await handler.Handle(command, CancellationToken.None);
     }
-
-    // The first step of the transaction locks a table, and the second one deletes.
-    private async Task ShouldNotWriteAsync() =>
-        await _unitOfWork.DidNotReceive()
-            .ExecuteInTransactionAsync(Arg.Any<Func<CancellationToken, Task>>(), Arg.Any<CancellationToken>());
 }

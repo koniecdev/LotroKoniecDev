@@ -1,4 +1,6 @@
+using System.Collections.Concurrent;
 using System.Data.Common;
+using System.Diagnostics;
 using System.Globalization;
 using System.Net.Http.Headers;
 using System.Text;
@@ -25,6 +27,8 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
+using OpenTelemetry;
+using OpenTelemetry.Trace;
 
 namespace LotroKoniecDev.TranslationSystem.API.Tests.Integration.Tests.CatalogEntries;
 
@@ -198,7 +202,8 @@ public sealed class ImportCatalogTests : IAsyncLifetime
         using HttpResponseMessage response = await client.PostAsync(ImportRoute, Form(upload));
 
         // Assert
-        await ShouldBeRefusedAsync(response, HttpStatusCode.UnprocessableEntity, expectedCode);
+        response.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+        (await ReadErrorCodeAsync(response)).ShouldBe(expectedCode);
         (await ReadWholeCatalogAsync()).ShouldBe(before);
 
         static byte[] WithDeeds(string deeds) =>
@@ -216,7 +221,8 @@ public sealed class ImportCatalogTests : IAsyncLifetime
         using HttpResponseMessage response = await client.PostAsync(ImportRoute, Form(CompanionZip.OfEveryFixture()));
 
         // Assert
-        await ShouldBeRefusedAsync(response, HttpStatusCode.UnprocessableEntity, "CatalogImport.UnpackedTooLarge");
+        response.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+        (await ReadErrorCodeAsync(response)).ShouldBe("CatalogImport.UnpackedTooLarge");
         (await ReadWholeCatalogAsync()).ShouldBeEmpty();
     }
 
@@ -235,7 +241,8 @@ public sealed class ImportCatalogTests : IAsyncLifetime
             await client.PostAsync(ImportRoute, Form(CompanionZip.OfEveryFixture(), sentLabel));
 
         // Assert
-        await ShouldBeRefusedAsync(response, HttpStatusCode.BadRequest, expectedCode);
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await ReadErrorCodeAsync(response)).ShouldBe(expectedCode);
         (await ReadWholeCatalogAsync()).ShouldBeEmpty();
     }
 
@@ -250,7 +257,8 @@ public sealed class ImportCatalogTests : IAsyncLifetime
         using HttpResponseMessage response = await client.PostAsync(ImportRoute, form);
 
         // Assert
-        await ShouldBeRefusedAsync(response, HttpStatusCode.BadRequest, "Http.BadRequest");
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await ReadErrorCodeAsync(response)).ShouldBe("Http.BadRequest");
     }
 
     [Fact]
@@ -264,7 +272,8 @@ public sealed class ImportCatalogTests : IAsyncLifetime
         using HttpResponseMessage response = await client.PostAsync(ImportRoute, Form(CompanionZip.OfEveryFixture()));
 
         // Assert
-        await ShouldBeRefusedAsync(response, HttpStatusCode.RequestEntityTooLarge, "Http.PayloadTooLarge");
+        response.StatusCode.ShouldBe(HttpStatusCode.RequestEntityTooLarge);
+        (await ReadErrorCodeAsync(response)).ShouldBe("Http.PayloadTooLarge");
         (await ReadWholeCatalogAsync()).ShouldBeEmpty();
     }
 
@@ -306,6 +315,26 @@ public sealed class ImportCatalogTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Import_ShouldKeepTheSqlOfItsEntriesOutOfTheTraces()
+    {
+        // Arrange: for the real files that SQL has 44 million characters, and the collector refuses such a message.
+        SqlOfTheTraces traces = new();
+        await using WebApplicationFactory<Program> host = _factory.WithWebHostBuilder(builder =>
+            builder.ConfigureTestServices(services =>
+                services.ConfigureOpenTelemetryTracerProvider(tracing => tracing.AddProcessor(traces))));
+        using HttpClient client = AdminClient(host);
+
+        // Act
+        await ImportAsync(client, CompanionZip.OfEveryFixture());
+
+        // Assert
+        traces.Statements.ShouldContain(sql => sql.Contains("LOCK TABLE"));
+        traces.Statements.ShouldContain(sql => sql.Contains("INSERT INTO translation.\"CompanionDatasets\""));
+        traces.Statements.ShouldNotContain(sql => sql.Contains("INSERT INTO translation.\"CatalogEntries\""));
+        traces.Statements.ShouldNotContain(sql => sql.Contains("INSERT INTO translation.\"CatalogTextSlots\""));
+    }
+
+    [Fact]
     public async Task Import_ShouldRecordWhoSentWhatAndNameNobodyInTheAnswer()
     {
         // Arrange
@@ -339,7 +368,8 @@ public sealed class ImportCatalogTests : IAsyncLifetime
     public async Task Import_WhenTheLastSaveFails_ShouldKeepTheCatalogFromBefore()
     {
         // Arrange
-        await ImportAsync(AdminClient(), CompanionZip.OfEveryFixture());
+        using HttpClient firstClient = AdminClient();
+        await ImportAsync(firstClient, CompanionZip.OfEveryFixture());
         List<string> before = await ReadWholeCatalogAsync();
         OtherWriteBeforeTheRowIsSaved interceptor = new(
             SavesTheDataset, _ => throw new InvalidOperationException("The last save failed."));
@@ -377,6 +407,27 @@ public sealed class ImportCatalogTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Import_WhenItsFirstCommitIsStillRunning_ShouldWaitForItAndLandOnce()
+    {
+        // Arrange: the connection breaks during the commit, and the server ends that commit only after the second
+        // attempt has started. Another connection plays the server's side of the first attempt.
+        await using NpgsqlConnection server = new(GetConnectionString());
+        await server.OpenAsync();
+        CommitThatRunsOn interceptor = new(server, () => WaitUntilALockWaitsAsync("RowExclusiveLock"));
+        await using WebApplicationFactory<Program> host = _factory.WithWriteContextInterceptor(interceptor);
+        using HttpClient client = AdminClient(host);
+
+        // Act
+        Task<CatalogImportSummary> import = ImportAsync(client, CompanionZip.OfEveryFixture());
+        await WaitUntilALockWaitsAsync("ShareRowExclusiveLock");
+        await interceptor.FinishTheCommitAsync();
+        await import;
+
+        // Assert
+        (await CountAsync("CompanionDatasets")).ShouldBe(1);
+    }
+
+    [Fact]
     public async Task Import_WhileAnotherOneIsNotDone_ShouldWaitForItAndThenReplaceItsData()
     {
         // Arrange: the other import holds the lock and has written a quest that this zip brings too. Without the
@@ -397,7 +448,7 @@ public sealed class ImportCatalogTests : IAsyncLifetime
 
         // Act
         Task<CatalogImportSummary> import = ImportAsync(client, CompanionZip.OfEveryFixture());
-        await WaitUntilAnImportWaitsAsync();
+        await WaitUntilALockWaitsAsync("ShareRowExclusiveLock");
         DateTimeOffset otherImportDoneAt = DateTimeOffset.UtcNow;
         await otherImport.CommitAsync();
         await import;
@@ -513,16 +564,15 @@ public sealed class ImportCatalogTests : IAsyncLifetime
     private static async Task<CatalogImportSummary> ImportAsync(HttpClient client, byte[] zip)
     {
         using HttpResponseMessage response = await client.PostAsync(ImportRoute, Form(zip));
-        response.StatusCode.ShouldBe(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        response.EnsureSuccessStatusCode();
 
         return (await response.Content.ReadFromJsonAsync<CatalogImportSummary>(JsonOptions))!;
     }
 
-    private static async Task ShouldBeRefusedAsync(HttpResponseMessage response, HttpStatusCode expected, string expectedCode)
+    private static async Task<string?> ReadErrorCodeAsync(HttpResponseMessage response)
     {
-        response.StatusCode.ShouldBe(expected);
         ProblemDetails? problem = await response.Content.ReadFromJsonAsync<ProblemDetails>();
-        problem.ShouldNotBeNull().Extensions["errorCode"].ShouldNotBeNull().ToString().ShouldBe(expectedCode);
+        return problem?.Extensions["errorCode"]?.ToString();
     }
 
     private static string QuestsXml(int count) =>
@@ -554,16 +604,24 @@ public sealed class ImportCatalogTests : IAsyncLifetime
         await dbContext.SaveChangesAsync();
     }
 
-    private async Task WaitUntilAnImportWaitsAsync()
+    /// <summary>
+    /// Waits until somebody stands in the queue for a lock of this mode on the table of the import records. An
+    /// import asks for ShareRowExclusiveLock, a plain insert for RowExclusiveLock.
+    /// </summary>
+    private async Task WaitUntilALockWaitsAsync(string mode)
     {
         DateTimeOffset deadline = DateTimeOffset.UtcNow + WaitLimit;
         while (await QueryAsync(
-                   """
+                   $"""
                    SELECT pid::text AS "Value" FROM pg_locks
-                   WHERE relation = 'translation."CompanionDatasets"'::regclass AND NOT granted
+                   WHERE relation = 'translation."CompanionDatasets"'::regclass AND mode = '{mode}' AND NOT granted
                    """) is [])
         {
-            DateTimeOffset.UtcNow.ShouldBeLessThan(deadline, "The import never waited for the lock.");
+            if (DateTimeOffset.UtcNow >= deadline)
+            {
+                throw new TimeoutException($"Nobody waited for a {mode} within {WaitLimit}.");
+            }
+
             await Task.Delay(50);
         }
     }
@@ -620,6 +678,74 @@ public sealed class ImportCatalogTests : IAsyncLifetime
             }
 
             return base.NonQueryExecutingAsync(command, eventData, result, cancellationToken);
+        }
+    }
+
+    /// <summary>
+    /// Breaks the connection of the first commit, while that commit goes on at the server: another connection has
+    /// the same import record in an open transaction, right behind the broken one in the queue for the table.
+    /// </summary>
+    private sealed class CommitThatRunsOn : DbTransactionInterceptor
+    {
+        private readonly NpgsqlConnection _server;
+        private readonly Func<Task> _waitUntilTheInsertWaits;
+        private NpgsqlTransaction? _transaction;
+        private Task? _insert;
+
+        public override async ValueTask<InterceptionResult> TransactionCommittingAsync(
+            DbTransaction transaction,
+            TransactionEventData eventData,
+            InterceptionResult result,
+            CancellationToken cancellationToken = default)
+        {
+            CompanionDataset? dataset = eventData.Context!.ChangeTracker.Entries<CompanionDataset>()
+                .SingleOrDefault(entry => entry.State == EntityState.Added)?.Entity;
+            if (dataset is null || _insert is not null)
+            {
+                return await base.TransactionCommittingAsync(transaction, eventData, result, cancellationToken);
+            }
+
+            _transaction = await _server.BeginTransactionAsync(CancellationToken.None);
+            NpgsqlCommand insert = new(
+                """
+                INSERT INTO translation."CompanionDatasets" ("Id", "Label", "ImportedAt", "ImportedById", "PerKind")
+                VALUES (@id, @label, @importedAt, @importedById, '[]')
+                """,
+                _server,
+                _transaction);
+            insert.Parameters.AddWithValue("id", dataset.Id.Value);
+            insert.Parameters.AddWithValue("label", dataset.Label.Value);
+            insert.Parameters.AddWithValue("importedAt", dataset.ImportedAt);
+            insert.Parameters.AddWithValue("importedById", dataset.ImportedById.Value);
+            _insert = insert.ExecuteNonQueryAsync(CancellationToken.None);
+            await _waitUntilTheInsertWaits();
+
+            throw new NpgsqlException("The connection broke during the commit.", new TimeoutException());
+        }
+
+        public async Task FinishTheCommitAsync()
+        {
+            await _insert!;
+            await _transaction!.CommitAsync();
+        }
+
+        public CommitThatRunsOn(NpgsqlConnection server, Func<Task> waitUntilTheInsertWaits)
+        {
+            _server = server;
+            _waitUntilTheInsertWaits = waitUntilTheInsertWaits;
+        }
+    }
+
+    private sealed class SqlOfTheTraces : BaseProcessor<Activity>
+    {
+        public ConcurrentQueue<string> Statements { get; } = [];
+
+        public override void OnEnd(Activity data)
+        {
+            if (data.GetTagItem("db.query.text") is string sql)
+            {
+                Statements.Enqueue(sql);
+            }
         }
     }
 

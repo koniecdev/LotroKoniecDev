@@ -19,6 +19,7 @@ using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.Abstractions;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslatorAggregate;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
+using OpenTelemetry;
 
 namespace LotroKoniecDev.TranslationSystem.API.Features.CatalogEntries;
 
@@ -46,8 +47,8 @@ internal sealed partial class ImportCatalog : IEndpoint
     internal sealed partial class Handler : ICommandHandler<Command, Result<CatalogImportSummary>>
     {
         /// <summary>
-        /// Memory follows one group, not the whole kind. A bigger group is not faster (ADR-0086, amendment of
-        /// 2026-12-29).
+        /// The change tracker holds one group, not the whole kind. A bigger group is not faster (ADR-0086, amendment
+        /// of 2026-12-29).
         /// </summary>
         private const int EntriesPerSave = 250;
 
@@ -178,10 +179,15 @@ internal sealed partial class ImportCatalog : IEndpoint
         {
             await _catalogEntryRepository.DeleteByKindAsync(kind.Kind, cancellationToken);
 
-            foreach (CatalogEntry[] entries in kind.Entries.Chunk(EntriesPerSave))
+            // The database driver writes the whole SQL of a save into its trace, 44 million characters for one import.
+            // The collector refuses such a message, together with the traces of every other request in it.
+            using (SuppressInstrumentationScope.Begin())
             {
-                _catalogEntryRepository.InsertRange(entries);
-                await _unitOfWork.SaveChangesAndClearAsync(cancellationToken);
+                foreach (CatalogEntry[] entries in kind.Entries.Chunk(EntriesPerSave))
+                {
+                    _catalogEntryRepository.InsertRange(entries);
+                    await _unitOfWork.SaveChangesAndClearAsync(cancellationToken);
+                }
             }
 
             int matchedSlots = await _catalogEntryRepository.CountMatchedSlotsAsync(kind.Kind, cancellationToken);

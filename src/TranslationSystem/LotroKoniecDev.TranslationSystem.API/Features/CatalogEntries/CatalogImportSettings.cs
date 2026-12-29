@@ -14,7 +14,8 @@ internal sealed class CatalogImportSettings
 
     /// <summary>
     /// In bytes, for the unpacked size of the files we read together (41 MB in 2026). A small zip can unpack to
-    /// many gigabytes.
+    /// many gigabytes. It does not bound the memory exactly: a file of tiny records takes about seven times its
+    /// size, because every entry stays in memory until the import ends.
     /// </summary>
     public long MaxUnpackedBytes { get; init; } = 256L * 1024 * 1024;
 }

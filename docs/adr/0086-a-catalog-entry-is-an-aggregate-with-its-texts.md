@@ -81,8 +81,12 @@ for about 790,000 rows, which is another size. A bigger group is not faster: wit
 about 40 MB more memory for the same time.
 
 Memory, with the garbage collector and the two CPUs of the server: the process grew by at most 264 MB in one
-import. Not measured: EF gives the SQL text of every save to the traces, so one import sends more trace data than
-any other request, and some of its traces may be lost.
+import.
+
+**The saves of the entries leave no traces.** Npgsql writes the whole SQL text of a command into its trace, and one
+import has 44 million characters of it. The collector takes a message of at most 4 MB, so it refused those messages,
+together with the traces of every other request in them, and the process grew by up to 366 MB. So the import records
+no trace for these saves. Its log line has the times, and its other commands are traced as before.
 
 **The delete stays one statement.** Deleting through EF would load every entry first, and such a load fails on a
 row that this release does not accept (see "Negative" below). The import is the only way to replace such a row, so
@@ -103,6 +107,9 @@ Not taken:
   block it.
 - **An advisory lock:** the same effect, but its number says nothing to a reader.
 - **Refuse a second import while one runs:** spec 0008 says the last commit wins.
+- **A limit on the length of every trace attribute** (`OTEL_ATTRIBUTE_VALUE_LENGTH_LIMIT`): the collector then takes
+  the messages, but the full texts stay in memory until they are sent (307 MB), and it cuts the SQL of every other
+  query too.
 - **`MaxCharactersInDocument` of the XML reader for the unpacked size:** it needs no setting, but it stops only after
   it read up to the limit, it limits each file and not the whole upload, and its message is not ours.
 

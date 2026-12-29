@@ -465,9 +465,9 @@ public sealed class ImportCatalogTests : IAsyncLifetime
         // Act
         await ImportAsync(client, CompanionZip.OfEveryFixture());
 
-        // Assert
-        (await ReadAnalyzeCountAsync("CatalogEntries")).ShouldBeGreaterThan(entriesAnalyzed);
-        (await ReadAnalyzeCountAsync("CatalogTextSlots")).ShouldBeGreaterThan(slotsAnalyzed);
+        // Assert: once for all kinds, so its lock starts only after the last one (ADR-0086).
+        (await ReadAnalyzeCountAsync("CatalogEntries"), await ReadAnalyzeCountAsync("CatalogTextSlots"))
+            .ShouldBe((entriesAnalyzed + 1, slotsAnalyzed + 1));
         (await ReadEstimatedRowsAsync("CatalogEntries"), await ReadEstimatedRowsAsync("CatalogTextSlots"))
             .ShouldBe((12, 104));
         (await QueryAsync(

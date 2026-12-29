@@ -6,10 +6,11 @@
   quest roles, and when an import warns, #364, and a slot
   carries the whole item of the translation list, because a bulk approve needs the proposal and the time of
   the last change (ADR-0078), and memberships need a translator's login, #368. Amended 2026-12-28: where the
-  lore texts of a deed stand, and how a category gets its name, #365)
+  lore texts of a deed stand, and how a category gets its name, #365. Amended 2026-12-29: an entry also shows
+  and counts the texts of its own file that Companion does not name, #1895)
 - **Date:** 2026-07-06
 - **Author:** Artur Koniec (vision) — researched & structured by Claude
-- **Ticket:** epic **#362** (M7-00) + #363–#375 (M7-01…M7-13), milestone "M7: Game-content
+- **Ticket:** epic **#362** (M7-00) + #363–#375 (M7-01…M7-13) and #1895 (M7-14), milestone "M7: Game-content
   catalog (LOTRO Companion)"; supersedes #30 (M2-08 — closed) and the quest-browser half of #38
   (M3-07 — re-scoped to glossary)
 - **Related:** `docs/knowledge-base/lotro-companion-data-model.md` (the empirical foundation —
@@ -37,7 +38,8 @@ flat rows.
 
 A translator (or anonymous visitor) can browse the game-content catalog (quests, deeds, …), see
 per-entry and per-category translation progress, open one entry, and translate/approve **all of
-its texts as a unit** — while the flat `/translations` list keeps serving search and the rows no
+its texts as a unit**, also the ones that Companion does not name (#1895) — while the flat
+`/translations` list keeps serving search and the rows no
 catalog entry covers.
 
 ## Ubiquitous language
@@ -46,13 +48,14 @@ catalog entry covers.
 |---|---|
 | **CatalogEntry** | One game object a player recognizes: a quest, deed, item, NPC, skill, trait, title, emote, faction, … Its row has our own key. The game's **DID** (`1879xxxxxx`, an int) is an ordinary column, unique together with the kind (ADR-0086). An aggregate that owns its text slots: it has at least one, and their order never repeats. It comes from an import, and nobody edits it. **Named deliberately: not "entity"** (collides with DDD's Entity). |
 | **Kind** | The entry's type. The domain uses the enum `CatalogKind`, the database keeps the name as text, and every page and API read keeps the text (ADR-0086 §7). **Every Companion lore file that carries `key:` tokens is a kind** (decided Q1), except the four files whose records have no id of their own (decided 2026-12-24); quests + deeds ship first, the rest follow via the harvester registry within the same epic. |
-| **TextSlot** | One translatable position within an entry: `(Role, ObjectiveIndex?, SortOrder)` → `(FileId, GossipId)`. The join to the Translation row is **logical by key**, never an FK — the row may not exist (dangling). |
-| **Role** | The slot's semantic function. **Curated taxonomy for quests/deeds** (derived from XML structure): `Name`, `Description`, `Bestowal`, `Objective`, `ObjectiveDialog`, `ObjectiveProgress`, `Billboard`, `EndDialog` (the line said when the player leaves the instance), `CompletionComment` (what an NPC says about the finished quest), `LoreInfo` (only in deeds: the story text of an objective, on the objective itself or on an element inside it, such as one page of a book); **attribute-derived for registry kinds** (e.g. `description`, `pluralName`, `title`). Stored as a bounded string. A text inside an objective carries the number of that objective. A progress text can stand outside all of them, for a condition that fails the whole quest, and then it has no number. A lore text there is read the same way, but no deed has one today. |
+| **TextSlot** | One translatable position within an entry: `(Role, ObjectiveIndex?, SortOrder)` → `(FileId, GossipId)`. The join to the Translation row is **logical by key**, never an FK — the row may not exist (dangling). The list of slots in an answer also holds the entry's **other texts**, which are not stored slots. |
+| **Other text** | A live row in the own text file of a quest or a deed that the entry does not name (#1895). The own file is the file of its `Name` text: the game keeps all texts of one quest together in one file. An entry of another kind has no other texts, and neither has an entry with no `Name` text. They are worked out on every read and never stored. |
+| **Role** | The slot's semantic function. **Curated taxonomy for quests/deeds** (derived from XML structure): `Name`, `Description`, `Bestowal`, `Objective`, `ObjectiveDialog`, `ObjectiveProgress`, `Billboard`, `EndDialog` (the line said when the player leaves the instance), `CompletionComment` (what an NPC says about the finished quest), `LoreInfo` (only in deeds: the story text of an objective, on the objective itself or on an element inside it, such as one page of a book); **attribute-derived for registry kinds** (e.g. `description`, `pluralName`, `title`). Stored as a bounded string. A text inside an objective carries the number of that objective. A progress text can stand outside all of them, for a condition that fails the whole quest, and then it has no number. A lore text there is read the same way, but no deed has one today. An answer has one more role, `Other`, for the entry's other texts. The catalog never stores it. |
 | **Harvester registry** | Code-side (static) per-file config for the long-tail kinds: file name → kind, record element, id/name/category attributes. One registry row, one line in the `CatalogKind` enum and one fixture per kind — no per-kind parser code. |
 | **Companion dataset** | One uploaded snapshot of LOTRO Companion's `lore/*.xml` files (e.g. "Update 48.5"). Replace-per-kind on import; carries a freeform label + import stats. |
 | **Dangling slot** | A slot whose `(FileId, GossipId)` matches no live Translation row (version skew or our soft-removal). Kept, counted, hidden from progress denominators. |
-| **Membership** | The reverse view: the catalog entries (+roles) a given translation row belongs to. One row can belong to many entries; most rows belong to none ("uncategorized"). |
-| **Entry progress** | Per-entry counters over its non-dangling slots: `Total / Approved / Draft / NeedsReview / Untranslated`. "Complete" = all Approved. A slot whose row is `NothingToTranslate` (#1421) is in no counter, `Total` included, as in every other progress number. |
+| **Membership** | The reverse view: the catalog entries (+roles) a given translation row belongs to, as a named text or as an other text. One row can belong to many entries; most rows belong to none ("uncategorized"). |
+| **Entry progress** | Per-entry counters over its non-dangling slots and its other texts: `Total / Approved / Draft / NeedsReview / Untranslated`. "Complete" = all Approved. A slot whose row is `NothingToTranslate` (#1421) is in no counter, `Total` included, as in every other progress number. |
 
 ## In scope
 
@@ -78,7 +81,8 @@ catalog entry covers.
   files whose records have no id of their own.
 - **Read surface** (anonymous read, mirroring `/translations` browsability):
   `GET /api/v1/catalog-entries` (kind/category/search/progress filters, paged, per-entry progress
-  counters), `GET /api/v1/catalog-entries/{kind}/{did}` (ordered slots joined to translation rows),
+  counters), `GET /api/v1/catalog-entries/{kind}/{did}` (ordered slots joined to translation rows, then the other
+  texts of the entry's own file),
   `GET /api/v1/catalog-entries/categories?kind=`, and `GET /api/v1/catalog-entries/stats` (coverage by
   kind+category — dashboard food). Entry **memberships are on `GET /api/v1/translations/{id}`**, which
   needs a translator's login, as before the catalog.
@@ -145,8 +149,9 @@ catalog entry covers.
 - Unknown *attributes/elements inside known files* are skipped silently (their schema evolves —
   e.g. new reward types must not break us). In quests and deeds only the whitelisted role-bearing
   attributes are read. One thing is not silent: a token in an attribute that is not on that list gives a
-  warning, one per place with a count (at most 100 places), because it is a text that the catalog would
-  lose without a trace.
+  warning, one per place with a count (at most 100 places), because the catalog would lose its role and its
+  place without a trace. A text of the entry's own file still shows, as an other text. A text of another file
+  would be lost completely.
   `questArc` gives none: it names a story line, not a text of the quest, and arcs are out of scope (#386).
   A file yielding **zero** entries is treated as malformed (422), not as "delete all". This is about files
   with records, such as quests and deeds. A category file is not one of them: when both files of a category
@@ -180,14 +185,20 @@ catalog entry covers.
 - Dangling slots (no live row, or the row is soft-removed `RemovedInVersion != null`): rendered
   greyed-out in the entry view, **excluded from progress denominators**, counted in the import
   summary and the entry payload (`MissingSlots`).
+- **The other texts** of a quest or a deed (#1895) come after its named texts, in the order of their
+  `GossipId`, with no objective number: we do not know where the game shows them. The entry names a row only
+  when both numbers match, because four deeds name a text of another file. A row that an import removed is
+  not an other text, and it is not dangling either, because nobody names it. Two entries can share one file
+  (three pairs today), and then each one shows here the texts that only the other one names. An entry's own
+  `Name` text says which file is its own, also when that text has no live row.
 - One row may appear in many entries (shared strings) — memberships are a list. Rows with no
   membership remain exactly where they are today: the flat list. **Nothing about the flat
   workflow regresses.**
 - The layer never writes to `Translations`. Upsert/approve/bulk-approve flows are reused as-is
   (entry bulk approve posts each row's id, its proposal and its last change time to the existing endpoint
-  (ADR-0078), all three from the slot's `Translation`; quests average ~12 slots,
-  and if an outlier ever exceeds the endpoint's 100-id cap, the frontend loader posts in batches —
-  no endpoint change).
+  (ADR-0078), all three from the slot's `Translation`. The endpoint takes at most 100 ids, and
+  82 quests and 3 deeds have more texts than that (Update 50.3, at most 243), so the frontend loader posts in
+  batches — no endpoint change).
 
 ### Browsing & progress
 
@@ -199,8 +210,10 @@ catalog entry covers.
   (`untouched | inProgress | complete`).
 - **Progress bar = Approved / total live slots (decided Q3)** — "done" means shippable in the
   distributed artifact. Draft and NeedsReview appear as secondary counters, never in the bar.
+  The other texts of an entry count here like its named ones (#1895).
 - Progress counters are computed on read (GROUP BY join over the page's entries — bounded by
-  page size × slots/entry); the coverage **stats** endpoint aggregates by kind+category. If the
+  page size × slots/entry), and every one of them counts the other texts too, from the one shared query
+  `CatalogEntryTexts.OthersIn` (ADR-0086); the coverage **stats** endpoint aggregates by kind+category. If the
   landing/stats query ever proves hot, caching follows the #354 pattern — not built now (YAGNI).
 - Anonymous visitors get the same read-only browse the flat list already gives (decided Q5);
   HATEOAS action links appear per role exactly like `ListTranslations` does today.
@@ -221,27 +234,30 @@ catalog entry covers.
 - **Import:** `POST /api/v1/catalog-entries/import` — multipart zip + form field `datasetLabel`
   (Admin; `DisableAntiforgery` like the text import; size cap via settings, default 100 MB
   compressed). Response `CatalogImportSummary { DatasetLabel, PerKind: [{ Kind, Entries, Slots,
-  MatchedSlots, DanglingSlots }], Warnings }`. Errors: 400 validation / 401 / 403 / 422
+  MatchedSlots, DanglingSlots }], Warnings }`. It counts only named texts, because it reports on the
+  uploaded files. Errors: 400 validation / 401 / 403 / 422
   malformed-or-empty (ProblemDetails).
 - **List:** `GET /api/v1/catalog-entries?kind=Quest&category=&search=&progress=&sort=&page=&pageSize=`
   → `PaginationResponse<CatalogEntryListItemResponse>` where the item =
   `{ Did, Kind, Name, Category, Level, Progress { TotalSlots, Approved, Draft, NeedsReview,
-  Untranslated, MissingSlots } }` + HATEOAS links.
+  Untranslated, MissingSlots } }` + HATEOAS links. `Progress` is the one of the detail, other texts included.
 - **Detail:** `GET /api/v1/catalog-entries/{kind}/{did:int}` → `CatalogEntryDetailResponse { Did, Kind,
   Name, Category, Level, Progress, Slots: [ { SortOrder, Role, ObjectiveIndex?, FileId, GossipId,
   Translation?: TranslationListItemResponse } ] }` (`Translation: null` = dangling). `Translation` is the
   item the translation list returns for the same row to the same caller, links included, with `Place: null`.
   So a caller with no user gets no author (#1543). The entry has `self`, and `bulk-approve` for an admin. 404
-  when no entry has this kind and DID.
-- **Progress** counts slots, so a row that two slots of one entry share counts twice. `TotalSlots` is the sum
-  of the four status counters. It can be 0, for example when every live row of the entry has nothing to
+  when no entry has this kind and DID. The other texts stand at the end of `Slots` with the role `Other`, no
+  `ObjectiveIndex` and a `SortOrder` that goes on, so a client needs no second list.
+- **Progress** counts slots, the `Other` ones too, so a row that two slots of one entry share counts twice.
+  `TotalSlots` is the sum of the four status counters. It can be 0, for example when every live row of the entry has nothing to
   translate.
 - **Categories:** `GET /api/v1/catalog-entries/categories?kind=Quest` → distinct category strings.
 - **Stats:** `GET /api/v1/catalog-entries/stats` → coverage rows by kind+category (counts as in
-  Progress).
+  Progress, other texts included).
 - **Membership:** `GetTranslation` response gains
   `Memberships: [{ Did, Kind, Name, Role, ObjectiveIndex? }]` (empty list for uncategorized), each with a
-  `catalog-entry` link to the entry. One item per slot, so an entry can be there twice. The answers of a save
+  `catalog-entry` link to the entry. One item per slot, so an entry can be there twice. A quest or a deed
+  that does not name the text but has it in its own file is there once, with the role `Other`. The answers of a save
   and of a fill of identical rows carry the same list without links, as they carry no links at all.
 - **Frontend routes:** `/catalog` (browser), `/catalog/{kind}/{did}` (entry incl. the bulk-approve
   form), editor `?entry=` context. All SSR-pure (forms + GET links only).
@@ -266,6 +282,8 @@ catalog entry covers.
       inflates a denominator.
 - [ ] Catalog entry detail: slots in document order, dangling slots flagged, translation snippets
       and statuses correct; a kind and DID that no entry has → 404.
+- [ ] "The Bird and Baby" shows all 9 texts of its file: the 7 that Companion names, then the other 2 with the
+      role `Other`, and all 9 count in its progress (#1895).
 - [ ] Translation detail lists correct memberships; an uncategorized row returns an empty list.
 - [ ] Entry-scoped bulk approve approves exactly the entry's approvable slots (existing endpoint
       semantics: skips report as skipped) and the artifact converges to include them
@@ -290,8 +308,8 @@ catalog entry covers.
   carries `key:<FileId>:<GossipId>` on every translatable field it writes; verified in their generator code
   (`I18nUtils.getKey`), in published data, and against our live 792,509-row export (Bird & Baby
   probe). Roles derive from XML structure. The XML does not name every text of a quest: almost a third of
-  the texts in the quests' own text files are missing from it (counted 2026-12-25; #1895 decides what the
-  catalog does with them).
+  the texts in the quests' own text files are missing from it (counted 2026-12-25). An entry shows and
+  counts them too (#1895, below).
 - *Do we need their label files / their DAT parser?* **Only the labels of the category names.** English source
   comes from our own export; structure comes from the lore XML alone; their `lotro-dat-utils` is closed-source and
   irrelevant to us.
@@ -313,10 +331,12 @@ catalog entry covers.
   own, so they are not kinds (decided 2026-12-24). 1,036 records with an id and texts have no name,
   none of them a quest or a deed.
 
-### Business decisions — open
+### Business decisions — resolved by the user, 2026-12-26
 
-- **The texts that Companion does not name** (#1895): does an entry also show the other texts of its own
-  text file, and do they count in its progress? #367, #370 and #371 wait for the answer.
+- **The texts that Companion does not name** (#1895): an entry also shows the other texts of its own text
+  file, in a group of their own at the end, and they count in its progress like every other text. The same
+  for deeds. The accepted cost: some of these texts may be leftovers that the game never shows, and a quest
+  needs them in Polish too before it shows 100%.
 
 ### Business decisions — resolved by the user, 2026-12-24
 
@@ -376,7 +396,7 @@ catalog entry covers.
   decision and the no-"entity" naming rule.
 - **Knowledge base:** `lotro-companion-data-model.md` committed (2026-07-06).
 
-## Epic cut (M7 — GitHub issues #362–#375)
+## Epic cut (M7 — GitHub issues #362–#375 and #1895)
 
 | # | Issue | Ticket | Depends on | Scope |
 |---|---|---|---|---|
@@ -394,3 +414,4 @@ catalog entry covers.
 | M7-11 | #373 | E2E: atomic quest translation loop | #366, #369–#371 | Playwright scenario per the E2E acceptance criterion |
 | M7-12 | #374 | Harvester registry + items kind | #366 | generic token harvester over registry config; `items.xml` (152,275 records, 65,948 with texts — descriptions/pluralName, **no Name slot**); fixture + integration tests |
 | M7-13 | #375 | Long-tail kinds via registry | #374 | NPCs, skills, traits, titles, emotes, factions, effects, sets, … — one registry row + one `CatalogKind` line + one fixture each; kind dropdown fed from data |
+| M7-14 | #1895 | The texts of a quest's own file that Companion does not name | #368 | role `Other` in the detail and in the memberships, counted in the progress; one shared query for #367 and #372 |

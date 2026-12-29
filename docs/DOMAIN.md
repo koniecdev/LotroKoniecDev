@@ -237,7 +237,7 @@ nie zmienia.
 | `Kind` | `CatalogKind` | rodzaj; baza trzyma jego nazwę jako tekst |
 | `Name` / `Category` | `CatalogEntryName` / `CatalogEntryCategory?` (VO) | angielska nazwa i kategoria, w jednej linii |
 | `Level` | `int?` | poziom z pliku źródłowego; `-1` (poziom postaci) i `-2` (poziom potyczki) to kody, nie poziomy |
-| `TextSlots` | `IReadOnlyList<CatalogTextSlot>` | teksty wpisu, zawsze w kolejności `SortOrder` |
+| `TextSlots` | `IReadOnlyList<CatalogTextSlot>` | teksty, które wymienia LOTRO Companion, zawsze w kolejności `SortOrder`; pozostałe teksty z pliku questa albo deeda dokłada dopiero odczyt (INV-13.12) |
 
 `Create(did, kind, name, category, level, texts)` dostaje teksty jako listę `CatalogText` i odmawia pustej.
 Miejsce na liście jest kolejnością, więc kolejność nie może się powtórzyć, a tekst nie może trafić do

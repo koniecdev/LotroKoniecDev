@@ -1,4 +1,5 @@
 using System.Linq.Expressions;
+using LotroKoniecDev.TranslationSystem.API.Features.CatalogEntries;
 using LotroKoniecDev.TranslationSystem.API.Features.Glossary;
 using LotroKoniecDev.TranslationSystem.Contracts.CatalogEntries;
 using LotroKoniecDev.TranslationSystem.Contracts.Translations;
@@ -12,7 +13,7 @@ namespace LotroKoniecDev.TranslationSystem.API.Features.Translations;
 /// <summary>
 /// The one way to read a translation's detail. The projection is private, so no slice can answer with a detail
 /// whose glossary terms or memberships were never read: an empty list means that the English holds no term
-/// (spec 0024), or that no catalog entry uses the text (spec 0008).
+/// (spec 0024), or that no catalog entry names the text or has it, still live, in its own file (spec 0008).
 /// </summary>
 internal static class TranslationDetailReader
 {
@@ -89,23 +90,35 @@ internal static class TranslationDetailReader
 
         // A second statement, because one would repeat the row's long texts for every membership. A catalog import
         // between the two is harmless: this one looks up by the game's key, never by an entry id (ADR-0086 §3).
+        // The sort number of an "other" text decides nothing: an entry never also names that text.
         List<CatalogEntryMembershipResponse> memberships = await readDbContext.CatalogTextSlots
             .Where(slot => slot.FileId == fileId && slot.GossipId == gossipId)
             .Join(
                 readDbContext.CatalogEntries,
                 slot => slot.EntryId,
                 entry => entry.Id,
-                (slot, entry) => new { Slot = slot, Entry = entry })
-            .OrderBy(membership => membership.Entry.Kind)
-            .ThenBy(membership => membership.Entry.Name)
-            .ThenBy(membership => membership.Entry.Did)
-            .ThenBy(membership => membership.Slot.SortOrder)
+                (slot, entry) => new { entry.Did, entry.Kind, entry.Name, slot.Role, slot.ObjectiveIndex, slot.SortOrder })
+            .Concat(CatalogEntryTexts.OthersIn(readDbContext)
+                .Where(other => other.Translation.FileId == fileId && other.Translation.GossipId == gossipId)
+                .Select(other => new
+                {
+                    other.Entry.Did,
+                    other.Entry.Kind,
+                    other.Entry.Name,
+                    Role = CatalogEntryTexts.OtherRole,
+                    ObjectiveIndex = (int?)null,
+                    SortOrder = 0
+                }))
+            .OrderBy(membership => membership.Kind)
+            .ThenBy(membership => membership.Name)
+            .ThenBy(membership => membership.Did)
+            .ThenBy(membership => membership.SortOrder)
             .Select(membership => new CatalogEntryMembershipResponse(
-                membership.Entry.Did,
-                membership.Entry.Kind,
-                membership.Entry.Name,
-                membership.Slot.Role,
-                membership.Slot.ObjectiveIndex))
+                membership.Did,
+                membership.Kind,
+                membership.Name,
+                membership.Role,
+                membership.ObjectiveIndex))
             .ToListAsync(cancellationToken);
 
         return row with

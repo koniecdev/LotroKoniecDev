@@ -874,9 +874,10 @@ index.
 
 **One quest at a time.** `GET /api/v1/catalog-entries/{kind}/{did}` (spec 0008, #368) is public too. It
 returns one catalog entry, such as a quest, with the texts that LOTRO Companion names for it, in order, and
-its progress. Each text carries the same item as the list, or `null` when we have no live row for it. The way
-back is on the detail of a translation: `memberships` names the entries that use its text. The entry, its texts
-and their rows come from one SQL statement, because an import gives every entry a new id. The tables stay
+its progress. For a quest or a deed the other texts of its own file follow, with the role `Other`, and they
+count too (#1895). Each text carries the same item as the list, or `null` when we have no live row for it. The way
+back is on the detail of a translation: `memberships` names the entries that use its text. The entry, its named
+texts and their rows come from one SQL statement, because an import gives every entry a new id. The tables stay
 empty until the import ships (#366).
 
 **Editing.** The editor page loads one row (`GET /api/v1/translations/{id}` — this one needs a

@@ -4,7 +4,8 @@ namespace LotroKoniecDev.TranslationSystem.API.Parsing.Companion;
 
 /// <summary>
 /// The fixed list of roles for quests and deeds (spec 0008). The catalog stores these words, so a rename needs
-/// a new import of the kind.
+/// a new import of the kind. A read finds an entry's own file by <c>Name</c>, so until that import a renamed
+/// <c>Name</c> hides the texts the entry does not name (#1895).
 /// </summary>
 internal static class CompanionTextRoles
 {

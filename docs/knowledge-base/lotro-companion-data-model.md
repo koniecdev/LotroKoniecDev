@@ -263,12 +263,16 @@ Compared by those files, Companion does not name every text:
 - One known cause: Companion reads the game property `QuestEvent_BillboardProgressOverride` into a variable
   it never uses (`DatObjectivesLoader.java`). The other causes are not known, and nobody has checked in the game
   which of these texts it still shows.
-- What the catalog does with these texts is an owner question: #1895.
+- The catalog shows these texts too, after the named ones, and counts them in the progress (owner decision of
+  2026-12-26, #1895).
 
 **Texts per record, counting only what Companion names** (counted 2026-12-25 for #368, in the same files). One
 quest names at most 112 texts and one deed 163. Three quests and one deed name more than 100, which is the most
-one bulk approve takes. One text is in at most 29 quests, or 171 items. The quests' own files in the game hold
-more texts than Companion names (#1895).
+one bulk approve takes. One text is in at most 29 quests, or 171 items.
+
+**Texts per record with the other texts of its own file** (counted 2026-12-29 for #1895, `lotro-data` at
+`cc65135` against our rows of Update 50.3). One quest has at most 243 texts. 82 quests and 3 deeds have more
+than 100.
 
 ## Where `deeds.xml` holds texts (counted 2026-12-28, for #365)
 
@@ -304,8 +308,8 @@ none of them malformed. All of them are texts of deeds:
 ## Caveats for the join implementation
 
 1. **Coverage is a subset** — join direction that always works: their `key:T:K` → our row. Many
-   of our rows will belong to no catalog entry: UI strings, system messages, and the quest and deed texts
-   that Companion does not name (#1895).
+   of our rows will belong to no catalog entry, such as UI strings and system messages. The quest and deed
+   texts that Companion does not name belong to one through the entry's own file (#1895).
 2. **Join on keys, never on text.** Their label *values* render arguments as named variables
    (`${PLAYER}`, `${NUMBER}`) where our export uses positional `<--DO_NOT_TOUCH!-->` markers.
    Text equality holds only for argless strings. We need their label values only for the names of the

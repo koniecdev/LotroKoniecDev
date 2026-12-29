@@ -301,7 +301,7 @@ Krótka lista miejsc oznaczonych ⚠️; szczegóły są w podanym wierszu.
 - Bulk approve pomija wiersze, których nie da się zatwierdzić, zamiast zwracać 400/404/409/422 (INV-8.12).
 - Nowy użytkownik dostaje rolę `Translator`; ról są trzy: `Admin`, `Translator` i `Reviewer`, a `Reviewer` nie może zatwierdzać aż do #1368 (INV-11.4).
 - Rejestracja nie tworzy profilu `Translator` (INV-11.8).
-- Postęp wpisu katalogu liczy teksty wpisu, więc wiersz użyty w nim dwa razy liczy się dwa razy (INV-13.9).
+- Postęp wpisu katalogu liczy teksty wpisu, więc wiersz użyty w nim dwa razy liczy się dwa razy (INV-13.9). Liczą się też teksty, których LOTRO Companion nie wymienia (INV-13.12).
 - DID z gry nie jest unikalny: każdy ptak i każdy przedmiot zużywalny z danych LOTRO Companion jest też przedmiotem o tym samym DID. Wpis katalogu wskazuje para rodzaj + DID ([sekcja 13](#13-katalog-treści-gry)).
 
 ---
@@ -334,10 +334,11 @@ API zostają przy tekście (ADR-0086 §7). `Unset` i wartość spoza listy rzuca
 | INV-13.5 | 🟢 Zapis importu ma co najmniej jeden rodzaj, a rodzaj występuje **raz** | Po `Create` listy nie da się zmienić. Inaczej wyjątek. | `CompanionDataset.cs` |
 | INV-13.6 | 🔵 Unikalna para DID + rodzaj | Pilnuje jej indeks w bazie, bo dotyczy wielu wpisów naraz. | `CatalogEntryConfiguration.cs` |
 | INV-13.7 | 🔵 Wpis wskazuje rodzaj i DID, nigdy nasze id | Rodzaj z adresu pasuje bez względu na wielkość liter, a odpowiedź podaje zapisaną pisownię. Rodzaj zostaje tekstem, więc działa też taki, którego to wydanie nie zna. | `CatalogEntry.NotFound` (`GetCatalogEntry.cs`) |
-| INV-13.8 | 🔵 Wpis, jego teksty i ich wiersze to **jedno** zapytanie | Nasze id wpisów zmieniają się przy każdym imporcie, więc import między dwoma zapytaniami dałby wpis bez tekstów. | `GetCatalogEntry.cs` |
-| INV-13.9 | 🔵 ⚠️ Postęp wpisu liczy **teksty wpisu**, nie wiersze | Wiersz użyty w dwóch miejscach liczy się dwa razy. Tekst bez żywego wiersza jest tylko w `missingSlots`, a wiersz „Nie do tłumaczenia” (#1421) w żadnym liczniku, więc `totalSlots` może być 0. | `CatalogEntryProgress.cs` |
-| INV-13.10 | 🔵 Każda odpowiedź ze szczegółami tłumaczenia ma prawdziwą listę `memberships` | Pusta lista znaczy, że żaden wpis nie używa tekstu. Odczyt, zapis i kopia do identycznych wierszy czytają szczegóły jednym kodem, bo jego projekcja jest prywatna. | `TranslationDetailReader.cs` |
+| INV-13.8 | 🔵 Wpis, jego wymienione teksty i ich wiersze to **jedno** zapytanie | Nasze id wpisów zmieniają się przy każdym imporcie, więc import między dwoma zapytaniami dałby wpis bez tekstów. Pozostałe teksty z pliku wpisu to drugie zapytanie, które szuka po rodzaju i DID, więc import ich nie ukryje. | `GetCatalogEntry.cs` |
+| INV-13.9 | 🔵 ⚠️ Postęp wpisu liczy **teksty wpisu**, nie wiersze | Wiersz użyty w dwóch miejscach liczy się dwa razy. Tekst bez żywego wiersza jest tylko w `missingSlots`, a wiersz „Nie do tłumaczenia” (#1421) w żadnym liczniku, więc `totalSlots` może być 0. Tekst o roli `Other` liczy się jak każdy inny i nigdy nie jest w `missingSlots`. | `CatalogEntryProgress.cs` |
+| INV-13.10 | 🔵 Każda odpowiedź ze szczegółami tłumaczenia ma prawdziwą listę `memberships` | Pusta lista znaczy, że żaden wpis nie wymienia tekstu ani nie ma go, jako żywego, w swoim pliku. Odczyt, zapis i kopia do identycznych wierszy czytają szczegóły jednym kodem, bo jego projekcja jest prywatna. | `TranslationDetailReader.cs` |
 | INV-13.11 | 🔵 Nazwa kategorii pochodzi tylko z listy **swojego** rodzaju | Questy i deedy używają tych samych numerów do różnych kategorii: 9 to „Hoarhallow” albo „Class”. Lista niesie swoją nazwę, a parser bierze tę, którą podaje rodzaj. Bez niej kategoria zostaje numerem. | `CompanionFileParser.cs`, `ICompanionRecordMap.cs` |
+| INV-13.12 | 🔵 Quest i deed pokazują **wszystkie** żywe teksty ze swojego pliku | Plik wpisu to `FileId` jego tekstu `Name`. Teksty, których wpis nie wymienia (porównanie po obu numerach klucza), stoją na końcu, w kolejności `GossipId`, z rolą `Other`. Nie są zapisane w bazie. Regułę ma jedno wspólne zapytanie, z którego korzysta każdy odczyt tekstów wpisu. Wpis innego rodzaju albo bez tekstu `Name` nie ma takiej grupy. | `CatalogEntryTexts.cs` |
 
 ---
 

@@ -3,8 +3,6 @@ using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.WriteDbContexts;
 using LotroKoniecDev.TranslationSystem.Persistence.Migrations;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Migrations;
-using Microsoft.Extensions.DependencyInjection;
-using Npgsql;
 
 namespace LotroKoniecDev.TranslationSystem.API.Tests.Integration.Tests.Persistence;
 
@@ -26,17 +24,13 @@ public sealed class RemoveTrailingLineBreaksMigrationTests : IAsyncLifetime
     private static readonly Guid ApproverId = Guid.CreateVersion7();
 
     private readonly TranslationSystemApiFactory _factory;
+    private MigrationDatabase _database = null!;
     private ApplicationWriteDbContext _dbContext = null!;
 
     public async Task InitializeAsync()
     {
-        // xUnit skips DisposeAsync when InitializeAsync throws, so a failed run may leave the database.
-        await ExecuteOnSharedDatabaseAsync($"DROP DATABASE IF EXISTS {DatabaseName} WITH (FORCE);");
-        string sharedConnectionString = await ExecuteOnSharedDatabaseAsync($"CREATE DATABASE {DatabaseName};");
-        string connectionString = new NpgsqlConnectionStringBuilder(sharedConnectionString) { Database = DatabaseName }
-            .ConnectionString;
-
-        _dbContext = new ApplicationWriteDbContextDesignTimeFactory().CreateDbContext(["--connection", connectionString]);
+        _database = await MigrationDatabase.CreateAsync(_factory, DatabaseName);
+        _dbContext = _database.DbContext;
         await _dbContext.Database.MigrateAsync(MigrationId<AddTranslationSaveLedger>());
 
         await _dbContext.Database.ExecuteSqlAsync($"""
@@ -48,18 +42,8 @@ public sealed class RemoveTrailingLineBreaksMigrationTests : IAsyncLifetime
             """);
     }
 
-    public async Task DisposeAsync()
-    {
-        string connectionString = _dbContext.Database.GetConnectionString()!;
-        await _dbContext.DisposeAsync();
-
-        await using (NpgsqlConnection pooled = new(connectionString))
-        {
-            NpgsqlConnection.ClearPool(pooled);
-        }
-
-        await ExecuteOnSharedDatabaseAsync($"DROP DATABASE {DatabaseName} WITH (FORCE);");
-    }
+    public Task DisposeAsync()
+        => _database.DisposeAsync().AsTask();
 
     [Fact]
     public async Task Migrate_WhenTheEnglishEndsWithoutABreak_ShouldRemoveThePolishTrailingBreaks()
@@ -141,14 +125,6 @@ public sealed class RemoveTrailingLineBreaksMigrationTests : IAsyncLifetime
     private static string MigrationId<TMigration>()
         where TMigration : Migration
         => typeof(TMigration).GetCustomAttribute<MigrationAttribute>()!.Id;
-
-    private async Task<string> ExecuteOnSharedDatabaseAsync(string sql)
-    {
-        using IServiceScope scope = _factory.Services.CreateScope();
-        ApplicationWriteDbContext sharedDbContext = scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
-        await sharedDbContext.Database.ExecuteSqlRawAsync(sql);
-        return sharedDbContext.Database.GetConnectionString()!;
-    }
 
     private Task PlantAsync(
         long gossipId, string source, string? polish, string status = "Draft", Guid? approverId = null)

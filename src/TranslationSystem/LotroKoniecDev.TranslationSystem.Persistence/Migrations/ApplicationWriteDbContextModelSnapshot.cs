@@ -454,6 +454,10 @@ namespace LotroKoniecDev.TranslationSystem.Persistence.Migrations
                         {
                             t.HasCheckConstraint("CK_Translations_TranslatedText_MaxLength", "\"TranslatedText\" IS NULL OR length(\"TranslatedText\") <= 32767");
                         });
+
+                    b
+                        .HasAnnotation("Npgsql:StorageParameter:autovacuum_vacuum_insert_scale_factor", 0.0050000000000000001)
+                        .HasAnnotation("Npgsql:StorageParameter:autovacuum_vacuum_scale_factor", 0.0050000000000000001);
                 });
 
             modelBuilder.Entity("LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Entities.TranslationProposal", b =>

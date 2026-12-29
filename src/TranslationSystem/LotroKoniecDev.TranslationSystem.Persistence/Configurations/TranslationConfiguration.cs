@@ -14,6 +14,9 @@ internal sealed class TranslationConfiguration : IEntityTypeConfiguration<Transl
     private const string ConcurrencyTokenColumn = "xmin";
     private const string ConcurrencyTokenType = "xid";
     private const string TranslatedTextLengthConstraint = "CK_Translations_TranslatedText_MaxLength";
+    private const string CleanUpAfterChangedRows = "autovacuum_vacuum_scale_factor";
+    private const string CleanUpAfterNewRows = "autovacuum_vacuum_insert_scale_factor";
+    private const double CleanUpShare = 0.005;
 
     public void Configure(EntityTypeBuilder<Translation> builder)
     {
@@ -26,6 +29,12 @@ internal sealed class TranslationConfiguration : IEntityTypeConfiguration<Transl
             TranslatedTextLengthConstraint,
             $"\"{nameof(Translation.TranslatedText)}\" IS NULL "
             + $"OR length(\"{nameof(Translation.TranslatedText)}\") <= {DatFormatConstants.MaxTranslatedTextLength}"));
+
+        // The home page's progress count can use the small status index alone only for pages that a
+        // clean-up (autovacuum) has marked. PostgreSQL's default of 20% lets about 165,000 rows change
+        // first, and until then the count reads more and more of the table (#1924).
+        builder.HasStorageParameter(CleanUpAfterChangedRows, CleanUpShare);
+        builder.HasStorageParameter(CleanUpAfterNewRows, CleanUpShare);
 
         // xmin as a free concurrency token (AUDIT-EF-01): an approve or upsert built on a row an
         // import has since changed fails with a 409 (DbUpdateConcurrencyExceptionHandler) instead of

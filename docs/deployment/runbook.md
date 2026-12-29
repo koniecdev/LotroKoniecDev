@@ -4950,6 +4950,38 @@ works for `up` too. It does not.
   website's login renewal and its OIDC back-channel give up after 30 s per call, and its account
   client after 10 s per attempt (#923). EF's own retries can still keep the auth API working past
   30 s (#1121).
+- **The home page's progress count is fast only while the database cleans up `Translations` often**
+  (#1924). The count can use a small index alone only after a clean-up (autovacuum). By default PostgreSQL
+  starts one after 20% of a table changed. For this table that is about 165,000 rows, and until then the
+  count reads more and more of the table. `TranslationConfiguration` therefore sets 0.5%: about 4,200
+  changed or deleted rows, or at most about 5,100 new ones, start the next clean-up while the database is
+  awake.
+
+  On the box, after the [shell helpers](#shell-helpers-paste-first), the first query shows the last clean-up,
+  the last one by hand, and what waits for the next one. The second runs the count: `Buffers` on its first
+  line of the plan, hit plus read, is the number of pages (the one under `Planning` does not count).
+
+  ```bash
+  read -rs PGPASSWORD && export PGPASSWORD    # neondb_owner's password: Neon console → Connect
+  TRANSLATION='host=<direct host> dbname=lotro_translation user=neondb_owner sslmode=require'
+  psql_in "$TRANSLATION" -c "SELECT last_autovacuum, autovacuum_count, last_vacuum, n_dead_tup, n_ins_since_vacuum FROM pg_stat_user_tables WHERE schemaname = 'translation' AND relname = 'Translations'"
+  psql_in "$TRANSLATION" -c "EXPLAIN (ANALYZE, BUFFERS) SELECT \"Status\", count(*) FROM translation.\"Translations\" WHERE \"RemovedInVersion\" IS NULL GROUP BY \"Status\""
+  ```
+
+  Neon's docs say that these counters are lost at every sleep. Ours survive it (checked on staging and
+  production on 2026-12-29, where `neon.pgstat_file_size_limit` is 16 MB). A crash or a restore can still
+  reset them: then `autovacuum_count` is 0, `last_autovacuum` is empty, and the next clean-up waits until as
+  many rows changed again. To run one at once, in the same shell:
+
+  ```bash
+  psql_in "$TRANSLATION" -c 'VACUUM (ANALYZE) translation."Translations"'
+  ```
+
+  It shows in `last_vacuum`, and `autovacuum_count` stays 0. At the end, `unset PGPASSWORD`.
+
+  Right after a clean-up the count should read fewer than 2,000 pages (measured on a local test table of the
+  same size). Changes spread over the whole table, or an import that ends while a clean-up runs, can bring the
+  slow read back until the next one.
 - **4 GB box + ~9 containers → swap is mandatory, and `bootstrap.sh` provisions it** (#708).
   Hetzner images ship with none, and a box with no swap does not slow down under a memory spike: the
   kernel OOM-kills a container and picks the victim by score, not by importance. The bootstrap's first

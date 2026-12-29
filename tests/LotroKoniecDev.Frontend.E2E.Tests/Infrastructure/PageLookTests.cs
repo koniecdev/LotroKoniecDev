@@ -7,7 +7,7 @@ namespace LotroKoniecDev.Frontend.E2E.Tests.Infrastructure;
 
 /// <summary>
 /// The pictures of a look must be true (#1934): a session changes a page because of what they show. The tests
-/// use small pages of their own, so a change of the website never breaks them.
+/// use small pages of their own. Only the test of a late font takes a file of the website.
 /// </summary>
 public sealed class PageLookTests : E2ETestBase, IDisposable
 {
@@ -129,6 +129,8 @@ public sealed class PageLookTests : E2ETestBase, IDisposable
             <input name="Note" style="top:100px; left:20px; height:49px">
             <input id="warn" type="checkbox" style="top:160px; left:20px">
             <button hidden>Ukryty</button>
+            <button style="visibility:hidden">Niewidoczny</button>
+            <button style="opacity:0">Przezroczysty</button>
             """);
 
         // Act
@@ -396,7 +398,84 @@ public sealed class PageLookTests : E2ETestBase, IDisposable
         await Page.SaveLookAsync("far", folder: _folder.FullName);
 
         // Assert
-        _folder.GetFiles("far-390-*.png").Length.ShouldBe(3);
+        PictureHeights("far", 390).ShouldBe([2400, 2400, 1540]);
+    }
+
+    [Fact]
+    public async Task SaveLookAsync_ContentThatSpillsOutOfThePage_IsInThePicture()
+    {
+        // Arrange
+        await Page.SetContentAsync(
+            """
+            <!DOCTYPE html>
+            <body style="margin:0"><footer style="height:1200px"><div style="height:1400px"></div></footer></body>
+            """);
+
+        // Act
+        await Page.SaveLookAsync("spill", folder: _folder.FullName);
+
+        // Assert
+        PictureHeights("spill", 1280).ShouldBe([1400]);
+    }
+
+    [Fact]
+    public async Task SaveLookAsync_SecondLookAtAShorterPage_LeavesNoPictureOfTheFirst()
+    {
+        // Arrange
+        await Page.SetContentAsync("""<body style="margin:0"><div style="height:3000px"></div></body>""");
+        await Page.SaveLookAsync("again", folder: _folder.FullName);
+        await Page.SetContentAsync("""<body style="margin:0"><div style="height:1200px"></div></body>""");
+
+        // Act
+        await Page.SaveLookAsync("again", folder: _folder.FullName);
+
+        // Assert
+        PictureHeights("again", 390).ShouldBe([1200]);
+    }
+
+    [Fact]
+    public async Task SaveLookAsync_PartHiddenOnAPhone_SaysSoAndSavesTheOtherWidths()
+    {
+        // Arrange
+        await Page.SetContentAsync(
+            """
+            <style>@media (max-width: 600px) { section { display: none } }</style>
+            <section style="height:300px"></section>
+            """);
+
+        // Act
+        await Page.SaveLookAsync("hidden", Page.Locator("section"), _folder.FullName);
+
+        // Assert
+        (await EdgesAsync("hidden", 390)).ShouldBe(["not shown at this width"]);
+        PictureHeights("hidden", 390).ShouldBeEmpty();
+        PictureHeights("hidden", 1280).ShouldBe([300]);
+    }
+
+    [Fact]
+    public async Task SaveLookAsync_PartThatIsAButton_ListsThatButton()
+    {
+        // Arrange
+        await Page.SetContentAsync("""<button style="position:absolute; box-sizing:border-box; top:40px; left:20px; height:45px">Zapisz</button>""");
+
+        // Act
+        await Page.SaveLookAsync("button", Page.Locator("button"), _folder.FullName);
+
+        // Assert
+        (await EdgesAsync("button", 1280)).ShouldBe(["no sideways scroll", "top 40 bottom 85 left 20 Zapisz"]);
+    }
+
+    [Fact]
+    public async Task SaveLookAsync_AfterTheLook_ThePageHasItsWindowSizeBack()
+    {
+        // Arrange
+        await Page.SetViewportSizeAsync(700, 500);
+
+        // Act
+        await Page.SaveLookAsync("size", folder: _folder.FullName);
+
+        // Assert
+        (Page.ViewportSize!.Width, Page.ViewportSize.Height).ShouldBe((700, 500));
     }
 
     public void Dispose()

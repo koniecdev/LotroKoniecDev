@@ -82,10 +82,10 @@ public sealed class GlossaryLook : E2ETestBase
         await AuthActions.LoginAsync(Page, Fixture, Fixture.Admin);
         await Page.GotoAsync($"{Fixture.FrontendBaseUrl}/glossary");
         await Page.Locator("details.glossary-add").WaitForAsync();
-        await Page.SaveLookAsync("opened");
+        await Page.SaveLookAsync("glossary-opened");
 
         await Page.Locator("details.glossary-add > summary").ClickAsync();
-        await Page.SaveLookAsync("add-form", Page.Locator("details.glossary-add"));
+        await Page.SaveLookAsync("glossary-add-form", Page.Locator("details.glossary-add"));
     }
 
     public GlossaryLook(PlaywrightStackFixture fixture) : base(fixture)
@@ -103,6 +103,7 @@ LOOK_DIR=<scratchpad>/<n>-look-<short SHA> dotnet test tests/LotroKoniecDev.Fron
   `<name>-<width>.txt`. Each picture repeats the last 120 px of the one above it.
 - With `part` it saves only that element, cut at its edges. Save the whole page once, then the changed
   part in each other state. A state that can push or cover something outside the part is saved whole too.
+- Start each name with the page's name: a second look with the same name replaces the first one.
 - Two controls of one row are level when their `top` and their `bottom` differ by at most 1 (rounding).
   Checkboxes and radio buttons are not listed: check them in the picture.
 - The cookie notice lies across the first website page a test opens. Without a sign-in, open another
@@ -112,8 +113,9 @@ LOOK_DIR=<scratchpad>/<n>-look-<short SHA> dotnet test tests/LotroKoniecDev.Fron
   states, and `Fixture.TranslationRows` fills the list and the editor.
 - What shows only after a scroll or a jump, such as a row under the top bar, needs its own
   `Page.ScreenshotAsync`: `SaveLookAsync` scrolls to the top first.
-- The sign-in pages are under `Fixture.AuthBaseUrl`. Wait for an e-mail with
-  `MailpitClient.WaitForLinkAsync`, then open `http://mailpit:8025/view/latest.html`.
+- The sign-in pages are under `Fixture.AuthBaseUrl`. The last e-mail to an address is at
+  `http://mailpit:8025/view/latest.html?query=to:<address>`. That page answers 404 until the e-mail is
+  there, so open it again until it answers 200.
 - Caddy's „Zaraz wracamy” page is not in this stack: pass its HTML from `.docker/hetzner/Caddyfile` to
   `Page.SetContentAsync`, with real text in place of `{args[0]}`, `{args[1]}` and `{args[2]}`.
 

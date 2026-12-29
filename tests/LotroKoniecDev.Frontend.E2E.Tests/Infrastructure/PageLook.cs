@@ -38,11 +38,12 @@ internal static class PageLook
     private const string ListControls =
         """
         area => [
-            document.documentElement.scrollWidth > document.documentElement.clientWidth
+            document.scrollingElement.scrollWidth > document.scrollingElement.clientWidth
                 ? 'the page scrolls sideways'
                 : 'no sideways scroll',
-            ...[...area.querySelectorAll('input:not([type=checkbox], [type=radio]), select, textarea, button, summary, .btn')]
-                .filter(control => control.checkVisibility())
+            ...[area, ...area.querySelectorAll('*')]
+                .filter(element => element.matches('input:not([type=checkbox], [type=radio]), select, textarea, button, summary, .btn'))
+                .filter(control => control.checkVisibility({ visibilityProperty: true, opacityProperty: true }))
                 .map(control => {
                     const box = control.getBoundingClientRect();
                     const text = control.matches('input, select, textarea') ? control.name : control.textContent;
@@ -51,6 +52,9 @@ internal static class PageLook
                 })
         ]
         """;
+
+    // The box of <html> leaves out what spills out of it, and that is a defect the picture must show.
+    private const string MeasurePage = "() => [document.scrollingElement.scrollWidth, document.scrollingElement.scrollHeight]";
 
     private static readonly ViewportSize[] Windows =
     [
@@ -62,7 +66,8 @@ internal static class PageLook
     /// <summary>
     /// At each window size, saves the whole page, or only <paramref name="part"/>, from top to bottom as
     /// <c>name-width-1.png</c>, <c>name-width-2.png</c> and so on, and the edges of its controls as
-    /// <c>name-width.txt</c>. With no <paramref name="folder"/> they go to the one <c>LOOK_DIR</c> names.
+    /// <c>name-width.txt</c>. With no <paramref name="folder"/> they go to the one <c>LOOK_DIR</c> names. A
+    /// second look with the same name replaces the first one.
     /// </summary>
     public static async Task SaveLookAsync(this IPage page, string name, ILocator? part = null, string? folder = null)
     {
@@ -70,6 +75,7 @@ internal static class PageLook
             ?? throw new InvalidOperationException($"Set {FolderVariable} to the folder for the pictures.");
         Directory.CreateDirectory(folder);
         ILocator area = part ?? page.Locator("html");
+        PageViewportSizeResult? windowBefore = page.ViewportSize;
 
         foreach (ViewportSize window in Windows)
         {
@@ -79,9 +85,32 @@ internal static class PageLook
             await page.EvaluateAsync("() => window.scrollTo({ top: 0, behavior: 'instant' })");
 
             string file = Path.Combine(folder, $"{name}-{window.Width}");
+            foreach (string oldPicture in Directory.GetFiles(folder, $"{name}-{window.Width}-*.png"))
+            {
+                File.Delete(oldPicture);
+            }
+
+            LocatorBoundingBoxResult? box = part is null ? await PageBoxAsync(page) : await part.BoundingBoxAsync();
+            if (box is not { Width: > 0, Height: > 0 })
+            {
+                await File.WriteAllLinesAsync($"{file}.txt", ["not shown at this width"]);
+                continue;
+            }
+
             await File.WriteAllLinesAsync($"{file}.txt", await area.EvaluateAsync<string[]>(ListControls));
-            await SavePicturesAsync(page, await area.RequireBoundingBoxAsync(), file);
+            await SavePicturesAsync(page, box, file);
         }
+
+        if (windowBefore is not null)
+        {
+            await page.SetViewportSizeAsync(windowBefore.Width, windowBefore.Height);
+        }
+    }
+
+    private static async Task<LocatorBoundingBoxResult> PageBoxAsync(IPage page)
+    {
+        float[] size = await page.EvaluateAsync<float[]>(MeasurePage);
+        return new LocatorBoundingBoxResult { X = 0, Y = 0, Width = size[0], Height = size[1] };
     }
 
     private static async Task SavePicturesAsync(IPage page, LocatorBoundingBoxResult area, string file)

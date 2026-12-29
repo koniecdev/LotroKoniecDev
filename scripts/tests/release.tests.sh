@@ -1158,6 +1158,23 @@ out_has 'The newest production deploy: nothing (no production deployment ever su
 logged "request ${C1}" || fail 'production must be asked for'
 pass 'the first production deploy is asked for'
 
+new_case 'the deployments listing asks for production only'
+base
+push
+mkdir -p "$T/bin"
+cat > "$T/bin/gh" <<'STUB'
+#!/usr/bin/env bash
+if [[ "$*" == *'/deployments?'* ]] && [[ "$*" != *'/deployments?environment=production&'* ]]; then
+    echo 'the listing holds the deployments of staging too' >&2
+    exit 1
+fi
+exec "$STUB_GH" "$@"
+STUB
+chmod +x "$T/bin/gh"
+run_release 'y\n' PATH="$T/bin:$PATH" STUB_GH="$BIN/gh"
+released v0.3.0 "$C1"
+pass 'a staging deploy never counts as what production runs'
+
 new_case 'the record of the first deploy never comes'
 base
 : > "$STUB/deployments"
@@ -1348,6 +1365,52 @@ run_release '0.10.0\ny\n'
 [ "$LAST_STATUS" -eq 0 ] || fail "0.10.0 is above 0.9.3, so it must be released, got exit $LAST_STATUS"
 [ "$(tag_of v0.10.0)" = "$C1" ] || fail 'the tag v0.10.0 must point at the release commit'
 pass 'versions are compared as numbers'
+
+new_case 'a typed patch above nine'
+base_on_prod type-refactor
+git -C "$CLONE" tag -a v0.2.9 -m v0.2.9 "$C0"
+push
+run_release '0.2.10\ny\n'
+[ "$LAST_STATUS" -eq 0 ] || fail "0.2.10 is above 0.2.9, so it must be released, got exit $LAST_STATUS"
+[ "$(tag_of v0.2.10)" = "$C1" ] || fail 'the tag v0.2.10 must point at the release commit'
+pass 'the patch part is compared as a number too'
+
+new_case 'a version typed with its v'
+base_on_prod type-refactor
+push
+run_release 'v0.2.2\ny\n'
+released v0.2.2 "$C1"
+pass 'v0.2.2 is taken as 0.2.2'
+
+new_case 'a typed version with a leading zero or two parts'
+base_on_prod type-refactor
+push
+run_release '0.03.0\n01.0.0\n0.3\n\n'
+[ "$LAST_STATUS" -eq 0 ] || fail "expected exit 0, got $LAST_STATUS"
+for answer in 0.03.0 01.0.0 0.3; do
+    out_has "'${answer}' is not a version like 0.3.0." || fail "${answer} must be refused: a tag of that form is never found as a release again"
+done
+no_release
+pass 'a version that the script would not find again as a tag is refused'
+
+new_case 'the newest tag is found by its number'
+base_on_prod type-refactor
+git -C "$CLONE" tag -a v0.9.0 -m v0.9.0 "$C0"
+git -C "$CLONE" tag -a v0.10.0 -m v0.10.0 "$C0"
+push
+run_release '\n'
+out_has 'no release is proposed (newest release: v0.10.0).' || fail 'v0.10.0 is newer than v0.9.0'
+pass 'v0.10.0 is newer than v0.9.0'
+
+new_case 'the next numbers after 1.0'
+base type-refactor
+git -C "$CLONE" tag -a v1.2.3 -m v1.2.3 "$C0"
+push
+run_release '\n'
+[ "$LAST_STATUS" -eq 0 ] || fail "Enter at the version question must stop with exit 0, got $LAST_STATUS"
+out_has 'no release is proposed (newest release: v1.2.3)' || fail 'the newest release must be v1.2.3'
+out_has '(the next patch is 1.2.4, the next minor 1.3.0)' || fail 'the next numbers must keep the major number'
+pass 'after 1.0 the version question shows the next numbers of the same major'
 
 new_case 'the change list cannot be built'
 base
@@ -1737,6 +1800,22 @@ out_has 'gh release create v0.3.0 --verify-tag --latest --title "v0.3.0" --notes
 out_has 'did not reach GitHub' && fail 'a tag whose push worked must never be called missing'
 if out_has 'git tag -a v0.3.0'; then fail 'the tag is on GitHub, so the way on must not make it again'; fi
 pass 'a failed release create keeps the tag and prints the command that finishes it'
+
+new_case 'the call that publishes the release'
+base_on_prod
+push
+mkdir -p "$T/bin"
+cat > "$T/bin/gh" <<'STUB'
+#!/usr/bin/env bash
+[ "$1" != release ] || printf '%s\n' "$*" > "$STUB/release-call"
+exec "$STUB_GH" "$@"
+STUB
+chmod +x "$T/bin/gh"
+run_release 'y\n' PATH="$T/bin:$PATH" STUB_GH="$BIN/gh"
+released v0.3.0 "$C1"
+[[ "$(cat "$STUB/release-call")" == 'release create v0.3.0 --verify-tag --latest --title v0.3.0 --notes-file '* ]] \
+    || fail "the release must be made for the pushed tag and marked Latest, got: $(cat "$STUB/release-call")"
+pass 'the release takes the pushed tag and is marked Latest'
 
 new_case 'the tag push is refused'
 base_on_prod

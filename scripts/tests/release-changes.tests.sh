@@ -477,6 +477,17 @@ run_changes --out-dir "$OUT" HEAD
 has 'app_changed=yes' || fail 'a patcher file is an app change'
 pass 'the proposal says whether the app changed since the newest desktop-v tag'
 
+new_case 'a file moved out of the app since its last release'
+commit_file 'C1' src/Player/Moved.cs >/dev/null
+tag desktop-v0.9.0
+tag v0.2.1
+mkdir -p "$FIXTURE/src/Frontend"
+git -C "$FIXTURE" mv src/Player/Moved.cs src/Frontend/Moved.cs
+git -C "$FIXTURE" commit --quiet -m 'C2: move'
+run_changes --out-dir "$OUT" HEAD
+has 'app_changed=yes' || fail 'the old path of a moved file is an app change'
+pass 'a move out of an app folder is an app change'
+
 new_case 'no desktop tag'
 tag v0.2.1
 commit_file 'C1' src/Player/a.cs >/dev/null
@@ -497,6 +508,27 @@ has 'base_tag=v0.2.1' || fail 'a desktop-v tag must never be the base'
 has 'changes=2' || fail 'both commits after v0.2.1 count'
 has 'version=v0.2.2' || fail 'expected v0.2.2'
 pass 'a desktop-v tag is never the base'
+
+new_case 'a base tag after 1.0, a feature'
+tag v1.2.3
+c1="$(commit_file 'C1')"
+pr "$c1" 201 'A feature'
+closes 201 "$(issue 301 'A feature' 'type-feature' '')"
+run_changes --out-dir "$OUT" HEAD
+[ "$LAST_STATUS" -eq 0 ] || fail "expected exit 0, got $LAST_STATUS"
+has 'base_tag=v1.2.3' || fail 'the base must be v1.2.3'
+has 'version=v1.3.0' || fail 'v1.2.3 plus a feature must be v1.3.0'
+pass 'after 1.0 a feature proposes the next minor of the same major'
+
+new_case 'a base tag after 1.0, a fix'
+tag v1.2.3
+c1="$(commit_file 'C1')"
+pr "$c1" 202 'A fix'
+closes 202 "$(issue 302 'A fix' 'type-bug' '')"
+run_changes --out-dir "$OUT" HEAD
+[ "$LAST_STATUS" -eq 0 ] || fail "expected exit 0, got $LAST_STATUS"
+has 'version=v1.2.4' || fail 'v1.2.3 plus a fix must be v1.2.4'
+pass 'after 1.0 a fix proposes the next patch of the same major'
 
 new_case 'minor after nine'
 tag v0.9.3

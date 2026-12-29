@@ -13,6 +13,7 @@ ignores that folder and only `-p:Look=true` compiles it, so it reaches no commit
 using Avalonia;
 using Avalonia.Headless;
 using Avalonia.Media.Imaging;
+using Avalonia.Styling;
 using LotroKoniecDev.DesktopApp.Presentation;
 using LotroKoniecDev.DesktopApp.Presentation.Consent;
 using LotroKoniecDev.DesktopApp.Tests.Unit.Shared;
@@ -25,16 +26,20 @@ public sealed class ConsentLook
     [Fact]
     public async Task Look()
     {
-        string file = Path.Combine(Environment.GetEnvironmentVariable("LOOK_DIR")!, "consent.png");
+        string folder = Environment.GetEnvironmentVariable("LOOK_DIR")!;
         using HeadlessUnitTestSession session = HeadlessUnitTestSession.StartNew(typeof(ConsentLook));
 
         await session.Dispatch(
             () =>
             {
-                ConsentWindow window = new() { DataContext = new ViewModelBuilder().ConsentQuestion() };
-                window.Show();
-                window.CaptureRenderedFrame()!.Save(file, new PngBitmapEncoderOptions());
-                window.Close();
+                foreach (ThemeVariant theme in new[] { ThemeVariant.Light, ThemeVariant.Dark })
+                {
+                    Avalonia.Application.Current!.RequestedThemeVariant = theme;
+                    ConsentWindow window = new() { DataContext = new ViewModelBuilder().ConsentQuestion() };
+                    window.Show();
+                    window.CaptureRenderedFrame()!.Save(Path.Combine(folder, $"consent-{theme}.png"), new PngBitmapEncoderOptions());
+                    window.Close();
+                }
             },
             CancellationToken.None);
     }
@@ -51,7 +56,8 @@ public sealed class ConsentLook
 mkdir -p <folder> && LOOK_DIR=<folder> dotnet test tests/LotroKoniecDev.DesktopApp.Tests.Unit -p:Look=true --filter "FullyQualifiedName~.Look."
 ```
 
-- Give each window or state its own fact, in this class or in another one.
+- Give each window or state its own fact, in this class or in another one, and its own file name.
+- The app follows the theme of the player's Windows, so look at both themes.
 - Every look class carries `[Collection("Look")]`. Without it xUnit runs two classes at the same time, and
   all of them fail with "Unable to locate 'Avalonia.Platform.IAssetLoader'" or "a different thread owns
   it", because Avalonia runs one app at a time.

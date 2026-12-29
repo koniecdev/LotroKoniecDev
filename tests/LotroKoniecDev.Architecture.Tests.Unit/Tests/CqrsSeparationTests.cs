@@ -2,6 +2,9 @@ using System.Reflection;
 using FluentValidation;
 using LotroKoniecDev.Architecture.Tests.Unit.Shared;
 using LotroKoniecDev.SharedKernel.BuildingBlocks;
+using LotroKoniecDev.TranslationSystem.Domain.Aggregates.CatalogEntryAggregate.Repositories;
+using LotroKoniecDev.TranslationSystem.Domain.Aggregates.CompanionDatasetAggregate.Repositories;
+using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Repositories;
 using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.Abstractions;
 using PatcherMessaging = LotroKoniecDev.Application.Abstractions.Messaging;
 using TranslationSystemMessaging = LotroKoniecDev.SharedKernel.Messaging;
@@ -49,6 +52,13 @@ public sealed class CqrsSeparationTests
             $"A query reads the read models — repositories, the unit of work and the write DbContext are the command side:{ViolationReport.Format(violations)}");
     }
 
+    [Theory]
+    [InlineData(typeof(ITranslationRepository))]
+    [InlineData(typeof(ICatalogEntryRepository))]
+    [InlineData(typeof(ICompanionDatasetRepository))]
+    public void IsWriteSide_Repository_CountsWithAndWithoutTheSharedBase(Type repository) =>
+        IsWriteSide(repository).ShouldBeTrue();
+
     [Fact]
     public void CommandHandlers_ConstructorDependencies_AlwaysIncludeTheValidatorOfTheirCommand()
     {
@@ -79,8 +89,15 @@ public sealed class CqrsSeparationTests
             .Select(parameter => parameter.ParameterType)
             .ToList();
 
+    /// <summary>A repository that offers no load does not extend <c>IRepository</c> (ADR-0086).</summary>
+    private static bool IsRepositoryOfTheTranslationSystem(Type dependency) =>
+        dependency is { IsInterface: true, Namespace: { } @namespace }
+        && @namespace.StartsWith(Namespaces.TranslationSystemDomain, StringComparison.Ordinal)
+        && @namespace.EndsWith(".Repositories", StringComparison.Ordinal);
+
     private static bool IsWriteSide(Type dependency) =>
         dependency == typeof(IUnitOfWork)
         || ProductionTypes.Implements(dependency, typeof(IRepository<,>))
+        || IsRepositoryOfTheTranslationSystem(dependency)
         || dependency.Namespace?.StartsWith(Namespaces.TranslationSystemWriteDbContexts, StringComparison.Ordinal) == true;
 }

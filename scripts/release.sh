@@ -459,12 +459,10 @@ start_notes() {
     } | LC_ALL=C sed 's/@/(at)/g' > "$input"
     mkdir -p "$WORK/notes-cwd"
     choose_claude_account
-    # The issue texts are data from a public repo, so the call gets no tools and no MCP servers. That is not
-    # enough: for every `@path` in a prompt, Claude Code adds the content of that file by itself, with no
-    # tool call. So an issue could bring a file of this computer into notes that go public. No @ reaches
-    # the call (above), and its settings refuse every read; each of the two is enough alone.
-    # An empty folder and --safe-mode keep every CLAUDE.md, hook and plugin out of it. Its stdin is the
-    # file, so it never reads the owner's answers, and exec makes its PID the one to stop.
+    # The list holds texts of public issues. No tools is not enough: for every `@path` in a prompt, Claude
+    # Code adds that file by itself. So no @ reaches the call, and its settings refuse every read
+    # (ADR-0070, 2026-12-29). The empty folder and --safe-mode keep every CLAUDE.md and hook out. Its
+    # stdin is the file, so it never reads the owner's answers, and exec makes its PID the one to stop.
     (
         cd "$WORK/notes-cwd" || exit 2
         exec "$CLAUDE" -p --safe-mode --tools "" --strict-mcp-config --settings "$NOTES_SETTINGS" \

@@ -2,8 +2,8 @@ namespace LotroKoniecDev.TranslationSystem.Contracts.CatalogEntries;
 
 /// <summary>
 /// How much of an entry is approved (spec 0008). An entry with no text to translate is in none of the three,
-/// so only a list with no filter shows it. The numbers are powers of two, because binding adds up the names of
-/// a comma list and of a repeated option: the sum of two filters must not be a third one.
+/// so only a list with no filter shows it. The numbers are powers of two, because binding joins the names of
+/// a comma list and of a repeated option with OR: two filters must not turn into a third one.
 /// </summary>
 public enum CatalogEntryProgressFilter
 {

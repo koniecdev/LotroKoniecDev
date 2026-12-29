@@ -241,7 +241,7 @@ catalog entry covers.
 - Progress counters are computed on read, and every one of them counts the other texts too, from the one shared
   query `CatalogEntryTexts.OthersIn` (ADR-0086). A normal page counts only its own entries, so its cost is
   bounded by page size × slots/entry. **A `progress` filter or sort counts every entry that the other filters
-  leave**, once per request (#367). The coverage **stats** endpoint aggregates by kind+category. If the
+  leave**, once per request, and then the entries of the page like any other request (#367). The coverage **stats** endpoint aggregates by kind+category. If the
   landing/stats query ever proves hot, caching follows the #354 pattern — not built now (YAGNI).
 - Only signed-in people browse the catalog (Q5 as replaced below). A link appears only for a caller who may
   follow it (ADR-0040).

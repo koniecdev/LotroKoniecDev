@@ -876,9 +876,9 @@ index.
 **The list of quests.** `GET /api/v1/catalog-entries` (spec 0008, #367) lists the entries of one kind, quests by
 default, with filters for the category, a part of the name and the progress. Only signed-in people get it (#1955).
 Each entry shows how many of its texts are approved. The numbers come from one grouped SQL query. A normal page
-runs it for its own entries only. A filter or a sort by progress runs it once for the whole filtered list, because
-the database must know every number before it can pick a page: about 0.3 s for all quests on a PC with 791,000
-rows. `GET /api/v1/catalog-entries/categories` gives the names for the category filter.
+runs it for its own entries only. A filter or a sort by progress first runs it once for the whole filtered list,
+because the database must know every number before it can pick a page: about 0.3 s for all quests on a PC with
+791,000 rows. `GET /api/v1/catalog-entries/categories` gives the names for the category filter.
 
 **One quest at a time.** `GET /api/v1/catalog-entries/{kind}/{did}` (spec 0008, #368) is open to everybody until
 #1955 ships. It returns one catalog entry, such as a quest, with the texts that LOTRO Companion names for it, in

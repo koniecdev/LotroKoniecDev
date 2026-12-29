@@ -171,7 +171,7 @@ public sealed class ListCatalogEntriesTests : IAsyncLifetime
     [InlineData("progress=Complete&progress=Untouched")]
     public async Task List_WithAProgressThatIsNoSingleFilter_ShouldReturn400WithItsCode(string option)
     {
-        // Act: binding adds up a comma list, and two filters must not turn into a third one.
+        // Act: binding joins a comma list with OR, and two filters must not turn into a third one.
         HttpResponseMessage response = await ClientAs("translator").GetAsync($"{Route}?{option}");
 
         // Assert

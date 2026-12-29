@@ -471,7 +471,8 @@ and 3), which answers point 3 of the "Owner decision" on #1456 of 2026-12-13.
 
 Replayed over the 19 releases from v0.2.0 to v0.17.1, the file rule proposes the number that was really
 used 17 times. It proposes nothing for v0.12.0, which had only app features, and for v0.17.1, whose one
-server PR closed no issue. The owner can type another number at the last prompt.
+server PR closed no issue. When nothing is proposed, the script asks for a number before the deploy. The
+owner can also change the number at the last prompt.
 
 ### Alternatives considered for this amendment
 

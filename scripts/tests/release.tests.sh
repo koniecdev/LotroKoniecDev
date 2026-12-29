@@ -1679,14 +1679,14 @@ printf '%s' "${CLAUDE_CONFIG_DIR-none}" > "$STUB/account"
 exec claude "$@"
 STUB
 chmod +x "$T/claude-account"
-account="$(sed -n 's/^claude_config_dir=//p' "$SCRIPTS_DIR/claude-loop.conf")"
-[ -n "$account" ] || fail 'claude-loop.conf names no account'
-mkdir -p "$T/home-without" "$T/home-with/$account"
-run_release 'q\n' RELEASE_CLAUDE="$T/claude-account" HOME="$T/home-without"
+mkdir -p "$T/scripts" "$T/home-without" "$T/home-with/.account-of-the-loop"
+cp "$RELEASE_SH" "$SCRIPTS_DIR/release-changes.sh" "$SCRIPTS_DIR/release-notes-prompt.txt" "$T/scripts/"
+printf 'contract=2\nclaude_config_dir=.account-of-the-loop\n' > "$T/scripts/claude-loop.conf"
+RELEASE_SH="$T/scripts/release.sh" run_release 'q\n' RELEASE_CLAUDE="$T/claude-account" HOME="$T/home-without"
 [ "$(cat "$STUB/account")" = none ] || fail 'an account folder that does not exist must not be used'
-run_release 'q\n' RELEASE_CLAUDE="$T/claude-account" HOME="$T/home-with"
-[ "$(cat "$STUB/account")" = "$T/home-with/$account" ] || fail 'a terminal that names no account must use the one of the loop'
-run_release 'q\n' RELEASE_CLAUDE="$T/claude-account" HOME="$T/home-with" CLAUDE_CONFIG_DIR="$T/mine"
+RELEASE_SH="$T/scripts/release.sh" run_release 'q\n' RELEASE_CLAUDE="$T/claude-account" HOME="$T/home-with"
+[ "$(cat "$STUB/account")" = "$T/home-with/.account-of-the-loop" ] || fail 'a terminal that names no account must use the one of the loop'
+RELEASE_SH="$T/scripts/release.sh" run_release 'q\n' RELEASE_CLAUDE="$T/claude-account" HOME="$T/home-with" CLAUDE_CONFIG_DIR="$T/mine"
 [ "$(cat "$STUB/account")" = "$T/mine" ] || fail 'the account of the terminal wins'
 pass 'the notes use the account of the terminal, or else the account of the loop'
 

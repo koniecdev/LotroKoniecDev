@@ -29,7 +29,8 @@
 #          <dir>/changes.md     the grouped change list in Markdown (the raw release notes)
 #          <dir>/notes-input.md the same list with the sections of each issue that say what changed, for
 #                               the notes call
-# Exit:    0 = done, 2 = usage error or a commit that does not exist, 3 = GitHub could not be read.
+# Exit:    0 = done, 1 = git could not read the files of a commit, 2 = usage error or a commit that does
+#          not exist, 3 = GitHub could not be read.
 #
 # Bash only: release.sh runs it in Git Bash on Windows too, so it has no .ps1 twin.
 set -euo pipefail

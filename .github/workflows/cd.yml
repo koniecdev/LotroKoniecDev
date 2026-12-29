@@ -189,7 +189,7 @@ jobs:
     # merge's build runs). The later run waits, then finds the named image and reuses it when it runs
     # from the same ref, or stops when it does not (ADR-0070); it never builds over a named image. Keyed
     # on the commit the gate pinned, NOT github.sha, which in a request is main's tip, and NOT
-    # github.ref: that is always refs/heads/main here, so a github.ref key would queue builds of
+    # github.ref: that is refs/heads/main in every run that can deploy, so a github.ref key would queue builds of
     # *different* commits behind each other. Deploys are serialized separately (deploy-prod has its
     # own group). The group MUST include matrix.image, else the four legs share one group: one runs,
     # one waits and the others are cancelled. The group also keeps two runs of one commit from naming

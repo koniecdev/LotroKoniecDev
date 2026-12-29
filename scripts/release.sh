@@ -193,7 +193,7 @@ cleanup() {
     fi
 }
 
-# Throws away what was typed while the script was waiting; every question calls it first. A terminal keeps
+# Throws away what was typed while the script was waiting; a question after a wait calls it first. A terminal keeps
 # such input, so without this a "y" typed during the wait for the approval would publish notes that nobody
 # has read, and an Enter typed during the wait for CI would end the release. `read -n` takes the
 # terminal out of line mode, so it also gets a line with no Enter yet and what stands behind a Ctrl-D.

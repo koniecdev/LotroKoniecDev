@@ -2029,6 +2029,16 @@ stopped "production does not run ${C1} any more: the newest production deploy is
 [ -z "$(git -C "$CLONE" tag --list v0.3.0)" ] || fail 'no tag may stay behind'
 pass 'a rollback made meanwhile stops the publish'
 
+new_case 'a red deploy of the same commit while the last question was open'
+base_on_prod
+cd_run 300 "Production: ${C1}" workflow_dispatch "$C1" 'status=completed conclusion=failure staging=success prod=failure steps=14 step=Smoke_the_public_origins'
+push
+printf '%s\n' "printf '9000\tstarted\n8000\t490\n' > '$STUB/deployments'" > "$STUB/meanwhile"
+run_release 'e\ny\n' GIT_EDITOR="$BIN/editor-meanwhile"
+stopped "production does not run ${C1} any more: the newest production deploy is Deploy to prod / Deploy sha-${C1:0:7} to production (Hetzner)"
+out_has 'which started and has not succeeded, so nobody can say what production runs. Nothing is published.' || fail 'the stop must say why'
+pass 'a red deploy made meanwhile stops the publish, also of the same commit'
+
 new_case 'the newest tag deleted while the last question was open'
 base_on_prod
 push

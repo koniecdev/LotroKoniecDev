@@ -99,8 +99,9 @@ a second.
 
 Two shapes stay without a limit, because .NET has no setting for them and a guard of our own would be one more class
 to keep. One element with 5 million attributes, in a zip of 11 MB, took 1.4 GB. The list of files in the zip is built
-as a whole, but millions of files need an upload of a real 256 MB. What such an upload costs is a restart of the API
-while an admin imports, and simplicity ranks above uptime (`docs/quality-attributes.md`).
+as a whole, but millions of files need an upload of a real 256 MB. At worst the server runs out of memory while an
+admin imports, stops the API, and Docker starts it again. Simplicity ranks above uptime
+(`docs/quality-attributes.md`).
 
 **The saves of the entries leave no traces.** Npgsql writes the whole SQL text of a command into its trace, and one
 import has 44 million characters of it. The collector takes a message of at most 4 MB, so it refused those messages,

@@ -10,8 +10,8 @@ namespace LotroKoniecDev.TranslationSystem.API.Features.Progress;
 /// The public landing-page numbers (#309): the grouping of <see cref="Translations.GetTranslationStats"/>
 /// plus the processed game version with the highest number (ADR-0089). A separate anonymous endpoint, not
 /// the dashboard one opened up, so the public contract stays fixed and only totals are exposed. The answer
-/// comes from <see cref="PublicProgressSnapshot"/>, so a visitor sends no query to the database (#1954).
-/// The HTTP <c>no-store</c> header still applies.
+/// comes from <see cref="PublicProgressSnapshot"/>, so a visitor sends no query to the database, except right
+/// after a start, before the first count (#1954). The HTTP <c>no-store</c> header still applies.
 /// </summary>
 internal sealed class GetPublicProgress : IEndpoint
 {

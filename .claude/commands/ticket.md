@@ -462,30 +462,33 @@ rebase brings them.
   and costs one more round: the owner accepted that trade for a shorter round and a Fable share that lasts
   longer (#1594).
 - **The look at a changed page is one more quick check** (#1934). It is due when one of these
-  commands prints a path, with `origin/main...HEAD` as `<range>`:
+  commands prints a path or fails, with `origin/main...HEAD` as `<range>`:
 
   ```bash
-  git diff --name-only --no-renames <range> -- 'src/*.razor*' 'src/*.cshtml*' 'src/*.axaml*' 'src/*/wwwroot/*' 'src/Frontend/*Display.cs' 'src/Player/*/Assets/*' 'src/AuthSystem/*/Services/Emails/Templates/*' 'src/AuthSystem/*/Middleware/*Page.cs' 'src/Patcher/*/PlayerNoticeConstants.cs'
-  git diff --name-only --no-renames -G'ą|ć|ę|ł|ń|ó|ś|ź|ż|„' <range> -- 'src/Frontend/*.cs' 'src/AuthSystem/*.cs' 'src/Player/*.cs' '.docker/*/Caddyfile'
+  git diff --name-only --no-renames <range> -- 'src/*.razor*' 'src/*.cshtml*' 'src/*.axaml*' 'src/*/wwwroot/*' 'src/Frontend/*Display.cs' 'src/Frontend/*/Formatting/*' 'src/Frontend/*ApiProblemCopy.cs' 'src/Player/*/Assets/*' 'src/Player/*Texts.cs' 'src/AuthSystem/*/Services/Emails/Templates/*' 'src/AuthSystem/*/Middleware/*Page.cs' 'src/AuthSystem/*DateTimeOffsetExtensions.cs' 'src/Patcher/*/PlayerNoticeConstants.cs' '.docker/*/Caddyfile'
+  git diff --name-only --no-renames -G'ą|ć|ę|ł|ń|ó|ś|ź|ż|Ą|Ć|Ę|Ł|Ń|Ó|Ś|Ź|Ż|„|”' <range> -- 'src/Frontend/*.cs' 'src/AuthSystem/*.cs' 'src/Player/*.cs'
   ```
 
-  The second one finds user text in C#. A look on commit X covers `HEAD` until one of them, with
+  The second one finds user text in C#. When the printed files changed only in comments, in
+  `robots.txt` or in a part of a Caddyfile outside its page, there is nothing to look at: Proof names
+  them and says so. A look this session took on commit X covers `HEAD` until one of them, with
   `<X> HEAD` as `<range>`, prints a path or fails. Then look again: at every page your own change
   reaches (a shared style reaches other pages too), and after a rebase at this diff's pages.
   - Commit, take the pictures with the recipe in
-    `tests/LotroKoniecDev.Frontend.E2E.Tests/README.md` (desktop app: `tests/CLAUDE.md`), and open
-    each one with Read.
+    `tests/LotroKoniecDev.Frontend.E2E.Tests/README.md` (desktop app:
+    `tests/LotroKoniecDev.DesktopApp.Tests.Unit/README.md`), and open **every** one with Read.
   - Cover every state the change can reach (the page as it opens, an open form, an error, an empty
     list, after a save) at 390, 1280 and 1920 px, and a desktop window at its own size.
   - Fields and buttons of one row start and end level (compare the edges the recipe writes). Gaps
     are equal. Nothing is cut or covered. Labels stay on one line. A phone never scrolls sideways.
   - Fix everything this diff caused, an uneven row too, and look again. Before the review ends, the
-    next round reviews the fix. After it has ended, a fix that only moves or restyles something
-    counts as a Minor fix, because the new look proves it: no new round. Any other fix goes back to
-    the rounds. An older defect goes into the second pass's sort.
-  - A website or sign-in page you cannot look at is an unproven gate (step 8). For a state you
-    cannot bring up, or what the recipe cannot draw (a Windows message box), Proof says "not done,
-    because …" and Doubts names it.
+    next round reviews the fix. After it has ended, a fix that changes only styles (a stylesheet, a
+    `class`, a size or a margin in XAML) counts as a Minor fix, because the new look proves it: no
+    new round. Any other fix, one that moves markup too, goes back to the rounds. An older defect
+    goes into the second pass's sort.
+  - A look that failed for a reason outside the code gets one more run. A website or sign-in page you
+    still cannot look at is an unproven gate (step 8). For a state you cannot bring up, or what the
+    recipe cannot draw (a Windows message box), Proof says "not done, because …" and Doubts names it.
 - `dotnet build LotroKoniecDev.slnx` — green with **zero warnings** (TreatWarningsAsErrors).
 - **The whole suite, locally, on every ticket — unconditional.** `dotnet test` (no filter) runs
   everything runnable on this OS and exits 0 when it all passes; off Windows the two Windows-only

@@ -179,13 +179,13 @@ public sealed class ImportCatalogTests : IAsyncLifetime
     [Fact]
     public async Task Import_MoreEntriesThanOneSaveTakes_ShouldHoldNoEntryOfAnEarlierSave()
     {
-        // Arrange: a save takes 250. With older entries still tracked, every save would look through all of them.
+        // Arrange: a save takes 100. With older entries still tracked, every save would look through all of them.
         LeftoverEntriesRecorder leftovers = new();
         await using WebApplicationFactory<Program> host = _factory.WithWriteContextInterceptor(leftovers);
         using HttpClient client = AdminClient(host);
 
         // Act
-        await ImportAsync(client, CompanionZip.Of((CompanionZip.Quests, QuestsXml(count: 251))));
+        await ImportAsync(client, CompanionZip.Of((CompanionZip.Quests, QuestsXml(count: 101))));
 
         // Assert
         leftovers.PerSave.ShouldBe([0, 0]);
@@ -194,14 +194,14 @@ public sealed class ImportCatalogTests : IAsyncLifetime
     [Fact]
     public async Task Import_MoreEntriesThanOneSaveTakes_ShouldStoreAllOfThem()
     {
-        // Arrange: a save takes 250.
+        // Arrange: a save takes 100.
         using HttpClient client = AdminClient();
 
         // Act
-        await ImportAsync(client, CompanionZip.Of((CompanionZip.Quests, QuestsXml(count: 251))));
+        await ImportAsync(client, CompanionZip.Of((CompanionZip.Quests, QuestsXml(count: 101))));
 
         // Assert
-        (await CountAsync("CatalogEntries"), await CountAsync("CatalogTextSlots")).ShouldBe((251, 251));
+        (await CountAsync("CatalogEntries"), await CountAsync("CatalogTextSlots")).ShouldBe((101, 101));
     }
 
     [Theory]

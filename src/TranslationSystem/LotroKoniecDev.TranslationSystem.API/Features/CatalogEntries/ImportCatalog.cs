@@ -50,7 +50,7 @@ internal sealed partial class ImportCatalog : IEndpoint
         /// The change tracker holds one group, not the whole kind. A bigger group is not faster (ADR-0086, amendment
         /// of 2026-12-29).
         /// </summary>
-        private const int EntriesPerSave = 250;
+        private const int EntriesPerSave = 100;
 
         private readonly IValidator<Command> _validator;
         private readonly ITranslatorProvisioner _translatorProvisioner;

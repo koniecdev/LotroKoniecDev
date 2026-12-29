@@ -914,7 +914,7 @@ Upload of one zip with the files of LOTRO Companion (spec 0008, ADR-0086), **adm
   `quests.xml`, `deeds.xml`, and the two files of each category list (`enums/<list>.xml` and
   `labels/en/enum-<list>.xml`), from any folder. It ignores every other file, and the copies of a data file under
   `labels/`. The size limit is **256 MB** by default (`CatalogImport:MaxUploadBytes`); a larger file → **413**.
-  The files it reads may have 256 MB together when they are unpacked (`CatalogImport:MaxUnpackedBytes`);
+  The files it reads may have 128 MB together when they are unpacked (`CatalogImport:MaxUnpackedBytes`);
 - form field `datasetLabel`: what the admin calls this data, such as `Update 50.4`, 1 to 100 characters.
 
 Each kind in the zip replaces all entries of that kind. A kind that is not in the zip keeps its data. All of it lands

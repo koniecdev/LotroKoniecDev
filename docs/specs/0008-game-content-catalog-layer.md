@@ -69,7 +69,7 @@ catalog entry covers.
   containing any subset of Companion's `lore/*.xml` files (+ optional `enums/*.xml`,
   `labels/en/enum-*.xml` for category names). Streaming parse (`XmlReader`), all-or-nothing
   **replace per imported kind** in one transaction, summary with dangling/matched counts per kind. EF writes
-  the entries in groups of 250. There is no `COPY`: #366 measured both, and the time it saves is no bottleneck
+  the entries in groups of 100. There is no `COPY`: #366 measured both, and the time it saves is no bottleneck
   (ADR-0086, amendment of 2026-12-29).
 - **Two-tier parsing (decided Q1 — "everything with tokens"):** tier 1 = curated mappers for
   `quests.xml` and `deeds.xml` (rich role taxonomy, objective structure); tier 2 = the
@@ -148,9 +148,10 @@ catalog entry covers.
     needs two files;
   - an element whose path inside its record is longer than 200 characters (the longest real one has 75);
   - an element more than 128 levels deep (the deepest real one is on level 7);
+  - a record with more than 1,000 texts (the largest real one has 163);
   - the same DID in two entries of one file;
   - a file that is not a zip, or a zip whose files cannot be unpacked;
-  - files that have more than 256 MB together when they are unpacked. Only the files we read count (41 MB in
+  - files that have more than 128 MB together when they are unpacked. Only the files we read count (41 MB in
     Update 50.3).
 - The answer to a refused upload names the number of errors and shows the first 10, from all files together,
   each with its file, its line and its DID. A message is cut at 300 characters, because it can repeat a value

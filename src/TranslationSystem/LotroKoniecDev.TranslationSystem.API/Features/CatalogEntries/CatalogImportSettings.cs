@@ -17,5 +17,5 @@ internal sealed class CatalogImportSettings
     /// many gigabytes. It does not bound the memory exactly: a file of tiny records takes about seven times its
     /// size, because every entry stays in memory until the import ends.
     /// </summary>
-    public long MaxUnpackedBytes { get; init; } = 256L * 1024 * 1024;
+    public long MaxUnpackedBytes { get; init; } = 128L * 1024 * 1024;
 }

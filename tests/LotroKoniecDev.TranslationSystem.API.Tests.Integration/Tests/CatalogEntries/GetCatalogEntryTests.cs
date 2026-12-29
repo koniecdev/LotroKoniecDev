@@ -472,11 +472,13 @@ public sealed class GetCatalogEntryTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Get_WhenAnImportLandsBetweenTheTwoStatements_ShouldStillShowTheOtherTexts()
+    public async Task Get_WhenAnImportLandsBetweenTheTwoStatements_ShouldStillShowEveryTextOnce()
     {
-        // Arrange: an import replaces the entry, so it gets a new id right before the second statement.
-        Translation other = await SeedRowAsync(gossipId: 2, TranslationStatus.Untranslated);
-        await SeedEntryAsync(CatalogKind.Quest, QuestDid, [("Name", null, FileId, 1)]);
+        // Arrange: an import replaces the entry, so it gets a new id right before the second statement. The new
+        // version no longer names the second text, which the first statement already read.
+        await SeedRowAsync(gossipId: 2, TranslationStatus.Untranslated);
+        await SeedRowAsync(gossipId: 3, TranslationStatus.Untranslated);
+        await SeedEntryAsync(CatalogKind.Quest, QuestDid, [("Name", null, FileId, 1), ("Description", null, FileId, 2)]);
         bool replaced = false;
         _factory.ReadContextSqlRecorder.BeforeCommand = command =>
         {
@@ -493,7 +495,8 @@ public sealed class GetCatalogEntryTests : IAsyncLifetime
 
         // Assert
         replaced.ShouldBeTrue();
-        entry.Slots.Select(slot => (slot.Role, slot.Translation?.Id)).ShouldBe([("Name", null), ("Other", other.Id)]);
+        entry.Slots.Select(slot => (slot.SortOrder, slot.Role, slot.GossipId))
+            .ShouldBe([(0, "Name", 1L), (1, "Description", 2L), (2, "Other", 3L)]);
     }
 
     [Fact]

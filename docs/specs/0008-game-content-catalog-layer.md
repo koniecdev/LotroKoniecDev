@@ -149,8 +149,9 @@ catalog entry covers.
 - Unknown *attributes/elements inside known files* are skipped silently (their schema evolves —
   e.g. new reward types must not break us). In quests and deeds only the whitelisted role-bearing
   attributes are read. One thing is not silent: a token in an attribute that is not on that list gives a
-  warning, one per place with a count (at most 100 places), because it is a text that the catalog would
-  lose without a trace.
+  warning, one per place with a count (at most 100 places), because the catalog would lose its role and its
+  place without a trace. A text of the entry's own file still shows, as an other text. A text of another file
+  would be lost completely.
   `questArc` gives none: it names a story line, not a text of the quest, and arcs are out of scope (#386).
   A file yielding **zero** entries is treated as malformed (422), not as "delete all". This is about files
   with records, such as quests and deeds. A category file is not one of them: when both files of a category
@@ -395,7 +396,7 @@ catalog entry covers.
   decision and the no-"entity" naming rule.
 - **Knowledge base:** `lotro-companion-data-model.md` committed (2026-07-06).
 
-## Epic cut (M7 — GitHub issues #362–#375)
+## Epic cut (M7 — GitHub issues #362–#375 and #1895)
 
 | # | Issue | Ticket | Depends on | Scope |
 |---|---|---|---|---|

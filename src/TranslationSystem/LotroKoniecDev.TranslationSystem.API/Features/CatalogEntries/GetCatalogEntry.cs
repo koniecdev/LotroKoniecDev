@@ -89,6 +89,10 @@ internal sealed class GetCatalogEntry : IEndpoint
                 .Select(toListRow)
                 .ToListAsync(cancellationToken);
 
+            // When that import names fewer texts, a text of the first statement is also in the second.
+            HashSet<(int FileId, long GossipId)> namedKeys = [.. entry.Slots.Select(slot => (slot.FileId, slot.GossipId))];
+            others.RemoveAll(row => namedKeys.Contains((row.Item.FileId, row.Item.GossipId)));
+
             CatalogTextSlotResponse[] slots =
             [
                 .. entry.Slots.Select(slot => slot.ToResponse()),

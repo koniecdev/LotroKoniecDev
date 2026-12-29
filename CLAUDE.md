@@ -834,7 +834,7 @@ this repo's settings and their reasons are in `docs/claude-loop.md`.
 - **LEGAL — GDPR/compliance pack: DONE** (epic #459). Account-takeover hardening continues under
   epic SEC-00 (#691).
 - **M7 — Game-content catalog: started** (spec 0008, agreed 2026-07-06; ADR-0086; epic #362, tickets
-  #363–#375). Catalog entries join the flat rows **by `(FileId, GossipId)` keys, never text**, and
+  #363–#375 and #1895). Catalog entries join the flat rows **by `(FileId, GossipId)` keys, never text**, and
   the lens never changes translations or triggers the artifact. Naming rule: **CatalogEntry, never
   "entity"** (user decision 2026-07-06).
 - **M4 — desktop player app (Avalonia, ADR-0033): started** (epic #472). A GUI over the patcher

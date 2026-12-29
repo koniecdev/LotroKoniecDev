@@ -23,8 +23,9 @@ an answer such a text has the role `Other`. The catalog never stores that word.
 
 **Two statements for one entry.** §3 says that our ids change on every import. So the entry, its named texts
 and their rows stay one statement. The other texts are a second one, and it looks up by the kind and the DID, so
-an import in between cannot empty the group. That one answer can still miss or repeat a text when the import
-changed what the entry names. Nothing stores the answer.
+an import in between cannot empty the group. When that import changed what the entry names, the read drops an
+other text that the first statement already named, so no text shows twice. That one answer can still miss a text
+that only the new version names. Nothing stores the answer.
 
 **What it costs**
 

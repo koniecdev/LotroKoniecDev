@@ -11,8 +11,8 @@ namespace LotroKoniecDev.TranslationSystem.Contracts.Translations;
 /// update invalidated the row. <see cref="Submitter"/> is <c>null</c> while the row is untranslated,
 /// <see cref="Approver"/> before the first approval. <see cref="TranslatedText"/> is the live text, or the
 /// waiting one when nothing is live; <see cref="LiveProposal"/> and <see cref="WaitingProposal"/> name them
-/// (spec 0014). <see cref="Memberships"/> are the catalog entries that use this text, and empty when none does
-/// (spec 0008).
+/// (spec 0014). <see cref="Memberships"/> are the catalog entries that name this text or have it, still live, in
+/// their own file (spec 0008).
 /// </summary>
 public sealed record TranslationDetailResponse(
     TranslationId Id,

@@ -695,8 +695,13 @@ the rules below: `.claude/rules/testing.md`.
   a judgement. `pr-verify` runs unit **and** integration on every PR, so a leg you skip locally fails on a runner minutes
   later. A suite that cannot run here is unproven: say which, and do not open the PR. In a ticket
   run a `gate-runner` makes this run (`/ticket` steps 7 and 8, #1594). Between review rounds the
-  session runs only quick checks (the build, the test projects the diff touches, the guards and
-  the self-tests the diff reaches); they are not the gate.
+  session runs only quick checks (the build, the test projects the diff touches, the guards, the
+  self-tests the diff reaches and the look at a changed page); they are not the gate.
+- **A change to what a user sees gets a look at its screenshots before its push** (#1934). Owner
+  decision of 2026-12-29: a session that touches the UI takes screenshots in its run, because
+  without them it cannot know that nothing is out of line. The details are ours. `/ticket` step 7
+  ("The look at a changed page") has the commands that say when it is due, and names the recipes. A
+  conflict fix by `/merge-train` follows it too.
 - **Edge cases are first-class.** The happy path is the floor. `[Theory]` + `[InlineData]` for the
   unhappy-path/boundary matrix (empty, max, malformed, already-in-state).
 - **AAA always; assertions inline in the test method.** DRY the Arrange (builders), never the

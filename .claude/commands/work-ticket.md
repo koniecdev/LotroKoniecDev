@@ -191,8 +191,8 @@ nothing).
 6. **Verify "done": run `/ticket` step 7 as written** (read `.claude/commands/ticket.md` → step
    7). That is: commit and sync with `origin/main` before any gate, the quick checks between
    rounds (the zero-warning build, the test projects the diff touches, the guard scripts, the
-   self-tests the diff reaches), the regression-test proof and its mutant version, the
-   `test-gap-hunter` before each round with an Opus reviewer (with its one retry and its
+   self-tests the diff reaches, the look at a changed page), the regression-test proof and its
+   mutant version, the `test-gap-hunter` before each round with an Opus reviewer (with its one retry and its
    fallback), the review rounds on every diff, as "Who reviews each round" there says, each
    with a `gate-runner` report (the whole suite) that covers the same commit, the limits under
    which a Minor test gap needs no new round, both security passes when the diff touches native
@@ -249,9 +249,10 @@ nothing).
      own output: save the report and go on to step 7. A headless session that ends its turn on a
      review report dies with no PR and no `STATUS` block.
    - **A gate that cannot reach green, an unproven gate (two stalled or infrastructure-red
-     `gate-runner` runs, Docker down, a gate folder git cannot add), or a rebase conflict you cannot
-     settle (`git rebase --abort` first)** → `STATUS: BLOCKED` (category: red-build) with the
-     reason, and any open design or business question in its `QUESTIONS` too, in step 1's shape.
+     `gate-runner` runs, Docker down, a gate folder git cannot add, a page the look needs and cannot
+     show), or a rebase conflict you cannot settle (`git rebase --abort` first)** →
+     `STATUS: BLOCKED` (category: red-build) with the reason, and any open design or business
+     question in its `QUESTIONS` too, in step 1's shape.
      For these cases push nothing, although `/ticket` step 8 would push the branch and
      report with no PR. Never push broken or unproven work.
    - **A finding only the maintainer can settle** (`/ticket` step 7): a question that nothing
@@ -299,8 +300,8 @@ nothing).
    complete (`gh pr checks <pr> --watch --fail-fast` or poll; docs-only diffs skip it), then list
    the PR's open alerts:
    `gh api "repos/{owner}/{repo}/code-scanning/alerts?ref=refs/pull/<pr>/merge&state=open"`.
-   Fix every alert and push again, after `/ticket` step 8's gate run on the new commit (re-check
-   after the re-run); dismissal instead of a fix is
+   Fix every alert and push again, after the quick checks and `/ticket` step 8's gate run on the new
+   commit (re-check after the re-run); dismissal instead of a fix is
    allowed only with a real stated reason. `/merge-train` refuses any PR with open alerts, so
    leaving one means the owner's review ends in a fix round, not in a merge. When something after
    the PR opens makes the report wrong (a later commit, a dismissal, a CodeQL run that fails or is

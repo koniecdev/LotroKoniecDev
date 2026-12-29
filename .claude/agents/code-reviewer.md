@@ -99,6 +99,12 @@ that decided the design is Major unless the brief quotes a maintainer decision o
 decision the brief quotes from the gate or an `Owner decision` comment that passes `/ticket` step 2's test is not re-raised; a
 decision the session took itself is an assumption.
 
+**The look (`/ticket` step 7, #1934).** When a command of that step's look bullet prints a path for
+this diff, the brief names the pages, the states and the widths the session looked at, and the folder
+with its pictures. Open the pictures of the changed states with Read: a layout defect shows there and
+not in the code. A changed page or state that is missing there is Minor, and the session must look at
+it before the PR.
+
 ### Phase 3: Behavioral fidelity
 
 When a handler/service replaces or mirrors an existing one:
@@ -328,7 +334,7 @@ report. Then produce a structured review table:
 Severities:
 - **Critical** — incorrect behavior, data loss, architecture violation, missing test for key path (never a Minor test gap, below), or an edge case reachable from outside our trust boundary (API body / browser input / imported file / CLI arg / DAT bytes / third-party service) that crashes or silently misbehaves; and the Critical of Phase 0: a tree that is not the reviewed commit. A red gate from the round's `gate-runner` is a Critical of the round too; the session adds it (`/ticket` step 7). Must fix before merge.
 - **Major** — significant code smell, a reachable edge case handled but untested (or unhandled on an internal path; from round 2, a missing test can be a Minor test gap, below), unintended scope creep. Should fix.
-- **Minor** — style inconsistency, naming, optional improvement. Nice to fix, except a Minor test gap (below), which the session must fix before the PR. Never wrong behaviour a user would see that this diff adds, changes or makes reachable, even when it looks rare or your numbers are rough: that is Major at least, because a later ticket for it costs far more than one more round now (#1501: a window taller than a laptop screen was rated Minor, and it took a ticket of its own).
+- **Minor** — style inconsistency, naming, optional improvement. Nice to fix, except a Minor test gap (below) and a page or state missing from the look (Phase 2), which the session must fix before the PR. Never wrong behaviour a user would see that this diff adds, changes or makes reachable, even when it looks rare or your numbers are rough: that is Major at least, because a later ticket for it costs far more than one more round now (#1501: a window taller than a laptop screen was rated Minor, and it took a ticket of its own).
 - **Note** — observation, not actionable. FYI only.
 
 **Minor test gap (#1747).** From round 2, a missing test that would be Major under the rule above

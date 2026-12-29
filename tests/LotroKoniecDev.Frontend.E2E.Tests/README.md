@@ -64,6 +64,61 @@ with `workflow_dispatch`, on its own only on Dependabot PRs that touch `Director
 `.config/dotnet-tools.json`, a Dockerfile (CI-03 / #433) or `compose.hetzner.yaml`, whose RabbitMQ pin
 the stack's broker runs (#1739), or as a local run.
 
+## Look at a changed page
+
+`/ticket` step 7 asks for pictures of a changed page (#1934). Write a test like this one in `Look/`. Git
+ignores that folder and only `-p:Look=true` compiles it, so it reaches no commit and no other test run.
+
+```csharp
+using LotroKoniecDev.Frontend.E2E.Tests.Infrastructure;
+
+namespace LotroKoniecDev.Frontend.E2E.Tests.Look;
+
+public sealed class GlossaryLook : E2ETestBase
+{
+    [Fact]
+    public async Task Look()
+    {
+        await AuthActions.LoginAsync(Page, Fixture, Fixture.Admin);
+        await Page.GotoAsync($"{Fixture.FrontendBaseUrl}/glossary");
+        await Page.Locator("details.glossary-add").WaitForAsync();
+        await Page.SaveLookAsync("glossary-opened");
+
+        await Page.Locator("details.glossary-add > summary").ClickAsync();
+        await Page.SaveLookAsync("glossary-add-form", Page.Locator("details.glossary-add"));
+    }
+
+    public GlossaryLook(PlaywrightStackFixture fixture) : base(fixture)
+    {
+    }
+}
+```
+
+```bash
+LOOK_DIR=<scratchpad>/<n>-look-<short SHA> dotnet test tests/LotroKoniecDev.Frontend.E2E.Tests -p:Look=true --filter "FullyQualifiedName~.Look."
+```
+
+- `SaveLookAsync(name, part)` writes into `LOOK_DIR`, at 390, 1280 and 1920 px: the page from top to
+  bottom as `<name>-<width>-1.png`, `-2.png` and so on, and the edges of its fields and buttons as
+  `<name>-<width>.txt`. Each picture repeats the last 120 px of the one above it.
+- With `part` it saves only that element, cut at its edges. Save the whole page once, then the changed
+  part in each other state. A state that can push or cover something outside the part is saved whole too.
+- Start each name with the page's name: a second look with the same name replaces the first one.
+- Two controls of one row are level when their `top` and their `bottom` differ by at most 1 (rounding).
+  Checkboxes and radio buttons are not listed: check them in the picture.
+- The cookie notice lies across the first website page a test opens. Without a sign-in, open another
+  page first, unless the notice is what you look at.
+- Never set `SKIP_DOCKER_BUILD=true` after a change under `src/`: the pictures would show the old page.
+- Wait for something only the new state shows before you save it. `Flows/` shows how to reach most
+  states, and `Fixture.TranslationRows` fills the list and the editor.
+- What shows only after a scroll or a jump, such as a row under the top bar, needs its own
+  `Page.ScreenshotAsync`: `SaveLookAsync` scrolls to the top first.
+- The sign-in pages are under `Fixture.AuthBaseUrl`. The last e-mail to an address is at
+  `http://mailpit:8025/view/latest.html?query=to:<address>`. That page answers 404 until the e-mail is
+  there, so open it again until it answers 200.
+- Caddy's „Zaraz wracamy” page is not in this stack: pass its HTML from `.docker/hetzner/Caddyfile` to
+  `Page.SetContentAsync`, with real text in place of `{args[0]}`, `{args[1]}` and `{args[2]}`.
+
 ## Locator strategy
 
 Per Playwright's guidance: `GetByRole` / `GetByLabel` first (the form labels and the nav

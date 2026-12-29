@@ -1179,7 +1179,8 @@ stays `waiting` ("requested to cancel") for good (#592). When *Reject* is not po
 approval replaces is the last *deployed* one, not the last *merged* one. The job finds the release
 that is actually serving: the last successful `production` deployment from the API, cross-checked
 against the `IMAGE_TAG` pinned on the box, which also stands in when the API cannot answer. The record alone
-is never enough: when the box does not answer or pins no tag, the job stops before it touches anything. When the
+is never enough: when the box does not answer, or pins no tag that names a commit, the job stops before it
+touches anything, and the run page says `COULD NOT RUN`. When the
 span since that release touches `Migrations/`, it re-runs the ADR-0024 proof against it. There are two
 different red verdicts, with two different fixes:
 
@@ -1649,7 +1650,8 @@ The script:
 5. publishes after `y`. `e` edits the notes, `v` changes the version, `q` stops with no tag.
 
 Before it publishes, the script checks once more that production still runs the commit and that nobody made a
-newer release meanwhile. It never moves production back: when a newer commit went out while it waited, it stops.
+newer release meanwhile. It never moves production back: when a newer commit went out while it waited, it stops, and
+tells you when its own request still waits and must be rejected.
 
 Ctrl-C stops only the script, never the deploy on GitHub. Start it again at any time: it follows a request that
 is not finished, and it skips the deploy when production already runs the commit. After a red deploy or a

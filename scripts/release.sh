@@ -80,6 +80,7 @@ PROD_NAME=""
 PROD_URL=""
 PROD_GOOD=no
 AI_OFF=""
+STOP_NOTE=""
 PUBLISH_TAG=""
 PUBLISH_KEEP=""
 PUSHED=0
@@ -87,8 +88,9 @@ RELEASED=0
 
 say() { printf '%s\n' "$*"; }
 
+# STOP_NOTE, when set, is what every stop has to say at that point.
 die() {
-    printf 'release.sh: %s\n' "$*" >&2
+    printf 'release.sh: %s\n' "$*${STOP_NOTE:+ ${STOP_NOTE}}" >&2
     exit 1
 }
 
@@ -295,7 +297,9 @@ prod_text() {
 
 # A release never takes production back. Another deploy can go out while this script waits for CI or for
 # the version, so production can run a commit that came after the release commit, or be on its way to it.
-# A new start takes the newest commit, so it always goes forward.
+# A new start takes the newest commit, so it always goes forward. Looked at twice: before the request, and
+# before the owner is asked to approve it, because a request that waited in front of it may have gone out.
+# $1 = what the owner has to do first, or nothing.
 stop_if_production_is_newer() {
     local short running
     [[ "$PROD_NAME" =~ \ sha-([0-9a-f]{7,40})\ to\  ]] || return 0
@@ -303,7 +307,7 @@ stop_if_production_is_newer() {
     git fetch --quiet origin || die "git fetch failed."
     running="$(git rev-parse --verify --quiet "${short}^{commit}")" || return 0
     if [ "$running" != "$R" ] && git merge-base --is-ancestor "$R" "$running"; then
-        die "the newest production deploy is of ${running}, which is newer than the release commit ${R}: ${PROD_URL}. Start this script again to release the newest commit. Nothing is deployed or tagged."
+        die "the newest production deploy is of ${running}, which is newer than the release commit ${R}: ${PROD_URL}. Nothing is tagged. ${1:-}Start this script again to release the newest commit."
     fi
 }
 
@@ -400,6 +404,8 @@ follow_request() {
                 ;;
             waiting:*)
                 if [ "$asked" = no ]; then
+                    read_prod
+                    stop_if_production_is_newer "First reject the run that this script asked for, because it would take production back: ${url} → Review deployments → Reject. "
                     asked=yes
                     say ""
                     say "Staging runs ${R}. Now approve production in the browser:"
@@ -441,7 +447,7 @@ check_production() {
         # The record can come a moment after the job.
         nap
         if ! prod_runs_release; then
-            die "$(run_url "$REQUEST") deployed ${R}, but production does not run it now: the newest production deploy is $(prod_text). Nothing is tagged."
+            die "$(run_url "$REQUEST") deployed ${R}, but GitHub does not say that production runs it now: the newest production deploy is $(prod_text). Nothing is tagged."
         fi
     fi
     say "Production runs ${R}."
@@ -616,14 +622,16 @@ edit_notes() {
 # The last question can stay open for hours, so what it rests on is read again after the answer.
 check_before_publish() {
     local newest
-    git fetch --quiet --tags origin || die "git fetch failed, so nothing is published. The notes are kept in ${PUBLISH_KEEP}."
+    STOP_NOTE="Nothing is published. The notes are kept in ${PUBLISH_KEEP}."
+    git fetch --quiet --tags origin || die "git fetch failed."
     newest="$(newest_version_tag)"
     if [ "$newest" != "$NEWEST_TAG" ]; then
-        die "the newest release was ${NEWEST_TAG:-none} when this script started, and now it is ${newest:-none}. Nothing is published. Start this script again. The notes are kept in ${PUBLISH_KEEP}."
+        die "the newest release was ${NEWEST_TAG:-none} when this script started, and now it is ${newest:-none}. Start this script again."
     fi
     if ! prod_runs_release; then
-        die "production does not run ${R} any more: the newest production deploy is $(prod_text). Nothing is published. The notes are kept in ${PUBLISH_KEEP}."
+        die "GitHub does not say any more that production runs ${R}: the newest production deploy is $(prod_text)."
     fi
+    STOP_NOTE=""
 }
 
 # The notes go to the clone's .git folder first (the work folder is deleted on exit), for the

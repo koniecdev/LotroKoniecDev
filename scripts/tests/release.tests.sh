@@ -856,6 +856,32 @@ run_release 'y\n'
 if logged request; then fail 'a release must never take production back'; fi
 pass 'a newer commit that is going out is not replaced by an older one'
 
+new_case 'a request for a newer commit goes out first'
+base type-refactor
+C2="$(commit 'C2: merged while the version question was open')"
+git -C "$CLONE" push --quiet origin main:refs/heads/later 2>/dev/null
+git -C "$CLONE" reset --quiet --hard "$C1"
+push
+cd_run 471 "Production: ${C2}" workflow_dispatch "$C2" "$WAITING"
+# The owner lets the newer one go first (deploy_run=471), and then the script's own run reaches the gate.
+on_request "$STAGING" "$PENDING" "$PENDING deploy_run=471" "$WAITING" "$DEPLOYING" "$DONE"
+run_release '0.2.2\ny\n'
+stopped "the newest production deploy is of ${C2}, which is newer than the release commit ${C1}"
+out_has 'First reject the run that this script asked for, because it would take production back: https://github.com/koniecdev/LotroKoniecDev/actions/runs/500 → Review deployments → Reject.' \
+    || fail 'the request that still waits must be rejected, and the owner must be told'
+if out_has 'Now approve production in the browser'; then fail 'the owner must never be asked to take production back'; fi
+pass 'a newer commit that went out in front stops the script before the approval'
+
+new_case 'production cannot be read before the approval'
+base
+on_request "$STAGING" "$WAITING" "$DEPLOYING" "$DONE"
+echo 1 > "$STUB/fail-deployments"
+push
+run_release 'y\n'
+stopped 'the production deployments could not be read.'
+if out_has 'Now approve production in the browser'; then fail 'without that answer a newer commit on production would go unseen'; fi
+pass 'an unknown production is never approved over'
+
 new_case 'production runs a commit this clone does not know'
 base
 cd_run 300 'Production: image sha-abc1234' workflow_dispatch image:sha-abc1234 "$DONE"
@@ -1423,7 +1449,7 @@ cd_run 300 'Production: image sha-abc1234' workflow_dispatch image:sha-abc1234 "
 on_request "$WAITING" "$DEPLOYING" "$DONE deploy_run=300"
 push
 run_release 'y\n'
-stopped 'but production does not run it now: the newest production deploy is Deploy to prod / Deploy image sha-abc1234 to production (Hetzner)'
+stopped 'but GitHub does not say that production runs it now: the newest production deploy is Deploy to prod / Deploy image sha-abc1234 to production (Hetzner)'
 pass 'the release is not tagged when production no longer runs it'
 
 new_case 'GitHub does not answer twice in a row'
@@ -2001,7 +2027,7 @@ base_on_prod
 push
 echo "git -C '$CLONE' tag -a v0.5.0 -m v0.5.0 '$C1'" > "$STUB/meanwhile"
 run_release 'e\ny\n' GIT_EDITOR="$BIN/editor-meanwhile"
-stopped 'the newest release was v0.2.1 when this script started, and now it is v0.5.0. Nothing is published.'
+stopped 'the newest release was v0.2.1 when this script started, and now it is v0.5.0. Start this script again. Nothing is published. The notes are kept in'
 [ -n "$(git -C "$CLONE" tag --list v0.5.0)" ] || fail 'a tag that somebody else made must stay'
 [ -f "$CLONE/.git/release-notes-v0.3.0.md" ] || fail 'the notes must be kept'
 pass 'a release made meanwhile stops the publish, and its tag stays'
@@ -2012,7 +2038,7 @@ push
 echo "git -C '$ORIGIN' tag -a v0.5.0 -m v0.5.0 '$C1'" > "$STUB/meanwhile"
 run_release 'e\ny\n' GIT_EDITOR="$BIN/editor-meanwhile"
 [ "$LAST_STATUS" -eq 1 ] || fail "the script must stop with exit 1, got $LAST_STATUS"
-out_has 'the newest release was none when this script started, and now it is v0.5.0. Nothing is published.' \
+out_has 'the newest release was none when this script started, and now it is v0.5.0. Start this script again. Nothing is published. The notes are kept in' \
     || fail 'the stop must name both'
 [ -z "$(tag_of v0.1.0)" ] || fail 'no tag must be pushed next to the other release'
 if logged 'release v'; then fail 'no release must be created'; fi
@@ -2024,7 +2050,7 @@ cd_run 300 'Production: image sha-abc1234' workflow_dispatch image:sha-abc1234 "
 push
 printf '%s\n' "printf '9000\t300\n' > '$STUB/deployments'" > "$STUB/meanwhile"
 run_release 'e\ny\n' GIT_EDITOR="$BIN/editor-meanwhile"
-stopped "production does not run ${C1} any more: the newest production deploy is Deploy to prod / Deploy image sha-abc1234 to production (Hetzner)"
+stopped "GitHub does not say any more that production runs ${C1}: the newest production deploy is Deploy to prod / Deploy image sha-abc1234 to production (Hetzner)"
 [ -f "$CLONE/.git/release-notes-v0.3.0.md" ] || fail 'the notes must be kept'
 [ -z "$(git -C "$CLONE" tag --list v0.3.0)" ] || fail 'no tag may stay behind'
 pass 'a rollback made meanwhile stops the publish'
@@ -2035,7 +2061,7 @@ cd_run 300 "Production: ${C1}" workflow_dispatch "$C1" 'status=completed conclus
 push
 printf '%s\n' "printf '9000\tstarted\n8000\t490\n' > '$STUB/deployments'" > "$STUB/meanwhile"
 run_release 'e\ny\n' GIT_EDITOR="$BIN/editor-meanwhile"
-stopped "production does not run ${C1} any more: the newest production deploy is Deploy to prod / Deploy sha-${C1:0:7} to production (Hetzner)"
+stopped "GitHub does not say any more that production runs ${C1}: the newest production deploy is Deploy to prod / Deploy sha-${C1:0:7} to production (Hetzner)"
 out_has 'which started and has not succeeded, so nobody can say what production runs. Nothing is published.' || fail 'the stop must say why'
 pass 'a red deploy made meanwhile stops the publish, also of the same commit'
 
@@ -2045,7 +2071,7 @@ push
 echo "git -C '$CLONE' tag -d v0.2.1; git -C '$ORIGIN' tag -d v0.2.1" > "$STUB/meanwhile"
 run_release 'e\ny\n' GIT_EDITOR="$BIN/editor-meanwhile"
 [ "$LAST_STATUS" -eq 1 ] || fail "the script must stop with exit 1, got $LAST_STATUS"
-out_has 'the newest release was v0.2.1 when this script started, and now it is none. Nothing is published.' \
+out_has 'the newest release was v0.2.1 when this script started, and now it is none. Start this script again. Nothing is published.' \
     || fail 'the stop must say that no tag is left'
 if logged 'release v'; then fail 'no release must be created'; fi
 pass 'a newest tag that is gone stops the publish'
@@ -2055,7 +2081,7 @@ base_on_prod
 push
 echo ": > '$STUB/deployments'" > "$STUB/meanwhile"
 run_release 'e\ny\n' GIT_EDITOR="$BIN/editor-meanwhile"
-stopped 'any more: the newest production deploy is nothing (no production deployment ever reached the server). Nothing is published.'
+stopped "any more that production runs ${C1}: the newest production deploy is nothing (no production deployment ever reached the server). Nothing is published."
 pass 'a production with no record stops the publish, with no empty link'
 
 new_case 'GitHub cannot be asked after the yes'
@@ -2063,9 +2089,18 @@ base_on_prod
 push
 echo "touch '$STUB/origin-down'" > "$STUB/meanwhile"
 run_release 'e\ny\n' GIT_EDITOR="$BIN/editor-meanwhile" "${ORIGIN_SWITCH[@]}"
-stopped 'git fetch failed, so nothing is published. The notes are kept in'
+stopped 'git fetch failed. Nothing is published. The notes are kept in'
 [ -f "$CLONE/.git/release-notes-v0.3.0.md" ] || fail 'the notes must be kept'
 pass 'without an answer from GitHub nothing is published'
+
+new_case 'production cannot be read after the yes'
+base_on_prod
+push
+echo "echo 0 > '$STUB/fail-deployments'" > "$STUB/meanwhile"
+run_release 'e\ny\n' GIT_EDITOR="$BIN/editor-meanwhile"
+stopped 'the production deployments could not be read. Nothing is published. The notes are kept in'
+[ -f "$CLONE/.git/release-notes-v0.3.0.md" ] || fail 'the notes must be kept'
+pass 'a lost answer after the yes says that nothing is published'
 
 new_case 'the tag exists already'
 base_on_prod

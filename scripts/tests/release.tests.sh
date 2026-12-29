@@ -779,6 +779,7 @@ on_prod 300
 run_release '0.2.2\ny\n'
 stopped "the newest production deploy is of ${C2}, which is newer than the release commit ${C1}"
 if logged request; then fail 'a release must never take production back'; fi
+if out_has 'First reject the run'; then fail 'nothing was asked for yet, so there is no run to reject'; fi
 pass 'the script never moves production back to an older commit'
 
 new_case 'production runs a newer commit through an image_tag run'
@@ -1449,7 +1450,7 @@ cd_run 300 'Production: image sha-abc1234' workflow_dispatch image:sha-abc1234 "
 on_request "$WAITING" "$DEPLOYING" "$DONE deploy_run=300"
 push
 run_release 'y\n'
-stopped 'but GitHub does not say that production runs it now: the newest production deploy is Deploy to prod / Deploy image sha-abc1234 to production (Hetzner)'
+stopped 'but GitHub does not say that production runs it now: the newest production deploy is Deploy to prod / Deploy image sha-abc1234 to production (Hetzner) (https://github.com/koniecdev/LotroKoniecDev/actions/runs/300/job/300). Nothing is tagged.'
 pass 'the release is not tagged when production no longer runs it'
 
 new_case 'GitHub does not answer twice in a row'
@@ -1997,6 +1998,7 @@ out_has 'gh release create v0.3.0 --verify-tag --latest --title "v0.3.0" --notes
 [ -n "$(git -C "$CLONE" tag --list v0.3.0)" ] || fail 'a pushed tag must stay here too'
 out_has 'did not reach GitHub' && fail 'a tag whose push worked must never be called missing'
 if out_has 'git tag -a v0.3.0'; then fail 'the tag is on GitHub, so the way on must not make it again'; fi
+if out_has 'Nothing is published'; then fail 'the tag is on GitHub, so the stop must not say that nothing is published'; fi
 pass 'a failed release create keeps the tag and prints the command that finishes it'
 
 new_case 'the call that publishes the release'

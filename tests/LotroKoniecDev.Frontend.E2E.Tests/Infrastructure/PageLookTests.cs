@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Globalization;
 using Microsoft.Playwright;
 using Shouldly;
 
@@ -23,6 +24,27 @@ public sealed class PageLookTests : E2ETestBase, IDisposable
             <img src="{ImageHost}/narrow.svg" loading="lazy" alt="" style="display:block">
         </picture>
         </body>
+        """;
+
+    private const string Red = "255,0,0";
+    private const string Green = "0,128,0";
+    private const string Blue = "0,0,255";
+
+    /// <summary>The colour of the first and the last pixel of a PNG file, given as base64.</summary>
+    private const string ReadCorners =
+        """
+        async picture => {
+            const image = new Image();
+            image.src = `data:image/png;base64,${picture}`;
+            await image.decode();
+            const canvas = document.createElement('canvas');
+            canvas.width = image.width;
+            canvas.height = image.height;
+            const context = canvas.getContext('2d');
+            context.drawImage(image, 0, 0);
+            const colour = (x, y) => [...context.getImageData(x, y, 1, 1).data.slice(0, 3)].join(',');
+            return [colour(0, 0), colour(image.width - 1, image.height - 1)];
+        }
         """;
 
     private readonly DirectoryInfo _folder = Directory.CreateTempSubdirectory("page-look-");
@@ -175,6 +197,182 @@ public sealed class PageLookTests : E2ETestBase, IDisposable
         {
             Environment.SetEnvironmentVariable(FolderVariable, before);
         }
+    }
+
+    [Fact]
+    public async Task SaveLookAsync_PageScrolledDown_ListsTheEdgesFromTheTopOfThePage()
+    {
+        // Arrange
+        await Page.SetContentAsync(
+            """
+            <body style="margin:0">
+            <div style="height:3000px"></div>
+            <button id="save" style="position:absolute; box-sizing:border-box; top:40px; left:20px; height:45px">Zapisz</button>
+            </body>
+            """);
+        await Page.EvaluateAsync("() => window.scrollTo(0, 1500)");
+
+        // Act
+        await Page.SaveLookAsync("scrolled", folder: _folder.FullName);
+
+        // Assert
+        (await EdgesAsync("scrolled", 390)).ShouldBe(["no sideways scroll", "top 40 bottom 85 left 20 save"]);
+    }
+
+    [Fact]
+    public async Task SaveLookAsync_FolderThatDoesNotExist_MakesIt()
+    {
+        // Arrange
+        await Page.SetContentAsync("<button>Zapisz</button>");
+        string folder = Path.Combine(_folder.FullName, "new", "look");
+
+        // Act
+        await Page.SaveLookAsync("made", folder: folder);
+
+        // Assert
+        File.Exists(Path.Combine(folder, "made-390-1.png")).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task SaveLookAsync_ControlsThatAreNoInputOrButton_ListsThemToo()
+    {
+        // Arrange
+        await Page.SetContentAsync(
+            """
+            <a class="btn" id="link" href="#">Zobacz</a>
+            <details><summary id="more">Dodaj termin</summary></details>
+            <select id="status"><option>Zatwierdzone</option></select>
+            <textarea id="forms"></textarea>
+            """);
+
+        // Act
+        await Page.SaveLookAsync("kinds", folder: _folder.FullName);
+
+        // Assert
+        (await EdgesAsync("kinds", 390)).Skip(1).Select(line => line.Split(' ')[^1])
+            .ShouldBe(["link", "more", "status", "forms"]);
+    }
+
+    [Fact]
+    public async Task SaveLookAsync_RadioButton_IsNotListed()
+    {
+        // Arrange
+        await Page.SetContentAsync(
+            """
+            <input type="radio" name="kind">
+            <button>Dalej</button>
+            """);
+
+        // Act
+        await Page.SaveLookAsync("radio", folder: _folder.FullName);
+
+        // Assert
+        string[] lines = await EdgesAsync("radio", 1280);
+        lines.Length.ShouldBe(2);
+        lines[1].ShouldEndWith(" Dalej");
+    }
+
+    [Fact]
+    public async Task SaveLookAsync_LabelLongerThan40Characters_ListsItsFirst40()
+    {
+        // Arrange
+        string first40 = new string('a', 39) + "b";
+        await Page.SetContentAsync($"<button>{first40}cd</button>");
+
+        // Act
+        await Page.SaveLookAsync("long", folder: _folder.FullName);
+
+        // Assert
+        (await EdgesAsync("long", 1280))[1].ShouldEndWith($" {first40}");
+    }
+
+    [Fact]
+    public async Task SaveLookAsync_PageTallerThanOnePicture_EachPictureShowsItsOwnSlice()
+    {
+        // Arrange: three bands of 1000 px.
+        await Page.SetContentAsync(
+            """
+            <body style="margin:0">
+            <div style="height:1000px; background:rgb(255,0,0)"></div>
+            <div style="height:1000px; background:rgb(0,128,0)"></div>
+            <div style="height:1000px; background:rgb(0,0,255)"></div>
+            </body>
+            """);
+
+        // Act
+        await Page.SaveLookAsync("bands", folder: _folder.FullName);
+
+        // Assert: the pictures show 0 to 1080, 960 to 2040 and 1920 to 3000.
+        string[] first = await Page.EvaluateAsync<string[]>(
+            ReadCorners, Convert.ToBase64String(await File.ReadAllBytesAsync(Path.Combine(_folder.FullName, "bands-1920-1.png"))));
+        string[] second = await Page.EvaluateAsync<string[]>(
+            ReadCorners, Convert.ToBase64String(await File.ReadAllBytesAsync(Path.Combine(_folder.FullName, "bands-1920-2.png"))));
+        string[] third = await Page.EvaluateAsync<string[]>(
+            ReadCorners, Convert.ToBase64String(await File.ReadAllBytesAsync(Path.Combine(_folder.FullName, "bands-1920-3.png"))));
+        first.ShouldBe([Red, Green]);
+        second.ShouldBe([Red, Blue]);
+        third.ShouldBe([Green, Blue]);
+    }
+
+    [Fact]
+    public async Task SaveLookAsync_PartAwayFromThePageCorner_SavesThatPartAndNothingAroundIt()
+    {
+        // Arrange
+        await Page.SetContentAsync(
+            """
+            <body style="margin:0">
+            <div style="height:500px; background:rgb(255,0,0)"></div>
+            <section style="margin-left:200px; width:400px; height:300px; background:rgb(0,0,255)"></section>
+            </body>
+            """);
+
+        // Act
+        await Page.SaveLookAsync("corner", Page.Locator("section"), _folder.FullName);
+
+        // Assert
+        string[] corners = await Page.EvaluateAsync<string[]>(
+            ReadCorners, Convert.ToBase64String(await File.ReadAllBytesAsync(Path.Combine(_folder.FullName, "corner-1280-1.png"))));
+        corners.ShouldBe([Blue, Blue]);
+    }
+
+    [Fact]
+    public async Task SaveLookAsync_FontThatComesLate_MeasuresThePageWithThatFont()
+    {
+        // Arrange: the website's own font, one second late.
+        await Page.RouteAsync("**/fonts/manrope-latin.woff2", async route =>
+        {
+            IAPIResponse font = await route.FetchAsync();
+            byte[] body = await font.BodyAsync();
+            await Task.Delay(TimeSpan.FromSeconds(1));
+            await route.FulfillAsync(new RouteFulfillOptions
+            {
+                Status = 200,
+                ContentType = "font/woff2",
+                BodyBytes = body,
+                Headers = new Dictionary<string, string> { ["access-control-allow-origin"] = "*" }
+            });
+        });
+        await Page.SetContentAsync(
+            $$"""
+            <style>
+                @font-face { font-family: Late; src: url("{{Fixture.FrontendBaseUrl}}/fonts/manrope-latin.woff2") format("woff2"); font-display: swap; }
+                body { margin: 0; font: 20px monospace }
+            </style>
+            <span>WWWWWWWW</span><button id="next">Dalej</button>
+            """);
+        ILocator button = Page.Locator("#next");
+        float leftBeforeTheFont = (await button.RequireBoundingBoxAsync()).X;
+        await Page.Locator("span").EvaluateAsync("span => { span.style.fontFamily = 'Late, monospace'; }");
+
+        // Act
+        await Page.SaveLookAsync("font", folder: _folder.FullName);
+
+        // Assert
+        await Page.WaitForFontsAsync();
+        float left = (await button.RequireBoundingBoxAsync()).X;
+        left.ShouldNotBe(leftBeforeTheFont);
+        string expected = Math.Round(left, MidpointRounding.AwayFromZero).ToString(CultureInfo.InvariantCulture);
+        (await EdgesAsync("font", 390))[1].ShouldContain($" left {expected} ");
     }
 
     public void Dispose()

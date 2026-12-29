@@ -4957,35 +4957,31 @@ works for `up` too. It does not.
   changed or deleted rows, or at most about 5,100 new ones, start the next clean-up while the database is
   awake.
 
-  The last clean-up, the last one by hand, and what waits for the next one:
+  On the box, after the [shell helpers](#shell-helpers-paste-first), the first query shows the last clean-up,
+  the last one by hand, and what waits for the next one. The second runs the count: `Buffers`, hit plus read,
+  is the number of pages.
 
-  ```sql
-  SELECT last_autovacuum, autovacuum_count, last_vacuum, n_dead_tup, n_ins_since_vacuum
-  FROM pg_stat_user_tables WHERE schemaname = 'translation' AND relname = 'Translations';
+  ```bash
+  read -rs PGPASSWORD && export PGPASSWORD    # neondb_owner's password: Neon console → Connect
+  TRANSLATION='host=<direct host> dbname=lotro_translation user=neondb_owner sslmode=require'
+  psql_in "$TRANSLATION" -c "SELECT last_autovacuum, autovacuum_count, last_vacuum, n_dead_tup, n_ins_since_vacuum FROM pg_stat_user_tables WHERE schemaname = 'translation' AND relname = 'Translations'"
+  psql_in "$TRANSLATION" -c "EXPLAIN (ANALYZE, BUFFERS) SELECT \"Status\", count(*) FROM translation.\"Translations\" WHERE \"RemovedInVersion\" IS NULL GROUP BY \"Status\""
   ```
 
   Neon's docs say that these counters are lost at every sleep. Ours survive it (checked on staging and
   production on 2026-12-29, where `neon.pgstat_file_size_limit` is 16 MB). A crash or a restore can still
   reset them: then `autovacuum_count` is 0, `last_autovacuum` is empty, and the next clean-up waits until as
-  many rows changed again. To run one at once, on the box, after the [shell helpers](#shell-helpers-paste-first):
+  many rows changed again. To run one at once, in the same shell:
 
   ```bash
-  read -rs PGPASSWORD && export PGPASSWORD    # neondb_owner's password: Neon console → Connect
-  TRANSLATION='host=<direct host> dbname=lotro_translation user=neondb_owner sslmode=require'
   psql_in "$TRANSLATION" -c 'VACUUM (ANALYZE) translation."Translations"'
-  unset PGPASSWORD
   ```
 
-  It shows in `last_vacuum`, and `autovacuum_count` stays 0. Right after a clean-up the count should read
-  fewer than 2,000 pages (measured on a local copy of the same size). `Buffers`, hit plus read, shows it:
+  It shows in `last_vacuum`, and `autovacuum_count` stays 0. At the end, `unset PGPASSWORD`.
 
-  ```sql
-  EXPLAIN (ANALYZE, BUFFERS) SELECT "Status", count(*) FROM translation."Translations"
-  WHERE "RemovedInVersion" IS NULL GROUP BY "Status";
-  ```
-
-  Changes spread over the whole table, or an import that ends while a clean-up runs, can bring the slow
-  read back until the next one.
+  Right after a clean-up the count should read fewer than 2,000 pages (measured on a local copy of the same
+  size). Changes spread over the whole table, or an import that ends while a clean-up runs, can bring the
+  slow read back until the next one.
 - **4 GB box + ~9 containers → swap is mandatory, and `bootstrap.sh` provisions it** (#708).
   Hetzner images ship with none, and a box with no swap does not slow down under a memory spike: the
   kernel OOM-kills a container and picks the victim by score, not by importance. The bootstrap's first

@@ -1,6 +1,6 @@
 # ADR-0086: A catalog entry is an aggregate with its texts
 
-**Status:** Accepted (amended 2026-12-29, #1895 and #366)
+**Status:** Accepted (amended 2026-12-29, #1895 and #366; 2026-12-30, #1966)
 **Date:** 2026-12-24
 **Decision-makers:** Solo maintainer (owner decisions of 2026-11-16 and 2026-12-24 on #363, of
 2026-12-24 on #368 and #375, and of 2026-12-26 and 2026-12-29 on #1895)
@@ -65,7 +65,20 @@ Three points were left to #366. This settles them.
    than the one it replaced, and the newest record is the current one.
 4. For each kind of the upload it deletes the whole kind with one statement, inserts whole `CatalogEntry`
    aggregates through EF, at most 2,000 rows per save, and counts the texts that match a live row.
-5. It inserts the import record.
+5. It runs `ANALYZE` on the entries and their texts (#1966, 2026-12-30).
+6. It inserts the import record.
+
+**`ANALYZE` is a part of the import.** PostgreSQL plans a query from statistics about each table, and it updates them
+by itself only about a minute after a big change. In a trial on the real files, the list of quests was up to 10
+times slower until then, and after an import that brought a new kind one request for the list failed after 124 s.
+Inside the transaction, the new rows and their statistics appear together.
+
+The step takes a lock on both tables that stops no read and no write. It is held only from this step to the commit.
+A running autovacuum gives way after about a second. An index built with `CONCURRENTLY` on these tables during an
+import can deadlock with it, and the import then runs again.
+
+A database user that may not analyze a table gets only a warning, and the import still succeeds. Today the API uses
+the same user as the migrations, and that user owns the tables.
 
 **EF inserts the entries. There is no `COPY`.** The measurement that #1600 asks for, on the real files (15,489
 quests and 5,535 deeds with 218,179 texts, one run each, both kinds replaced):
@@ -127,7 +140,9 @@ Not taken:
 - **Catch the refused pair and try once more,** as the glossary's file upload does: it writes everything twice, and a
   third import can break the second try.
 - **A lock on `CatalogEntries`:** it would also wait for the cleanup that PostgreSQL runs on that large table, or
-  block it.
+  block it, for the whole import. The lock of `ANALYZE` does the same, but only at the end.
+- **`ANALYZE` after the commit** (#1966): the new rows would be there for a moment without their statistics, and a
+  request in that moment can still fail.
 - **An advisory lock:** the same effect, but its number says nothing to a reader.
 - **Refuse a second import while one runs:** spec 0008 says the last commit wins.
 - **A limit on the length of every trace attribute** (`OTEL_ATTRIBUTE_VALUE_LENGTH_LIMIT`): the collector then takes

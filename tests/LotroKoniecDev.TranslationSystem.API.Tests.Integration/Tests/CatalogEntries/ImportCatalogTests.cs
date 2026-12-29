@@ -197,7 +197,7 @@ public sealed class ImportCatalogTests : IAsyncLifetime
     public async Task Import_EntriesWithManyTexts_ShouldSaveFewerOfThemTogether()
     {
         // Arrange: a text takes about 4 KB of memory while it is saved. Two entries fit into one save, and the second
-        // save shows that a new group counts its texts from zero.
+        // save shows that a new group counts its rows from zero.
         string texts = string.Concat(Enumerable.Repeat("<endDialog text=\"key:620756992:1\"/>", 899));
         string quests = string.Concat(Enumerable.Range(0, 5).Select(index =>
             $"""<quest id="{1879048192 + index}" name="Quest {index}" rawName="key:620756992:{index}">{texts}</quest>"""));

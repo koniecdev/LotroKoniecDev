@@ -37,7 +37,7 @@ flat rows.
 
 ## Goal
 
-A translator (or anonymous visitor) can browse the game-content catalog (quests, deeds, …), see
+A translator can browse the game-content catalog (quests, deeds, …), see
 per-entry and per-category translation progress, open one entry, and translate/approve **all of
 its texts as a unit**, also the ones that Companion does not name (#1895) — while the flat
 `/translations` list keeps serving search and the rows no
@@ -226,7 +226,8 @@ catalog entry covers.
   `ListTranslations` (`PageSize` clamp 1..100). The keys a caller names go first, and the default ones stay
   behind them.
 - **The level codes and a missing level are one group after the real levels**, in both directions. The next
-  keys order it, so inside a category it goes by name (#367).
+  keys order it, so inside a category it goes by name (#367). An entry with no category comes after every
+  category in the same way.
 - `progress` sorts by Approved / total. An entry with no text to translate counts as 0.
 - Filters: `kind` (single-select dropdown, default `Quest` — the kind list is registry-sized, so
   no tabs), `category` (the whole name), `search` (entry **name**, trigram ILIKE), `progress`

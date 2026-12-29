@@ -302,6 +302,7 @@ Krótka lista miejsc oznaczonych ⚠️; szczegóły są w podanym wierszu.
 - Nowy użytkownik dostaje rolę `Translator`; ról są trzy: `Admin`, `Translator` i `Reviewer`, a `Reviewer` nie może zatwierdzać aż do #1368 (INV-11.4).
 - Rejestracja nie tworzy profilu `Translator` (INV-11.8).
 - Postęp wpisu katalogu liczy teksty wpisu, więc wiersz użyty w nim dwa razy liczy się dwa razy (INV-13.9). Liczą się też teksty, których LOTRO Companion nie wymienia (INV-13.12).
+- Filtr `progress` listy wpisów liczy tylko zatwierdzone teksty: `Untouched` obejmuje też wpis, w którym czekają same szkice (INV-13.16).
 - DID z gry nie jest unikalny: każdy ptak i każdy przedmiot zużywalny z danych LOTRO Companion jest też przedmiotem o tym samym DID. Wpis katalogu wskazuje para rodzaj + DID ([sekcja 13](#13-katalog-treści-gry)).
 
 ---
@@ -343,7 +344,7 @@ API zostają przy tekście (ADR-0086 §7). `Unset` i wartość spoza listy rzuca
 | INV-13.14 | 🔵 Import podmienia **cały rodzaj albo nic** i nigdy nie podmienia go na pusty | Plik bez ani jednego wpisu odpada (422), zanim cokolwiek zostanie usunięte. Rodzaj, którego nie ma w pliku zip, zostaje. | `CatalogImport.NoEntries` (`CompanionZipReader.cs`) |
 | INV-13.15 | 🔵 Import katalogu nie zmienia żadnego tłumaczenia i nie zleca przebudowy pliku dla graczy | Katalog tylko pokazuje wiersze. Liczbę pasujących tekstów czyta, a do `Translations` nic nie pisze. | `ImportCatalog.cs` |
 | INV-13.16 | 🔵 ⚠️ Filtr i sortowanie `progress` liczą tylko **zatwierdzone** teksty | `Untouched` to zero zatwierdzonych, nawet gdy czekają szkice; `InProgress` to część, `Complete` to wszystkie. Wpis bez tekstu do tłumaczenia nie pasuje do żadnego z trzech i sortuje się jak 0%. | `CatalogEntries.UnknownProgress` (`ListCatalogEntries.cs`) |
-| INV-13.17 | 🔵 Lista wpisów ma pełną kolejność: kategoria, poziom, nazwa, DID | Klucze z `sort` stają przed nimi. Kod poziomu (poniżej zera) i brak poziomu to jedna grupa **po** prawdziwych poziomach, w obu kierunkach. | `CatalogEntryListOrder.cs` |
+| INV-13.17 | 🔵 Lista wpisów ma pełną kolejność: kategoria, poziom, nazwa, DID | Klucze z `sort` stają przed nimi. Kod poziomu (poniżej zera) i brak poziomu to jedna grupa **po** prawdziwych poziomach, w obu kierunkach. Tak samo wpis bez kategorii stoi po wszystkich kategoriach. | `CatalogEntryListOrder.cs` |
 | INV-13.18 | 🔵 Listę wpisów i kategorie widzą tylko zalogowani | Decyzja właściciela z 2026-12-29 (#1955). Token usługi nie wystarcza, bo nie wskazuje osoby. | `ListCatalogEntries.cs`, `ListCatalogCategories.cs` |
 
 ---

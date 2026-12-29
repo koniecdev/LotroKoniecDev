@@ -50,7 +50,7 @@ internal sealed class CatalogEntryConfiguration : IEntityTypeConfiguration<Catal
             .IsUnique();
 
         // Serves the list's filters, the category part of its default order, and an import that replaces a kind.
-        // The rest of the order puts the level codes last, so PostgreSQL sorts inside each category.
+        // The level codes come after the real levels, so PostgreSQL sorts the rest inside each category.
         builder.HasIndex(catalogEntry => new
         {
             catalogEntry.Kind,

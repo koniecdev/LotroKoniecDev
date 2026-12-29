@@ -880,9 +880,9 @@ runs it for its own entries only. A filter or a sort by progress runs it once fo
 the database must know every number before it can pick a page: about 0.3 s for all quests on a PC with 791,000
 rows. `GET /api/v1/catalog-entries/categories` gives the names for the category filter.
 
-**One quest at a time.** `GET /api/v1/catalog-entries/{kind}/{did}` (spec 0008, #368) is public too. It
-returns one catalog entry, such as a quest, with the texts that LOTRO Companion names for it, in order, and
-its progress. For a quest or a deed the other texts of its own file follow, with the role `Other`, and they
+**One quest at a time.** `GET /api/v1/catalog-entries/{kind}/{did}` (spec 0008, #368) is open to everybody until
+#1955 ships. It returns one catalog entry, such as a quest, with the texts that LOTRO Companion names for it, in
+order, and its progress. For a quest or a deed the other texts of its own file follow, with the role `Other`, and they
 count too (#1895). Each text carries the same item as the list, or `null` when we have no live row for it. The way
 back is on the detail of a translation: `memberships` names the entries that use its text. The entry, its named
 texts and their rows come from one SQL statement, because an import gives every entry a new id.

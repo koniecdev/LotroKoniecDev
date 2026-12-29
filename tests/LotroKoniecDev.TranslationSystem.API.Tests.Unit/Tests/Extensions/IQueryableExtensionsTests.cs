@@ -32,13 +32,13 @@ public sealed class IQueryableExtensionsTests
     }
 
     [Theory]
-    [InlineData("size", "OrderBy HasNoSize, ThenBy Size, ThenBy Id")]
+    [InlineData("size", "OrderBy Size, ThenBy Id")]
     [InlineData("size:desc", "OrderBy HasNoSize, ThenByDescending Size, ThenBy Id")]
     [InlineData("name,size:desc,size", "OrderBy Name, ThenBy HasNoSize, ThenByDescending Size, ThenBy Id")]
-    [InlineData("name:desc", "OrderByDescending Name, ThenBy HasNoSize, ThenBy Size, ThenBy Id")]
-    [InlineData("id", "OrderBy Id, ThenBy HasNoSize, ThenBy Size")]
-    [InlineData("", "OrderBy HasNoSize, ThenBy Size, ThenBy Id")]
-    public void ApplyMultipleSorting_WithAKeyThatSomeRowsHaveNoValueFor_ShouldPutThoseRowsLastInBothDirections(
+    [InlineData("size,size:desc", "OrderBy Size, ThenBy Id")]
+    [InlineData("name:desc", "OrderByDescending Name, ThenBy Size, ThenBy Id")]
+    [InlineData("", "OrderBy Size, ThenBy Id")]
+    public void ApplyMultipleSorting_WithAKeyThatSomeRowsHaveNoValueFor_ShouldMoveThoseRowsToTheEndOfADescendingOrder(
         string sort,
         string expectedOrder)
     {

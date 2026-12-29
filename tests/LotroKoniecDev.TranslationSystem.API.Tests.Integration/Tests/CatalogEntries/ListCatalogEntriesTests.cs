@@ -68,9 +68,12 @@ public sealed class ListCatalogEntriesTests : IAsyncLifetime
     }
 
     [Theory]
-    [InlineData("Quest", 5)]
-    [InlineData("Deed", 1)]
-    public async Task List_EveryEntry_ShouldShowTheProgressOfItsOwnAddress(string kind, int expectedEntries)
+    [InlineData("Quest", 5, new[] { 18, 6, 3, 7, 2, 10 })]
+    [InlineData("Deed", 1, new[] { 3, 1, 1, 0, 1, 0 })]
+    public async Task List_EveryEntry_ShouldShowTheProgressOfItsOwnAddress(
+        string kind,
+        int expectedEntries,
+        int[] expectedCountersOfTheFirst)
     {
         // Arrange: the counters exist twice, in SQL for the list and in C# for one entry. Each counter of quest 1 has
         // another number, so two swapped ones show. Quest 1 names most rows of its file, quest 2 only its name.
@@ -118,10 +121,8 @@ public sealed class ListCatalogEntriesTests : IAsyncLifetime
         list.Items.Select(item => (item.Did, item.Kind, item.Name, item.Category, item.Level, item.Progress))
             .ShouldBe(entries.Select(entry => (entry.Did, entry.Kind, entry.Name, entry.Category, entry.Level, entry.Progress)));
         CatalogEntryProgressResponse first = list.Items.First().Progress;
-        if (kind is "Quest")
-        {
-            new[] { first.Approved, first.Draft, first.NeedsReview, first.Untranslated, first.MissingSlots }.ShouldBeUnique();
-        }
+        new[] { first.TotalSlots, first.Approved, first.Draft, first.NeedsReview, first.Untranslated, first.MissingSlots }
+            .ShouldBe(expectedCountersOfTheFirst);
     }
 
     [Theory]
@@ -147,16 +148,36 @@ public sealed class ListCatalogEntriesTests : IAsyncLifetime
     }
 
     [Theory]
-    [InlineData("progress=7")]
+    [InlineData("progress=")]
     [InlineData("progress=Nope")]
     [InlineData("progress=untouched")]
-    public async Task List_WithAnUnknownProgress_ShouldReturn400(string option)
+    public async Task List_WithAProgressThatDoesNotBind_ShouldReturn400(string option)
     {
         // Act
         HttpResponseMessage response = await ClientAs("translator").GetAsync($"{Route}?{option}");
 
         // Assert
         response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+    }
+
+    [Theory]
+    [InlineData("progress=0")]
+    [InlineData("progress=7")]
+    [InlineData("progress=-1")]
+    [InlineData("progress=Untouched,InProgress")]
+    [InlineData("progress=Untouched,Complete")]
+    [InlineData("progress=InProgress,Complete")]
+    [InlineData("progress=Untouched,InProgress,Complete")]
+    [InlineData("progress=Complete&progress=Untouched")]
+    public async Task List_WithAProgressThatIsNoSingleFilter_ShouldReturn400WithItsCode(string option)
+    {
+        // Act: binding adds up a comma list, and two filters must not turn into a third one.
+        HttpResponseMessage response = await ClientAs("translator").GetAsync($"{Route}?{option}");
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        JsonNode problem = JsonNode.Parse(await response.Content.ReadAsStringAsync()).ShouldNotBeNull();
+        problem["errorCode"].ShouldNotBeNull().GetValue<string>().ShouldBe("CatalogEntries.UnknownProgress");
     }
 
     [Theory]
@@ -280,6 +301,26 @@ public sealed class ListCatalogEntriesTests : IAsyncLifetime
     }
 
     [Theory]
+    [InlineData("", new[] { 1, 2, 3, 4 })]
+    [InlineData("?sort=category", new[] { 1, 2, 3, 4 })]
+    [InlineData("?sort=category:desc", new[] { 2, 1, 3, 4 })]
+    [InlineData("?sort=category:desc,progress", new[] { 2, 1, 3, 4 })]
+    public async Task List_EntriesWithNoCategory_ShouldComeAfterEveryCategory(string options, int[] expectedDids)
+    {
+        // Arrange
+        await SeedEntryAsync(4, name: "Delta");
+        await SeedEntryAsync(2, name: "Bravo", category: "Shire");
+        await SeedEntryAsync(3, name: "Alpha");
+        await SeedEntryAsync(1, name: "Charlie", category: "Bree-land");
+
+        // Act
+        PaginationResponse<CatalogEntryListItemResponse> list = await ListAsync(options);
+
+        // Assert
+        DidsOf(list).ShouldBe(expectedDids);
+    }
+
+    [Theory]
     [InlineData("", new[] { 1, 2, 3, 4, 5, 6 })]
     [InlineData("?sort=level", new[] { 1, 2, 3, 4, 5, 6 })]
     [InlineData("?sort=level:desc", new[] { 2, 1, 3, 4, 5, 6 })]
@@ -289,7 +330,7 @@ public sealed class ListCatalogEntriesTests : IAsyncLifetime
         // Arrange: -1 and -2 are codes, not levels (spec 0008). The names mix the three kinds of "no level".
         (int Did, string Name, int? Level)[] entries =
         [
-            (6, "Foxtrot", null), (3, "Charlie", -1), (5, "Echo", -1), (2, "Bravo", 150), (4, "Delta", -2), (1, "Zulu", 0)
+            (6, "Foxtrot", -1), (3, "Charlie", -2), (5, "Echo", -1), (2, "Bravo", 150), (4, "Delta", null), (1, "Zulu", 0)
         ];
         foreach ((int did, string name, int? level) in entries)
         {

@@ -74,12 +74,13 @@ internal static class IQueryableExtensions
     }
 
     /// <summary>
-    /// False sorts before true, so the rows with no value come last, whatever the direction of the key.
+    /// False sorts before true, so the condition moves the rows with no value to the end of a descending order. An
+    /// ascending one has them there already, and without the condition it can use an index.
     /// </summary>
     private static IEnumerable<(Expression<Func<TAggregate, object>> Property, bool Ascending)> OrderingsOf<TAggregate>(
         SortKey<TAggregate> key,
         bool ascending) =>
-        key.HasNoValue is { } hasNoValue
+        !ascending && key.HasNoValue is { } hasNoValue
             ? [(hasNoValue, true), (key.Property, ascending)]
             : [(key.Property, ascending)];
 }

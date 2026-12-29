@@ -44,7 +44,8 @@ internal sealed class ListCatalogEntries : IEndpoint
             Query query,
             CancellationToken cancellationToken)
         {
-            // Binding takes a number or a comma list too, so progress=7 arrives here as an undefined value.
+            // Binding takes a number and adds up a comma list, so progress=7 and two filters at once arrive here as
+            // an undefined value.
             if (query.Progress is { } progress && !Enum.IsDefined(progress))
             {
                 return Result.Failure<PaginationResponse<CatalogEntryListItemResponse>>(new Error(

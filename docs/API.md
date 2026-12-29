@@ -858,7 +858,7 @@ the data in ADR-0090).
 
 | Method | Route | Auth | Result |
 |---|---|---|---|
-| `GET` | `/api/v1/catalog-entries` | `RequireTranslatorRole` | **200** `PaginationResponse<CatalogEntryListItemResponse>` · **400** (a `progress` that does not bind, such as `progress=done` or `progress=untouched`: the name is case-sensitive. Also one that binds to a number which is no filter, such as `progress=7`: `CatalogEntries.UnknownProgress`.) |
+| `GET` | `/api/v1/catalog-entries` | `RequireTranslatorRole` | **200** `PaginationResponse<CatalogEntryListItemResponse>` · **400** (a `progress` that does not bind, such as `progress=done`, an empty `progress=` or `progress=untouched`: the name is case-sensitive. Also a `progress` that is not exactly one filter, such as `progress=7` or `progress=Untouched,Complete`: `CatalogEntries.UnknownProgress`.) |
 | `GET` | `/api/v1/catalog-entries/categories` | `RequireTranslatorRole` | **200** `CollectionResponse<string>` |
 | `GET` | `/api/v1/catalog-entries/{kind}/{did:int}` | **anonymous** (no author without a user, #1543) | **200** `CatalogEntryDetailResponse` · **404** `CatalogEntry.NotFound` |
 
@@ -885,7 +885,8 @@ is a 404.
 ```
 
 - `progress` has the same numbers as the entry's own address.
-- A level code (`-1`, `-2`) and a missing level come after the real levels in both directions of `level`.
+- A level code (`-1`, `-2`) and a missing level come after the real levels in both directions of `level`. In the
+  same way an entry with no category comes after every category.
 - `progress` sorts by approved / total. An entry with no text to translate counts as 0.
 - **A `progress` filter or sort is slower.** It counts the texts of every entry that the other filters leave, and
   a normal page counts only its own. On a PC with 791,000 rows a normal page took about 30 ms, and a `progress`

@@ -3,8 +3,9 @@ using System.Linq.Expressions;
 namespace LotroKoniecDev.TranslationSystem.API.QueriesSorting;
 
 /// <param name="HasNoValue">
-/// The rows it names come after all others in both directions. Without it PostgreSQL puts a null first in a
-/// descending order. Leave it out for a column that always has a value.
+/// True for exactly the rows whose <paramref name="Property"/> is null, so they come last in both directions.
+/// PostgreSQL alone puts a null last in an ascending order and first in a descending one. Leave it out for a key
+/// that is never null.
 /// </param>
 internal sealed record SortKey<TAggregate>(
     Expression<Func<TAggregate, object>> Property,

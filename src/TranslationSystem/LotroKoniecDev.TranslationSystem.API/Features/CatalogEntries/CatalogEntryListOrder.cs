@@ -5,17 +5,19 @@ namespace LotroKoniecDev.TranslationSystem.API.Features.CatalogEntries;
 
 /// <summary>
 /// The order of the catalog list (spec 0008): category, level, name and DID. The keys a caller names go first,
-/// and these stay behind them. The DID is unique inside one kind, and a list always shows one kind.
+/// and these stay behind them. An entry with no category or no level comes after the others, in both directions.
+/// The DID is unique inside one kind, and a list always shows one kind.
 /// </summary>
 internal static class CatalogEntryListOrder
 {
     private const string ProgressKey = "progress";
 
-    private static readonly SortKey<CatalogEntrySortRow> Category = new(row => row.Entry.Category!);
+    private static readonly SortKey<CatalogEntrySortRow> Category = new(
+        row => row.Entry.Category!,
+        HasNoValue: row => row.Entry.Category == null);
 
     /// <summary>
-    /// A level below zero is a code, not a level (spec 0008). It counts as no level, so all of those come after
-    /// the real levels as one group.
+    /// A level below zero is a code, not a level (spec 0008). It counts as no level, so all of those are one group.
     /// </summary>
     private static readonly SortKey<CatalogEntrySortRow> Level = new(
         row => (row.Entry.Level < 0 ? null : row.Entry.Level)!,

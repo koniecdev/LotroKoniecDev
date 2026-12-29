@@ -313,6 +313,29 @@ public sealed class CompanionZipReaderTests
     }
 
     [Theory]
+    [InlineData(CompanionZip.Quests, "quests.xml")]
+    [InlineData(CompanionZip.QuestCategories, "enums/QuestCategory.xml or labels/en/enum-QuestCategory.xml")]
+    [InlineData(CompanionZip.QuestCategoryLabels, "enums/QuestCategory.xml or labels/en/enum-QuestCategory.xml")]
+    public async Task ReadAsync_WithAFileThatBreaksWhileItIsRead_ShouldRefuseAndNameIt(string path, string expectedFile)
+    {
+        // Arrange: the file opens, and its first packed block has a type that does not exist. The packed bytes stand
+        // behind the file's own header: 30 bytes, the name and an extra field.
+        byte[] zip = CompanionZip.Of(
+            (CompanionZip.Quests, OneQuest), (CompanionZip.QuestCategories, List), (CompanionZip.QuestCategoryLabels, Labels));
+        int header = ReadInt32(zip, path, LocalHeaderPositionOffset);
+        int nameAndExtraField = BinaryPrimitives.ReadUInt16LittleEndian(zip.AsSpan(header + 26))
+            + BinaryPrimitives.ReadUInt16LittleEndian(zip.AsSpan(header + 28));
+        zip[header + 30 + nameAndExtraField] = 0x07;
+
+        // Act
+        Error error = await ReadRefusedAsync(zip);
+
+        // Assert
+        error.Code.ShouldBe("CatalogImport.DamagedFile");
+        error.Message.ShouldContain($": {expectedFile} cannot be unpacked.");
+    }
+
+    [Theory]
     [InlineData("<deeds/>")]
     [InlineData("<quests><quest id=\"1879048195\" name=\"No deed\" rawName=\"key:1:2\"/></quests>")]
     [InlineData("<deeds><deed id=\"1879048666\" name=\"No text\"/></deeds>")]

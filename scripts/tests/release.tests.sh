@@ -698,7 +698,7 @@ grep -qxF 'Version: 0.3.0' "$STUB/claude-stdin.txt" || fail 'the input must name
 grep -qxF "Server images: sha-${C1:0:7}" "$STUB/claude-stdin.txt" || fail 'the input must name the images as CD names them'
 grep -qF 'Closes #11 (type-feature): Show who changed a row' "$STUB/claude-stdin.txt" || fail 'the input must hold the change list'
 grep -qF 'The editor shows the last author.' "$STUB/claude-stdin.txt" || fail 'the input must hold the Fix section'
-[ "$(cat "$STUB/claude-args.txt")" = '[-p][--safe-mode][--tools][][--strict-mcp-config][--no-session-persistence][--output-format][json]' ] \
+[ "$(cat "$STUB/claude-args.txt")" = '[-p][--safe-mode][--tools][][--strict-mcp-config][--settings][{"permissions":{"deny":["Read"]}}][--no-session-persistence][--output-format][json]' ] \
     || fail "claude must run with exactly the planned flags, got $(cat "$STUB/claude-args.txt")"
 [[ "$(cat "$STUB/claude-cwd.txt")" == */notes-cwd ]] || fail 'claude must start in its own empty folder'
 pass 'a docs-only tip is skipped, production asked for and approved by the owner, the tag annotated, the release published'
@@ -1669,6 +1669,20 @@ run_release 'e\ny\n' TERM=dumb
 released v0.3.0 "$C1"
 out_has 'No editor is set (GIT_EDITOR, core.editor, VISUAL or EDITOR); the notes stay as they were.' || fail 'the missing editor must be said'
 pass 'without an editor the notes stay as they were and the script asks again'
+
+# The real CLI reads the file behind an @path in its prompt, although it has no tools (tried on 2.1.358).
+new_case 'a file mention in an issue'
+base_on_prod
+pr "$C1" 101 'Show @/etc/hostname' 11 type-feature
+sed -i 's#Rows show no author#See @~/.ssh/config and @\\"/a b/c\\"#' "$STUB/graphql/101.json"
+push
+run_release 'q\n'
+[ "$LAST_STATUS" -eq 0 ] || fail "q must exit 0, got $LAST_STATUS"
+if grep -qF '@' "$STUB/claude-stdin.txt"; then fail 'no @ may reach the call: it would add the file behind it to the prompt'; fi
+grep -qF 'Show (at)/etc/hostname' "$STUB/claude-stdin.txt" || fail 'the title must stay readable'
+grep -qF 'See (at)~/.ssh/config and (at)"/a b/c"' "$STUB/claude-stdin.txt" || fail 'the issue text must stay readable'
+out_has 'Show @/etc/hostname' || fail 'the list the owner reads stays as it is'
+pass 'an issue text cannot bring a local file into the notes'
 
 new_case 'the Claude account'
 base_on_prod

@@ -467,7 +467,9 @@ and 3), which answers point 3 of the "Owner decision" on #1456 of 2026-12-13.
   own numbers. The script never proposes 1.0.0.
 - **AI writes the notes, and never blocks a release.** One headless `claude` call with no tools turns the
   change list into text. When it fails, the notes are the raw list. The owner reads and can edit the notes
-  before anything is published.
+  before anything is published. The list holds texts from public issues, and the CLI adds the content of a
+  file to the prompt for every `@path` in it, even with no tools. So the script takes every `@` out and
+  denies the call every read.
 
 Replayed over the 19 releases from v0.2.0 to v0.17.1, the file rule proposes the number that was really
 used 17 times. It proposes nothing for v0.12.0, which had only app features, and for v0.17.1, whose one

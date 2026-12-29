@@ -58,6 +58,7 @@ CI_WORKFLOW='.github/workflows/ci.yml'
 GITLEAKS_WORKFLOW='.github/workflows/gitleaks.yml'
 ADR_0070='docs/adr/0070-a-release-is-a-git-tag-and-cd-builds-each-commit-once.md'
 VERSION_PATTERN='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+NOTES_SETTINGS='{"permissions":{"deny":["Read"]}}'
 SKIP_MARKERS='\[(skip ci|ci skip|no ci|skip actions|actions skip)\]'
 SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 # Fields of one API row are split by the unit separator, never a tab: `read` folds a run of tabs into
@@ -455,15 +456,19 @@ start_notes() {
         printf 'Previous release: %s\n' "${NEWEST_TAG:-none}"
         printf 'Server images: sha-%s\n\n' "${R:0:7}"
         cat "$WORK/changes/notes-input.md"
-    } > "$input"
+    } | LC_ALL=C sed 's/@/(at)/g' > "$input"
     mkdir -p "$WORK/notes-cwd"
     choose_claude_account
-    # The issue texts are data from a public repo, so the call gets no tools and no MCP servers. An empty
-    # folder and --safe-mode keep every CLAUDE.md, hook and plugin out of it. Its stdin is the file, so
-    # it never reads the owner's answers, and exec makes its PID the one to stop.
+    # The issue texts are data from a public repo, so the call gets no tools and no MCP servers. That is not
+    # enough: for every `@path` in a prompt, Claude Code adds the content of that file by itself, with no
+    # tool call. So an issue could bring a file of this computer into notes that go public. No @ reaches
+    # the call (above), and its settings refuse every read; each of the two is enough alone.
+    # An empty folder and --safe-mode keep every CLAUDE.md, hook and plugin out of it. Its stdin is the
+    # file, so it never reads the owner's answers, and exec makes its PID the one to stop.
     (
         cd "$WORK/notes-cwd" || exit 2
-        exec "$CLAUDE" -p --safe-mode --tools "" --strict-mcp-config --no-session-persistence --output-format json \
+        exec "$CLAUDE" -p --safe-mode --tools "" --strict-mcp-config --settings "$NOTES_SETTINGS" \
+            --no-session-persistence --output-format json \
             < "$input" > "$WORK/notes.json" 2> "$WORK/notes.err"
     ) &
     NOTES_PID=$!

@@ -1,5 +1,7 @@
 using LotroKoniecDev.SharedKernel.Monads;
 using LotroKoniecDev.TranslationSystem.API.Features.GameVersions;
+using LotroKoniecDev.TranslationSystem.API.Features.TranslationFiles;
+using LotroKoniecDev.TranslationSystem.API.Tests.Unit.Shared;
 using LotroKoniecDev.TranslationSystem.Contracts.GameVersions;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.GameVersionAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.GameVersionAggregate.Repositories;
@@ -18,6 +20,7 @@ public sealed class RenumberGameVersionHandlerTests
 
     private readonly IGameVersionRepository _gameVersionRepository = Substitute.For<IGameVersionRepository>();
     private readonly IUnitOfWork _unitOfWork = Substitute.For<IUnitOfWork>();
+    private readonly List<string> _callOrder = [];
 
     [Theory]
     [InlineData("  ", "GameVersions.Validation")]
@@ -39,6 +42,7 @@ public sealed class RenumberGameVersionHandlerTests
         result.Error.Code.ShouldBe(expectedCode);
         mistyped.LotroNotationVersion.Value.ShouldBe("50");
         await _unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+        _callOrder.ShouldBeEmpty();
     }
 
     [Fact]
@@ -52,6 +56,7 @@ public sealed class RenumberGameVersionHandlerTests
         result.IsFailure.ShouldBeTrue();
         result.Error.Code.ShouldBe("GameVersions.Validation");
         await _unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+        _callOrder.ShouldBeEmpty();
     }
 
     [Fact]
@@ -69,6 +74,7 @@ public sealed class RenumberGameVersionHandlerTests
         result.IsFailure.ShouldBeTrue();
         result.Error.ShouldBe(DomainErrors.GameVersionEntity.NotFound(id));
         await _unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+        _callOrder.ShouldBeEmpty();
     }
 
     [Fact]
@@ -87,6 +93,7 @@ public sealed class RenumberGameVersionHandlerTests
         result.IsFailure.ShouldBeTrue();
         result.Error.Code.ShouldBe("GameVersionEntity.NotHigherThanEarlierVersions");
         await _unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+        _callOrder.ShouldBeEmpty();
     }
 
     [Fact]
@@ -110,8 +117,33 @@ public sealed class RenumberGameVersionHandlerTests
         await _unitOfWork.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
     }
 
+    [Theory]
+    [InlineData("49.2")]
+    [InlineData("50")]
+    public async Task Handle_OnSuccess_ShouldScheduleOneRebuildAfterTheSave(string number)
+    {
+        // Arrange: the number the version already has is a success too. The runbook sends it again to repair
+        // the home page numbers after a failed count.
+        GameVersion corrected = Registered("50", day: 1);
+        GivenRegistry(corrected);
+        _unitOfWork.When(unitOfWork => unitOfWork.SaveChangesAsync(Arg.Any<CancellationToken>()))
+            .Do(_ => _callOrder.Add(nameof(IUnitOfWork.SaveChangesAsync)));
+
+        // Act
+        Result<GameVersionResponse> result = await CreateHandler().Handle(
+            new RenumberGameVersion.Command(corrected.Id, number), CancellationToken.None);
+
+        // Assert
+        result.IsSuccess.ShouldBeTrue();
+        _callOrder.ShouldBe([nameof(IUnitOfWork.SaveChangesAsync), nameof(ITranslationFileRebuildScheduler.Schedule)]);
+    }
+
     private RenumberGameVersion.Handler CreateHandler()
-        => new(new RenumberGameVersion.Validator(), _gameVersionRepository, _unitOfWork);
+        => new(
+            new RenumberGameVersion.Validator(),
+            _gameVersionRepository,
+            _unitOfWork,
+            new RecordingRebuildScheduler(_callOrder));
 
     private void GivenRegistry(GameVersion corrected, params GameVersion[] others)
     {

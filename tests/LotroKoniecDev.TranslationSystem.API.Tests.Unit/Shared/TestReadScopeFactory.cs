@@ -9,10 +9,13 @@ namespace LotroKoniecDev.TranslationSystem.API.Tests.Unit.Shared;
 /// </summary>
 internal static class TestReadScopeFactory
 {
-    public static IServiceScopeFactory Create(IApplicationReadDbContext readDbContext)
+    public static IServiceScopeFactory Create(IApplicationReadDbContext readDbContext) => Create(() => readDbContext);
+
+    /// <summary>Runs <paramref name="openReadDbContext"/> once per scope, so a test can fail or act there.</summary>
+    public static IServiceScopeFactory Create(Func<IApplicationReadDbContext> openReadDbContext)
     {
         ServiceCollection services = new();
-        services.AddScoped<IApplicationReadDbContext>(_ => readDbContext);
+        services.AddScoped<IApplicationReadDbContext>(_ => openReadDbContext());
         return services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
     }
 }

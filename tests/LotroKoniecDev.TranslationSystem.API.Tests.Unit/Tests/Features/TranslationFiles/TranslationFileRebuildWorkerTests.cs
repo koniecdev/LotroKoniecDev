@@ -1,6 +1,9 @@
 using System.Collections.Concurrent;
+using LotroKoniecDev.Tests.Shared;
+using LotroKoniecDev.TranslationSystem.API.Features.Progress;
 using LotroKoniecDev.TranslationSystem.API.Features.TranslationFiles;
-using Microsoft.Extensions.Logging.Abstractions;
+using LotroKoniecDev.TranslationSystem.API.Tests.Unit.Shared;
+using Microsoft.Extensions.Logging;
 
 namespace LotroKoniecDev.TranslationSystem.API.Tests.Unit.Tests.Features.TranslationFiles;
 
@@ -9,19 +12,22 @@ public sealed class TranslationFileRebuildWorkerTests
     private static readonly TimeSpan ConvergenceTimeout = TimeSpan.FromSeconds(10);
 
     private readonly TranslationFileRebuildScheduler _scheduler = new();
+    private readonly CapturingLoggerFactory _loggerFactory = new();
 
     private TranslationFileRebuildWorker CreateWorker(
         IPrecomputedTranslationFileProjector projector,
-        TimeSpan? debounceWindow = null)
+        TimeSpan? debounceWindow = null,
+        PublicProgressSnapshot? publicProgress = null)
         => new(
             _scheduler,
             projector,
+            publicProgress ?? PublicProgressTestData.CreateSnapshot(() => PublicProgressTestData.CatalogOf(approvedRows: 1)),
             TimeProvider.System,
             Microsoft.Extensions.Options.Options.Create(new TranslationFileRebuildSettings
             {
                 DebounceWindow = debounceWindow ?? TimeSpan.FromMilliseconds(50),
             }),
-            NullLogger<TranslationFileRebuildWorker>.Instance);
+            _loggerFactory.CreateLogger<TranslationFileRebuildWorker>());
 
     private async Task WaitUntilIdleAsync()
     {
@@ -153,6 +159,136 @@ public sealed class TranslationFileRebuildWorkerTests
         // Assert: the host's token, so an aborted request can never cancel a scheduled rebuild.
         cancelledWhileRunning.ShouldBeFalse();
         projector.LastToken.IsCancellationRequested.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_AfterARebuild_ShouldCountTheHomePageNumbersAgain()
+    {
+        // Arrange
+        int counts = 0;
+        PublicProgressSnapshot publicProgress = PublicProgressTestData.CreateSnapshot(
+            () => PublicProgressTestData.CatalogOf(approvedRows: ++counts));
+        await publicProgress.GetAsync(CancellationToken.None);
+        using TranslationFileRebuildWorker worker = CreateWorker(new RecordingProjector(), publicProgress: publicProgress);
+        _scheduler.Schedule("pl");
+
+        // Act
+        await worker.StartAsync(CancellationToken.None);
+        await WaitUntilIdleAsync();
+        await worker.StopAsync(CancellationToken.None);
+
+        // Assert
+        (await publicProgress.GetAsync(CancellationToken.None)).Total.ShouldBe(2);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ExecuteAsync_WhenTheCountFails_ShouldKeepTheOldNumbersAndNotRepeatTheRebuild(bool faultIsACancellation)
+    {
+        // Arrange: a cancelled database command while the host runs is a failure like any other.
+        Exception fault = faultIsACancellation
+            ? new OperationCanceledException("Transient command cancellation.")
+            : new InvalidOperationException("The database is down.");
+        int counts = 0;
+        PublicProgressSnapshot publicProgress = PublicProgressTestData.CreateSnapshot(
+            () => ++counts == 2 ? throw fault : PublicProgressTestData.CatalogOf(approvedRows: counts));
+        await publicProgress.GetAsync(CancellationToken.None);
+        RecordingProjector projector = new();
+        using TranslationFileRebuildWorker worker = CreateWorker(projector, publicProgress: publicProgress);
+        _scheduler.Schedule("pl");
+
+        // Act
+        await worker.StartAsync(CancellationToken.None);
+        await WaitUntilIdleAsync();
+        await worker.StopAsync(CancellationToken.None);
+
+        // Assert
+        projector.CallCount.ShouldBe(1);
+        counts.ShouldBe(2);
+        (await publicProgress.GetAsync(CancellationToken.None)).Total.ShouldBe(1);
+        CapturingLoggerFactory.LogEntry warning =
+            _loggerFactory.Entries.Where(entry => entry.Level >= LogLevel.Warning).ShouldHaveSingleItem();
+        warning.Level.ShouldBe(LogLevel.Warning);
+        warning.EventId.Id.ShouldBe(EventIds.PublicProgressCountFailed);
+        warning.Exception.ShouldBe(fault);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_AfterAFailedCount_ShouldCountAgainOnTheNextSignal()
+    {
+        // Arrange
+        int counts = 0;
+        PublicProgressSnapshot publicProgress = PublicProgressTestData.CreateSnapshot(
+            () => ++counts == 2
+                ? throw new InvalidOperationException("The database is down.")
+                : PublicProgressTestData.CatalogOf(approvedRows: counts));
+        await publicProgress.GetAsync(CancellationToken.None);
+        using TranslationFileRebuildWorker worker = CreateWorker(new RecordingProjector(), publicProgress: publicProgress);
+        _scheduler.Schedule("pl");
+        await worker.StartAsync(CancellationToken.None);
+        await WaitUntilIdleAsync();
+
+        // Act
+        _scheduler.Schedule("pl");
+        await WaitUntilIdleAsync();
+        await worker.StopAsync(CancellationToken.None);
+
+        // Assert
+        (await publicProgress.GetAsync(CancellationToken.None)).Total.ShouldBe(3);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WhenTheRebuildFails_ShouldCountOnlyAfterTheOneThatWorks()
+    {
+        // Arrange
+        int counts = 0;
+        PublicProgressSnapshot publicProgress = PublicProgressTestData.CreateSnapshot(
+            () => PublicProgressTestData.CatalogOf(approvedRows: ++counts));
+        RecordingProjector projector = new(failuresBeforeSuccess: 1);
+        using TranslationFileRebuildWorker worker = CreateWorker(projector, publicProgress: publicProgress);
+        _scheduler.Schedule("pl");
+
+        // Act
+        await worker.StartAsync(CancellationToken.None);
+        await WaitUntilIdleAsync();
+        await worker.StopAsync(CancellationToken.None);
+
+        // Assert
+        projector.CallCount.ShouldBe(2);
+        counts.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WhenTheHostStopsDuringTheCount_ShouldStopTheCountAndLogNoWarning()
+    {
+        // Arrange
+        int counts = 0;
+        TranslationFileRebuildWorker? worker = null;
+        TaskCompletionSource<Task> stopping = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        PublicProgressSnapshot publicProgress = PublicProgressTestData.CreateSnapshot(() =>
+        {
+            counts++;
+            if (counts == 2)
+            {
+                stopping.SetResult(worker!.StopAsync(CancellationToken.None));
+            }
+
+            return PublicProgressTestData.CatalogOf(approvedRows: counts);
+        });
+        await publicProgress.GetAsync(CancellationToken.None);
+        worker = CreateWorker(new RecordingProjector(), publicProgress: publicProgress);
+        _scheduler.Schedule("pl");
+
+        // Act
+        await worker.StartAsync(CancellationToken.None);
+        Task stopped = await stopping.Task.WaitAsync(ConvergenceTimeout);
+        await stopped.WaitAsync(ConvergenceTimeout);
+        worker.Dispose();
+
+        // Assert
+        (await publicProgress.GetAsync(CancellationToken.None)).Total.ShouldBe(1);
+        _loggerFactory.Entries.ShouldAllBe(entry => entry.Level < LogLevel.Warning);
     }
 
     private sealed class RecordingProjector : IPrecomputedTranslationFileProjector

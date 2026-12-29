@@ -2,6 +2,8 @@ using System.Net.Http.Headers;
 using System.Text;
 using LotroKoniecDev.SharedKernel.Authorization;
 using LotroKoniecDev.SharedKernel.StronglyTypedIds;
+using LotroKoniecDev.TranslationSystem.API.Common;
+using LotroKoniecDev.TranslationSystem.API.Features.TranslationFiles;
 using LotroKoniecDev.TranslationSystem.API.Features.Translations;
 using LotroKoniecDev.TranslationSystem.Contracts.Progress;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.GameVersionAggregate.Entities;
@@ -303,14 +305,14 @@ public sealed class NothingToTranslateMarkerTests : IAsyncLifetime
         // Arrange
         await SeedOldRowsAsync(Line(1, "Alpha"), Line(2, "..."), Line(3, "TBD"));
         await using WebApplicationFactory<Program> host = CreateHost();
+        int totalBefore = await PublicTotalAfterARefreshAsync();
 
         // Act
         await MarkAsync(host);
 
-        // Assert
-        PublicProgressResponse? progress =
-            await _factory.CreateClient().GetFromJsonAsync<PublicProgressResponse>("/api/v1/progress");
-        progress!.Total.ShouldBe(1);
+        // Assert: the step runs in another host, so the running API shows it only after its next refresh.
+        totalBefore.ShouldBe(3);
+        (await PublicTotalAfterARefreshAsync()).ShouldBe(1);
     }
 
     [Fact]
@@ -373,6 +375,16 @@ public sealed class NothingToTranslateMarkerTests : IAsyncLifetime
     {
         await using AsyncServiceScope scope = host.Services.CreateAsyncScope();
         return await scope.ServiceProvider.GetRequiredService<NothingToTranslateMarker>().MarkAsync(CancellationToken.None);
+    }
+
+    private async Task<int> PublicTotalAfterARefreshAsync()
+    {
+        _factory.Services.GetRequiredService<ITranslationFileRebuildScheduler>().Schedule(SupportedLanguages.Polish);
+        await _factory.WaitForArtifactRebuildQuiesceAsync();
+
+        PublicProgressResponse? progress =
+            await _factory.CreateClient().GetFromJsonAsync<PublicProgressResponse>("/api/v1/progress");
+        return progress.ShouldNotBeNull().Total;
     }
 
     /// <summary>The API host with pages of two rows, so a few rows already cross a page border.</summary>

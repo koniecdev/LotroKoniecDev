@@ -17,8 +17,8 @@ internal sealed class TranslationFileRebuildScheduler : ITranslationFileRebuildS
     public ChannelReader<string> Reader => _signals.Reader;
 
     /// <summary>
-    /// Zero means every scheduled rebuild has finished, which the integration tests wait for before
-    /// they truncate the tables.
+    /// Zero means every scheduled rebuild has finished and the count of the home page numbers after it was
+    /// tried. The integration tests wait for it before they truncate the tables.
     /// </summary>
     public int PendingCount => Volatile.Read(ref _pendingCount);
 

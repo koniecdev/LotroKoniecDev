@@ -125,6 +125,8 @@ internal static class ApiDependencyInjection
 
         private void AddProgressFeature()
         {
+            // A singleton, because it holds the numbers. The rebuild worker refreshes them (ADR-0021).
+            services.AddSingleton<PublicProgressSnapshot>();
             services.AddScoped<
                 IQueryHandler<GetPublicProgress.Query, Result<PublicProgressResponse>>,
                 GetPublicProgress.Handler>();

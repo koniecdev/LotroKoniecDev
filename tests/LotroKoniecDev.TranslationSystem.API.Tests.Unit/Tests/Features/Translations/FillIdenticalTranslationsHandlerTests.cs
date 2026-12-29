@@ -855,9 +855,9 @@ public sealed class FillIdenticalTranslationsHandlerTests
         using CancellationTokenSource clientLeaves = new();
         _saveLedger.CancelAfterRecord = clientLeaves;
 
-        // Act
-        await CreateHandler().Handle(
-            new FillIdenticalTranslations.Command(row.Id, Polish, SeenTextTags.Of(null)), clientLeaves.Token);
+        // Act: only the read of the answer after the commit follows the token.
+        await Should.ThrowAsync<OperationCanceledException>(CreateHandler().Handle(
+            new FillIdenticalTranslations.Command(row.Id, Polish, SeenTextTags.Of(null)), clientLeaves.Token).AsTask());
 
         // Assert
         await _unitOfWork.Received(1).SaveChangesInTransactionAsync(

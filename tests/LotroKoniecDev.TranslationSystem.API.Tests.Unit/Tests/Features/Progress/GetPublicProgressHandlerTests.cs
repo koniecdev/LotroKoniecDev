@@ -9,7 +9,6 @@ using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregat
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums;
 using LotroKoniecDev.TranslationSystem.ReadModels.Aggregates.GameVersionAggregate;
 using LotroKoniecDev.TranslationSystem.ReadModels.Aggregates.TranslationAggregate;
-using Microsoft.Extensions.Caching.Hybrid;
 
 namespace LotroKoniecDev.TranslationSystem.API.Tests.Unit.Tests.Features.Progress;
 
@@ -76,62 +75,10 @@ public sealed class GetPublicProgressHandlerTests
         progress.CurrentGameVersion.ShouldBeNull();
     }
 
-    [Fact]
-    public async Task Handle_SecondCallWithinTtl_ShouldServeTheSnapshotFromCacheWithoutRequerying()
-    {
-        // Arrange: two handlers share one cache but read different catalogs, so an equal snapshot proves
-        // the cache served the second call.
-        HybridCache hybridCache = TestHybridCache.Create();
-        Given(1, TranslationStatus.Approved);
-        GetPublicProgress.Handler first = new(TestReadScopeFactory.Create(new FakeReadDbContext(_readModels, _gameVersions)), hybridCache);
-        Given(2, TranslationStatus.Draft);
-        GivenVersion("48.1", Now, GameVersionStatus.Processed);
-        GetPublicProgress.Handler second = new(TestReadScopeFactory.Create(new FakeReadDbContext(_readModels, _gameVersions)), hybridCache);
-
-        // Act
-        Result<PublicProgressResponse> initial =
-            await first.Handle(new GetPublicProgress.Query(), CancellationToken.None);
-        Result<PublicProgressResponse> cached =
-            await second.Handle(new GetPublicProgress.Query(), CancellationToken.None);
-
-        // Assert: the version is cached with the counters, so it is still the first call's null.
-        initial.IsSuccess.ShouldBeTrue();
-        cached.IsSuccess.ShouldBeTrue();
-        cached.Value.ShouldBe(initial.Value);
-        cached.Value.Total.ShouldBe(1);
-        cached.Value.CurrentGameVersion.ShouldBeNull();
-    }
-
-    [Fact]
-    public async Task Handle_AfterTheEntryExpires_ShouldRecomputeTheSnapshotFromTheLiveCatalog()
-    {
-        // Arrange: eviction stands in for the TTL running out; the timer itself is HybridCache's job.
-        HybridCache hybridCache = TestHybridCache.Create();
-        Given(1, TranslationStatus.Approved);
-        GetPublicProgress.Handler first = new(TestReadScopeFactory.Create(new FakeReadDbContext(_readModels, _gameVersions)), hybridCache);
-        Given(2, TranslationStatus.Draft);
-        GivenVersion("48.1", Now, GameVersionStatus.Processed);
-        GetPublicProgress.Handler second = new(TestReadScopeFactory.Create(new FakeReadDbContext(_readModels, _gameVersions)), hybridCache);
-        Result<PublicProgressResponse> initial =
-            await first.Handle(new GetPublicProgress.Query(), CancellationToken.None);
-        initial.Value.Total.ShouldBe(1);
-
-        // Act
-        await hybridCache.RemoveAsync(GetPublicProgress.CounterCacheKey);
-        Result<PublicProgressResponse> refreshed =
-            await second.Handle(new GetPublicProgress.Query(), CancellationToken.None);
-
-        // Assert
-        refreshed.IsSuccess.ShouldBeTrue();
-        refreshed.Value.Total.ShouldBe(2);
-        refreshed.Value.Translated.ShouldBe(2);
-        refreshed.Value.CurrentGameVersion.ShouldBe("48.1");
-    }
-
     private async Task<PublicProgressResponse> HandleAsync()
     {
         GetPublicProgress.Handler handler =
-            new(TestReadScopeFactory.Create(new FakeReadDbContext(_readModels, _gameVersions)), TestHybridCache.Create());
+            new(PublicProgressTestData.CreateSnapshot(() => new FakeReadDbContext(_readModels, _gameVersions)));
 
         Result<PublicProgressResponse> result =
             await handler.Handle(new GetPublicProgress.Query(), CancellationToken.None);

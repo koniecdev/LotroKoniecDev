@@ -173,9 +173,12 @@ public sealed class RenumberGameVersionTests : IAsyncLifetime
         using HttpClient admin = ClientForRole(AuthConstants.Roles.Admin);
         Guid mistypedId = await RegisterVersionAsync(admin, "50");
         (await ImportAsync(admin, mistypedId, Line(1, "Alpha"))).StatusCode.ShouldBe(HttpStatusCode.OK);
+        // Or the import's own count could run after the correction and hide a missing one.
+        await _factory.WaitForArtifactRebuildQuiesceAsync();
 
         // Act
         HttpResponseMessage correction = await RenumberAsync(admin, mistypedId, "49.2");
+        await _factory.WaitForArtifactRebuildQuiesceAsync();
         GameVersionId versionOfTheRow = await GetIntroducedInVersionAsync(gossipId: 1);
         PublicProgressResponse? progress =
             await _factory.CreateClient().GetFromJsonAsync<PublicProgressResponse>("/api/v1/progress", JsonOptions);

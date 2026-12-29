@@ -4958,8 +4958,8 @@ works for `up` too. It does not.
   awake.
 
   On the box, after the [shell helpers](#shell-helpers-paste-first), the first query shows the last clean-up,
-  the last one by hand, and what waits for the next one. The second runs the count: `Buffers`, hit plus read,
-  is the number of pages.
+  the last one by hand, and what waits for the next one. The second runs the count: `Buffers` on its first
+  line of the plan, hit plus read, is the number of pages (the one under `Planning` does not count).
 
   ```bash
   read -rs PGPASSWORD && export PGPASSWORD    # neondb_owner's password: Neon console → Connect
@@ -4979,8 +4979,8 @@ works for `up` too. It does not.
 
   It shows in `last_vacuum`, and `autovacuum_count` stays 0. At the end, `unset PGPASSWORD`.
 
-  Right after a clean-up the count should read fewer than 2,000 pages (measured on a local copy of the same
-  size). Changes spread over the whole table, or an import that ends while a clean-up runs, can bring the
+  Right after a clean-up the count should read fewer than 2,000 pages (measured on a local test table of the
+  same size). Changes spread over the whole table, or an import that ends while a clean-up runs, can bring the
   slow read back until the next one.
 - **4 GB box + ~9 containers → swap is mandatory, and `bootstrap.sh` provisions it** (#708).
   Hetzner images ship with none, and a box with no swap does not slow down under a memory spike: the

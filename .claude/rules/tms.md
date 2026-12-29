@@ -48,7 +48,7 @@ This file holds the detail a session needs when it changes the translation syste
     row by `(FileId, GossipId)`, and that row may be missing (ADR-0086 §6). Read it with a subquery, as
     `GetCatalogEntry` does, or with a `LeftJoin`. A `Join` drops a text with no row, and spec 0008 shows such
     a text and counts it as missing. So use a `Join` only for a query that wants only the rows that exist, as
-    `CatalogEntryTexts.OthersIn` does.
+    `CatalogEntryTexts.OthersIn` does with `Translations`.
   - ADR-0079 §2 and §5 limit navigations in the write model only. Its §3 holds here too: no `AutoInclude` on
     a read model.
 - **A request body holds at most 1 MB** (`TranslationSystemApiLimits.MaxRequestBodyBytes`). An endpoint that

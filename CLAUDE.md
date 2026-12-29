@@ -314,9 +314,9 @@ simplified hash-check → patch → launch flow is validated. Re-investigating a
   repositories + `IUnitOfWork`. The write model never serves list/search queries; every new
   aggregate ships with its read model + EF configuration in the same change. A query reaches a
   related row (the row a foreign key points at, or the child rows) through a navigation of the read
-  model, never through a `Join` or a subquery on that key (owner decision 2026-12-29, #1921). This
-  covers a query you write or change; older ones are not swept. Detail, and what to do where there
-  is no foreign key: `.claude/rules/tms.md`.
+  model, never through a `Join` on that key (owner decision 2026-12-29, #1921). A subquery on that
+  key counts as such a `Join`. This covers a query you write or change; older ones are not swept.
+  Detail, and what to do where there is no foreign key: `.claude/rules/tms.md`.
 - **TMS ships with auth from day 1.** Endpoints are authorized by default (public ones are
   explicit), and edited rows carry user attribution: each `TranslationProposal` names its author
   and the person who decided it, as `TranslatorId` foreign keys to the translator profile

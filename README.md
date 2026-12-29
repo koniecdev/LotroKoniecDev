@@ -52,7 +52,7 @@ It is built as **two cooperating products** that share a single versioned file c
 ```mermaid
 flowchart LR
     DAT[("LOTRO<br/>DAT files")]
-    CLI["Patcher CLI<br/>(export · patch · launch)"]
+    CLI["Desktop App/CLI<br/>(export · patch · launch)"]
     TMS["TMS Web API<br/>+ PostgreSQL"]
     PORTAL["Blazor SSR<br/>translator portal"]
 

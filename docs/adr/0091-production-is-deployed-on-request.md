@@ -6,7 +6,7 @@
 2026-12-29)
 **Related:** `.github/workflows/cd.yml`, `.github/workflows/deploy.yml`, `scripts/ci/cd-gate.sh`,
 `scripts/release.sh`; ADR-0012 §3 and ADR-0018 §1 (amended here), ADR-0023, ADR-0024 (its amendment of
-2026-07-27), ADR-0034, ADR-0070, ADR-0082 §4; tickets #1440, #527, #592, #534, #1424, #1434, #1521
+2026-07-27), ADR-0034, ADR-0070, ADR-0082 §4; tickets #1440, #527, #592, #534, #1424, #1434, #1521, #1930
 
 ## Context
 
@@ -115,7 +115,7 @@ the release script names it. GitHub ends it after 30 days.
   because it changed only docs, the scan of production is red every day until the next production deploy.
   #1521 fixes this: the scan has to read the name of the deploy job. The N-1 gate is
   safe: it compares the record with the tag on the box and takes the older commit. Only when the box
-  cannot be read does it trust the record alone.
+  cannot be read does it trust the record alone (#1930).
 
 ### Neutral
 

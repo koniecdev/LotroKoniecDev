@@ -11,4 +11,7 @@ public sealed record CatalogEntryReadModel(
     string Kind,
     string Name,
     string? Category,
-    int? Level);
+    int? Level)
+{
+    public ICollection<CatalogTextSlotReadModel>? TextSlots { get; init; }
+}

@@ -1,5 +1,6 @@
 using System.Linq.Expressions;
 using LotroKoniecDev.TranslationSystem.API.Extensions;
+using LotroKoniecDev.TranslationSystem.API.QueriesSorting;
 
 namespace LotroKoniecDev.TranslationSystem.API.Tests.Unit.Tests.Extensions;
 
@@ -30,6 +31,31 @@ public sealed class IQueryableExtensionsTests
         string.Join(", ", OrderingsOf(sorted)).ShouldBe(expectedOrder);
     }
 
+    [Theory]
+    [InlineData("size", "OrderBy HasNoSize, ThenBy Size, ThenBy Id")]
+    [InlineData("size:desc", "OrderBy HasNoSize, ThenByDescending Size, ThenBy Id")]
+    [InlineData("name,size:desc,size", "OrderBy Name, ThenBy HasNoSize, ThenByDescending Size, ThenBy Id")]
+    [InlineData("name:desc", "OrderByDescending Name, ThenBy HasNoSize, ThenBy Size, ThenBy Id")]
+    [InlineData("id", "OrderBy Id, ThenBy HasNoSize, ThenBy Size")]
+    [InlineData("", "OrderBy HasNoSize, ThenBy Size, ThenBy Id")]
+    public void ApplyMultipleSorting_WithAKeyThatSomeRowsHaveNoValueFor_ShouldPutThoseRowsLastInBothDirections(
+        string sort,
+        string expectedOrder)
+    {
+        // Arrange
+        IQueryable<Item> items = Array.Empty<Item>().AsQueryable();
+        SortKey<Item> size = new(item => item.Size, HasNoValue: item => item.HasNoSize);
+
+        // Act
+        IQueryable<Item> sorted = items.ApplyMultipleSorting(
+            sort,
+            key => key is "size" ? size : new SortKey<Item>(PropertyOf(key)),
+            [size, new SortKey<Item>(item => item.Id)]);
+
+        // Assert
+        string.Join(", ", OrderingsOf(sorted)).ShouldBe(expectedOrder);
+    }
+
     /// <summary>An unknown key falls back to <c>Size</c>, as each list falls back to its own default.</summary>
     private static Expression<Func<Item, object>> PropertyOf(string key) =>
         key.ToUpperInvariant() switch
@@ -53,5 +79,5 @@ public sealed class IQueryableExtensionsTests
         return orderings;
     }
 
-    private sealed record Item(int Id, string Name, int Size);
+    private sealed record Item(int Id, string Name, int Size, bool HasNoSize);
 }

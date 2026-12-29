@@ -465,8 +465,8 @@ rebase brings them.
   commands prints a path or fails, with `origin/main...HEAD` as `<range>`:
 
   ```bash
-  git diff --name-only --no-renames <range> -- 'src/*.razor*' 'src/*.cshtml*' 'src/*.axaml*' 'src/*/wwwroot/*' 'src/Frontend/*Display.cs' 'src/Frontend/*/Formatting/*' 'src/Frontend/*ApiProblemCopy.cs' 'src/Player/*/Assets/*' 'src/Player/*Texts.cs' 'src/AuthSystem/*/Services/Emails/Templates/*' 'src/AuthSystem/*/Middleware/*Page.cs' 'src/AuthSystem/*DateTimeOffsetExtensions.cs' 'src/Patcher/*/PlayerNoticeConstants.cs' '.docker/*/Caddyfile'
-  git diff --name-only --no-renames -G'ą|ć|ę|ł|ń|ó|ś|ź|ż|Ą|Ć|Ę|Ł|Ń|Ó|Ś|Ź|Ż|„|”' <range> -- 'src/Frontend/*.cs' 'src/AuthSystem/*.cs' 'src/Player/*.cs'
+  git diff --name-only --no-renames <range> -- ':/src/*.razor*' ':/src/*.cshtml*' ':/src/*.axaml*' ':/src/*/wwwroot/*' ':/src/Frontend/*Display.cs' ':/src/Frontend/*/Formatting/*' ':/src/Frontend/*ApiProblemCopy.cs' ':/src/Frontend/*Reader.cs' ':/src/Player/*/Assets/*' ':/src/Player/*Texts.cs' ':/src/AuthSystem/*/Services/Emails/Templates/*' ':/src/AuthSystem/*EmailSender.cs' ':/src/AuthSystem/*/Middleware/*Page.cs' ':/src/AuthSystem/*DateTimeOffsetExtensions.cs' ':/src/Patcher/*/PlayerNoticeConstants.cs' ':/.docker/*/Caddyfile'
+  git diff --name-only --no-renames -G'ą|ć|ę|ł|ń|ó|ś|ź|ż|Ą|Ć|Ę|Ł|Ń|Ó|Ś|Ź|Ż|„|”' <range> -- ':/src/Frontend/*.cs' ':/src/AuthSystem/*.cs' ':/src/Player/*.cs'
   ```
 
   The second one finds user text in C#. When the printed files changed only in comments, in
@@ -478,7 +478,8 @@ rebase brings them.
     `tests/LotroKoniecDev.Frontend.E2E.Tests/README.md` (desktop app:
     `tests/LotroKoniecDev.DesktopApp.Tests.Unit/README.md`), and open **every** one with Read.
   - Cover every state the change can reach (the page as it opens, an open form, an error, an empty
-    list, after a save) at 390, 1280 and 1920 px, and a desktop window at its own size.
+    list, after a save) at 390, 1280 and 1920 px, and a desktop window at its own size, in the
+    light and the dark theme.
   - Fields and buttons of one row start and end level (compare the edges the recipe writes). Gaps
     are equal. Nothing is cut or covered. Labels stay on one line. A phone never scrolls sideways.
   - Fix everything this diff caused, an uneven row too, and look again. Before the review ends, the

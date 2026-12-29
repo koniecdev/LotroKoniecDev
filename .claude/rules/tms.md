@@ -32,6 +32,25 @@ This file holds the detail a session needs when it changes the translation syste
   owner decision took before it stays, such as the import's `COPY` of new rows (a full import took
   about 3 minutes through EF; ADR-0011, spec 0004) and the set-based bulk paths of ADR-0078 §5.
   Data backfills in migrations (ADR-0023) are not domain writes.
+- **A read query follows a foreign key through a navigation of the read model** (#1921).
+  `TranslationReadModel.SubmittedBy` and its configuration are the template. A read model that lacks the
+  navigation gets it in the same change. That needs no migration, because only the write context has
+  migrations. Older queries are not swept. The catalog queries join by hand until #1921 changes them, so do
+  not copy that part of them.
+  - When both sides have a navigation, map the pair once:
+    `HasMany(entry => entry.TextSlots).WithOne(slot => slot.Entry).HasForeignKey(slot => slot.EntryId)`.
+    With two separate mappings, EF Core looks for a column that does not exist.
+  - Use it inside the query (`Where`, `OrderBy`, `Select`). Nothing loads it, so on a returned read model it
+    is null.
+  - A collection navigation is a nullable `ICollection<T>` with no default value. Read models are records, and
+    two records that each hold their own empty list are not equal, so a test that compares them fails.
+  - Where the database has no foreign key, there is no navigation. A catalog text points at its translation
+    row by `(FileId, GossipId)`, and that row may be missing (ADR-0086 §6). Read it with a subquery, as
+    `GetCatalogEntry` does, or with a `LeftJoin`. A `Join` drops a text with no row, and spec 0008 shows such
+    a text and counts it as missing. So use a `Join` only for a query that wants only the rows that exist, as
+    `CatalogEntryTexts.OthersIn` does.
+  - ADR-0079 §2 and §5 limit navigations in the write model only. Its §3 holds here too: no `AutoInclude` on
+    a read model.
 - **A request body holds at most 1 MB** (`TranslationSystemApiLimits.MaxRequestBodyBytes`). An endpoint that
   takes a file raises the limit for itself with `RequestSizeLimitAttribute`, as the import does. The website
   refuses a longer JSON body before it sends it (`JsonBodyLimitDelegatingHandler`), so a JSON endpoint that

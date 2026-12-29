@@ -150,6 +150,33 @@ public sealed class ImportCatalogTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Import_WhenTheTablesHoldRowsThisReleaseCannotLoad_ShouldStillReplaceTheKind()
+    {
+        // Arrange: a DID outside the accepted range, and a kind of a later release, also in the import record. A load
+        // of any of them fails, and an import is the only way to replace them (ADR-0086).
+        using HttpClient client = AdminClient();
+        await ImportAsync(client, CompanionZip.OfEveryFixture());
+        await _factory.ExecuteSqlAsync(
+            """
+            UPDATE translation."CatalogEntries" SET "Did" = 5 WHERE "Kind" = 'Quest' AND "Did" = 1879048195;
+            INSERT INTO translation."CatalogEntries" ("Id", "Did", "Kind", "Name")
+            VALUES (gen_random_uuid(), 1879048200, 'Starship', 'A kind of a later release');
+            UPDATE translation."CompanionDatasets"
+            SET "PerKind" = '[{{"Kind":"Starship","Entries":1,"Slots":1,"MatchedSlots":0,"DanglingSlots":1}}]';
+            """);
+        List<string> rowsWithTheBadDid = await ReadRowsAsync("CatalogEntries", "\"Did\" = 5");
+
+        // Act
+        await ImportAsync(client, CompanionZip.OfEveryFixture());
+
+        // Assert
+        rowsWithTheBadDid.Count.ShouldBe(1);
+        (await ReadRowsAsync("CatalogEntries", "\"Did\" = 5")).ShouldBeEmpty();
+        (await ReadRowsAsync("CatalogEntries", "\"Kind\" = 'Quest'")).Count.ShouldBe(8);
+        (await ReadRowsAsync("CatalogEntries", "\"Kind\" = 'Starship'")).Count.ShouldBe(1);
+    }
+
+    [Fact]
     public async Task Import_MoreEntriesThanOneSaveTakes_ShouldHoldNoEntryOfAnEarlierSave()
     {
         // Arrange: a save takes 250. With older entries still tracked, every save would look through all of them.

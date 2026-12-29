@@ -86,7 +86,7 @@ Wiki: <the path you read, and the pull result the brief gave>
 <the ticket's, or the ones you derived when it has none>
 
 ## Plan
-<3–6 lines; "none" for a BOUNCE>
+<3–6 lines, then the `Quality limits:` line of step 2; "none" for a BOUNCE>
 
 ## Lane
 <S, M or L, and why in one line>

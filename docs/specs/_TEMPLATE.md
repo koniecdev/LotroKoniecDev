@@ -38,6 +38,14 @@ file missing, malformed line, empty export, game already running, repeated patch
 - **Errors:** <which `Result` failures map to which exit code (0/1/2/3/4) or ProblemDetails>
 - **Files touched:** <DAT, version file, translations, backups — paths and when>
 
+## Quality attributes
+
+<Which limits in `docs/quality-attributes.md` does this touch: outage, deploy, lost work, speed,
+capacity, hosting cost? One line for each. "None" is a normal answer. A limit it would break is an
+open question.>
+
+- <limit: what this changes>
+
 ## Acceptance criteria
 
 <Phrase each as a testable "done when…", so it maps 1:1 to a unit/E2E test. Mirror (and refine)

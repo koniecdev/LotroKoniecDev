@@ -59,7 +59,7 @@ GITLEAKS_WORKFLOW='.github/workflows/gitleaks.yml'
 ADR_0070='docs/adr/0070-a-release-is-a-git-tag-and-cd-builds-each-commit-once.md'
 VERSION_PATTERN='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
 NOTES_SETTINGS='{"permissions":{"deny":["Read"]}}'
-SKIP_MARKERS='\[(skip ci|ci skip|no ci|skip actions|actions skip)\]'
+SKIP_MARKERS='\[(skip ci|ci skip|no ci|skip actions|actions skip)\]|^skip-checks: ?true$'
 SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 # Fields of one API row are split by the unit separator, never a tab: `read` folds a run of tabs into
 # one, so an empty field (a run's conclusion while it runs) would shift the rest.
@@ -147,10 +147,10 @@ stop_notes() {
     fi
 }
 
-# The commands that finish the release $PUBLISH_TAG by hand. $1 = yes when the tag is on GitHub.
+# The commands that finish the release $1 by hand. $2 = yes when the tag is on GitHub.
 finish_lines() {
-    local tag="$PUBLISH_TAG"
-    if [ "$1" != yes ]; then
+    local tag="$1"
+    if [ "$2" != yes ]; then
         printf '  git tag -a %s %s -m "%s"\n  git push origin %s\n' "$tag" "$R" "$tag" "$tag"
     fi
     printf '  gh release create %s --verify-tag --latest --title "%s" --notes-file "%s"\n' "$tag" "$tag" "$PUBLISH_KEEP"
@@ -172,16 +172,16 @@ finish_interrupted_publish() {
     case "$remote_rc" in
         0)
             printf 'release.sh: the tag %s is on GitHub, but its release is not published. Finish with:\n%s\n' \
-                "$PUBLISH_TAG" "$(finish_lines yes)" >&2
+                "$PUBLISH_TAG" "$(finish_lines "$PUBLISH_TAG" yes)" >&2
             ;;
         2)
             git tag -d "$PUBLISH_TAG" >/dev/null 2>&1 || true
             printf 'release.sh: the tag %s did not reach GitHub, so nothing is published and the local tag is removed. Start this script again (it writes new notes), or finish by hand with the notes kept in %s:\n%s\n' \
-                "$PUBLISH_TAG" "$PUBLISH_KEEP" "$(finish_lines no)" >&2
+                "$PUBLISH_TAG" "$PUBLISH_KEEP" "$(finish_lines "$PUBLISH_TAG" no)" >&2
             ;;
         *)
             printf 'release.sh: GitHub could not be asked whether the tag %s got there, so the local tag stays. When GitHub has it, finish with:\n%s\nWhen it does not, delete the local tag (git tag -d %s) and start this script again, or finish by hand:\n%s\n' \
-                "$PUBLISH_TAG" "$(finish_lines yes)" "$PUBLISH_TAG" "$(finish_lines no)" >&2
+                "$PUBLISH_TAG" "$(finish_lines "$PUBLISH_TAG" yes)" "$PUBLISH_TAG" "$(finish_lines "$PUBLISH_TAG" no)" >&2
             ;;
     esac
 }
@@ -190,7 +190,8 @@ cleanup() {
     stop_notes
     finish_interrupted_publish
     if [ -n "$WORK" ]; then
-        rm -rf "$WORK"
+        # In Git Bash a claude.exe that still runs can hold the folder. That is no reason to fail.
+        rm -rf "$WORK" 2>/dev/null || printf 'release.sh: the temporary folder %s could not be removed.\n' "$WORK" >&2
     fi
 }
 
@@ -203,6 +204,17 @@ drop_typed_ahead() {
     while IFS= read -r -t 0.2 -n 10000 _; do
         :
     done
+}
+
+newest_version_tag() {
+    local tags tag
+    tags="$(git tag --list 'v*' --sort=-v:refname)"
+    while IFS= read -r tag; do
+        if [[ "$tag" == v* ]] && [[ "${tag#v}" =~ $VERSION_PATTERN ]]; then
+            printf '%s' "$tag"
+            return 0
+        fi
+    done <<< "$tags"
 }
 
 higher_of() {
@@ -233,23 +245,28 @@ deploys_release() {
     [[ "$1" == *" / Deploy sha-${R:0:7} to "* ]]
 }
 
-# Sets PROD_NAME (the deploy job's name) and PROD_URL from the newest production deployment that ever
-# reached success. A newer success re-marks an older one `inactive`, so the whole status history
-# counts. The deployment record itself names another commit: the tip of main when the run started.
+# Sets PROD_NAME (the deploy job's name) and PROD_URL from the newest production deployment that reached
+# the server. A newer success re-marks an older one `inactive`, so the whole status history counts. A
+# deploy that never started (rejected, or replaced by a newer one) has no `in_progress` in it. One that
+# started and did not succeed leaves production unknown: a red monitoring step does not roll the app back.
+# The deployment record itself names another commit: the tip of main when the run started.
 read_prod() {
-    local deployments id url
-    PROD_NAME="nothing (no production deployment ever succeeded)"
+    local deployments id last url
+    PROD_NAME="nothing (no production deployment ever reached the server)"
     PROD_URL=""
     deployments="$(gh_get --paginate "repos/${REPO}/deployments?environment=production&per_page=100" \
         --jq '.[] | (.id | tostring)')" || die "the production deployments could not be read."
     while IFS= read -r id; do
         [ -n "$id" ] || continue
-        url="$(gh_get "repos/${REPO}/deployments/${id}/statuses?per_page=100" \
-            --jq '[.[] | select(.state == "success") | .target_url] | first // empty')" \
+        last="$(gh_get "repos/${REPO}/deployments/${id}/statuses?per_page=100" \
+            --jq '([.[] | select(.state == "success")] + [.[] | select(.state == "in_progress")]) | first // empty | "\(.state) \(.target_url)"')" \
             || die "the statuses of deployment ${id} could not be read."
-        [ -n "$url" ] || continue
+        [ -n "$last" ] || continue
+        url="${last#* }"
         PROD_URL="$url"
-        if [[ "$url" =~ /actions/runs/[0-9]+/job/([0-9]+) ]]; then
+        if [[ "$last" != "success "* ]]; then
+            PROD_NAME="unknown, because the newest deploy started and did not end well, or it still runs"
+        elif [[ "$url" =~ /actions/runs/[0-9]+/job/([0-9]+) ]]; then
             PROD_NAME="$(gh_get "repos/${REPO}/actions/jobs/${BASH_REMATCH[1]}" --jq '.name')" \
                 || die "the deploy job of the newest production deployment could not be read (${url})."
         else
@@ -262,6 +279,19 @@ read_prod() {
 prod_runs_release() {
     read_prod
     [[ "$PROD_NAME" == "${PROD_JOB} / "* ]] && deploys_release "$PROD_NAME"
+}
+
+# A release never takes production back. Another deploy can go out while this script waits for CI or for
+# the version, so production can run a commit that came after the release commit.
+stop_if_production_is_newer() {
+    local short running
+    [[ "$PROD_NAME" =~ \ sha-([0-9a-f]{7,40})\ to\  ]] || return 0
+    short="${BASH_REMATCH[1]}"
+    git fetch --quiet origin || die "git fetch failed."
+    running="$(git rev-parse --verify --quiet "${short}^{commit}")" || return 0
+    if [ "$running" != "$R" ] && git merge-base --is-ancestor "$R" "$running"; then
+        die "production already runs ${running}, which is newer than the release commit ${R} (${PROD_URL}). Start this script again to release the newer commit. Nothing is deployed or tagged."
+    fi
 }
 
 # True when the request $1, which named no commit, deploys the release commit. Its job names say it
@@ -398,7 +428,7 @@ check_production() {
         # The record can come a moment after the job.
         nap
         if ! prod_runs_release; then
-            die "$(run_url "$REQUEST") deployed ${R}, but production does not run it now: the newest successful deployment is ${PROD_NAME}${PROD_URL:+ (${PROD_URL})}. Nothing is tagged."
+            die "$(run_url "$REQUEST") deployed ${R}, but production does not run it now: the newest production deploy is ${PROD_NAME}${PROD_URL:+ (${PROD_URL})}. Nothing is tagged."
         fi
     fi
     say "Production runs ${R}."
@@ -452,7 +482,6 @@ start_notes() {
     {
         cat "$SCRIPT_DIR/release-notes-prompt.txt"
         printf '\n---\n\n'
-        printf 'Version: %s\n' "$VERSION"
         printf 'Previous release: %s\n' "${NEWEST_TAG:-none}"
         printf 'Server images: sha-%s\n\n' "${R:0:7}"
         cat "$WORK/changes/notes-input.md"
@@ -482,7 +511,18 @@ raw_notes() {
     say "Using the raw change list. ${1}"
 }
 
+# What the call itself said about its failure. For the terminal only: it can name the account.
+show_claude_error() {
+    local said
+    said="$("$JQ" -r 'select(.is_error == true) | .result // empty' "$WORK/notes.json" 2>/dev/null)" || said=""
+    said="${said:-$(tail -n 5 "$WORK/notes.err" 2>/dev/null)}"
+    if [ -n "$said" ]; then
+        printf 'The claude call said: %s\n' "$said" >&2
+    fi
+}
+
 ai_failed() {
+    show_claude_error
     raw_notes "The AI release notes failed ($1), so these notes are the raw change list."
 }
 
@@ -560,6 +600,19 @@ edit_notes() {
     fi
 }
 
+# The last question can stay open for hours, so what it rests on is read again after the answer.
+check_before_publish() {
+    local newest
+    git fetch --quiet --tags origin || die "git fetch failed, so nothing is published. The notes are kept in ${PUBLISH_KEEP}."
+    newest="$(newest_version_tag)"
+    if [ "$newest" != "$NEWEST_TAG" ]; then
+        die "the newest release was ${NEWEST_TAG:-none} when this script started, and now there is a tag ${newest:-none}. Nothing is published. Start this script again. The notes are kept in ${PUBLISH_KEEP}."
+    fi
+    if ! prod_runs_release; then
+        die "production does not run ${R} any more: the newest production deploy is ${PROD_NAME}${PROD_URL:+ (${PROD_URL})}. Nothing is published. The notes are kept in ${PUBLISH_KEEP}."
+    fi
+}
+
 # The notes go to the clone's .git folder first (the work folder is deleted on exit), for the
 # by-hand commands. Once the tag exists, every way out, Ctrl-C included, goes through
 # finish_interrupted_publish.
@@ -567,10 +620,11 @@ publish() {
     local tag="v${VERSION}" url
     PUBLISH_KEEP="$(git rev-parse --absolute-git-dir)/release-notes-${tag}.md"
     cp "$WORK/notes.md" "$PUBLISH_KEEP"
+    check_before_publish
     if ! git tag -a "$tag" "$R" -m "$tag"; then
-        PUBLISH_TAG="$tag"
+        # PUBLISH_TAG stays empty: a tag that exists already is somebody else's, and the exit must not touch it.
         die "the tag ${tag} could not be made, so nothing is published. Fix the cause, then start this script again (it writes new notes), or finish by hand with the notes kept in ${PUBLISH_KEEP}:
-$(finish_lines no)"
+$(finish_lines "$tag" no)"
     fi
     PUBLISH_TAG="$tag"
     if ! git push origin "$tag"; then
@@ -609,7 +663,8 @@ if ! repo_root="$(git rev-parse --show-toplevel 2>/dev/null)"; then
     die_tool "run it inside a clone of the repo."
 fi
 cd "$repo_root"
-LOGIN="$(ghx api user --jq .login 2>/dev/null)" || die_tool "gh is not signed in. Run: gh auth login"
+LOGIN="$(ghx api user --jq .login 2>&1)" || die_tool "gh is not signed in, or GitHub did not answer: ${LOGIN}
+To sign in, run: gh auth login"
 REPO="$(ghx repo view --json nameWithOwner --jq .nameWithOwner)" || die_tool "gh cannot tell which GitHub repository this clone is."
 export GITHUB_REPOSITORY="$REPO"
 if ! command -v "$JQ" >/dev/null 2>&1; then
@@ -622,13 +677,7 @@ if [ "$LIST_ONLY" = no ]; then
 fi
 git fetch --quiet --tags origin || die "git fetch failed."
 
-tags="$(git tag --list 'v*' --sort=-v:refname)"
-while IFS= read -r tag; do
-    if [[ "${tag#v}" =~ $VERSION_PATTERN ]] && [[ "$tag" == v* ]]; then
-        NEWEST_TAG="$tag"
-        break
-    fi
-done <<< "$tags"
+NEWEST_TAG="$(newest_version_tag)"
 if [ -n "$NEWEST_TAG" ]; then
     # A tag only this clone has (a run stopped half-way, a hand mistake) would hide what is not
     # released yet, and the next run would say there is nothing new.
@@ -737,7 +786,8 @@ if prod_runs_release; then
     say "GitHub's newest good production deploy is of ${R}, so no new deploy is asked for: ${PROD_URL}"
     say "A deploy by hand on the server leaves no record on GitHub. After one, choose q and deploy with Run workflow first."
 else
-    say "Production does not run it yet. The newest production deploy: ${PROD_NAME}${PROD_URL:+ (${PROD_URL})}."
+    say "GitHub does not say that production runs it. The newest production deploy: ${PROD_NAME}${PROD_URL:+ (${PROD_URL})}."
+    stop_if_production_is_newer
     find_request
     if [ -z "$REQUEST" ]; then
         request_production

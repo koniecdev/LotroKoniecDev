@@ -23,9 +23,10 @@ name: Image scan
 # the next build of that image (ADR-0076, amendment of 2026-12-15).
 #
 # Known gaps:
-#   * The deployment record can name a different commit than the box runs (#1521). A production deploy
-#     is a cd.yml dispatch (ADR-0091), and it records the tip of main, not the commit it rolled out.
-#     When that tip has no images, the leg of our own images fails at its clear check; a deploy or
+#   * The deployment record can name a different commit than the box runs (#1521). A request
+#     for production (a cd.yml dispatch, ADR-0091) deploys staging and production, and both records name
+#     the tip of main, not the commit it rolled out. When that tip has no images, the legs of our own
+#     images fail at their clear check; a deploy or
 #     rollback run by hand on the box (runbook, "Deploy or roll back by hand") leaves no record at
 #     all. After either, both halves read the commit the newest successful record names. The same
 #     happens when only the monitoring step of a deploy was red (#1910): the app runs the new commit,

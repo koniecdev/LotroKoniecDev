@@ -25,7 +25,9 @@
 #                               commit, base_tag, bump (minor | patch | none), version (vX.Y.Z or
 #                               empty), changes, features, fixes, server_other, server_no_issue, app,
 #                               other, unreadable, desktop_tag (the newest desktop-vX.Y.Z tag or empty),
-#                               app_changed (yes when an app file changed between that tag and <commit>)
+#                               app_changed (yes when a file the app ships changed between that tag and
+#                               <commit>; a new package version alone does not count, because
+#                               Directory.Packages.props holds the server's packages too)
 #          <dir>/changes.md     the grouped change list in Markdown (the raw release notes)
 #          <dir>/notes-input.md the same list with the sections of each issue that say what changed, for
 #                               the notes call
@@ -38,6 +40,9 @@ export LC_ALL=C
 
 SERVER_PATHS='^src/(Frontend|TranslationSystem|AuthSystem|SharedKernel|Utilities)/|^compose\.hetzner\.yaml$|^\.docker/hetzner/|^Dockerfile\.migrator\.prod$'
 APP_PATHS='^src/(Player|Patcher)/|^installer/|^[^/]+\.bat$'
+# The app also ships this shared project. It counts here only for app_changed: a PR that changes it is a
+# server change, because the website and the APIs use it too.
+APP_SHARED_PATHS='^src/Utilities/LotroKoniecDev\.Hateoas\.Abstractions/'
 APP_GROUP='Desktop app and patcher (released on their own as desktop-vX.Y.Z)'
 VERSION_PATTERN='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
 # Fields of one issue are split by the unit separator: `read` folds a run of tabs into one, so an
@@ -131,7 +136,7 @@ desktop_tag="$(newest_tag desktop-v)"
 app_changed=no
 if [ -n "$desktop_tag" ]; then
     app_files="$(git -c core.quotePath=false diff --name-only --no-renames "${desktop_tag}^{commit}" "$sha" --)"
-    if grep -qE "$APP_PATHS" <<< "$app_files"; then
+    if grep -qE "${APP_PATHS}|${APP_SHARED_PATHS}" <<< "$app_files"; then
         app_changed=yes
     fi
 fi

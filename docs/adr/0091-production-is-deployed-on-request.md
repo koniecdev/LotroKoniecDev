@@ -110,12 +110,13 @@ the release script names it. GitHub ends it after 30 days.
 - A deploy without the script takes two steps: *Run workflow*, then the approval.
 - Staging rolls once more at every request. That takes about two minutes, and the website on staging is
   away for some seconds.
-- The deployment record of production now always names the tip of `main`. The daily image scan reads
-  that record. When that tip has images, the scan checks those and not the deployed ones. When it has none,
-  because it changed only docs, the scan of production is red every day until the next production deploy.
-  #1521 fixes this: the scan has to read the name of the deploy job. The N-1 gate is
-  safe: it compares the record with the tag on the box and takes the older commit. Only when the box
-  cannot be read does it trust the record alone (#1930).
+- The deployment records that a request leaves, of staging and of production, name the tip of `main`. The
+  daily image scan reads those records. When that tip has images, the scan checks those and not the deployed
+  ones. When it has none, because it changed only docs, the scan is red every day: for staging until the
+  next merge, for production until the next production deploy.
+  #1521 fixes this: the scan has to read the name of the deploy job. The N-1 gate
+  compares the record with the tag on the box and takes the older commit. The record alone is no longer
+  enough, so the gate now stops the deploy when the box does not answer or pins no tag (#1930).
 
 ### Neutral
 

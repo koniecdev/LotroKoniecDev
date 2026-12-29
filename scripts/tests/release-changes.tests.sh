@@ -488,6 +488,20 @@ run_changes --out-dir "$OUT" HEAD
 has 'app_changed=yes' || fail 'the old path of a moved file is an app change'
 pass 'a move out of an app folder is an app change'
 
+new_case 'the shared project that the app ships'
+tag desktop-v0.9.0
+tag v0.2.1
+c1="$(commit_file 'C1' src/Utilities/LotroKoniecDev.Hateoas/a.cs Directory.Packages.props)"
+run_changes --out-dir "$OUT" HEAD
+has 'app_changed=no' || fail 'the app does not ship that project, and a package version alone does not count'
+c2="$(commit_file 'C2' src/Utilities/LotroKoniecDev.Hateoas.Abstractions/a.cs)"
+pr "$c2" 153 'A new link name'
+closes 153 "$(issue 253 'A new link name' 'type-bug' '')"
+run_changes --out-dir "$OUT" HEAD
+has 'app_changed=yes' || fail 'the app ships that project'
+has 'fixes=1' || fail 'it stays a server change: the website and the APIs use it too'
+pass 'a change of the shared project is an app change and a server change'
+
 new_case 'no desktop tag'
 tag v0.2.1
 commit_file 'C1' src/Player/a.cs >/dev/null

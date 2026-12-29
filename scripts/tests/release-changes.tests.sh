@@ -166,6 +166,13 @@ run_changes() {
 has() { grep -qxF -- "$1" <<< "$LAST_OUTPUT"; }
 changes_has() { grep -qF -- "$1" "$OUT/changes.md"; }
 input_has() { grep -qF -- "$1" "$OUT/notes-input.md"; }
+# expect_usage <argument>... — the call must print the usage, exit 2 and write nothing.
+expect_usage() {
+    run_changes "$@"
+    [ "$LAST_STATUS" -eq 2 ] || fail "bad arguments ($*) must exit 2, got $LAST_STATUS"
+    has 'usage: release-changes.sh --out-dir <dir> <commit>' || fail "bad arguments ($*) must print the usage"
+    [ ! -e "$OUT" ] || fail "bad arguments ($*) must write nothing"
+}
 
 BODY_FEATURE=$'## Problem\n\nTranslators cannot see who changed a row.\n\n## Why\n\nNothing stores it.\n\n## Fix\n\nThe editor shows the last author.\n\n## What you get\n\n- A line with a name under the row.\n\n## Tasks\n\n- [ ] do it'
 
@@ -189,6 +196,9 @@ input_has 'Closes #11 (type-feature): Translators cannot see who changed a row' 
 input_has 'Translators cannot see who changed a row.' || fail 'the notes input must carry the Problem section'
 input_has 'The editor shows the last author.' || fail 'the notes input must carry the Fix section'
 input_has '- A line with a name under the row.' || fail 'the notes input must carry the What you get section'
+[ "$(grep -A 1 -xF 'Problem:' "$OUT/notes-input.md" | tail -n 1)" = 'Translators cannot see who changed a row.' ] \
+    || fail 'a section must come without the blank lines around it'
+[ "$(grep -c '^### ' "$OUT/changes.md")" -eq 1 ] || fail 'a group with no change must not be printed'
 if input_has 'Nothing stores it.' || input_has '- [ ] do it'; then
     fail 'the other sections must stay out of the notes input'
 fi
@@ -249,7 +259,7 @@ run_changes --out-dir "$OUT" HEAD
 has 'bump=none' || fail 'a PR with no closing issue must never raise the number'
 has 'server_no_issue=1' || fail 'it belongs to the no-closing-issue group'
 changes_has '### Server changes with no closing issue' || fail 'the group heading is missing'
-changes_has '- #109 Part of #50: first half' || fail 'the PR line is missing'
+grep -qxF -- '- #109 Part of #50: first half' "$OUT/changes.md" || fail 'the PR line must stand there with no list of issues'
 pass 'a PR with no closing issue is listed on its own and raises nothing'
 
 new_case 'commit without a PR'
@@ -259,6 +269,40 @@ run_changes --out-dir "$OUT" HEAD
 has 'server_no_issue=1' || fail 'a commit with no PR belongs to the no-closing-issue group'
 changes_has 'C1: pushed straight to main (no pull request)' || fail 'the commit must be listed by its subject'
 pass 'a commit with no pull request is listed by its subject'
+
+new_case 'a commit in several pull requests'
+tag v0.2.1
+c1="$(commit_file 'C1')"
+c2="$(commit_file 'C2: rebased')"
+c3="$(commit_file 'C3: pushed straight to main')"
+other='1111111111111111111111111111111111111111'
+jq -n --arg sha "$c1" --arg other "$other" \
+    '[{number: 90, title: "Another PR", merged_at: "2026-11-20T10:00:00Z", merge_commit_sha: $other},
+      {number: 122, title: "The PR of this commit", merged_at: "2026-11-20T10:00:00Z", merge_commit_sha: $sha}]' > "$STUB/pulls/$c1.json"
+jq -n --arg other "$other" \
+    '[{number: 91, title: "An open PR", merged_at: null, merge_commit_sha: $other},
+      {number: 123, title: "A merged PR", merged_at: "2026-11-20T10:00:00Z", merge_commit_sha: $other}]' > "$STUB/pulls/$c2.json"
+jq -n --arg other "$other" \
+    '[{number: 92, title: "An open PR", merged_at: null, merge_commit_sha: $other}]' > "$STUB/pulls/$c3.json"
+run_changes --out-dir "$OUT" HEAD
+changes_has '- #122 The PR of this commit' || fail 'the PR whose merge commit it is wins over another merged one'
+changes_has '- #123 A merged PR' || fail 'without such a PR, a merged one counts'
+changes_has 'C3: pushed straight to main (no pull request)' || fail 'an open PR that holds the commit did not bring it to main'
+pass 'the pull request that brought the commit to main is listed, never an open one'
+
+new_case 'a PR that closes a bug and a feature'
+tag v0.2.1
+c1="$(commit_file 'C1')"
+pr "$c1" 124 'A fix with a new button'
+closes 124 "$(issue 61 'A bug' 'type-bug' '')" "$(issue 62 'A feature' 'type-feature' '')"
+run_changes --out-dir "$OUT" HEAD
+has 'features=1' || fail 'one feature among the closed issues makes the PR a feature'
+has 'fixes=0' || fail 'a PR goes into one group'
+has 'version=v0.3.0' || fail 'expected v0.3.0'
+changes_has '- #124 A fix with a new button (closes #61, #62)' || fail 'every closed issue must be named'
+input_has 'Closes #61 (type-bug): A bug' || fail 'the notes input must hold the first issue'
+input_has 'Closes #62 (type-feature): A feature' || fail 'the notes input must hold the second issue'
+pass 'a PR that closes a bug and a feature counts as a feature and names both'
 
 new_case 'no tag yet'
 c1="$(commit_file 'C1')"
@@ -498,6 +542,41 @@ LAST_STATUS=0
 LAST_OUTPUT="$( (cd "$FIXTURE" && env -u GITHUB_REPOSITORY "$RELEASE_CHANGES_SH" --out-dir "$OUT" HEAD) 2>&1 )" || LAST_STATUS=$?
 [ "$LAST_STATUS" -eq 2 ] || fail "a missing GITHUB_REPOSITORY must exit 2, got $LAST_STATUS"
 pass 'bad input exits 2'
+
+new_case 'headings with more words and CRLF line ends'
+tag v0.2.1
+c1="$(commit_file 'C1')"
+pr "$c1" 125 'A ticket written in the browser'
+closes 125 "$(issue 63 'A ticket written in the browser' 'type-bug' \
+    $'## Problem: rows\r\n\r\nRows show no author.\r\n\r\n## Fixture\r\n\r\nNot a fix.\r\n\r\n## Fix (short)\r\n\r\nThe editor shows the last author.\r\n')"
+run_changes --out-dir "$OUT" HEAD
+grep -qxF 'Rows show no author.' "$OUT/notes-input.md" || fail 'a sign after the heading word is allowed, and no CR may stay in the text'
+grep -qxF 'The editor shows the last author.' "$OUT/notes-input.md" || fail 'the last section must be read to its end'
+if input_has 'Not a fix.'; then fail 'a longer word is another heading'; fi
+pass 'a section is found by its first word, and its lines lose their CR'
+
+new_case 'bad arguments'
+expect_usage HEAD
+expect_usage --out-dir
+expect_usage --out-dir "$OUT"
+expect_usage --out-dir "$OUT" HEAD HEAD
+expect_usage --out-dir "$OUT" --list
+pass 'a missing, an extra or an unknown argument prints the usage and exits 2'
+
+new_case 'the output folder cannot be made'
+run_changes --out-dir "$FIXTURE/$SERVER_FILE/out" HEAD
+[ "$LAST_STATUS" -eq 2 ] || fail "a folder that cannot be made must exit 2, got $LAST_STATUS"
+pass 'an output folder that cannot be made exits 2'
+
+new_case 'the files of a commit cannot be read'
+tag v0.2.1
+c1="$(commit_file 'C1')"
+tree="$(git -C "$FIXTURE" rev-parse "${c1}^{tree}")"
+rm -f "$FIXTURE/.git/objects/${tree:0:2}/${tree:2}"
+run_changes --out-dir "$OUT" HEAD
+[ "$LAST_STATUS" -ne 0 ] || fail 'a commit whose files cannot be read must stop the script'
+[ ! -f "$OUT/proposal" ] || fail 'no number may be proposed'
+pass 'a commit whose files cannot be read never counts as "everything else"'
 
 new_case 'GitHub cannot be read'
 tag v0.2.1

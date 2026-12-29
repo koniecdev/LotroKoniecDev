@@ -193,12 +193,13 @@ cleanup() {
     fi
 }
 
-# Throws away lines typed while the script was waiting. A terminal keeps them, so without this a "y"
-# typed during the wait for the approval would publish notes that nobody has read.
+# Throws away what was typed while the script was waiting. A terminal keeps it, so without this a "y"
+# typed during the wait for the approval would publish notes that nobody has read. `read -n` takes the
+# terminal out of line mode, so it also gets a line with no Enter yet and what stands behind a Ctrl-D.
 drop_typed_ahead() {
     [ -t 0 ] || return 0
-    while IFS= read -r -t 0 _; do
-        IFS= read -r -t 1 _ || break
+    while IFS= read -r -t 0.2 -n 10000 _; do
+        :
     done
 }
 

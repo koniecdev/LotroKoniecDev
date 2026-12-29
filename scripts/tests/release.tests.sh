@@ -105,10 +105,14 @@ pass() {
 #   $STUB/on-request                  the states of the run that `gh workflow run` starts (run 500)
 #   $STUB/request-fail, no-run-link   `gh workflow run` fails, or prints no URL
 #   $STUB/get-fail                    the number of run reads that fail before they work again
-#   $STUB/deployments                 production deployments, newest first: id, run id
+#   $STUB/deployments                 production deployments, newest first: id, run id (never = it never
+#                                     succeeded, nojob = its status links no job)
 #   $STUB/late-record                 the number of listings that miss the newest deployment
 #   $STUB/release-fail, $STUB/crlf    `gh release create` fails; every answer ends lines with CRLF
 #   $STUB/not-signed-in, $STUB/pulls-fail   those calls fail
+#   $STUB/no-repo                     `gh repo view` fails
+#   $STUB/fail-<kind>                 the number of calls of that kind that still work, then every one
+#                                     fails: commit-runs, cd-runs, run-jobs, job, deployments, statuses
 #   $STUB/release-slow                `gh release create` waits until the test stopped the script
 #                                     ($STUB/killed), then fails
 #   $STUB/origin-down-on-release      a failing `gh release create` also takes origin away
@@ -215,7 +219,8 @@ jobs_json() {
                   conclusion: (if ($state | finished) then $state else null end),
                   steps: ([range($steps) | {name: "Step \(.)", conclusion: "success"}]
                           + (if $step != "" and $steps > 0 and ($state | finished) and $state != "success"
-                             then [{name: $step, conclusion: "failure"}, {name: "Roll back", conclusion: "success"}] else [] end))} end;
+                             then [{name: $step, conclusion: (if $state == "cancelled" then $state else "failure" end)},
+                                   {name: "Roll back", conclusion: "success"}] else [] end))} end;
         [ {name: "CI gate (deploy candidate)", status: "completed",
            conclusion: (if $staging == "none" and $status == "completed" then "failure" else "success" end),
            steps: [{name: "Evaluate trigger & CI conclusion", conclusion: (if $staging == "none" and $status == "completed" then "failure" else "success" end)}]},
@@ -225,6 +230,7 @@ jobs_json() {
 
 case "${1-}" in
     repo)
+        [ ! -f "$S/no-repo" ] || { echo 'none of the git remotes point to a known GitHub host' >&2; exit 1; }
         jq_expr='.nameWithOwner'
         emit '{"nameWithOwner": "koniecdev/LotroKoniecDev"}'
         exit 0
@@ -295,6 +301,24 @@ while [ "$#" -gt 0 ]; do
         *) path="$1"; shift ;;
     esac
 done
+
+kind=""
+case "$path" in
+    repos/*/actions/runs\?head_sha=*) kind=commit-runs ;;
+    repos/*/actions/workflows/cd.yml/runs\?*) kind=cd-runs ;;
+    repos/*/actions/runs/*/jobs*) kind=run-jobs ;;
+    repos/*/actions/jobs/*) kind=job ;;
+    repos/*/deployments\?*) kind=deployments ;;
+    repos/*/deployments/*/statuses*) kind=statuses ;;
+esac
+if [ -n "$kind" ] && [ -f "$S/fail-$kind" ]; then
+    left="$(cat "$S/fail-$kind")"
+    if [ "$left" -le 0 ]; then
+        echo 'gh: HTTP 502' >&2
+        exit 1
+    fi
+    echo $((left - 1)) > "$S/fail-$kind"
+fi
 
 case "$path" in
     user)
@@ -371,7 +395,9 @@ case "$path" in
         dep="${path#*/deployments/}"
         dep="${dep%%/*}"
         run="$(awk -F '\t' -v d="$dep" '$1 == d { print $2 }' "$S/deployments")"
-        if [ "$run" = never ]; then
+        if [ "$run" = nojob ]; then
+            emit '[{"state": "success", "target_url": "https://deploy.example.invalid/1"}]'
+        elif [ "$run" = never ]; then
             emit "[{\"state\": \"error\", \"target_url\": \"$REPO_URL/actions/runs/1/job/1\"}, {\"state\": \"waiting\", \"target_url\": \"\"}]"
         else
             emit "[{\"state\": \"inactive\", \"target_url\": \"$REPO_URL/actions/runs/${run}/job/${run}\"}, {\"state\": \"success\", \"target_url\": \"$REPO_URL/actions/runs/${run}/job/${run}\"}]"
@@ -409,6 +435,7 @@ case "$(cat "$STUB/claude-mode" 2>/dev/null || echo ok)" in
     ok) printf '%s\n' '{"type":"result","is_error":false,"result":"A release.\r\n\r\n## For translators\r\n\r\n- **AI NOTES** (#11)"}' ;;
     error) printf '%s\n' '{"type":"result","is_error":true,"result":"Claude AI usage limit reached"}' ;;
     empty) printf '%s\n' '{"type":"result","is_error":false,"result":""}' ;;
+    raw) cat "$STUB/claude-raw" ;;
     noheading) printf '%s\n' '{"type":"result","is_error":false,"result":"Jestem Arwena, nie Rin."}' ;;
     exit1) echo 'claude: not signed in' >&2; exit 1 ;;
     sleep) echo "$$" > "$STUB/claude.pid"; exec sleep 30 ;;
@@ -533,6 +560,16 @@ base_on_prod() {
     on_prod 490
 }
 
+# A repo with no v* tag: C1, a server change with a green CI run, is on production.
+base_untagged() {
+    commit 'C0: init' "$ADR_PATH" >/dev/null
+    C1="$(commit 'C1: feature')"
+    pr "$C1" 101 'Show who changed a row' 11 "${1:-type-feature}"
+    runs_of "$C1" '' "$(ci_row 7001 completed success)"
+    cd_run 490 "Production: ${C1}" workflow_dispatch "$C1" "$DONE"
+    on_prod 490
+}
+
 run_release() {
     local answers="$1"
     shift
@@ -566,7 +603,8 @@ pty_wait_for() {
     LAST_OUTPUT="$(cat "$PTY_OUT" 2>/dev/null || true)"
     return 1
 }
-pty_send() { printf '%b' "$1" >&7; }
+# A script that has ended already must not end this suite with SIGPIPE: the case then says what is wrong.
+pty_send() { (trap '' PIPE; printf '%b' "$1" >&7) 2>/dev/null || true; }
 pty_end() {
     exec 7>&-
     LAST_STATUS=0
@@ -641,7 +679,9 @@ out_has 'https://github.com/koniecdev/LotroKoniecDev/actions/runs/500 → Review
     || fail 'the owner must be told where to approve'
 [ "$(grep -cF 'Now approve production in the browser' <<< "$LAST_OUTPUT")" -eq 1 ] || fail 'the approval must be asked for once'
 out_has 'Ctrl-C stops only this script, not the run on GitHub' || fail 'the Ctrl-C note is missing'
+out_has 'Releasing koniecdev/LotroKoniecDev as koniecdev.' || fail 'the repository and the login must be named'
 out_has 'deploying to staging.' || fail 'the staging deploy must be shown'
+[ "$(grep -cF 'Waiting for your approval.' <<< "$LAST_OUTPUT")" -eq 1 ] || fail 'a status that did not change must be printed once'
 out_has 'deploying to production.' || fail 'the production deploy must be shown'
 out_has "Production runs ${C1}." || fail 'production must be checked after the deploy'
 for text in '- #101 Show who changed a row (closes #11)' 'Proposed version: v0.3.0 (minor; newest release: v0.2.1).' 'Writing the release notes in the background.'; do
@@ -721,6 +761,7 @@ out_has '- #101 Show who changed a row (closes #11)' || fail 'the server change 
 out_has '- #102 M4-20: The app has a new button (closes #12)' || fail 'the list goes up to the tip, whatever its CI says'
 out_has 'Proposed version: v0.3.0 (minor; newest release: v0.2.1).' || fail 'the number must be shown'
 out_has 'The desktop app or the patcher changed since desktop-v0.4.0.' || fail 'the app line must be shown'
+if out_has 'Releasing '; then fail '--list releases nothing, so it must not say so'; fi
 [ "$(log_count .)" -eq 0 ] || fail 'nothing may be started, tagged or published'
 [ ! -f "$STUB/claude-stdin.txt" ] || fail 'claude must not be called'
 [ -z "$(git -C "$ORIGIN" tag --list 'v0.3*')" ] || fail 'no tag must be made'
@@ -820,6 +861,65 @@ run_release 'y\n'
 stopped 'does not contain ADR-0070'
 [ "$(log_count .)" -eq 0 ] || fail 'nothing must be written'
 pass 'a release commit without ADR-0070 is never tagged'
+
+new_case 'each marker that skips Actions'
+base_on_prod
+for marker in '[ci skip]' '[no ci]' '[skip actions]' '[actions skip]' '[Skip CI]'; do
+    c="$(commit "Notes ${marker}")"
+    runs_of "$c" ''
+done
+push
+run_release 'y\n'
+released v0.3.0 "$C1"
+[ "$(grep -cF 'its message skips GitHub Actions' <<< "$LAST_OUTPUT")" -eq 5 ] || fail 'every marker must be named'
+pass 'a commit is stepped over for every marker GitHub knows'
+
+new_case 'the newest tag is on the tip itself'
+base
+git -C "$CLONE" tag -a v0.2.2 -m v0.2.2 "$C1"
+push
+run_release 'y\n'
+[ "$LAST_STATUS" -eq 0 ] || fail "nothing new must exit 0, got $LAST_STATUS"
+out_has 'Nothing new to release: no deployable commit on main since v0.2.2.' || fail 'it must say there is nothing new'
+pass 'with no commit after the newest tag, nothing is done'
+
+for works in 0 1; do
+    new_case "the runs of the release commit cannot be read after ${works} answer(s)"
+    base
+    echo "$works" > "$STUB/fail-commit-runs"
+    push
+    run_release 'y\n'
+    stopped "the runs of ${C1} could not be read."
+    if logged request; then fail 'nothing must be deployed'; fi
+    pass 'an unknown CI result stops the release'
+done
+
+new_case 'the first release'
+base_untagged
+push
+run_release 'y\n'
+released v0.1.0 "$C1"
+out_has 'Proposed version: v0.1.0 (minor; newest release: none).' || fail 'the proposal must say that there is no release yet'
+grep -qxF 'Previous release: none' "$STUB/claude-stdin.txt" || fail 'the notes must know that there is no release yet'
+pass 'with no v* tag the whole history is the release'
+
+new_case 'a typed first version'
+base_untagged type-refactor
+push
+run_release '0.0.1\ny\n'
+released v0.0.1 "$C1"
+out_has 'so no release is proposed (newest release: none).' || fail 'the script must say that there is no release yet'
+out_has '(the next patch is 0.0.1, the next minor 0.1.0)' || fail 'with no tag the numbers start at 0.0.0'
+pass 'with no v* tag a typed version is taken'
+
+new_case 'only docs and no v* tag'
+C0="$(commit 'C0: init' "$ADR_PATH")"
+runs_of "$C0" '' "$(gitleaks_row 7000)"
+push
+run_release 'y\n'
+[ "$LAST_STATUS" -eq 0 ] || fail "nothing new must exit 0, got $LAST_STATUS"
+out_has 'no deployable commit on main since the start of the history.' || fail 'it must say where it looked'
+pass 'with no v* tag and no CI run there is nothing to release'
 
 # --- Cases: production ---------------------------------------------------------------------------------
 
@@ -982,8 +1082,160 @@ base
 on_request "$WAITING" "$DEPLOYING" 'status=completed conclusion=cancelled staging=success prod=cancelled steps=6'
 push
 run_release 'y\n'
-stopped "the production deploy ended 'cancelled' at the step"
+stopped "the production deploy ended 'cancelled' at the step 'unknown':"
 pass 'a rollout that ran steps and was cancelled is not called "before it started"'
+
+new_case 'a rollout cancelled inside a step'
+base
+on_request "$WAITING" "$DEPLOYING" 'status=completed conclusion=cancelled staging=success prod=cancelled steps=6 step=Smoke_the_public_origins'
+push
+run_release 'y\n'
+stopped "the production deploy ended 'cancelled' at the step 'Smoke the public origins':"
+pass 'a cancelled step is named'
+
+new_case 'the time before staging'
+base
+on_request "$CHECKING" "$CHECKING" "$STAGING" "$WAITING" "$DEPLOYING" "$DONE"
+push
+run_release 'y\n'
+released v0.3.0 "$C1"
+out_has 'checking the commit and its images.' || fail 'the time before staging must be shown'
+[ "$(out_line 'checking the commit and its images.')" -lt "$(out_line 'deploying to staging.')" ] || fail 'staging comes after the images'
+pass 'the wait before staging says what the run does'
+
+new_case 'production skipped while the run goes on'
+base
+on_request "$CHECKING" 'status=in_progress staging=failure prod=skipped step=Smoke_the_public_origins'
+push
+run_release 'y\n'
+stopped "ended before production: the job 'Deploy to staging / Deploy sha-${C1:0:7} to staging (Hetzner)' ended 'failure'"
+pass 'a skipped production job ends the wait at once'
+
+new_case 'production skipped with no red job'
+base
+on_request "$CHECKING" 'status=completed conclusion=success staging=success prod=skipped'
+push
+run_release 'y\n'
+stopped "ended before production: the job 'unknown' ended 'unknown' (step: none)."
+pass 'a production job skipped by its own condition stops the script'
+
+new_case 'a production job in a state the script does not know'
+base
+on_request "$STAGING" 'status=in_progress staging=success prod=queued' "$WAITING" "$DEPLOYING" "$DONE"
+push
+run_release 'y\n'
+released v0.3.0 "$C1"
+out_has 'actions/runs/500: the production job is queued.' || fail 'the state must be shown'
+pass 'any other state is shown and waited for'
+
+new_case 'the followed run itself waits'
+base
+on_request "$STAGING" 'status=waiting staging=success prod=pending' "$WAITING" "$DEPLOYING" "$DONE"
+push
+run_release 'y\n'
+released v0.3.0 "$C1"
+if out_has 'Another run holds production'; then fail 'the run the script follows is not another run'; fi
+pass 'the script never tells the owner to reject the run it follows'
+
+new_case 'nobody can say which run holds production'
+base
+echo 1 > "$STUB/fail-cd-runs"
+push
+run_release 'y\n'
+released v0.3.0 "$C1"
+out_has 'actions/runs/500: another production deploy is running.' || fail 'the wait must be shown'
+pass 'a lost answer about the holder does not end the wait'
+
+new_case 'production never had a deploy'
+base
+: > "$STUB/deployments"
+push
+run_release 'y\n'
+released v0.3.0 "$C1"
+out_has 'The newest production deploy: nothing (no production deployment ever succeeded).' || fail 'an empty production must be named, with no empty link'
+logged "request ${C1}" || fail 'production must be asked for'
+pass 'the first production deploy is asked for'
+
+new_case 'the record of the first deploy never comes'
+base
+: > "$STUB/deployments"
+echo 99 > "$STUB/late-record"
+push
+run_release 'y\n'
+stopped 'the newest successful deployment is nothing (no production deployment ever succeeded). Nothing is tagged.'
+pass 'a deploy with no record is not tagged'
+
+new_case 'a production deployment that links no job'
+base
+: > "$STUB/deployments"
+on_prod nojob
+push
+run_release 'y\n'
+released v0.3.0 "$C1"
+out_has 'The newest production deploy: deployment 8000, which names no job (https://deploy.example.invalid/1).' || fail 'such a deployment must be named'
+logged "request ${C1}" || fail 'it never counts as the release commit'
+pass 'a deployment that links no job never counts as the release'
+
+for kind in deployments statuses job; do
+    new_case "production cannot be read (${kind})"
+    base
+    echo 0 > "$STUB/fail-${kind}"
+    push
+    run_release 'y\n'
+    [ "$LAST_STATUS" -eq 1 ] || fail "the script must stop with exit 1, got $LAST_STATUS"
+    case "$kind" in
+        deployments) out_has 'the production deployments could not be read.' || fail 'the stop must say why' ;;
+        statuses) out_has 'the statuses of deployment 8000 could not be read.' || fail 'the stop must say why' ;;
+        job) out_has 'the deploy job of the newest production deployment could not be read' || fail 'the stop must say why' ;;
+    esac
+    if logged request; then fail 'an unknown production must never be deployed over'; fi
+    no_release
+    pass 'an unknown production stops the script before any deploy'
+done
+
+new_case 'the CD runs cannot be read'
+base
+echo 0 > "$STUB/fail-cd-runs"
+push
+run_release 'y\n'
+stopped 'the CD runs could not be read.'
+if logged request; then fail 'a second request could be made next to an unfinished one'; fi
+pass 'an unknown list of requests stops the script'
+
+for kind in run-jobs run; do
+    new_case "a request that named no commit cannot be read (${kind})"
+    base
+    cd_run 470 'Production: the newest green commit on main' workflow_dispatch "$C1" "$CHECKING"
+    if [ "$kind" = run ]; then echo 99 > "$STUB/get-fail"; else echo 0 > "$STUB/fail-run-jobs"; fi
+    push
+    run_release 'y\n'
+    if [ "$kind" = run ]; then stopped 'CD run 470 could not be read.'; else stopped 'the jobs of CD run 470 could not be read.'; fi
+    if logged request; then fail 'a second request could be made next to an unfinished one'; fi
+    pass 'an unknown request stops the script'
+done
+
+new_case 'the jobs of the followed run cannot be read'
+base
+echo 0 > "$STUB/fail-run-jobs"
+push
+run_release 'y\n'
+stopped 'the jobs of CD run 500 could not be read.'
+pass 'jobs that cannot be read stop the script'
+
+new_case 'the pause between two status checks'
+base
+push
+mkdir -p "$T/bin"
+cat > "$T/bin/sleep" <<'STUB'
+#!/usr/bin/env bash
+echo "$1" >> "$STUB/sleeps"
+[ "$1" = 7 ] || exec "$REAL_SLEEP" "$@"
+STUB
+chmod +x "$T/bin/sleep"
+run_release 'y\n' RELEASE_POLL_SECONDS=7 PATH="$T/bin:$PATH" REAL_SLEEP="$(command -v sleep)"
+released v0.3.0 "$C1"
+grep -qxF 7 "$STUB/sleeps" || fail 'the script must pause RELEASE_POLL_SECONDS between two status checks'
+pass 'the script waits between two status checks'
 
 new_case 'the deployment record comes late'
 base
@@ -1067,6 +1319,15 @@ released v1.0.0 "$C1"
 out_has '0.2.0 is not above the newest release' || fail 'a lower version must be refused'
 pass 'v refuses a lower version and accepts a typed 1.0.0'
 
+new_case 'a typed version with a part above nine'
+base_on_prod type-refactor
+git -C "$CLONE" tag -a v0.9.3 -m v0.9.3 "$C0"
+push
+run_release '0.10.0\ny\n'
+[ "$LAST_STATUS" -eq 0 ] || fail "0.10.0 is above 0.9.3, so it must be released, got exit $LAST_STATUS"
+[ "$(tag_of v0.10.0)" = "$C1" ] || fail 'the tag v0.10.0 must point at the release commit'
+pass 'versions are compared as numbers'
+
 new_case 'the change list cannot be built'
 base
 touch "$STUB/pulls-fail"
@@ -1114,6 +1375,45 @@ out_has 'Stopped. Nothing was tagged or published.' || fail 'the q typed after t
 no_release
 pass 'a y typed before the notes are shown never publishes'
 
+new_case 'no answer at the new version'
+base_on_prod
+push
+run_release 'v\n'
+stopped 'No answer: stopping. Nothing was tagged or published.'
+pass 'a closed input at the new version leads back to the last prompt, which stops'
+
+new_case 'Ctrl-D and a y typed while the script waits for the approval'
+base
+on_request "$WAITING" "after=typed ${DEPLOYING}" "$DONE"
+push
+pty_start "env PATH='$PATH' HOME='$HOME' RELEASE_POLL_SECONDS=1 RELEASE_NOTES_GRACE_SECONDS=5 '$RELEASE_SH'"
+pty_wait_for 'Waiting for your approval.' || fail 'the wait for the approval must start'
+pty_send '\004y\n'
+touch "$STUB/typed"
+pty_wait_for 'y = publish' || fail 'the last prompt must be reached'
+pty_send 'q\n'
+pty_end
+if logged 'release v'; then fail 'a y typed before the notes are shown must never publish, a Ctrl-D before it included'; fi
+out_has 'Stopped. Nothing was tagged or published.' || fail 'the q typed after the prompt must stop it'
+no_release
+pass 'a y typed after a Ctrl-D never publishes either'
+
+new_case 'a y with no Enter typed while the script waits for the approval'
+base
+on_request "$WAITING" "after=typed ${DEPLOYING}" "$DONE"
+push
+pty_start "env PATH='$PATH' HOME='$HOME' RELEASE_POLL_SECONDS=1 RELEASE_NOTES_GRACE_SECONDS=5 '$RELEASE_SH'"
+pty_wait_for 'Waiting for your approval.' || fail 'the wait for the approval must start'
+pty_send 'y'
+touch "$STUB/typed"
+pty_wait_for 'y = publish' || fail 'the last prompt must be reached'
+pty_send '\nq\n'
+pty_end
+if logged 'release v'; then fail 'the terminal keeps a line that has no Enter yet, and it must not join the answer to the prompt'; fi
+out_has 'Type y to publish.' || fail 'the Enter alone must ask again'
+no_release
+pass 'a y typed with no Enter does not join the answer to the prompt'
+
 # --- Cases: the notes ----------------------------------------------------------------------------------------
 
 new_case 'the claude call fails'
@@ -1153,6 +1453,18 @@ released v0.3.0 "$C1"
 grep -qF 'returned no notes' "$STUB/release-notes.md" || fail 'an empty answer must give the raw list'
 pass 'an empty answer gives the raw list'
 
+for answer in 'Not logged in' '{"type":"result"}'; do
+    new_case "a claude answer with no result: ${answer}"
+    base_on_prod
+    push
+    echo raw > "$STUB/claude-mode"
+    printf '%s\n' "$answer" > "$STUB/claude-raw"
+    run_release 'y\n'
+    released v0.3.0 "$C1"
+    grep -qF 'the claude call returned no notes' "$STUB/release-notes.md" || fail 'the raw list must say why'
+    pass 'an answer with no result gives the raw list'
+done
+
 new_case 'no jq'
 base_on_prod
 push
@@ -1185,6 +1497,25 @@ if kill -0 "$pid" 2>/dev/null; then
 fi
 pass 'r at the wait gives the raw list and stops the notes call'
 
+new_case 'no more input while the notes are written'
+base_on_prod
+push
+echo waitfile > "$STUB/claude-mode"
+mkdir -p "$T/bin"
+# The pause of the script, sleep 1, is what lets the notes end.
+cat > "$T/bin/sleep" <<'STUB'
+#!/usr/bin/env bash
+[ "$1" != 1 ] || touch "$STUB/notes-go"
+exec "$REAL_SLEEP" "$@"
+STUB
+chmod +x "$T/bin/sleep"
+run_release 'x\n' RELEASE_NOTES_GRACE_SECONDS=1 PATH="$T/bin:$PATH" REAL_SLEEP="$(command -v sleep)"
+out_has 'The AI notes are still being written.' || fail 'the wait must be offered'
+out_has '**AI NOTES**' || fail 'only r gives the raw list; any other answer goes on waiting'
+[ -f "$STUB/notes-go" ] || fail 'with no more input the script must pause between two looks at the notes'
+stopped 'No answer: stopping. Nothing was tagged or published.'
+pass 'an answer that is not r is ignored, and a closed input waits for the notes with a pause'
+
 new_case 'edit the notes with GIT_EDITOR'
 base_on_prod
 push
@@ -1213,6 +1544,14 @@ if grep -qF 'EDITED BY THE TEST' "$STUB/release-notes.md"; then
 fi
 pass 'a failing editor leaves the notes as they were and asks again'
 
+new_case 'no editor'
+base_on_prod
+push
+run_release 'e\ny\n' TERM=dumb
+released v0.3.0 "$C1"
+out_has 'No editor is set (GIT_EDITOR, core.editor, VISUAL or EDITOR); the notes stay as they were.' || fail 'the missing editor must be said'
+pass 'without an editor the notes stay as they were and the script asks again'
+
 new_case 'the Claude account'
 base_on_prod
 push
@@ -1232,6 +1571,28 @@ run_release 'q\n' RELEASE_CLAUDE="$T/claude-account" HOME="$T/home-with"
 run_release 'q\n' RELEASE_CLAUDE="$T/claude-account" HOME="$T/home-with" CLAUDE_CONFIG_DIR="$T/mine"
 [ "$(cat "$STUB/account")" = "$T/mine" ] || fail 'the account of the terminal wins'
 pass 'the notes use the account of the terminal, or else the account of the loop'
+
+new_case 'the account lines of claude-loop.conf'
+base_on_prod
+push
+mkdir -p "$T/scripts" "$T/home" "$T/absolute"
+cp "$RELEASE_SH" "$SCRIPTS_DIR/release-changes.sh" "$SCRIPTS_DIR/release-notes-prompt.txt" "$T/scripts/"
+cat > "$T/claude-account" <<'STUB'
+#!/usr/bin/env bash
+printf '%s' "${CLAUDE_CONFIG_DIR-none}" > "$STUB/account"
+exec claude "$@"
+STUB
+chmod +x "$T/claude-account"
+RELEASE_SH="$T/scripts/release.sh" run_release 'q\n' RELEASE_CLAUDE="$T/claude-account" HOME="$T/home"
+[ "$LAST_STATUS" -eq 0 ] || fail "a missing claude-loop.conf must not stop the release, got exit $LAST_STATUS"
+[ "$(cat "$STUB/account")" = none ] || fail 'without claude-loop.conf no account must be named'
+echo 'engine=1' > "$T/scripts/claude-loop.conf"
+RELEASE_SH="$T/scripts/release.sh" run_release 'q\n' RELEASE_CLAUDE="$T/claude-account" HOME="$T/home"
+[ "$(cat "$STUB/account")" = none ] || fail 'a claude-loop.conf that names no account must not make the home folder one'
+echo "claude_config_dir=$T/absolute" > "$T/scripts/claude-loop.conf"
+RELEASE_SH="$T/scripts/release.sh" run_release 'q\n' RELEASE_CLAUDE="$T/claude-account" HOME="$T/home"
+[ "$(cat "$STUB/account")" = "$T/absolute" ] || fail 'an absolute path must be used as it stands'
+pass 'a missing file, a missing line and an absolute path are handled'
 
 # --- Cases: tools and publishing -----------------------------------------------------------------------------
 
@@ -1262,11 +1623,34 @@ run_release ''
 [ "$LAST_STATUS" -eq 2 ] || fail "gh signed out must exit 2, got $LAST_STATUS"
 out_has 'gh is not signed in' || fail 'a signed-out gh must be named'
 rm "$STUB/not-signed-in"
+touch "$STUB/no-repo"
+run_release ''
+[ "$LAST_STATUS" -eq 2 ] || fail "a clone gh cannot place must exit 2, got $LAST_STATUS"
+out_has 'gh cannot tell which GitHub repository this clone is.' || fail 'the stop must say why'
+rm "$STUB/no-repo"
 LAST_STATUS=0
 LAST_OUTPUT="$(cd "$T" && printf '' | env RELEASE_POLL_SECONDS=0 "$RELEASE_SH" 2>&1)" || LAST_STATUS=$?
 [ "$LAST_STATUS" -eq 2 ] || fail "outside a clone it must exit 2, got $LAST_STATUS"
 [ "$(log_count .)" -eq 0 ] || fail 'nothing must be written'
 pass 'a bad argument, a signed-out gh or a folder outside a clone exits 2'
+
+new_case 'git fetch fails'
+base
+push
+touch "$STUB/origin-down"
+run_release 'y\n' "${ORIGIN_SWITCH[@]}"
+stopped 'git fetch failed.'
+[ "$(log_count .)" -eq 0 ] || fail 'nothing must be written'
+pass 'a failed fetch stops the script before it reads old commits'
+
+new_case 'the work folder'
+base_on_prod
+push
+mkdir -p "$T/tmp"
+run_release 'q\n' TMPDIR="$T/tmp"
+[ "$LAST_STATUS" -eq 0 ] || fail "q must exit 0, got $LAST_STATUS"
+[ -z "$(ls -A "$T/tmp")" ] || fail 'the work folder must be removed on exit'
+pass 'the script leaves no work folder behind'
 
 new_case 'git or gh not installed'
 base
@@ -1296,6 +1680,7 @@ out_has 'gh release create v0.3.0 --verify-tag --latest --title "v0.3.0" --notes
 [ -f "$CLONE/.git/release-notes-v0.3.0.md" ] || fail 'the notes must be kept for that command'
 [ -n "$(git -C "$CLONE" tag --list v0.3.0)" ] || fail 'a pushed tag must stay here too'
 out_has 'did not reach GitHub' && fail 'a tag whose push worked must never be called missing'
+if out_has 'git tag -a v0.3.0'; then fail 'the tag is on GitHub, so the way on must not make it again'; fi
 pass 'a failed release create keeps the tag and prints the command that finishes it'
 
 new_case 'the tag push is refused'
@@ -1348,6 +1733,25 @@ no_release
 out_has 'did not reach GitHub, so nothing is published and the local tag is removed' || fail 'the stop must say what happened'
 [ -f "$CLONE/.git/release-notes-v0.3.0.md" ] || fail 'the notes must be kept'
 pass 'a stop (Ctrl-C or a kill) during the push removes the local tag'
+
+new_case 'stopped after the tag reached GitHub'
+base_on_prod
+push
+# As a post-receive hook it runs after the tag is stored, and git ignores its exit code.
+slow_push_hook
+mv "$ORIGIN/hooks/pre-receive" "$ORIGIN/hooks/post-receive"
+run_in_background 'y\n'
+wait_for_file "$T/hook-started" || fail 'the push must start'
+kill -TERM "$BG_PID"
+touch "$STUB/killed"
+LAST_STATUS=0
+wait "$BG_PID" || LAST_STATUS=$?
+LAST_OUTPUT="$(cat "$T/out")"
+[ "$LAST_STATUS" -eq 143 ] || fail "a stop during the push must exit 143, got $LAST_STATUS"
+[ "$(tag_of v0.3.0)" = "$C1" ] || fail 'the tag must be on origin'
+[ -n "$(git -C "$CLONE" tag --list v0.3.0)" ] || fail 'a tag that is on GitHub must stay here too'
+out_has 'the tag v0.3.0 is on GitHub, but its release is not published. Finish with:' || fail 'the stop must say how to finish'
+pass 'a stop right after the tag got to GitHub asks GitHub and keeps the tag'
 
 new_case 'stopped while the release is created'
 base_on_prod
@@ -1423,6 +1827,10 @@ run_release 'y\n'
 [ "$LAST_STATUS" -eq 1 ] || fail "a newest tag with no release must stop, got $LAST_STATUS"
 out_has 'the newest tag, v0.2.1, has no GitHub Release' || fail 'the stop must name the tag'
 out_has 'gh release create v0.2.1 --verify-tag --latest --title "v0.2.1"' || fail 'the stop must say how to finish it'
+out_has '--notes-file "<notes>"' || fail 'without kept notes the command must not name a file that is not there'
+touch "$CLONE/.git/release-notes-v0.2.1.md"
+run_release 'y\n'
+out_has '/.git/release-notes-v0.2.1.md"' || fail 'the kept notes must be named'
 logged 'release v' && fail 'nothing must be published'
 pass 'a newest tag with no GitHub Release (a stopped run) stops the run and says how to finish it'
 

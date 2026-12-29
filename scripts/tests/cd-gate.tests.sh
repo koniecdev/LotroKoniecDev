@@ -55,6 +55,7 @@ pass() {
 # STUB_CI_RUN            — the newest CI run of a commit (default: a green one; empty = none)
 # STUB_GREEN_SHA         — the commit of the newest green CI run on main (default: GREEN_SHA)
 # STUB_RUNS_FAIL         — the calls about CI runs exit 1
+# STUB_GREEN_FAIL        — only the call for the newest green commit exits 1
 GREEN_RUN='{"status": "completed", "conclusion": "success", "html_url": "https://ci/1"}'
 command -v jq >/dev/null || { echo 'cd-gate.tests.sh needs jq' >&2; exit 2; }
 BIN="$TMP_ROOT/bin"
@@ -70,7 +71,8 @@ case "$2" in
         [ -z "${STUB_RUNS_FAIL:-}" ] || { echo 'stub: gh api failed' >&2; exit 1; }
         case "$2" in
             *head_sha=*) json="${STUB_CI_RUN-$GREEN_RUN}" ;;
-            *) json="$(printf '{"head_sha": "%s"}' "${STUB_GREEN_SHA-$GREEN_SHA}")"
+            *) [ -z "${STUB_GREEN_FAIL:-}" ] || { echo 'stub: gh api failed' >&2; exit 1; }
+                json="$(printf '{"head_sha": "%s"}' "${STUB_GREEN_SHA-$GREEN_SHA}")"
                 [ -n "${STUB_GREEN_SHA-$GREEN_SHA}" ] || json="" ;;
         esac
         # The real jq runs the script's own expression.
@@ -247,6 +249,14 @@ run_request INPUT_COMMIT="$TESTED_SHA" STUB_CI_RUN=
 expect_request_refused 'has no CI run'
 grep -qF "$GREEN_SHA" "$SUMMARY" || fail 'the refusal must name the newest green commit'
 pass 'refused, and the newest green commit is named'
+
+for setting in STUB_GREEN_SHA= STUB_GREEN_FAIL=1; do
+    CASE="request with a commit that has no CI run, ${setting}"
+    run_request INPUT_COMMIT="$TESTED_SHA" STUB_CI_RUN= "$setting"
+    expect_request_refused 'has no CI run'
+    grep -q 'The newest commit with a green CI is .unknown.\.' "$SUMMARY" || fail 'the refusal must say that no green commit is known'
+    pass 'refused with its reason, although no green commit can be named'
+done
 
 CASE='request while GitHub does not answer about CI'
 run_request INPUT_COMMIT="$TESTED_SHA" STUB_RUNS_FAIL=1

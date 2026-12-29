@@ -195,9 +195,10 @@ public sealed class ImportCatalogTests : IAsyncLifetime
     [Fact]
     public async Task Import_EntriesWithManyTexts_ShouldSaveFewerOfThemTogether()
     {
-        // Arrange: a text takes about 4 KB of memory while it is saved.
+        // Arrange: a text takes about 4 KB of memory while it is saved. Two entries fit into one save, and the second
+        // save shows that a new group counts its texts from zero.
         string texts = string.Concat(Enumerable.Repeat("<endDialog text=\"key:620756992:1\"/>", 899));
-        string quests = string.Concat(Enumerable.Range(0, 3).Select(index =>
+        string quests = string.Concat(Enumerable.Range(0, 5).Select(index =>
             $"""<quest id="{1879048192 + index}" name="Quest {index}" rawName="key:620756992:{index}">{texts}</quest>"""));
         SavedGroupsRecorder saves = new();
         await using WebApplicationFactory<Program> host = _factory.WithWriteContextInterceptor(saves);
@@ -207,8 +208,8 @@ public sealed class ImportCatalogTests : IAsyncLifetime
         await ImportAsync(client, CompanionZip.Of((CompanionZip.Quests, $"<quests>{quests}</quests>")));
 
         // Assert
-        saves.Texts.ShouldBe([1_800, 900]);
-        (await CountAsync("CatalogTextSlots")).ShouldBe(2_700);
+        saves.Texts.ShouldBe([1_800, 1_800, 900]);
+        (await CountAsync("CatalogTextSlots")).ShouldBe(4_500);
     }
 
     [Fact]

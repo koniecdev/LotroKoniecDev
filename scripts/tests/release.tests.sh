@@ -107,7 +107,7 @@ pass() {
 #   $STUB/get-fail                    the number of run reads that fail before they work again
 #   $STUB/deployments                 production deployments, newest first: id, run id (never = it was
 #                                     rejected or replaced before it started, started = it started and did
-#                                     not succeed, nojob = its status links no job)
+#                                     not succeed, running = it still runs, nojob = its status links no job)
 #   $STUB/late-record                 the number of listings that miss the newest deployment
 #   $STUB/release-fail, $STUB/crlf    `gh release create` fails; every answer ends lines with CRLF
 #   $STUB/not-signed-in, $STUB/pulls-fail   those calls fail
@@ -400,6 +400,8 @@ case "$path" in
             emit '[{"state": "success", "target_url": "https://deploy.example.invalid/1"}]'
         elif [ "$run" = started ]; then
             emit "[{\"state\": \"failure\", \"target_url\": \"$REPO_URL/actions/runs/300/job/300\"}, {\"state\": \"in_progress\", \"target_url\": \"$REPO_URL/actions/runs/300/job/300\"}, {\"state\": \"waiting\", \"target_url\": \"\"}]"
+        elif [ "$run" = running ]; then
+            emit "[{\"state\": \"in_progress\", \"target_url\": \"$REPO_URL/actions/runs/300/job/300\"}, {\"state\": \"waiting\", \"target_url\": \"\"}]"
         elif [ "$run" = never ]; then
             emit "[{\"state\": \"error\", \"target_url\": \"$REPO_URL/actions/runs/1/job/1\"}, {\"state\": \"waiting\", \"target_url\": \"\"}]"
         else
@@ -436,7 +438,10 @@ printf '[%s]' "$@" > "$STUB/claude-args.txt"
 pwd > "$STUB/claude-cwd.txt"
 case "$(cat "$STUB/claude-mode" 2>/dev/null || echo ok)" in
     ok) printf '%s\n' '{"type":"result","is_error":false,"result":"A release.\r\n\r\n## For translators\r\n\r\n- **AI NOTES** (#11)"}' ;;
-    error) printf '%s\n' '{"type":"result","is_error":true,"result":"Claude AI usage limit reached"}' ;;
+    error)
+        echo 'claude: a warning' >&2
+        printf '%s\n' '{"type":"result","is_error":true,"result":"Claude AI usage limit reached"}'
+        ;;
     empty) printf '%s\n' '{"type":"result","is_error":false,"result":""}' ;;
     raw) cat "$STUB/claude-raw" ;;
     noheading) printf '%s\n' '{"type":"result","is_error":false,"result":"Jestem Arwena, nie Rin."}' ;;
@@ -742,13 +747,25 @@ new_case 'a deploy that started and failed is newer than the good one'
 base_on_prod
 printf '8500\tstarted\n%s\n' "$(cat "$STUB/deployments")" > "$STUB/deployments.new"
 mv "$STUB/deployments.new" "$STUB/deployments"
+cd_run 300 'Production: image sha-abc1234' workflow_dispatch image:sha-abc1234 'status=completed conclusion=failure staging=success prod=failure steps=22 step=Deploy_the_monitoring'
 push
 run_release 'y\n'
 released v0.3.0 "$C1"
-out_has 'The newest production deploy: unknown, because the newest deploy started and did not end well, or it still runs (https://github.com/koniecdev/LotroKoniecDev/actions/runs/300/job/300).' \
+out_has 'The newest production deploy: Deploy to prod / Deploy image sha-abc1234 to production (Hetzner) (https://github.com/koniecdev/LotroKoniecDev/actions/runs/300/job/300), which started and has not succeeded, so nobody can say what production runs.' \
     || fail 'the unknown state must be said, with its run'
 logged "request ${C1}" || fail 'a rollback with a red last step may have replaced the release, so a new deploy is needed'
 pass 'a deploy that reached the server and did not succeed leaves production unknown'
+
+new_case 'a deploy that still runs is newer than the good one'
+base_on_prod
+printf '8500\trunning\n%s\n' "$(cat "$STUB/deployments")" > "$STUB/deployments.new"
+mv "$STUB/deployments.new" "$STUB/deployments"
+cd_run 300 'Production: image sha-abc1234' workflow_dispatch image:sha-abc1234 "$DEPLOYING"
+push
+run_release 'y\n'
+released v0.3.0 "$C1"
+logged "request ${C1}" || fail 'the deploy that runs can still replace the release, so the older record proves nothing'
+pass 'a deploy that still runs leaves production unknown'
 
 new_case 'production runs a newer commit'
 base type-refactor
@@ -760,9 +777,84 @@ cd_run 300 "Production: ${C2}" workflow_dispatch "$C2" "$DONE"
 : > "$STUB/deployments"
 on_prod 300
 run_release '0.2.2\ny\n'
-stopped "production already runs ${C2}, which is newer than the release commit ${C1}"
+stopped "the newest production deploy is of ${C2}, which is newer than the release commit ${C1}"
 if logged request; then fail 'a release must never take production back'; fi
 pass 'the script never moves production back to an older commit'
+
+new_case 'production runs a newer commit through an image_tag run'
+base
+C2="$(commit 'C2: deployed while the script waited')"
+git -C "$CLONE" push --quiet origin main:refs/heads/later 2>/dev/null
+git -C "$CLONE" reset --quiet --hard "$C1"
+push
+cd_run 300 "Production: image sha-${C2:0:7}" workflow_dispatch "image:sha-${C2:0:7}" "$DONE"
+: > "$STUB/deployments"
+on_prod 300
+run_release 'y\n'
+stopped "the newest production deploy is of ${C2}, which is newer than the release commit ${C1}"
+if logged request; then fail 'a release must never take production back'; fi
+pass 'the script does not replace a newer commit that was deployed by its image tag'
+
+new_case 'production runs a newer commit that came to GitHub after the start'
+base
+push
+git clone --quiet "$ORIGIN" "$T/other" 2>/dev/null
+git -C "$T/other" commit --quiet --allow-empty -m 'C2: merged while the script waited'
+C2="$(git -C "$T/other" rev-parse HEAD)"
+git -C "$T/other" push --quiet origin HEAD:refs/waiting/C2 2>/dev/null
+cd_run 300 "Production: ${C2}" workflow_dispatch "$C2" "$DONE"
+: > "$STUB/deployments"
+on_prod 300
+mkdir -p "$T/bin"
+# C2 gets to main when the script reads production, which is after its first fetch.
+cat > "$T/bin/gh" <<'STUB'
+#!/usr/bin/env bash
+[[ "$*" != *'/deployments?'* ]] || git -C "$ORIGIN_DIR" update-ref refs/heads/main refs/waiting/C2
+exec "$STUB_GH" "$@"
+STUB
+chmod +x "$T/bin/gh"
+run_release 'y\n' PATH="$T/bin:$PATH" STUB_GH="$BIN/gh" ORIGIN_DIR="$ORIGIN"
+stopped "the newest production deploy is of ${C2}, which is newer than the release commit ${C1}"
+if logged request; then fail 'a release must never take production back'; fi
+pass 'the script fetches before it looks at the commit on production'
+
+new_case 'a newer commit whose production deploy ended red'
+base
+C2="$(commit 'C2: deployed while the script waited')"
+git -C "$CLONE" push --quiet origin main:refs/heads/later 2>/dev/null
+git -C "$CLONE" reset --quiet --hard "$C1"
+push
+cd_run 300 "Production: ${C2}" workflow_dispatch "$C2" "$DONE"
+printf '8500\tstarted\n%s\n' "$(cat "$STUB/deployments")" > "$STUB/deployments.new"
+mv "$STUB/deployments.new" "$STUB/deployments"
+run_release 'y\n'
+stopped "the newest production deploy is of ${C2}, which is newer than the release commit ${C1}"
+if logged request; then fail 'a release must never take production back'; fi
+pass 'a newer commit that may run on production is not replaced by an older one'
+
+new_case 'the release commit itself whose production deploy ended red'
+base
+cd_run 300 "Production: ${C1}" workflow_dispatch "$C1" 'status=completed conclusion=failure staging=success prod=failure steps=22 step=Deploy_the_monitoring'
+printf '8500\tstarted\n%s\n' "$(cat "$STUB/deployments")" > "$STUB/deployments.new"
+mv "$STUB/deployments.new" "$STUB/deployments"
+push
+run_release 'y\n'
+released v0.3.0 "$C1"
+logged "request ${C1}" || fail 'a red deploy of the release commit is no deploy of it'
+pass 'a red deploy of the release commit is asked for again'
+
+new_case 'a newer commit whose production deploy still runs'
+base
+C2="$(commit 'C2: deployed while the script waited')"
+git -C "$CLONE" push --quiet origin main:refs/heads/later 2>/dev/null
+git -C "$CLONE" reset --quiet --hard "$C1"
+push
+cd_run 300 "Production: ${C2}" workflow_dispatch "$C2" "$DEPLOYING"
+printf '8500\trunning\n%s\n' "$(cat "$STUB/deployments")" > "$STUB/deployments.new"
+mv "$STUB/deployments.new" "$STUB/deployments"
+run_release 'y\n'
+if logged request; then fail 'a release must never take production back'; fi
+pass 'a newer commit that is going out is not replaced by an older one'
 
 new_case 'production runs a commit this clone does not know'
 base
@@ -902,6 +994,17 @@ released v0.3.0 "$C1"
 out_has 'its message skips GitHub Actions' || fail 'the skip marker must be named'
 pass 'a commit whose message skips Actions is stepped over'
 
+new_case 'a commit that only speaks of the skip-checks trailer'
+base
+C2="$(commit $'C2: code\n\nskip-checks: true is a trailer.\nGitHub also knows skip-checks: true')"
+pr "$C2" 102 'Another feature' 12 type-feature
+runs_of "$C2" .1
+runs_of "$C2" .2 "$(gitleaks_row 7004)" "$(ci_row 7005 completed success)"
+push
+run_release 'y\n'
+released v0.3.0 "$C2"
+pass 'a commit is stepped over only when the trailer is a line of its own'
+
 new_case 'a release commit without ADR-0070'
 commit 'C0: init' >/dev/null
 git -C "$CLONE" tag -a v0.0.9 -m v0.0.9
@@ -915,14 +1018,14 @@ pass 'a release commit without ADR-0070 is never tagged'
 
 new_case 'each marker that skips Actions'
 base_on_prod
-for marker in '[ci skip]' '[no ci]' '[skip actions]' '[actions skip]' '[Skip CI]' $'\n\nskip-checks: true'; do
+for marker in '[ci skip]' '[no ci]' '[skip actions]' '[actions skip]' '[Skip CI]' $'\n\nskip-checks: true' $'\n\nskip-checks:true'; do
     c="$(commit "Notes ${marker}")"
     runs_of "$c" ''
 done
 push
 run_release 'y\n'
 released v0.3.0 "$C1"
-[ "$(grep -cF 'its message skips GitHub Actions' <<< "$LAST_OUTPUT")" -eq 6 ] || fail 'every marker must be named'
+[ "$(grep -cF 'its message skips GitHub Actions' <<< "$LAST_OUTPUT")" -eq 7 ] || fail 'every marker must be named'
 pass 'a commit is stepped over for every marker GitHub knows'
 
 new_case 'the newest tag is on the tip itself'
@@ -1568,6 +1671,7 @@ echo noheading > "$STUB/claude-mode"
 run_release 'y\n'
 released v0.3.0 "$C1"
 grep -qF 'the answer has no ## heading' "$STUB/release-notes.md" || fail 'an off-topic answer must give the raw list'
+if out_has 'The claude call said:'; then fail 'an answer that is no error must not be quoted as one'; fi
 pass 'an AI answer with no heading gives the raw list'
 
 new_case 'an error answer'
@@ -1897,10 +2001,22 @@ base_on_prod
 push
 echo "git -C '$CLONE' tag -a v0.5.0 -m v0.5.0 '$C1'" > "$STUB/meanwhile"
 run_release 'e\ny\n' GIT_EDITOR="$BIN/editor-meanwhile"
-stopped 'the newest release was v0.2.1 when this script started, and now there is a tag v0.5.0. Nothing is published.'
+stopped 'the newest release was v0.2.1 when this script started, and now it is v0.5.0. Nothing is published.'
 [ -n "$(git -C "$CLONE" tag --list v0.5.0)" ] || fail 'a tag that somebody else made must stay'
 [ -f "$CLONE/.git/release-notes-v0.3.0.md" ] || fail 'the notes must be kept'
 pass 'a release made meanwhile stops the publish, and its tag stays'
+
+new_case 'the first release made on another computer while the last question was open'
+base_untagged
+push
+echo "git -C '$ORIGIN' tag -a v0.5.0 -m v0.5.0 '$C1'" > "$STUB/meanwhile"
+run_release 'e\ny\n' GIT_EDITOR="$BIN/editor-meanwhile"
+[ "$LAST_STATUS" -eq 1 ] || fail "the script must stop with exit 1, got $LAST_STATUS"
+out_has 'the newest release was none when this script started, and now it is v0.5.0. Nothing is published.' \
+    || fail 'the stop must name both'
+[ -z "$(tag_of v0.1.0)" ] || fail 'no tag must be pushed next to the other release'
+if logged 'release v'; then fail 'no release must be created'; fi
+pass 'a release that only GitHub knows stops the publish'
 
 new_case 'production changed while the last question was open'
 base_on_prod
@@ -1912,6 +2028,25 @@ stopped "production does not run ${C1} any more: the newest production deploy is
 [ -f "$CLONE/.git/release-notes-v0.3.0.md" ] || fail 'the notes must be kept'
 [ -z "$(git -C "$CLONE" tag --list v0.3.0)" ] || fail 'no tag may stay behind'
 pass 'a rollback made meanwhile stops the publish'
+
+new_case 'the newest tag deleted while the last question was open'
+base_on_prod
+push
+echo "git -C '$CLONE' tag -d v0.2.1; git -C '$ORIGIN' tag -d v0.2.1" > "$STUB/meanwhile"
+run_release 'e\ny\n' GIT_EDITOR="$BIN/editor-meanwhile"
+[ "$LAST_STATUS" -eq 1 ] || fail "the script must stop with exit 1, got $LAST_STATUS"
+out_has 'the newest release was v0.2.1 when this script started, and now it is none. Nothing is published.' \
+    || fail 'the stop must say that no tag is left'
+if logged 'release v'; then fail 'no release must be created'; fi
+pass 'a newest tag that is gone stops the publish'
+
+new_case 'the production records deleted while the last question was open'
+base_on_prod
+push
+echo ": > '$STUB/deployments'" > "$STUB/meanwhile"
+run_release 'e\ny\n' GIT_EDITOR="$BIN/editor-meanwhile"
+stopped 'any more: the newest production deploy is nothing (no production deployment ever reached the server). Nothing is published.'
+pass 'a production with no record stops the publish, with no empty link'
 
 new_case 'GitHub cannot be asked after the yes'
 base_on_prod
@@ -2083,6 +2218,10 @@ LAST_OUTPUT="$(cat "$T/out")"
 [ "$LAST_STATUS" -eq 143 ] || fail "a stop during the push must exit 143, got $LAST_STATUS"
 [ -n "$(git -C "$CLONE" tag --list v0.3.0)" ] || fail 'the local tag must stay while nobody knows where the tag is'
 out_has 'GitHub could not be asked whether the tag v0.3.0 got there, so the local tag stays.' || fail 'the unknown answer must be said'
+way_on="$(grep -F -A 1 'When GitHub has it, finish with:' <<< "$LAST_OUTPUT" || true)"
+grep -qF 'gh release create v0.3.0' <<< "$way_on" || fail 'a tag that GitHub has needs only its release'
+way_on="$(grep -F -A 1 'When it does not, delete the local tag' <<< "$LAST_OUTPUT" || true)"
+grep -qF "git tag -a v0.3.0 ${C1}" <<< "$way_on" || fail 'a tag that GitHub does not have must be made again'
 out_has 'did not reach GitHub' && fail 'an unanswered question must never be read as "not there"'
 pass 'a stop during the push while GitHub cannot be asked keeps the local tag and says so'
 

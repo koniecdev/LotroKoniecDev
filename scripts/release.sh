@@ -78,6 +78,7 @@ BUMP=""
 REQUEST=""
 PROD_NAME=""
 PROD_URL=""
+PROD_GOOD=no
 AI_OFF=""
 PUBLISH_TAG=""
 PUBLISH_KEEP=""
@@ -246,14 +247,16 @@ deploys_release() {
 }
 
 # Sets PROD_NAME (the deploy job's name) and PROD_URL from the newest production deployment that reached
-# the server. A newer success re-marks an older one `inactive`, so the whole status history counts. A
-# deploy that never started (rejected, or replaced by a newer one) has no `in_progress` in it. One that
-# started and did not succeed leaves production unknown: a red monitoring step does not roll the app back.
+# the server, and PROD_GOOD when it succeeded. A newer success re-marks an older one `inactive`, so the
+# whole status history counts. A deploy that never started (rejected, or replaced by a newer one) has no
+# `in_progress` in it. After one that started and did not succeed, nobody can say what production runs: a
+# red rollout goes back to the version before it, but a red monitoring step leaves the new one.
 # The deployment record itself names another commit: the tip of main when the run started.
 read_prod() {
     local deployments id last url
     PROD_NAME="nothing (no production deployment ever reached the server)"
     PROD_URL=""
+    PROD_GOOD=no
     deployments="$(gh_get --paginate "repos/${REPO}/deployments?environment=production&per_page=100" \
         --jq '.[] | (.id | tostring)')" || die "the production deployments could not be read."
     while IFS= read -r id; do
@@ -264,9 +267,10 @@ read_prod() {
         [ -n "$last" ] || continue
         url="${last#* }"
         PROD_URL="$url"
-        if [[ "$last" != "success "* ]]; then
-            PROD_NAME="unknown, because the newest deploy started and did not end well, or it still runs"
-        elif [[ "$url" =~ /actions/runs/[0-9]+/job/([0-9]+) ]]; then
+        if [[ "$last" == "success "* ]]; then
+            PROD_GOOD=yes
+        fi
+        if [[ "$url" =~ /actions/runs/[0-9]+/job/([0-9]+) ]]; then
             PROD_NAME="$(gh_get "repos/${REPO}/actions/jobs/${BASH_REMATCH[1]}" --jq '.name')" \
                 || die "the deploy job of the newest production deployment could not be read (${url})."
         else
@@ -278,11 +282,20 @@ read_prod() {
 
 prod_runs_release() {
     read_prod
-    [[ "$PROD_NAME" == "${PROD_JOB} / "* ]] && deploys_release "$PROD_NAME"
+    [ "$PROD_GOOD" = yes ] && [[ "$PROD_NAME" == "${PROD_JOB} / "* ]] && deploys_release "$PROD_NAME"
+}
+
+# The newest production deploy in words.
+prod_text() {
+    printf '%s' "${PROD_NAME}${PROD_URL:+ (${PROD_URL})}"
+    if [ -n "$PROD_URL" ] && [ "$PROD_GOOD" = no ]; then
+        printf ', which started and has not succeeded, so nobody can say what production runs'
+    fi
 }
 
 # A release never takes production back. Another deploy can go out while this script waits for CI or for
-# the version, so production can run a commit that came after the release commit.
+# the version, so production can run a commit that came after the release commit, or be on its way to it.
+# A new start takes the newest commit, so it always goes forward.
 stop_if_production_is_newer() {
     local short running
     [[ "$PROD_NAME" =~ \ sha-([0-9a-f]{7,40})\ to\  ]] || return 0
@@ -290,7 +303,7 @@ stop_if_production_is_newer() {
     git fetch --quiet origin || die "git fetch failed."
     running="$(git rev-parse --verify --quiet "${short}^{commit}")" || return 0
     if [ "$running" != "$R" ] && git merge-base --is-ancestor "$R" "$running"; then
-        die "production already runs ${running}, which is newer than the release commit ${R} (${PROD_URL}). Start this script again to release the newer commit. Nothing is deployed or tagged."
+        die "the newest production deploy is of ${running}, which is newer than the release commit ${R}: ${PROD_URL}. Start this script again to release the newest commit. Nothing is deployed or tagged."
     fi
 }
 
@@ -428,7 +441,7 @@ check_production() {
         # The record can come a moment after the job.
         nap
         if ! prod_runs_release; then
-            die "$(run_url "$REQUEST") deployed ${R}, but production does not run it now: the newest production deploy is ${PROD_NAME}${PROD_URL:+ (${PROD_URL})}. Nothing is tagged."
+            die "$(run_url "$REQUEST") deployed ${R}, but production does not run it now: the newest production deploy is $(prod_text). Nothing is tagged."
         fi
     fi
     say "Production runs ${R}."
@@ -606,10 +619,10 @@ check_before_publish() {
     git fetch --quiet --tags origin || die "git fetch failed, so nothing is published. The notes are kept in ${PUBLISH_KEEP}."
     newest="$(newest_version_tag)"
     if [ "$newest" != "$NEWEST_TAG" ]; then
-        die "the newest release was ${NEWEST_TAG:-none} when this script started, and now there is a tag ${newest:-none}. Nothing is published. Start this script again. The notes are kept in ${PUBLISH_KEEP}."
+        die "the newest release was ${NEWEST_TAG:-none} when this script started, and now it is ${newest:-none}. Nothing is published. Start this script again. The notes are kept in ${PUBLISH_KEEP}."
     fi
     if ! prod_runs_release; then
-        die "production does not run ${R} any more: the newest production deploy is ${PROD_NAME}${PROD_URL:+ (${PROD_URL})}. Nothing is published. The notes are kept in ${PUBLISH_KEEP}."
+        die "production does not run ${R} any more: the newest production deploy is $(prod_text). Nothing is published. The notes are kept in ${PUBLISH_KEEP}."
     fi
 }
 
@@ -786,7 +799,7 @@ if prod_runs_release; then
     say "GitHub's newest good production deploy is of ${R}, so no new deploy is asked for: ${PROD_URL}"
     say "A deploy by hand on the server leaves no record on GitHub. After one, choose q and deploy with Run workflow first."
 else
-    say "GitHub does not say that production runs it. The newest production deploy: ${PROD_NAME}${PROD_URL:+ (${PROD_URL})}."
+    say "GitHub does not say that production runs it. The newest production deploy: $(prod_text)."
     stop_if_production_is_newer
     find_request
     if [ -z "$REQUEST" ]; then

@@ -309,6 +309,27 @@ public sealed class TranslationFileRebuildWorkerTests
     }
 
     [Fact]
+    public async Task ExecuteAsync_WhenASaveComesWithTwoApprovals_ShouldLogOnlyTheApprovalsAsSignalsOfTheRebuild()
+    {
+        // Arrange
+        using TranslationFileRebuildWorker worker = CreateWorker(new RecordingProjector());
+        _scheduler.ScheduleRefresh();
+        _scheduler.Schedule("pl");
+        _scheduler.Schedule("pl");
+
+        // Act
+        await worker.StartAsync(CancellationToken.None);
+        await WaitUntilIdleAsync();
+        await worker.StopAsync(CancellationToken.None);
+
+        // Assert
+        _loggerFactory.Entries
+            .Where(entry => entry.EventId.Id == EventIds.TranslationFileRebuildCompleted)
+            .ShouldHaveSingleItem()
+            .Message.ShouldContain("'pl' rebuilt (2 coalesced write signal(s))");
+    }
+
+    [Fact]
     public async Task ExecuteAsync_DuringTheCount_ShouldStillHoldEverySignalAsPending()
     {
         // Arrange: whoever waits for zero must find the new numbers.

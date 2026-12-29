@@ -871,12 +871,16 @@ public sealed class FillIdenticalTranslationsHandlerTests
         _callOrder.ShouldBe([nameof(IPublicProgressRefreshScheduler.ScheduleRefresh)]);
     }
 
-    [Fact]
-    public async Task Handle_WhenRowsAreFilled_ShouldScheduleOneCountOfTheHomePageNumbersAfterTheCommit()
+    [Theory]
+    [InlineData(null, 2)]
+    [InlineData(null, 0)]
+    [InlineData(Polish, 1)]
+    public async Task Handle_WhenRowsAreFilled_ShouldScheduleOneCountOfTheHomePageNumbersAfterTheCommit(
+        string? storedPolish, int emptyTwins)
     {
-        // Arrange
-        Translation row = Row(1);
-        GivenRows(row, Row(2), Row(3));
+        // Arrange: this row and its twins, this row alone, or the twins alone after a save of the same text.
+        Translation row = Row(1, polish: storedPolish);
+        GivenRows(row, [.. Enumerable.Range(2, emptyTwins).Select(gossipId => Row(gossipId))]);
         _unitOfWork.When(unitOfWork => unitOfWork.SaveChangesInTransactionAsync(Arg.Any<Func<CancellationToken, Task<bool>>>(), Arg.Any<CancellationToken>()))
             .Do(_ => _callOrder.Add(nameof(IUnitOfWork.SaveChangesInTransactionAsync)));
 

@@ -90,10 +90,11 @@ only the identifier list and the examples are per-repo (#787).
   never drop them, and never invent a new one without a real cross-reference behind it.
 - **An epic carries three signals and needs all three**: the `epic` label, an `[Epic] ` title
   prefix, and the GitHub issue type `Epic` (`gh issue edit <n> --type Epic`). The first two keep the
-  loop off it: the picker skips a ticket with the `epic` label *or* a title that starts
+  picker off it: it skips a ticket with the `epic` label *or* a title that starts
   `[Epic]`/`[Tracking]` (`scripts/claude/next-ticket.sh`), so each one covers for the other when
-  somebody forgets it. No tool reads the type. It is for the person reading the list, who sees it
-  beside the title and can filter by `type:Epic`.
+  somebody forgets it. A ticket named by hand never goes through the picker, so never name an epic.
+  No tool reads the type. It is for the person reading the list, who sees it beside the title and can
+  filter by `type:Epic`. Epics closed before 2026-12-29 have no type and keep their old titles.
 
 ## One bug class per ticket
 
@@ -172,7 +173,7 @@ bullets. Two sources of completion state, one live and one ticked by hand, drift
 
 | Label | Meaning |
 |---|---|
-| `epic` | Tracking parent that only groups child tickets; the loop never works it. It also needs the `[Epic] ` title prefix and the issue type `Epic` (**Title convention**), and the children are sub-issues (**Epics**) |
+| `epic` | Tracking parent that only groups child tickets; the loop never picks it. It also needs the `[Epic] ` title prefix and the issue type `Epic` (**Title convention**), and the children are sub-issues (**Epics**) |
 | `audit` | Finding from an autonomous audit session; triage before `/backlog` |
 | `loop-blocked` | `claude-loop`: needs human input |
 | `escaped-to-prod` | Found in production, not caught by CI — the escape-rate signal |

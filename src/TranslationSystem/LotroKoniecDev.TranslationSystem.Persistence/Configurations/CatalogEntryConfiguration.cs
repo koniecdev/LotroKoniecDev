@@ -7,11 +7,13 @@ namespace LotroKoniecDev.TranslationSystem.Persistence.Configurations;
 
 internal sealed class CatalogEntryConfiguration : IEntityTypeConfiguration<CatalogEntry>
 {
+    public const string TableName = "CatalogEntries";
+
     private const int KindMaxLength = 50;
 
     public void Configure(EntityTypeBuilder<CatalogEntry> builder)
     {
-        builder.ToTable("CatalogEntries");
+        builder.ToTable(TableName);
 
         builder.Property(catalogEntry => catalogEntry.Id)
             .ValueGeneratedNever();

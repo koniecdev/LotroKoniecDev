@@ -165,6 +165,8 @@ internal sealed partial class ImportCatalog : IEndpoint
                         perKind.Add(await ReplaceKindAsync(kind, transactionToken));
                     }
 
+                    await _catalogEntryRepository.RefreshQueryPlannerStatisticsAsync(transactionToken);
+
                     dataset = CompanionDataset.Create(label, perKind, importedById, now).Value;
                     _companionDatasetRepository.Insert(dataset);
                 },

@@ -8,9 +8,11 @@ namespace LotroKoniecDev.TranslationSystem.Persistence.Configurations;
 
 internal sealed class CatalogTextSlotConfiguration : IEntityTypeConfiguration<CatalogTextSlot>
 {
+    public const string TableName = "CatalogTextSlots";
+
     public void Configure(EntityTypeBuilder<CatalogTextSlot> builder)
     {
-        builder.ToTable("CatalogTextSlots");
+        builder.ToTable(TableName);
 
         builder.Property(catalogTextSlot => catalogTextSlot.Id)
             .ValueGeneratedNever();

@@ -1,6 +1,7 @@
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.CatalogEntryAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.CatalogEntryAggregate.Enums;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.CatalogEntryAggregate.Repositories;
+using LotroKoniecDev.TranslationSystem.Persistence.Configurations;
 using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.WriteDbContexts;
 using Microsoft.EntityFrameworkCore;
 
@@ -8,6 +9,11 @@ namespace LotroKoniecDev.TranslationSystem.Persistence.DomainRepositories;
 
 internal sealed class CatalogEntryRepository : ICatalogEntryRepository
 {
+    private static readonly string AnalyzeSql =
+        $"""
+         ANALYZE "{DatabaseSchemas.Translation}"."{CatalogEntryConfiguration.TableName}", "{DatabaseSchemas.Translation}"."{CatalogTextSlotConfiguration.TableName}"
+         """;
+
     private readonly ApplicationWriteDbContext _dbContext;
 
     public void InsertRange(IEnumerable<CatalogEntry> entries)
@@ -36,6 +42,11 @@ internal sealed class CatalogEntryRepository : ICatalogEntryRepository
                 cancellationToken);
 
         return count;
+    }
+
+    public async Task RefreshQueryPlannerStatisticsAsync(CancellationToken cancellationToken)
+    {
+        await _dbContext.Database.ExecuteSqlRawAsync(AnalyzeSql, cancellationToken);
     }
 
     public CatalogEntryRepository(ApplicationWriteDbContext dbContext)

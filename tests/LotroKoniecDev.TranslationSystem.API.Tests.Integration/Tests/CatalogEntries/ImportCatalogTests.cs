@@ -453,6 +453,51 @@ public sealed class ImportCatalogTests : IAsyncLifetime
         (await ReadWholeCatalogAsync()).ShouldBe(before);
     }
 
+    [Fact]
+    public async Task Import_WhenItBringsANewKind_ShouldLeaveFreshPlannerStatisticsOfBothTables()
+    {
+        // Arrange: the statistics know only quests. PostgreSQL counts its own clean-up apart from these numbers.
+        using HttpClient client = AdminClient();
+        await ImportAsync(client, CompanionZip.OfFixtures(CompanionZip.Quests));
+        int entriesAnalyzed = await ReadAnalyzeCountAsync("CatalogEntries");
+        int slotsAnalyzed = await ReadAnalyzeCountAsync("CatalogTextSlots");
+
+        // Act
+        await ImportAsync(client, CompanionZip.OfEveryFixture());
+
+        // Assert
+        (await ReadAnalyzeCountAsync("CatalogEntries")).ShouldBeGreaterThan(entriesAnalyzed);
+        (await ReadAnalyzeCountAsync("CatalogTextSlots")).ShouldBeGreaterThan(slotsAnalyzed);
+        (await ReadEstimatedRowsAsync("CatalogEntries"), await ReadEstimatedRowsAsync("CatalogTextSlots"))
+            .ShouldBe((12, 104));
+        (await QueryAsync(
+            """
+            SELECT most_common_vals::text AS "Value" FROM pg_stats
+            WHERE schemaname = 'translation' AND tablename = 'CatalogEntries' AND attname = 'Kind'
+            """)).ShouldBe(["{Quest,Deed}"]);
+    }
+
+    [Fact]
+    public async Task Import_WhenThePlannerStatisticsFail_ShouldKeepTheCatalogFromBefore()
+    {
+        // Arrange
+        using HttpClient firstClient = AdminClient();
+        await ImportAsync(firstClient, CompanionZip.OfEveryFixture());
+        List<string> before = await ReadWholeCatalogAsync();
+        FailTheAnalyze interceptor = new();
+        await using WebApplicationFactory<Program> host = _factory.WithWriteContextInterceptor(interceptor);
+        using HttpClient client = AdminClient(host);
+
+        // Act
+        using HttpResponseMessage response =
+            await client.PostAsync(ImportRoute, Form(CompanionZip.Of((CompanionZip.Quests, QuestsXml(count: 1)))));
+
+        // Assert
+        interceptor.Ran.ShouldBeTrue();
+        response.StatusCode.ShouldBe(HttpStatusCode.InternalServerError);
+        (await ReadWholeCatalogAsync()).ShouldBe(before);
+    }
+
     [Theory]
     [InlineData(true, 1)]
     [InlineData(false, 2)]
@@ -695,6 +740,24 @@ public sealed class ImportCatalogTests : IAsyncLifetime
 
     private async Task<int> CountAsync(string table) => (await ReadRowsAsync(table)).Count;
 
+    /// <summary>How many times an ANALYZE command read the table. PostgreSQL's own clean-up does not count here.</summary>
+    private async Task<int> ReadAnalyzeCountAsync(string table) =>
+        int.Parse(
+            (await QueryAsync(
+                $"""
+                 SELECT analyze_count::text AS "Value" FROM pg_stat_user_tables
+                 WHERE schemaname = 'translation' AND relname = '{table}'
+                 """)).Single(),
+            CultureInfo.InvariantCulture);
+
+    /// <summary>The number of rows that the query planner expects in the table.</summary>
+    private async Task<int> ReadEstimatedRowsAsync(string table) =>
+        int.Parse(
+            (await QueryAsync(
+                $"""SELECT reltuples::int::text AS "Value" FROM pg_class WHERE oid = 'translation."{table}"'::regclass"""))
+            .Single(),
+            CultureInfo.InvariantCulture);
+
     /// <summary>Every column of every row, the ids included.</summary>
     private async Task<List<string>> ReadWholeCatalogAsync() =>
     [
@@ -769,6 +832,26 @@ public sealed class ImportCatalogTests : IAsyncLifetime
             if (command.CommandText.Contains("LOCK TABLE", StringComparison.Ordinal))
             {
                 Seconds = command.CommandTimeout;
+            }
+
+            return base.NonQueryExecutingAsync(command, eventData, result, cancellationToken);
+        }
+    }
+
+    private sealed class FailTheAnalyze : DbCommandInterceptor
+    {
+        public bool Ran { get; private set; }
+
+        public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
+            DbCommand command,
+            CommandEventData eventData,
+            InterceptionResult<int> result,
+            CancellationToken cancellationToken = default)
+        {
+            if (command.CommandText.Contains("ANALYZE", StringComparison.Ordinal))
+            {
+                Ran = true;
+                throw new InvalidOperationException("The planner statistics failed.");
             }
 
             return base.NonQueryExecutingAsync(command, eventData, result, cancellationToken);

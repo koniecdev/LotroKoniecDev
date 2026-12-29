@@ -21,4 +21,11 @@ public interface ICatalogEntryRepository
     /// It sees the rows that the open transaction already saved.
     /// </summary>
     Task<int> CountMatchedSlotsAsync(CatalogKind kind, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Updates the notes from which the database chooses a fast way to read the entries and their texts. Without
+    /// it, the list is slow until the database updates them itself, about a minute after an import (#1966). The
+    /// new notes appear with the commit of the open transaction, together with its rows.
+    /// </summary>
+    Task RefreshQueryPlannerStatisticsAsync(CancellationToken cancellationToken);
 }

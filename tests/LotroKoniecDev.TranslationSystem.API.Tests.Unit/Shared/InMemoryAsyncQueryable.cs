@@ -56,7 +56,7 @@ internal sealed class TestAsyncEnumerable<T> : EnumerableQuery<T>, IAsyncEnumera
     }
 
     public IAsyncEnumerator<T> GetAsyncEnumerator(CancellationToken cancellationToken = default)
-        => new TestAsyncEnumerator<T>(this.AsEnumerable().GetEnumerator());
+        => new TestAsyncEnumerator<T>(this.AsEnumerable().GetEnumerator(), cancellationToken);
 
     IQueryProvider IQueryable.Provider => new TestAsyncQueryProvider<T>(this);
 }
@@ -64,15 +64,20 @@ internal sealed class TestAsyncEnumerable<T> : EnumerableQuery<T>, IAsyncEnumera
 internal sealed class TestAsyncEnumerator<T> : IAsyncEnumerator<T>
 {
     private readonly IEnumerator<T> _inner;
+    private readonly CancellationToken _cancellationToken;
 
-    public TestAsyncEnumerator(IEnumerator<T> inner)
+    public TestAsyncEnumerator(IEnumerator<T> inner, CancellationToken cancellationToken = default)
     {
         _inner = inner;
+        _cancellationToken = cancellationToken;
     }
 
     public T Current => _inner.Current;
 
-    public ValueTask<bool> MoveNextAsync() => ValueTask.FromResult(_inner.MoveNext());
+    public ValueTask<bool> MoveNextAsync()
+        => _cancellationToken.IsCancellationRequested
+            ? ValueTask.FromCanceled<bool>(_cancellationToken)
+            : ValueTask.FromResult(_inner.MoveNext());
 
     public ValueTask DisposeAsync()
     {

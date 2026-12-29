@@ -1,7 +1,12 @@
+using System.Net.Http.Headers;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using LotroKoniecDev.SharedKernel.Authorization;
 using LotroKoniecDev.SharedKernel.StronglyTypedIds;
+using LotroKoniecDev.TranslationSystem.Contracts.GameVersions;
 using LotroKoniecDev.TranslationSystem.Contracts.Progress;
+using LotroKoniecDev.TranslationSystem.Contracts.Translations;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.GameVersionAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.GameVersionAggregate.ValueObjects;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Entities;
@@ -174,19 +179,151 @@ public sealed class GetPublicProgressTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Progress_RepeatedWithinTtl_ShouldNotRerunTheCounterQueries()
+    public async Task Progress_OnceHeld_ShouldSendNoQueryToTheDatabase()
     {
-        // Arrange: the first call fills the server-side cache (#354).
+        // Arrange: the held numbers have no expiry, so there is no time to move forward (#1954).
         await SeedAsync(Row(1, "a", TranslationStatus.Approved), Row(2, "b"));
         PublicProgressResponse first = await ProgressAsync();
         _factory.ReadContextSqlRecorder.Clear();
+        _factory.WriteContextSqlRecorder.Clear();
 
         // Act
         PublicProgressResponse second = await ProgressAsync();
 
-        // Assert: only the recorded SQL can prove there was no second query.
+        // Assert: only the recorded SQL can prove there was no query.
         second.ShouldBe(first);
         _factory.ReadContextSqlRecorder.Commands.ShouldBeEmpty();
+        _factory.WriteContextSqlRecorder.Commands.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Progress_AfterAnApproval_ShouldReturnTheNewNumbersOnceTheRebuildEnded()
+    {
+        // Arrange
+        Translation waiting = Row(1, "a", TranslationStatus.Draft);
+        await SeedAsync(waiting, Row(2, "b", TranslationStatus.Draft), Row(3, "c"));
+        PublicProgressResponse before = await ProgressAsync();
+
+        // Act
+        HttpResponseMessage response = await AdminClient().PostAsJsonAsync(
+            $"/api/v1/translations/{waiting.Id.Value}/approve",
+            new ApproveTranslationRequest(waiting.WaitingProposal!.Id.Value, waiting.UpdatedAt));
+        await _factory.WaitForArtifactRebuildQuiesceAsync();
+
+        // Assert
+        response.EnsureSuccessStatusCode();
+        before.ShouldBe(new PublicProgressResponse(Total: 3, Translated: 2, Approved: 0, CurrentGameVersion: null));
+        (await ProgressAsync()).ShouldBe(before with { Approved = 1 });
+    }
+
+    [Fact]
+    public async Task Progress_AfterABulkApproval_ShouldReturnTheNewNumbersOnceTheRebuildEnded()
+    {
+        // Arrange
+        Translation[] waiting = [Row(1, "a", TranslationStatus.Draft), Row(2, "b", TranslationStatus.Draft)];
+        await SeedAsync(waiting);
+        PublicProgressResponse before = await ProgressAsync();
+
+        // Act
+        HttpResponseMessage response = await AdminClient().PostAsJsonAsync(
+            "/api/v1/translations/approve",
+            new BulkApproveTranslationsRequest([.. waiting.Select(row =>
+                new BulkApproveTranslationItem(row.Id.Value, row.WaitingProposal!.Id.Value, row.UpdatedAt))]));
+        await _factory.WaitForArtifactRebuildQuiesceAsync();
+
+        // Assert
+        response.EnsureSuccessStatusCode();
+        before.ShouldBe(new PublicProgressResponse(Total: 2, Translated: 2, Approved: 0, CurrentGameVersion: null));
+        (await ProgressAsync()).ShouldBe(before with { Approved = 2 });
+    }
+
+    [Fact]
+    public async Task Progress_AfterASave_ShouldReturnTheNewNumbersOnceTheCountEnded()
+    {
+        // Arrange
+        Translation row = Row(1, "a");
+        await SeedAsync(row, Row(2, "b"));
+        PublicProgressResponse before = await ProgressAsync();
+
+        // Act
+        HttpResponseMessage response = await AdminClient().SaveTranslatedTextAsync(
+            row.Id, "Polski", await _factory.ShownTextTagAsync(row.Id));
+        await _factory.WaitForArtifactRebuildQuiesceAsync();
+
+        // Assert
+        response.EnsureSuccessStatusCode();
+        before.ShouldBe(new PublicProgressResponse(Total: 2, Translated: 0, Approved: 0, CurrentGameVersion: null));
+        (await ProgressAsync()).ShouldBe(before with { Translated = 1 });
+    }
+
+    [Fact]
+    public async Task Progress_AfterACopyIntoIdenticalRows_ShouldReturnTheNewNumbersOnceTheCountEnded()
+    {
+        // Arrange
+        Translation row = Row(1, "same");
+        await SeedAsync(row, Row(2, "same"), Row(3, "same"), Row(4, "other"));
+        PublicProgressResponse before = await ProgressAsync();
+
+        // Act
+        HttpResponseMessage response = await AdminClient().SendWithTextTagAsync(
+            HttpMethod.Post,
+            $"/api/v1/translations/{row.Id.Value}/fill-identical",
+            new FillIdenticalTranslationsRequest("Polski"),
+            await _factory.ShownTextTagAsync(row.Id));
+        await _factory.WaitForArtifactRebuildQuiesceAsync();
+
+        // Assert
+        response.EnsureSuccessStatusCode();
+        before.ShouldBe(new PublicProgressResponse(Total: 4, Translated: 0, Approved: 0, CurrentGameVersion: null));
+        (await ProgressAsync()).ShouldBe(before with { Translated = 3 });
+    }
+
+    [Fact]
+    public async Task Progress_AfterAnImport_ShouldReturnTheNewNumbersAndTheNewVersionOnceTheRebuildEnded()
+    {
+        // Arrange
+        PublicProgressResponse before = await ProgressAsync();
+        ByteArrayContent file = new(Encoding.UTF8.GetBytes(
+            $"{FileId}||1||Alpha||NULL||NULL||1\n{FileId}||2||Beta||NULL||NULL||1"));
+        file.Headers.ContentType = new MediaTypeHeaderValue("text/plain");
+        using MultipartFormDataContent form = new() { { file, "file", "exported.txt" } };
+
+        // Act
+        HttpResponseMessage response =
+            await AdminClient().PostAsync($"/api/v1/game-versions/{_versionId.Value}/import", form);
+        await _factory.WaitForArtifactRebuildQuiesceAsync();
+
+        // Assert
+        response.EnsureSuccessStatusCode();
+        before.ShouldBe(new PublicProgressResponse(Total: 0, Translated: 0, Approved: 0, CurrentGameVersion: null));
+        (await ProgressAsync()).ShouldBe(before with { Total = 2, CurrentGameVersion = "48" });
+    }
+
+    [Fact]
+    public async Task Progress_AfterACorrectedVersionNumber_ShouldReturnTheCorrectedOneOnceTheCountEnded()
+    {
+        // Arrange
+        GameVersionId mistypedId = await SeedVersionAsync("50", Now.AddDays(1), processed: true);
+        PublicProgressResponse before = await ProgressAsync();
+
+        // Act
+        HttpResponseMessage response = await AdminClient().PutAsJsonAsync(
+            $"/api/v1/game-versions/{mistypedId.Value}/version", new RenumberGameVersionRequest("49.2"));
+        await _factory.WaitForArtifactRebuildQuiesceAsync();
+
+        // Assert
+        response.EnsureSuccessStatusCode();
+        before.CurrentGameVersion.ShouldBe("50");
+        (await ProgressAsync()).CurrentGameVersion.ShouldBe("49.2");
+    }
+
+    private HttpClient AdminClient()
+    {
+        HttpClient client = _factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            TranslationSystemApiFactory.CreateAccessToken(AuthConstants.Roles.Admin, subject: Guid.NewGuid()));
+        return client;
     }
 
     /// <summary>Never attaches a bearer token.</summary>
@@ -197,7 +334,7 @@ public sealed class GetPublicProgressTests : IAsyncLifetime
         return (await response.Content.ReadFromJsonAsync<PublicProgressResponse>(JsonOptions))!;
     }
 
-    private async Task SeedVersionAsync(string notation, DateTimeOffset detectedAt, bool processed)
+    private async Task<GameVersionId> SeedVersionAsync(string notation, DateTimeOffset detectedAt, bool processed)
     {
         using IServiceScope scope = _factory.Services.CreateScope();
         ApplicationWriteDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
@@ -210,6 +347,7 @@ public sealed class GetPublicProgressTests : IAsyncLifetime
 
         dbContext.GameVersions.Add(gameVersion);
         await dbContext.SaveChangesAsync();
+        return gameVersion.Id;
     }
 
     /// <summary>

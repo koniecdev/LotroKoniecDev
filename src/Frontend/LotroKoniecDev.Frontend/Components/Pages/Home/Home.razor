@@ -47,10 +47,6 @@
             {
                 <span class="panel-aside">Aktualne dla wersji @currentVersion</span>
             }
-            else
-            {
-                <span class="panel-aside">Na żywo</span>
-            }
         </header>
         <div class="panel-body">
             @if (_result is null)
@@ -92,7 +88,7 @@
                     </span>
                 </p>
 
-                <section class="stats-grid">
+                <section class="stats-grid home-stats">
                     <article class="stat-tile">
                         <span class="num @(_view.Total == 0 ? "zero" : null)">@_view.TotalDisplay</span>
                         <span class="lbl">Teksty do tłumaczenia</span>

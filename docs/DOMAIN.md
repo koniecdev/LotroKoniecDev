@@ -451,9 +451,11 @@ na każdy hash treści (ADR-0064).
   `IRepository`. Repozytoria są tylko dla agregatów. Implementacja:
   `…Persistence/Projections/PrecomputedTranslationFileStore.cs`;
 - przebudowuje go `IPrecomputedTranslationFileProjector` **w tle, z debounce** (PERF-04, ADR-0021).
-  Handler zapisu po commicie tylko woła `ITranslationFileRebuildScheduler.Schedule(...)`. Worker zbiera
-  sygnały (okno domyślnie 2 s, `TranslationFileRebuild:DebounceWindow`) i robi jedną przebudowę naraz.
-  Odpowiedź na zapis nie czeka, więc pobranie może chwilę „gonić" commit.
+  Handler, który zmienia plik (import, approve, bulk approve), po commicie tylko woła
+  `ITranslationFileRebuildScheduler.Schedule(...)`. Zapis tłumaczenia pliku nie zmienia i przebudowy nigdy
+  nie planuje (INV-8.5): prosi tylko o nowe liczenie liczb strony głównej (INV-8.13). Worker zbiera sygnały
+  (okno domyślnie 2 s, `TranslationFileRebuild:DebounceWindow`) i robi jedną przebudowę naraz. Odpowiedź nie
+  czeka, więc pobranie może chwilę „gonić" commit.
 
 Strona odczytu (`PrecomputedTranslationFileReadModel`) i typ zapisu mapują się na **tę samą tabelę**
 `TranslationArtifacts` (nazwa tabeli została po zmianie nazwy typu — ADR-0007).

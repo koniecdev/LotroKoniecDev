@@ -28,6 +28,7 @@ internal static class EventIds
     public const int TranslationFileRebuildFailed = 1401;
     public const int TranslationFileStartupRebuildScheduled = 1402;
     public const int TranslationFileStartupRebuildNotScheduled = 1404;
+    public const int PublicProgressCountFailed = 1405;
 
     // GDPR (1500-1599)
     public const int GdprContributionExportRequested = 1500;

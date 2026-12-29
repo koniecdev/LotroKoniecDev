@@ -7,6 +7,7 @@ using LotroKoniecDev.SharedKernel.Monads;
 using LotroKoniecDev.TranslationSystem.API.Auth;
 using LotroKoniecDev.TranslationSystem.API.Common;
 using LotroKoniecDev.TranslationSystem.API.Extensions;
+using LotroKoniecDev.TranslationSystem.API.Features.Progress;
 using LotroKoniecDev.TranslationSystem.Contracts.GameVersions;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.GameVersionAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.GameVersionAggregate.Repositories;
@@ -45,6 +46,7 @@ internal sealed class RenumberGameVersion : IEndpoint
         private readonly IValidator<Command> _validator;
         private readonly IGameVersionRepository _gameVersionRepository;
         private readonly IUnitOfWork _unitOfWork;
+        private readonly IPublicProgressRefreshScheduler _progressScheduler;
 
         public async ValueTask<Result<GameVersionResponse>> Handle(Command command, CancellationToken cancellationToken)
         {
@@ -79,6 +81,9 @@ internal sealed class RenumberGameVersion : IEndpoint
 
             await _unitOfWork.SaveChangesAsync(cancellationToken);
 
+            // The home page names the version.
+            _progressScheduler.ScheduleRefresh();
+
             return Result.Success(new GameVersionResponse(
                 gameVersion.Id,
                 gameVersion.LotroNotationVersion.Value,
@@ -89,11 +94,13 @@ internal sealed class RenumberGameVersion : IEndpoint
         public Handler(
             IValidator<Command> validator,
             IGameVersionRepository gameVersionRepository,
-            IUnitOfWork unitOfWork)
+            IUnitOfWork unitOfWork,
+            IPublicProgressRefreshScheduler progressScheduler)
         {
             _validator = validator;
             _gameVersionRepository = gameVersionRepository;
             _unitOfWork = unitOfWork;
+            _progressScheduler = progressScheduler;
         }
     }
 

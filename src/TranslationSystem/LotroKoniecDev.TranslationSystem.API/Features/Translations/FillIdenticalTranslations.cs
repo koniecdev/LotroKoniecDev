@@ -8,6 +8,7 @@ using LotroKoniecDev.TranslationSystem.API.Auth;
 using LotroKoniecDev.TranslationSystem.API.Auth.Provisioning;
 using LotroKoniecDev.TranslationSystem.API.Common;
 using LotroKoniecDev.TranslationSystem.API.Extensions;
+using LotroKoniecDev.TranslationSystem.API.Features.Progress;
 using LotroKoniecDev.TranslationSystem.Contracts.Translations;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Repositories;
@@ -66,6 +67,7 @@ internal sealed partial class FillIdenticalTranslations : IEndpoint
         private readonly IApplicationReadDbContext _readDbContext;
         private readonly TimeProvider _timeProvider;
         private readonly TranslationSaveBudgetGate _saveBudgetGate;
+        private readonly IPublicProgressRefreshScheduler _progressScheduler;
         private readonly ILogger<Handler> _logger;
 
         public async ValueTask<Result<FillIdenticalTranslationsResponse>> Handle(
@@ -176,6 +178,10 @@ internal sealed partial class FillIdenticalTranslations : IEndpoint
                     rowsToFill.Count, replacedDrafts.Count, changed);
             }
 
+            // Also when nothing was left to write: an earlier attempt may have committed and failed before its
+            // signal.
+            _progressScheduler.ScheduleRefresh();
+
             // Through the read model, so the response carries the joined display names (ADR-0004).
             TranslationDetailRow? detail = await TranslationDetailReader.ReadAsync(_readDbContext, translation.Id, cancellationToken);
 
@@ -192,6 +198,7 @@ internal sealed partial class FillIdenticalTranslations : IEndpoint
             IApplicationReadDbContext readDbContext,
             TimeProvider timeProvider,
             TranslationSaveBudgetGate saveBudgetGate,
+            IPublicProgressRefreshScheduler progressScheduler,
             ILogger<Handler> logger)
         {
             _validator = validator;
@@ -201,6 +208,7 @@ internal sealed partial class FillIdenticalTranslations : IEndpoint
             _readDbContext = readDbContext;
             _timeProvider = timeProvider;
             _saveBudgetGate = saveBudgetGate;
+            _progressScheduler = progressScheduler;
             _logger = logger;
         }
 

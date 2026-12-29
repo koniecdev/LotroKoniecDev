@@ -1,6 +1,6 @@
 # ADR-0021: Debounced background artifact rebuild — writes schedule, a worker projects
 
-**Status:** Accepted
+**Status:** Accepted (amended 2026-12-29 — see "Amendment: the worker also counts the home page numbers")
 **Date:** 2026-07-02
 **Decision-makers:** Solo maintainer
 **Related:** TranslationSystem.API (TranslationFiles/Translations/Import slices), Persistence store, ticket #289 (PERF-04), performance audit 2026-07-02 finding P1-2, ADR-0007 (amended by this ADR), spec 0001
@@ -180,3 +180,61 @@ A framework for one loop. The repo precedent (`OpenIddictPruneService`, PERF-02)
 - PERF-01 (#286/#294) — the read-side half: hash-only 304 revalidation
 - `OpenIddictPruneService` (PERF-02, #297) — the BackgroundService house pattern mirrored here
 - `iac/azure-container-apps.tf` / `iac/vars.tf` — `max_replicas = 1` (the single-replica pin)
+
+## Amendment: the worker also counts the home page numbers (2026-12-29, #1954)
+
+The home page shows how many texts are translated. The API kept these numbers for 30 seconds, and the database
+sleeps after 5 quiet minutes. So after a quiet time the next visitor woke the database and waited: 44 of its 56
+wake-ups a day (requests of 22 to 29 December 2026). The owner decided that the numbers always come from
+memory, that work in the system refreshes them, and that a visitor never does.
+
+**What changes**
+
+- `PublicProgressSnapshot`, a singleton, holds the answer of `GET /api/v1/progress` with no time limit.
+- The queue takes a second kind of signal, one that names no language: only the numbers changed.
+  `IPublicProgressRefreshScheduler` exposes that signal alone, so a save cannot schedule a rebuild through it
+  (spec 0014, INV-8.5). The save, the copy into identical rows and the corrected version number send it right
+  after their commit.
+- `TranslationFileRebuildWorker` drains the queue, rebuilds the files that were asked for, and then counts
+  once. So many saves in one debounce window cost one count, and an approval or an import needs no second
+  signal. A rebuild that fails does not hold the count back.
+- `PendingCount` at zero now means that every signal is finished: the rebuilds and the count after them.
+
+**Every write that changes a number refreshes it.** The page rounds „32 165” down to „32 100+”, which stays
+true while the number grows. Under 100 it says „mniej niż 100”, and that is an upper limit: after 150 saves
+that no count follows it would be false. A count costs little next to a rebuild: about 780 pages and 125 ms on
+staging (#1924), at a moment when the save has just used the database.
+
+**One count at a time.** A visitor's count that began before a commit must never replace the numbers counted
+after it. All counts go through one gate, so the last one to begin is also the last one stored. A visitor who
+finds numbers never waits at that gate. With nothing held, right after a start, one visitor counts and the
+others wait for that answer. When that count fails, the next visitor in the line tries.
+
+**Two tokens.** The worker's count runs on the worker's token, so it does not hold up a shutdown. A visitor's
+token stops only the wait: the count runs until the host has stopped, as the disk copy's write does (ADR-0064).
+
+**A failed count.** No rebuild is repeated. The last good numbers stay, a Warning (event 1405) says so, and the
+count is scheduled again for the next debounce window, as a failed rebuild is (§2). So an outage right after an
+import cannot leave the old game version on the page for days. A count that waits on a connection that hangs
+holds back the next rebuild, for as long as its tries take; that rebuild would wait on the same connection.
+
+**When the numbers can still be old:** after a write from outside the API's process (the step of #1822, SQL by
+hand), until the next count; and when a commit landed but its handler threw before the signal, until the next
+write. A repeat of the same save or copy sends the signal too, so it repairs that. A second API process (§5)
+would keep its own numbers and never hear about the other one's writes. A new write that
+changes a number has to send a signal, as #1422 will. #1918 can replace these calls with an event.
+
+**Not chosen**
+
+- **`HybridCache` with no expiry, written by the worker.** A count that ends late overwrites a newer `SetAsync`
+  (checked with 10.11.1). It would need the same gate, and then the cache adds nothing.
+- **A longer expiry.** The next visitor would still wake the database.
+- **Dropping the numbers when the count fails.** The next visitor would count, which the owner ruled out.
+- **`Schedule` for a save and a corrected number.** It needs no second signal, but each save would write the
+  whole file to the database again with the same bytes.
+- **A background service of its own for the count.** A second queue and a second wait in the tests, and an
+  approval would have to send two signals.
+- **An EF Core interceptor that signals after every commit.** It fires for every write, and it misses a
+  statement that EF runs without a transaction of its own.
+- **Domain events (#1917, #1918).** The better shape once they exist, because no action could then forget the
+  refresh.

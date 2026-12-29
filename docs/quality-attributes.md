@@ -13,7 +13,7 @@ one, the gap is in the system, not on this page.
 | **Unplanned outage** | up to 24 hours | Met so far. The apps' own health checks had no gap of 5 minutes (Prometheus), and the daily check from outside was green every day, 15 to 28 December 2026 | Nobody has timed a new server built from zero. #1696 sets up a new staging server, a chance to time it. The database copies restored into a test database in 23 seconds (2026-11-15, #688) |
 | **Deploy** | No number. People see the "we are back in a moment" page while the apps restart | Not met yet. The site is away for about 20 seconds (three deploys, December 2026, ADR-0034), and production (v0.17.1, 29 December 2026) does not show the page | It shows from the second deploy after v0.17.1 (#1349) |
 | **Lost work**, worst case: the database vendor is gone | up to 6 hours | Not met. Up to 1 day (ADR-0071) | #1928, which waits for #1357 |
-| **Speed** | 95% of page views in under 1 second, the home page too | Not met on the home page: 52%. Translation list 98%, editor 99% (15 to 29 December 2026, Prometheus) | #1924 |
+| **Speed** | 95% of page views in under 1 second, the home page too | Not met on the home page: 52%. Translation list 98%, editor 99% (15 to 29 December 2026, Prometheus) | #1924 and #1954. Measure again after their production deploy |
 | **Capacity** | 100 translators a month and 2,000 players a day, on today's design | Not tested. 8 translators saved a text in 30 days (2026-12-29, production database) | #716. It runs on a local copy, so it gives an estimate |
 | **Hosting cost** | up to 35 dollars a month | Not shown: the bill is private | The only warning mail watches the database bill alone (runbook → "Neon plan"). The servers come on top, so it can come too late |
 
@@ -28,9 +28,9 @@ one, the gap is in the system, not on this page.
   own, over the last 14 days, when it has 100 views or more. We measure on the server until the whole
   answer is sent, so the visitor's own connection is not in it. Redirects are not counted either, so
   a returning visitor whom the website signs in silently can wait longer than the number shows.
-- **The home page.** The database still sleeps after 5 quiet minutes. If the home page is still too
-  slow after #1924, the API keeps the progress numbers in memory. That gets its own ticket then.
-  **(owner)**
+- **The home page.** The database still sleeps after 5 quiet minutes, and the API keeps the progress
+  numbers in memory, so a visitor does not wake it (#1954). **(owner)** They are counted again after every
+  write that changes one of them, while the database is awake, and after a start.
 - **Cost.** The limit counts the servers and databases of everything the maintainer runs
   **(owner)**. Domains, mail, storage for copies and tax are not in it, and nobody has asked him
   about them. Only he sees the bill, so ask him before a plan adds a paid service, adds a new or

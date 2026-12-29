@@ -91,6 +91,24 @@ public sealed class HomeLayoutTests : E2ETestBase
         (players.Y - (progress.Y + progress.Height)).ShouldBe(expectedGap, 1d);
     }
 
+    [Theory]
+    // The widths where two and three tiles in a row are at their narrowest.
+    [InlineData(430)]
+    [InlineData(600)]
+    public async Task Rounded_number_of_the_size_production_has_fits_its_tile(int width)
+    {
+        // Arrange: this stack's own catalog is too small for a number that long
+        await OpenHomeAsync(width, 900);
+        ILocator number = Page.Locator(".home-stats .num").First;
+        await number.EvaluateAsync("number => number.textContent = '843\u00A0500+'");
+
+        // Act
+        bool spillsOver = await number.EvaluateAsync<bool>("number => number.scrollWidth > number.clientWidth");
+
+        // Assert
+        spillsOver.ShouldBeFalse();
+    }
+
     [Fact]
     public async Task One_line_step_is_as_tall_as_its_badge_with_its_text_centred_on_it()
     {

@@ -4,6 +4,7 @@ using LotroKoniecDev.SharedKernel.Monads;
 using LotroKoniecDev.SharedKernel.StronglyTypedIds;
 using LotroKoniecDev.Tests.Shared;
 using LotroKoniecDev.TranslationSystem.API;
+using LotroKoniecDev.TranslationSystem.API.Features.Progress;
 using LotroKoniecDev.TranslationSystem.API.Features.Translations;
 using LotroKoniecDev.TranslationSystem.API.Tests.Unit.Shared;
 using LotroKoniecDev.TranslationSystem.Contracts.Translations;
@@ -46,6 +47,7 @@ public sealed class FillIdenticalTranslationsHandlerTests
     private readonly List<TranslationProposalReadModel> _proposalReadModels = [];
     private readonly InMemorySaveLedger _saveLedger = new();
     private readonly CapturingLoggerFactory _loggerFactory = new();
+    private readonly List<string> _callOrder = [];
 
     private StubTranslatorProvisioner _provisioner = new(Result.Success(CurrentTranslator));
     private TranslationSaveBudgetSettings _budgetSettings = new();
@@ -446,6 +448,8 @@ public sealed class FillIdenticalTranslationsHandlerTests
         await _unitOfWork.DidNotReceive().SaveChangesInTransactionAsync(
             Arg.Any<Func<CancellationToken, Task<bool>>>(), Arg.Any<CancellationToken>());
         FilledEntries().ShouldBeEmpty();
+        // A first attempt that committed and then failed before its signal looks like this.
+        _callOrder.ShouldBe([nameof(IPublicProgressRefreshScheduler.ScheduleRefresh)]);
     }
 
     [Fact]
@@ -589,6 +593,7 @@ public sealed class FillIdenticalTranslationsHandlerTests
         _saveLedger.CountFor(CurrentTranslator).ShouldBe(new TranslationSaveCounts(2, 0));
         twins.ShouldAllBe(translation => translation.TranslatedText == null);
         BudgetEntries().Count.ShouldBe(1);
+        _callOrder.ShouldBeEmpty();
     }
 
     [Fact]
@@ -746,6 +751,7 @@ public sealed class FillIdenticalTranslationsHandlerTests
         _saveLedger.CountFor(CurrentTranslator).ShouldBe(new TranslationSaveCounts(0, 0));
         OverwriteEntries().ShouldBeEmpty();
         FilledEntries().ShouldBeEmpty();
+        _callOrder.ShouldBeEmpty();
     }
 
     [Fact]
@@ -855,14 +861,36 @@ public sealed class FillIdenticalTranslationsHandlerTests
         using CancellationTokenSource clientLeaves = new();
         _saveLedger.CancelAfterRecord = clientLeaves;
 
-        // Act
-        await CreateHandler().Handle(
-            new FillIdenticalTranslations.Command(row.Id, Polish, SeenTextTags.Of(null)), clientLeaves.Token);
+        // Act: only the read of the answer after the commit follows the token.
+        await Should.ThrowAsync<OperationCanceledException>(CreateHandler().Handle(
+            new FillIdenticalTranslations.Command(row.Id, Polish, SeenTextTags.Of(null)), clientLeaves.Token).AsTask());
 
         // Assert
         await _unitOfWork.Received(1).SaveChangesInTransactionAsync(
             Arg.Any<Func<CancellationToken, Task<bool>>>(), CancellationToken.None);
         twins.ShouldAllBe(translation => translation.TranslatedText == Polish);
+        _callOrder.ShouldBe([nameof(IPublicProgressRefreshScheduler.ScheduleRefresh)]);
+    }
+
+    [Theory]
+    [InlineData(null, 2)]
+    [InlineData(null, 0)]
+    [InlineData(Polish, 1)]
+    public async Task Handle_WhenRowsAreFilled_ShouldScheduleOneCountOfTheHomePageNumbersAfterTheCommit(
+        string? storedPolish, int emptyTwins)
+    {
+        // Arrange: this row and its twins, this row alone, or the twins alone after a save of the same text.
+        Translation row = Row(1, polish: storedPolish);
+        GivenRows(row, [.. Enumerable.Range(2, emptyTwins).Select(gossipId => Row(gossipId))]);
+        _unitOfWork.When(unitOfWork => unitOfWork.SaveChangesInTransactionAsync(Arg.Any<Func<CancellationToken, Task<bool>>>(), Arg.Any<CancellationToken>()))
+            .Do(_ => _callOrder.Add(nameof(IUnitOfWork.SaveChangesInTransactionAsync)));
+
+        // Act
+        await Fill(row, Polish);
+
+        // Assert
+        _callOrder.ShouldBe([
+            nameof(IUnitOfWork.SaveChangesInTransactionAsync), nameof(IPublicProgressRefreshScheduler.ScheduleRefresh)]);
     }
 
     [Fact]
@@ -1080,6 +1108,7 @@ public sealed class FillIdenticalTranslationsHandlerTests
                 new StubCurrentUserAccessor(ValueMaybe<IdentityId>.From(IdentityId.Create()), isAdmin: _callerIsAdmin),
                 _saveLedger,
                 Microsoft.Extensions.Options.Options.Create(_budgetSettings)),
+            new RecordingProgressRefreshScheduler(_callOrder),
             new Logger<FillIdenticalTranslations.Handler>(_loggerFactory));
 
     /// <summary>From a page that shows the row as it is now.</summary>

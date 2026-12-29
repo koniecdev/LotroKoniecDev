@@ -13,8 +13,8 @@ namespace LotroKoniecDev.TranslationSystem.API.Features.Translations;
 
 /// <summary>
 /// The mini-dashboard counters (M3-05): one grouped count per status, summed in memory, so it stays one
-/// cheap query at any catalog size. Its cache key is not shared with
-/// <see cref="Progress.GetPublicProgress"/>, so the two endpoints stay independent (AUDIT-EF-04, #354).
+/// cheap query at any catalog size. It has its own cache entry of 30 seconds, apart from the numbers
+/// <see cref="Progress.GetPublicProgress"/> holds, so a translator sees fresh counters (AUDIT-EF-04, #354).
 /// </summary>
 internal sealed class GetTranslationStats : IEndpoint
 {

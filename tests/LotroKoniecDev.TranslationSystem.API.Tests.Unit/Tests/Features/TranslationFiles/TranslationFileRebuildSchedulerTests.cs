@@ -34,6 +34,21 @@ public sealed class TranslationFileRebuildSchedulerTests
     }
 
     [Fact]
+    public void ScheduleRefresh_ShouldEnqueueASignalThatNamesNoLanguageAndTrackItAsPending()
+    {
+        // Arrange
+        TranslationFileRebuildScheduler scheduler = new();
+
+        // Act
+        scheduler.ScheduleRefresh();
+
+        // Assert
+        scheduler.PendingCount.ShouldBe(1);
+        scheduler.Reader.TryRead(out string? language).ShouldBeTrue();
+        language.ShouldBeNull();
+    }
+
+    [Fact]
     public void MarkCompleted_AfterAllSignalsRebuilt_ShouldReturnToIdle()
     {
         // Arrange: a burst of signals the worker later drains as one batch.

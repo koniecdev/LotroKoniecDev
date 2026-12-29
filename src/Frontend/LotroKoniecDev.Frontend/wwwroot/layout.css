@@ -714,6 +714,15 @@ code {
     font-feature-settings: "tnum" 1;
 }
 
+/* A rounded number carries a plus (#1954), and at 38px „843 500+” is wider than the narrowest tile, which cuts it. */
+.home-stats .stat-tile {
+    container-type: inline-size;
+}
+
+.home-stats .stat-tile .num {
+    font-size: min(38px, 22cqi);
+}
+
 .stat-tile .num.zero {
     color: var(--text-dim);
 }

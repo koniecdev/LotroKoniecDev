@@ -8,6 +8,7 @@ using LotroKoniecDev.TranslationSystem.API.Auth;
 using LotroKoniecDev.TranslationSystem.API.Auth.Provisioning;
 using LotroKoniecDev.TranslationSystem.API.Common;
 using LotroKoniecDev.TranslationSystem.API.Extensions;
+using LotroKoniecDev.TranslationSystem.API.Features.Progress;
 using LotroKoniecDev.TranslationSystem.Contracts.Translations;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Repositories;
@@ -60,6 +61,7 @@ internal sealed partial class SaveTranslatedText : IEndpoint
         private readonly IApplicationReadDbContext _readDbContext;
         private readonly TimeProvider _timeProvider;
         private readonly TranslationSaveBudgetGate _saveBudgetGate;
+        private readonly IPublicProgressRefreshScheduler _progressScheduler;
         private readonly ILogger<Handler> _logger;
 
         public async ValueTask<Result<TranslationDetailResponse>> Handle(Command command, CancellationToken cancellationToken)
@@ -105,9 +107,11 @@ internal sealed partial class SaveTranslatedText : IEndpoint
                 return Result.Failure<TranslationDetailResponse>(shownTextResult.Error);
             }
 
-            // A retry after a lost answer, a double click, or two people who typed the same text.
+            // A retry after a lost answer, a double click, or two people who typed the same text. The first
+            // attempt may have committed and failed before its signal, so this one sends it too.
             if (translation.Shows(command.TranslatedText))
             {
+                _progressScheduler.ScheduleRefresh();
                 return await ReadDetailAsync(translation.Id, cancellationToken);
             }
 
@@ -140,6 +144,7 @@ internal sealed partial class SaveTranslatedText : IEndpoint
                 verifyCancellationToken => _readDbContext.TranslationProposals
                     .AnyAsync(proposal => proposal.Id == writtenId, verifyCancellationToken),
                 cancellationToken);
+            _progressScheduler.ScheduleRefresh();
 
             if (replacesPolish)
             {
@@ -161,6 +166,7 @@ internal sealed partial class SaveTranslatedText : IEndpoint
             IApplicationReadDbContext readDbContext,
             TimeProvider timeProvider,
             TranslationSaveBudgetGate saveBudgetGate,
+            IPublicProgressRefreshScheduler progressScheduler,
             ILogger<Handler> logger)
         {
             _validator = validator;
@@ -170,6 +176,7 @@ internal sealed partial class SaveTranslatedText : IEndpoint
             _readDbContext = readDbContext;
             _timeProvider = timeProvider;
             _saveBudgetGate = saveBudgetGate;
+            _progressScheduler = progressScheduler;
             _logger = logger;
         }
 

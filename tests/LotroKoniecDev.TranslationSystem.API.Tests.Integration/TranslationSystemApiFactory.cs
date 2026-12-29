@@ -124,8 +124,9 @@ public class TranslationSystemApiFactory : WebApplicationFactory<Program>, IAsyn
 
     /// <summary>
     /// Waits for the background rebuild first, or a rebuild from the previous class would write an
-    /// artifact right after the TRUNCATE (ADR-0021). It also clears the counter cache, which would
-    /// survive the TRUNCATE (#354), and the disk copies of the translation file. The catalog goes every time,
+    /// artifact right after the TRUNCATE (ADR-0021). It also clears the held home page numbers and the
+    /// counter cache, which would survive the TRUNCATE (#354, #1954), and the disk copies of the translation
+    /// file. The catalog goes every time,
     /// its slots by the cascade: no foreign key ties it to the other tables, so no class's TRUNCATE reaches it,
     /// and its rows show up in the answer for any translation with the same key (#368).
     /// </summary>
@@ -134,7 +135,8 @@ public class TranslationSystemApiFactory : WebApplicationFactory<Program>, IAsyn
         await WaitForArtifactRebuildQuiesceAsync();
 
         HybridCache hybridCache = Services.GetRequiredService<HybridCache>();
-        await hybridCache.RemoveAsync([GetPublicProgress.CounterCacheKey, GetTranslationStats.CounterCacheKey]);
+        await hybridCache.RemoveAsync(GetTranslationStats.CounterCacheKey);
+        Services.GetRequiredService<PublicProgressSnapshot>().Clear();
 
         DeleteTranslationFileCopies();
 
@@ -192,7 +194,10 @@ public class TranslationSystemApiFactory : WebApplicationFactory<Program>, IAsyn
         }
     }
 
-    /// <summary>Waits until every rebuild the scheduler holds has finished.</summary>
+    /// <summary>
+    /// Waits until the worker has finished every signal: the rebuilds, and the count of the home page numbers
+    /// after them. A failed one is scheduled again, so zero means that both succeeded.
+    /// </summary>
     public async Task WaitForArtifactRebuildQuiesceAsync()
     {
         TranslationFileRebuildScheduler scheduler =

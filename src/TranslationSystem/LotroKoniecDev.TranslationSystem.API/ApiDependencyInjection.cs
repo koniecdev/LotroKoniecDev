@@ -125,6 +125,8 @@ internal static class ApiDependencyInjection
 
         private void AddProgressFeature()
         {
+            // A singleton, because it holds the numbers. The rebuild worker counts them (ADR-0021).
+            services.AddSingleton<PublicProgressSnapshot>();
             services.AddScoped<
                 IQueryHandler<GetPublicProgress.Query, Result<PublicProgressResponse>>,
                 GetPublicProgress.Handler>();
@@ -200,7 +202,7 @@ internal static class ApiDependencyInjection
             services.AddSingleton<IPrecomputedTranslationFileProjector, PrecomputedTranslationFileProjector>();
 
             // Debounced background rebuild (PERF-04, ADR-0021). The worker needs the scheduler's channel
-            // reader, so the concrete type is the singleton and the interface points at it.
+            // reader, so the concrete type is the singleton and both interfaces point at it.
             services.AddOptions<TranslationFileRebuildSettings>()
                 .BindConfiguration(TranslationFileRebuildSettings.ConfigurationSection)
                 .Validate(
@@ -210,6 +212,8 @@ internal static class ApiDependencyInjection
                 .ValidateOnStart();
             services.AddSingleton<TranslationFileRebuildScheduler>();
             services.AddSingleton<ITranslationFileRebuildScheduler>(serviceProvider =>
+                serviceProvider.GetRequiredService<TranslationFileRebuildScheduler>());
+            services.AddSingleton<IPublicProgressRefreshScheduler>(serviceProvider =>
                 serviceProvider.GetRequiredService<TranslationFileRebuildScheduler>());
             services.AddHostedService<TranslationFileRebuildWorker>();
 

@@ -19,6 +19,11 @@ This file holds the detail a session needs when it changes the translation syste
 - **A validator names a problem of a list once** (#1369), with one `Must` over the whole list. `RuleForEach`
   makes a problem for every element, and a request can hold millions of them. So it goes only on a list
   whose length an earlier rule already stopped at (`CascadeMode.Stop`).
+- **A write that changes a home page number asks for a new count** (#1954, ADR-0021 amendment of 2026-12-29):
+  a row's status, a new, removed or restored row, or the number or status of a processed game version. The
+  handler calls `IPublicProgressRefreshScheduler.ScheduleRefresh()` right after its commit, with no `await` in
+  between. One that already schedules a rebuild needs nothing more. No visitor counts again, so a forgotten
+  call leaves the page old until the next write. #1918 can replace these calls with an event.
 - **Who wrote a row.** `Translation.SubmittedById` and `ApprovedById` describe the text in
   `TranslatedText`: the live text, or the waiting text on a row with nothing live (ADR-0078).
 - **A write of a row's Polish that a person sends names the text its page showed** (`If-Match`, #1589).

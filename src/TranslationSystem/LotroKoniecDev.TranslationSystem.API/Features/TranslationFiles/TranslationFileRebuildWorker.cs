@@ -8,8 +8,8 @@ namespace LotroKoniecDev.TranslationSystem.API.Features.TranslationFiles;
 /// runs one rebuild per language (PERF-04, ADR-0021). The window is fixed, not restarted per signal, so
 /// a steady stream of writes can never block the rebuild. It uses the host's token, so a disconnecting
 /// client cannot cancel it. The artifact can always be rebuilt, so signals lost at shutdown, and a
-/// single-instance design, are accepted. Every signal also means that the home page numbers changed, so each
-/// round ends with one count of them, while the database is awake (#1954).
+/// single-instance design, are accepted. Almost every signal comes from a write that changes the home page
+/// numbers, so each round ends with one count of them, while the database is awake (#1954).
 /// </summary>
 internal sealed partial class TranslationFileRebuildWorker : BackgroundService
 {
@@ -113,6 +113,6 @@ internal sealed partial class TranslationFileRebuildWorker : BackgroundService
     [LoggerMessage(EventId = EventIds.TranslationFileRebuildFailed, Level = LogLevel.Error, Message = "Precomputed translation file rebuild for '{Language}' failed; re-scheduled for the next debounce window")]
     private static partial void LogRebuildFailed(ILogger logger, Exception exception, string language);
 
-    [LoggerMessage(EventId = EventIds.PublicProgressCountFailed, Level = LogLevel.Warning, Message = "Could not count the home page numbers; the last good count stays until the next save, approval, import, corrected version number or restart")]
+    [LoggerMessage(EventId = EventIds.PublicProgressCountFailed, Level = LogLevel.Warning, Message = "Could not count the home page numbers; the next save, approval, import, corrected version number or restart counts them again")]
     private static partial void LogPublicProgressCountFailed(ILogger logger, Exception exception);
 }

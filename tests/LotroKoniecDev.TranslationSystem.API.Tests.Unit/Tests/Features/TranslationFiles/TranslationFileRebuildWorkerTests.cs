@@ -330,6 +330,35 @@ public sealed class TranslationFileRebuildWorkerTests
     }
 
     [Fact]
+    public async Task ExecuteAsync_WhenASaveSignalsDuringTheCount_ShouldCountAgainAfterIt()
+    {
+        // Arrange: the running count may not see that save.
+        int counts = 0;
+        PublicProgressSnapshot publicProgress = PublicProgressTestData.CreateSnapshot(() =>
+        {
+            counts++;
+            if (counts == 2)
+            {
+                _scheduler.ScheduleRefresh();
+            }
+
+            return PublicProgressTestData.CatalogOf(approvedRows: counts);
+        });
+        await publicProgress.GetAsync(CancellationToken.None);
+        using TranslationFileRebuildWorker worker = CreateWorker(new RecordingProjector(), publicProgress: publicProgress);
+        _scheduler.ScheduleRefresh();
+
+        // Act
+        await worker.StartAsync(CancellationToken.None);
+        await WaitUntilIdleAsync();
+        await worker.StopAsync(CancellationToken.None);
+
+        // Assert
+        counts.ShouldBe(3);
+        (await publicProgress.GetAsync(CancellationToken.None)).Total.ShouldBe(3);
+    }
+
+    [Fact]
     public async Task ExecuteAsync_DuringTheCount_ShouldStillHoldEverySignalAsPending()
     {
         // Arrange: whoever waits for zero must find the new numbers.

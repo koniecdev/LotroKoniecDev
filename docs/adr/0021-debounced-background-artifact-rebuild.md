@@ -218,7 +218,8 @@ token stops only the wait: the count runs until the host has stopped, as the dis
 There is no retry of its own: the read context already repeats a lost connection and a timeout three times.
 What is left is an outage of more than about 5 seconds, or a bug. The next signal or a restart counts again
 (runbook → "Gotchas"). While the database is down, a rebuild that keeps failing logs its Error and this Warning
-in every round.
+in every round. A count that waits on a connection that hangs also holds back the next rebuild, for as long as
+its tries take; that rebuild would wait on the same connection.
 
 **When the numbers can still be old:** after a failed count; after a write from outside the API's process (the
 step of #1822, SQL by hand); and when a commit landed but its handler threw, so the signal was never sent. A

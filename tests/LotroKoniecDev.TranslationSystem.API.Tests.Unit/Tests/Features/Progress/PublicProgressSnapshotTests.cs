@@ -209,6 +209,37 @@ public sealed class PublicProgressSnapshotTests
     }
 
     [Fact]
+    public async Task RefreshAsync_WhenItsTokenIsCancelledDuringTheWait_ShouldStopWithoutCounting()
+    {
+        // Arrange: the host stops while the worker waits for a visitor's count.
+        int counts = 0;
+        using CancellationTokenSource workerStops = new();
+        Task? waiting = null;
+        PublicProgressSnapshot? snapshot = null;
+        snapshot = PublicProgressTestData.CreateSnapshot(() =>
+        {
+            counts++;
+            if (counts == 1)
+            {
+                waiting = snapshot!.RefreshAsync(workerStops.Token);
+                workerStops.Cancel();
+                // The wait ends on another thread. If this count ended first, the refresh would begin its own.
+                SpinWait.SpinUntil(() => waiting.IsCompleted, TimeSpan.FromSeconds(10)).ShouldBeTrue();
+            }
+
+            return PublicProgressTestData.CatalogOf(approvedRows: counts);
+        });
+
+        // Act
+        PublicProgressResponse visitor = await snapshot.GetAsync(CancellationToken.None);
+
+        // Assert
+        await Should.ThrowAsync<OperationCanceledException>(waiting.ShouldNotBeNull());
+        visitor.Total.ShouldBe(1);
+        counts.ShouldBe(1);
+    }
+
+    [Fact]
     public async Task GetAsync_WhenTheFirstCountFails_ShouldHoldNothingAndLetTheNextVisitorCount()
     {
         // Arrange

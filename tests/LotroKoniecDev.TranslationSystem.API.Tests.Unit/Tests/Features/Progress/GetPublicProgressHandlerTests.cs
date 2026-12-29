@@ -75,6 +75,18 @@ public sealed class GetPublicProgressHandlerTests
         progress.CurrentGameVersion.ShouldBeNull();
     }
 
+    [Fact]
+    public async Task Handle_WhenTheVisitorHasLeft_ShouldStopInsteadOfWaitingForNumbers()
+    {
+        // Arrange: nothing is held yet, so a visitor has to wait for a count.
+        GetPublicProgress.Handler handler =
+            new(PublicProgressTestData.CreateSnapshot(() => new FakeReadDbContext(_readModels, _gameVersions)));
+
+        // Act & Assert
+        await Should.ThrowAsync<OperationCanceledException>(
+            handler.Handle(new GetPublicProgress.Query(), new CancellationToken(canceled: true)).AsTask());
+    }
+
     private async Task<PublicProgressResponse> HandleAsync()
     {
         GetPublicProgress.Handler handler =

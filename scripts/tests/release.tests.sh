@@ -1380,17 +1380,18 @@ run_release ''
 stopped 'No answer: stopping. Nothing was tagged or published.'
 pass 'no answer at all publishes nothing'
 
-new_case 'a y typed while the script waits for the approval'
+new_case 'a y typed twice while the script waits for the approval'
 base
 on_request "$WAITING" "after=typed ${DEPLOYING}" "$DONE"
 push
 pty_start "env PATH='$PATH' HOME='$HOME' RELEASE_POLL_SECONDS=1 RELEASE_NOTES_GRACE_SECONDS=5 '$RELEASE_SH'"
 pty_wait_for 'Waiting for your approval.' || fail 'the wait for the approval must start'
-pty_send 'y\n'
+pty_send 'y\ny\n'
 touch "$STUB/typed"
 pty_wait_for 'y = publish' || fail 'the last prompt must be reached'
 pty_send 'q\n'
 pty_end
+if logged 'release v'; then fail 'every line typed before the notes are shown must be thrown away, not only the first'; fi
 out_has '**AI NOTES**' || fail 'the stub claude must write the notes: a test must never reach the real one'
 out_has 'Stopped. Nothing was tagged or published.' || fail 'the q typed after the prompt must stop it'
 no_release
@@ -1554,6 +1555,21 @@ pty_end
 released v0.3.0 "$C1"
 grep -qF '**AI NOTES**' "$STUB/release-notes.md" || fail 'an r typed before the offer must not throw the AI notes away'
 pass 'an r typed before the raw list is offered does not choose it'
+
+new_case 'an r typed at the offer of the raw list, on a terminal'
+base_on_prod
+echo sleep > "$STUB/claude-mode"
+push
+pty_start "env PATH='$PATH' HOME='$HOME' RELEASE_POLL_SECONDS=1 RELEASE_NOTES_GRACE_SECONDS=1 '$RELEASE_SH'"
+pty_wait_for 'The AI notes are still being written.' || fail 'the raw list must be offered'
+pty_send 'r\n'
+pty_wait_for 'y = publish' || fail 'the last prompt must be reached'
+pty_send 'y\n'
+pty_end
+released v0.3.0 "$C1"
+grep -qF 'These notes are the raw change list: the AI notes were not ready.' "$STUB/release-notes.md" \
+    || fail 'an r typed right after the offer must choose the raw list, not be thrown away'
+pass 'an r typed after the offer chooses the raw list'
 
 new_case 'edit the notes with GIT_EDITOR'
 base_on_prod
@@ -1881,12 +1897,12 @@ DEPLOY_YML="$REPO_ROOT/.github/workflows/deploy.yml"
 GITLEAKS_YML="$REPO_ROOT/$GITLEAKS"
 run_name="$(awk '/^run-name:/ { inside = 1; next } inside && /^[^ ]/ { exit } inside { print }' "$CD_YML")"
 # In this order: the first true clause names the run.
-for needed in "github.event_name == 'workflow_run' && github.event.workflow_run.conclusion != 'success'" \
+for needed in "\${{ github.event_name == 'workflow_run' && github.event.workflow_run.conclusion != 'success'" \
     "&& format('Nothing to deploy: CI of {0} is not green', github.event.workflow_run.head_sha)" \
     "|| github.event_name == 'workflow_run' && format('Staging: {0}', github.event.workflow_run.head_sha)" \
     "|| github.ref != 'refs/heads/main' && format('Not from main: {0} ({1})', github.ref_name, github.sha)" \
-    "inputs.image_tag != '' && format('Production: image {0}', inputs.image_tag)" \
-    "inputs.commit != '' && format('Production: {0}', inputs.commit)" \
+    "|| inputs.image_tag != '' && format('Production: image {0}', inputs.image_tag)" \
+    "|| inputs.commit != '' && format('Production: {0}', inputs.commit)" \
     "|| 'Production: the newest green commit on main' }}"; do
     grep -qF -- "$needed" <<< "$run_name" || fail "cd.yml run-name must contain, in this order: $needed"
     run_name="$(awk -v needed="$needed" 'found { print; next } index($0, needed) { found = 1 }' <<< "$run_name")"

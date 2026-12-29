@@ -69,7 +69,7 @@ catalog entry covers.
   containing any subset of Companion's `lore/*.xml` files (+ optional `enums/*.xml`,
   `labels/en/enum-*.xml` for category names). Streaming parse (`XmlReader`), all-or-nothing
   **replace per imported kind** in one transaction, summary with dangling/matched counts per kind. EF writes
-  the entries in groups of 100. There is no `COPY`: #366 measured both, and the time it saves is no bottleneck
+  the entries in groups of at most 2,000 texts. There is no `COPY`: #366 measured both, and the time it saves is no bottleneck
   (ADR-0086, amendment of 2026-12-29).
 - **Two-tier parsing (decided Q1 — "everything with tokens"):** tier 1 = curated mappers for
   `quests.xml` and `deeds.xml` (rich role taxonomy, objective structure); tier 2 = the
@@ -149,6 +149,7 @@ catalog entry covers.
   - an element whose path inside its record is longer than 200 characters (the longest real one has 75);
   - an element more than 128 levels deep (the deepest real one is on level 7);
   - a record with more than 1,000 texts (the largest real one has 163);
+  - a file with more than 500,000 texts (`quests.xml` has 181,408);
   - the same DID in two entries of one file;
   - a file that is not a zip, or a zip whose files cannot be unpacked;
   - files that have more than 128 MB together when they are unpacked. Only the files we read count (41 MB in
@@ -252,7 +253,8 @@ catalog entry covers.
   compressed, because a zip of the whole `lotro-data` repo has 110 MB). Response `CatalogImportSummary {
   DatasetLabel, PerKind: [{ Kind, Entries, Slots, MatchedSlots, DanglingSlots }], Warnings }`. It counts only
   named texts, because it reports on the uploaded files. Errors: 400 no file, or a missing, blank or too long
-  label / 401 / 403 / 413 over the size cap / 422 malformed-or-empty (ProblemDetails). The service document carries the link, rel `catalog-import`, for an admin.
+  label / 401 / 403 / 413 over the size cap / 422 malformed-or-empty (ProblemDetails). The service document
+  carries the link, rel `catalog-import`, for an admin.
 - **List:** `GET /api/v1/catalog-entries?kind=Quest&category=&search=&progress=&sort=&page=&pageSize=`
   → `PaginationResponse<CatalogEntryListItemResponse>` where the item =
   `{ Did, Kind, Name, Category, Level, Progress { TotalSlots, Approved, Draft, NeedsReview,

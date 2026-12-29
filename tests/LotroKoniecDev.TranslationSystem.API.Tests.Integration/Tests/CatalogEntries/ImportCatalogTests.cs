@@ -177,31 +177,51 @@ public sealed class ImportCatalogTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Import_MoreEntriesThanOneSaveTakes_ShouldHoldNoEntryOfAnEarlierSave()
+    public async Task Import_MoreTextsThanOneSaveTakes_ShouldHoldNoEntryOfAnEarlierSave()
     {
-        // Arrange: a save takes 100. With older entries still tracked, every save would look through all of them.
-        LeftoverEntriesRecorder leftovers = new();
-        await using WebApplicationFactory<Program> host = _factory.WithWriteContextInterceptor(leftovers);
+        // Arrange: a save takes 2,000 texts, and each entry has one. With older entries still tracked, every save would look through all of them.
+        SavedGroupsRecorder saves = new();
+        await using WebApplicationFactory<Program> host = _factory.WithWriteContextInterceptor(saves);
         using HttpClient client = AdminClient(host);
 
         // Act
-        await ImportAsync(client, CompanionZip.Of((CompanionZip.Quests, QuestsXml(count: 101))));
+        await ImportAsync(client, CompanionZip.Of((CompanionZip.Quests, QuestsXml(count: 2_001))));
 
         // Assert
-        leftovers.PerSave.ShouldBe([0, 0]);
+        saves.LeftoverEntries.ShouldBe([0, 0]);
+        saves.Texts.ShouldBe([2_000, 1]);
     }
 
     [Fact]
-    public async Task Import_MoreEntriesThanOneSaveTakes_ShouldStoreAllOfThem()
+    public async Task Import_EntriesWithManyTexts_ShouldSaveFewerOfThemTogether()
     {
-        // Arrange: a save takes 100.
+        // Arrange: a text takes about 4 KB of memory while it is saved.
+        string texts = string.Concat(Enumerable.Repeat("<endDialog text=\"key:620756992:1\"/>", 899));
+        string quests = string.Concat(Enumerable.Range(0, 3).Select(index =>
+            $"""<quest id="{1879048192 + index}" name="Quest {index}" rawName="key:620756992:{index}">{texts}</quest>"""));
+        SavedGroupsRecorder saves = new();
+        await using WebApplicationFactory<Program> host = _factory.WithWriteContextInterceptor(saves);
+        using HttpClient client = AdminClient(host);
+
+        // Act
+        await ImportAsync(client, CompanionZip.Of((CompanionZip.Quests, $"<quests>{quests}</quests>")));
+
+        // Assert
+        saves.Texts.ShouldBe([1_800, 900]);
+        (await CountAsync("CatalogTextSlots")).ShouldBe(2_700);
+    }
+
+    [Fact]
+    public async Task Import_MoreTextsThanOneSaveTakes_ShouldStoreAllOfThem()
+    {
+        // Arrange: a save takes 2,000 texts, and each entry has one.
         using HttpClient client = AdminClient();
 
         // Act
-        await ImportAsync(client, CompanionZip.Of((CompanionZip.Quests, QuestsXml(count: 101))));
+        await ImportAsync(client, CompanionZip.Of((CompanionZip.Quests, QuestsXml(count: 2_001))));
 
         // Assert
-        (await CountAsync("CatalogEntries"), await CountAsync("CatalogTextSlots")).ShouldBe((101, 101));
+        (await CountAsync("CatalogEntries"), await CountAsync("CatalogTextSlots")).ShouldBe((2_001, 2_001));
     }
 
     [Theory]
@@ -706,21 +726,27 @@ public sealed class ImportCatalogTests : IAsyncLifetime
     private static bool SavesTheDataset(DbContext context) =>
         context.ChangeTracker.Entries<CompanionDataset>().Any(entry => entry.State == EntityState.Added);
 
-    /// <summary>For each save that adds entries: how many entries of earlier saves the change tracker still holds.</summary>
-    private sealed class LeftoverEntriesRecorder : SaveChangesInterceptor
+    /// <summary>
+    /// For each save that adds entries: how many texts it adds, and how many entries of earlier saves the change
+    /// tracker still holds.
+    /// </summary>
+    private sealed class SavedGroupsRecorder : SaveChangesInterceptor
     {
-        public List<int> PerSave { get; } = [];
+        public List<int> Texts { get; } = [];
+        public List<int> LeftoverEntries { get; } = [];
 
         public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
             DbContextEventData eventData,
             InterceptionResult<int> result,
             CancellationToken cancellationToken = default)
         {
-            List<EntityState> states =
+            List<EntityState> entries =
                 [.. eventData.Context!.ChangeTracker.Entries<CatalogEntry>().Select(entry => entry.State)];
-            if (states.Contains(EntityState.Added))
+            if (entries.Contains(EntityState.Added))
             {
-                PerSave.Add(states.Count(state => state != EntityState.Added));
+                Texts.Add(eventData.Context.ChangeTracker.Entries<CatalogTextSlot>()
+                    .Count(slot => slot.State == EntityState.Added));
+                LeftoverEntries.Add(entries.Count(state => state != EntityState.Added));
             }
 
             return base.SavingChangesAsync(eventData, result, cancellationToken);

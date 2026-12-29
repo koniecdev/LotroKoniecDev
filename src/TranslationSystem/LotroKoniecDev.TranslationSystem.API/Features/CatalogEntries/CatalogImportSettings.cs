@@ -1,3 +1,4 @@
+using LotroKoniecDev.TranslationSystem.API.Parsing.Companion;
 using LotroKoniecDev.TranslationSystem.Contracts.Import;
 
 namespace LotroKoniecDev.TranslationSystem.API.Features.CatalogEntries;
@@ -14,8 +15,7 @@ internal sealed class CatalogImportSettings
 
     /// <summary>
     /// In bytes, for the unpacked size of the files we read together (41 MB in 2026). A small zip can unpack to
-    /// many gigabytes. It does not bound the memory exactly: a file of tiny records takes about seven times its
-    /// size, because every entry stays in memory until the import ends.
+    /// many gigabytes. The memory that the entries take is bounded by <see cref="CompanionFileParser.MaxTexts"/>.
     /// </summary>
     public long MaxUnpackedBytes { get; init; } = 128L * 1024 * 1024;
 }

@@ -47,10 +47,11 @@ internal sealed partial class ImportCatalog : IEndpoint
     internal sealed partial class Handler : ICommandHandler<Command, Result<CatalogImportSummary>>
     {
         /// <summary>
-        /// The change tracker holds one group, not the whole kind. A bigger group is not faster (ADR-0086, amendment
-        /// of 2026-12-29).
+        /// The change tracker holds one group, not the whole kind. It counts texts, because they are most of the
+        /// rows, and an entry can have 1 or 1,000 of them. A bigger group is not faster (ADR-0086, amendment of
+        /// 2026-12-29).
         /// </summary>
-        private const int EntriesPerSave = 100;
+        private const int TextsPerSave = 2_000;
 
         private readonly IValidator<Command> _validator;
         private readonly ITranslatorProvisioner _translatorProvisioner;
@@ -183,7 +184,7 @@ internal sealed partial class ImportCatalog : IEndpoint
             // The collector refuses such a message, together with the traces of every other request in it.
             using (SuppressInstrumentationScope.Begin())
             {
-                foreach (CatalogEntry[] entries in kind.Entries.Chunk(EntriesPerSave))
+                foreach (List<CatalogEntry> entries in GroupForSaves(kind.Entries))
                 {
                     _catalogEntryRepository.InsertRange(entries);
                     await _unitOfWork.SaveChangesAndClearAsync(cancellationToken);
@@ -193,6 +194,28 @@ internal sealed partial class ImportCatalog : IEndpoint
             int matchedSlots = await _catalogEntryRepository.CountMatchedSlotsAsync(kind.Kind, cancellationToken);
 
             return CompanionKindCounts.Create(kind.Kind, kind.Entries.Count, kind.SlotCount, matchedSlots);
+        }
+
+        private static IEnumerable<List<CatalogEntry>> GroupForSaves(IReadOnlyList<CatalogEntry> entries)
+        {
+            List<CatalogEntry> group = [];
+            int textCount = 0;
+
+            foreach (CatalogEntry entry in entries)
+            {
+                int entryTextCount = entry.TextSlots.Count;
+                if (textCount + entryTextCount > TextsPerSave)
+                {
+                    yield return group;
+                    group = [];
+                    textCount = 0;
+                }
+
+                group.Add(entry);
+                textCount += entryTextCount;
+            }
+
+            yield return group;
         }
 
         private static string DescribeCounts(CompanionDataset dataset) =>

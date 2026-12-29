@@ -26,7 +26,7 @@ internal sealed class CompanionRecordMapper
 
     /// <summary>
     /// The largest real record has 163 texts. One entry is saved whole and shown whole, so a record with a million
-    /// texts, which fits into a very small zip, would take the memory of the server.
+    /// texts would take the memory of the server.
     /// </summary>
     internal const int MaxTexts = 1_000;
 

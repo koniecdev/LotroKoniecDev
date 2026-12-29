@@ -806,6 +806,24 @@ public sealed class CompanionFileParserTests
     }
 
     [Theory]
+    [InlineData(500, 0)]
+    [InlineData(501, 1)]
+    [InlineData(503, 1)]
+    public async Task ParseAsync_WithManyTextsInOneFile_ShouldStopAtTheFirstRecordAboveTheLimit(int records, int expectedErrors)
+    {
+        // Arrange: every record has 1,000 texts, its name included.
+        string content = string.Concat(Enumerable.Repeat("<endDialog text=\"key:1:2\"/>", 999));
+        string quests = string.Concat(Enumerable.Range(0, records).Select(index => $"{Quest(Did + index, content)}\n"));
+
+        // Act
+        CompanionParseResult result = await ParseAsync($"<quests>\n{quests}</quests>");
+
+        // Assert
+        result.Errors.Select(error => (error.LineNumber, error.Did, error.Message)).ShouldBe(
+            Enumerable.Repeat((502, (int?)(Did + 500), "The file has more than 500000 texts."), expectedErrors));
+    }
+
+    [Theory]
     [MemberData(nameof(RecordsThatStopEarly))]
     public async Task ParseAsync_WithRecordThatStopsEarly_ShouldGoOnWithTheNextRecordAndReadOnlyAsynchronously(string record)
     {

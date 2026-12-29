@@ -15,8 +15,8 @@ using NSubstitute;
 namespace LotroKoniecDev.TranslationSystem.API.Tests.Unit.Tests.Features.CatalogEntries;
 
 /// <summary>
-/// What stops an import before it opens the transaction, whose first steps lock a table and delete. The write itself runs against a real
-/// database in <c>ImportCatalogTests</c>.
+/// What stops an import before it opens the transaction, whose first steps lock a table and delete. The write
+/// itself runs against a real database in <c>ImportCatalogTests</c>.
 /// </summary>
 public sealed class ImportCatalogHandlerTests
 {

@@ -391,8 +391,8 @@ catalog entry covers.
 
 - One current Companion dataset at a time (per kind); no per-version catalog snapshots.
 - Import cadence ≈ once per game update, admin-driven, one at a time. Volumes: ≈20k entries / ≈220k slots
-  for quests+deeds; ≈120k entries / ≈375k slots at full registry coverage (counted 2026-12-24). The real quests and deeds import in one request in 13 s on a PC, and in 42 s with the database on a
-  quarter of a CPU (#366).
+  for quests+deeds; ≈120k entries / ≈375k slots at full registry coverage (counted 2026-12-24). The real quests
+  and deeds import in one request in 13 s on a PC, and in 42 s with the database on a quarter of a CPU (#366).
 - Companion's XML schema evolves additively in practice; the importer does not break on something new
   inside a known file. "Import & dataset lifecycle" says what it reads and what it skips.
 - The existing editor, upsert, approve, bulk-approve, artifact and distribution slices remain the

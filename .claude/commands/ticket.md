@@ -487,8 +487,9 @@ rebase brings them.
     new round. Any other fix, one that moves markup too, goes back to the rounds. An older defect
     goes into the second pass's sort.
   - A look that failed for a reason outside the code gets one more run. A website or sign-in page you
-    still cannot look at is an unproven gate (step 8). For a state you cannot bring up, or what the
-    recipe cannot draw (a Windows message box), Proof says "not done, because …" and Doubts names it.
+    still cannot look at is an unproven gate (step 8). For a desktop window you still cannot
+    draw, a state you cannot bring up, or what the recipe never draws (a Windows message box), Proof
+    says "not done, because …" and Doubts names it.
 - `dotnet build LotroKoniecDev.slnx` — green with **zero warnings** (TreatWarningsAsErrors).
 - **The whole suite, locally, on every ticket — unconditional.** `dotnet test` (no filter) runs
   everything runnable on this OS and exits 0 when it all passes; off Windows the two Windows-only
@@ -721,7 +722,7 @@ rebase brings them.
       left without a test, each with its reason. Never its report or its list of caught mutants: a fresh reviewer
       would trust them and probe elsewhere;
     - the look: its commit, the folder with its pictures, the pages, states and widths, and what it
-      found and fixed, or that none was due;
+      found and fixed; or that none was due; or the printed files, when nothing in them can be seen;
     - the maintainer's decisions, quoted from the gate's answers, the ticket's body and the `Owner decision` comments on the issue that pass step 2's test, and the follow-up tickets already filed, so they are not raised again as blockers;
     - every assumption the plan made and every reason it gives for not taking an alternative the
       ticket or `/buddy` names, and the second `/buddy` run's corrections this session applied
@@ -1167,7 +1168,7 @@ The PR body (or the issue comment, when there is no PR) ends with:
 ```markdown
 ## Ticket report
 **Shipped:** <what changed, behaviorally, 1-3 lines>
-**Proof:** <each gate with its actual result: build, the suite counts (from the gate report that covers the pushed commit, step 8; when it names an earlier commit, name both commits, say that only documentation changed between them, and list the paths step 7's check printed), guards, the look as one entry that starts with "Look:" (its commit, the pages, states and widths, and what it found and fixed; or "not due"; or "not done, because …"), the model the triage ran on, every review report with its round, its verdict and the model it ran on (for a fallback, why it ran in plain words, never the raw error), each security pass by its command and result, or that it did not run, each hunt (its round and model, the branches caught / survived / equivalent / no mutant / not probed here / suspected defect, or why it did not run), each test added for a survivor or a Minor test gap with its mutant and its green and red results, the second-pass `/code-review` counts (written / received) and split (fixed / filed / already decided, each with its link / opinion, small or false, each with its reason), the same split for what the other checks found and this diff leaves in the code, CodeQL (see below)>
+**Proof:** <each gate with its actual result: build, the suite counts (from the gate report that covers the pushed commit, step 8; when it names an earlier commit, name both commits, say that only documentation changed between them, and list the paths step 7's check printed), guards, the look as one entry that starts with "Look:" (its commit, the pages, states and widths, and what it found and fixed; or "not due"; or "nothing to look at" with the printed files; or "not done, because …"), the model the triage ran on, every review report with its round, its verdict and the model it ran on (for a fallback, why it ran in plain words, never the raw error), each security pass by its command and result, or that it did not run, each hunt (its round and model, the branches caught / survived / equivalent / no mutant / not probed here / suspected defect, or why it did not run), each test added for a survivor or a Minor test gap with its mutant and its green and red results, the second-pass `/code-review` counts (written / received) and split (fixed / filed / already decided, each with its link / opinion, small or false, each with its reason), the same split for what the other checks found and this diff leaves in the code, CodeQL (see below)>
 **Assumptions:** <every judgment call made without the user, each with why + risk — "none" is a valid entry, silence is not; the second `/buddy` run's corrections applied without a revision, and each dropped one with its reason (step 2), or none when the gate's revision replaced them>
 **Doubts:** <anything not fully verified or that smells — same rule>
 **Follow-ups:** <tickets filed, by number; a bullet with no ticket never names a known bug, except a small one that no player or translator can meet>

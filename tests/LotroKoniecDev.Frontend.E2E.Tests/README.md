@@ -104,7 +104,7 @@ LOOK_DIR=<scratchpad>/<n>-look-<short SHA> dotnet test tests/LotroKoniecDev.Fron
 - With `part` it saves only that element, cut at its edges. Save the whole page once, then the changed
   part in each other state. A state that can push or cover something outside the part is saved whole too.
 - Two controls of one row are level when their `top` and their `bottom` differ by at most 1 (rounding).
-  Checkboxes are not listed: check them in the picture.
+  Checkboxes and radio buttons are not listed: check them in the picture.
 - The cookie notice lies across the first website page a test opens. Without a sign-in, open another
   page first, unless the notice is what you look at.
 - Never set `SKIP_DOCKER_BUILD=true` after a change under `src/`: the pictures would show the old page.

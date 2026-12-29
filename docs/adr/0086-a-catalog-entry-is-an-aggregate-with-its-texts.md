@@ -71,11 +71,19 @@ Three points were left to #366. This settles them.
 **`ANALYZE` is a part of the import.** PostgreSQL plans a query from statistics about each table, and it updates them
 by itself only about a minute after a big change. In a trial on the real files, the list of quests was up to 10
 times slower until then, and after an import that brought a new kind one request for the list failed after 124 s.
-Inside the transaction, the new rows and their statistics appear together.
+Inside the transaction, nobody ever reads the new rows without their statistics.
+
+Not all of these statistics wait for the commit. The ones about the values appear with it, together with the rows.
+The number of rows in a table is written at once, and a rollback does not take it back. So when an import fails after
+this step, PostgreSQL plans with that import's number of rows until the next import or clean-up of the table. We
+accept that: no row of the catalog changes, and a second try with the same files has about the same number. Nobody
+measured the list in that state.
 
 The step takes a lock on both tables that stops no read and no write. It is held only from this step to the commit.
-A running autovacuum gives way after about a second. An index built with `CONCURRENTLY` on these tables during an
-import can deadlock with it, and the import then runs again.
+A running autovacuum gives way after about a second. A `VACUUM` that somebody runs by hand does not, and neither does
+the one that PostgreSQL forces against transaction id wraparound. The import then waits, 5 minutes at most per try.
+An index built with `CONCURRENTLY` on these tables during an import can end in a deadlock. PostgreSQL then stops one
+of the two: the import, which runs again, or the index build, which fails and leaves an invalid index.
 
 A database user that may not analyze a table gets only a warning, and the import still succeeds. Today the API uses
 the same user as the migrations, and that user owns the tables.

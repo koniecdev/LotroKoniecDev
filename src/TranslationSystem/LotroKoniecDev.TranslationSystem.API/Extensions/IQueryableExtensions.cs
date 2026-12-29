@@ -36,23 +36,25 @@ internal static class IQueryableExtensions
             => query.ApplyMultipleSorting(
                 sort,
                 propertyName => new SortKey<TAggregate>(propertySelector(propertyName)),
-                [.. additionalTiebreakers.Prepend(tiebreaker).Select(property => new SortKey<TAggregate>(property))]);
+                new SortKey<TAggregate>(tiebreaker),
+                [.. additionalTiebreakers.Select(property => new SortKey<TAggregate>(property))]);
 
         /// <summary>
-        /// For a list with a key that some rows have no value for. One of the <paramref name="tiebreakers"/> must
-        /// be unique, for the same reason as above.
+        /// For a list with a key that some rows have no value for. One of the tiebreakers must be unique, for the
+        /// same reason as above.
         /// </summary>
         public IQueryable<TAggregate> ApplyMultipleSorting(
             string? sort,
             Func<string, SortKey<TAggregate>> keySelector,
-            IReadOnlyList<SortKey<TAggregate>> tiebreakers)
+            SortKey<TAggregate> tiebreaker,
+            params SortKey<TAggregate>[] additionalTiebreakers)
         {
             // A second ordering by the same column never changes the order, so each column goes into the query once.
             List<(Expression<Func<TAggregate, object>> Property, bool Ascending)> orderings = SortParser.Parse(sort)
                 .Select(sortItem => (
                     Key: keySelector(sortItem.PropertyName),
                     Ascending: sortItem.Operand is SortOperand.Asc))
-                .Concat(tiebreakers.Select(tiebreaker => (Key: tiebreaker, Ascending: true)))
+                .Concat(additionalTiebreakers.Prepend(tiebreaker).Select(key => (Key: key, Ascending: true)))
                 .DistinctBy(ordering => ordering.Key.Property, ExpressionEqualityComparer.Instance)
                 .SelectMany(ordering => OrderingsOf(ordering.Key, ordering.Ascending))
                 .ToList();

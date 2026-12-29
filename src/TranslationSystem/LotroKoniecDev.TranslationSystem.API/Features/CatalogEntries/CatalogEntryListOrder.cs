@@ -34,7 +34,7 @@ internal static class CatalogEntryListOrder
         SortParser.Parse(sort).Any(item => item.PropertyName.Equals(ProgressKey, StringComparison.OrdinalIgnoreCase));
 
     public static IQueryable<CatalogEntrySortRow> Sort(IQueryable<CatalogEntrySortRow> rows, string? sort) =>
-        rows.ApplyMultipleSorting(sort, KeyOf, [Category, Level, Name, Did]);
+        rows.ApplyMultipleSorting(sort, KeyOf, Category, Level, Name, Did);
 
     /// <summary>An unknown key falls back to the category, so a typo still returns a list.</summary>
     private static SortKey<CatalogEntrySortRow> KeyOf(string propertyName) =>

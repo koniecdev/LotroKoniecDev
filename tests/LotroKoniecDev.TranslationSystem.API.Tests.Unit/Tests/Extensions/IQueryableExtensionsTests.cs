@@ -50,7 +50,8 @@ public sealed class IQueryableExtensionsTests
         IQueryable<Item> sorted = items.ApplyMultipleSorting(
             sort,
             key => key is "size" ? size : new SortKey<Item>(PropertyOf(key)),
-            [size, new SortKey<Item>(item => item.Id)]);
+            size,
+            new SortKey<Item>(item => item.Id));
 
         // Assert
         string.Join(", ", OrderingsOf(sorted)).ShouldBe(expectedOrder);

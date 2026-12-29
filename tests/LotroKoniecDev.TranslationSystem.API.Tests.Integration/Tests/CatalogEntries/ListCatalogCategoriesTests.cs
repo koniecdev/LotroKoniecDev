@@ -97,13 +97,15 @@ public sealed class ListCatalogCategoriesTests : IAsyncLifetime
             _ => throw new ArgumentOutOfRangeException(nameof(callerKind), callerKind, null)
         };
         _factory.ReadContextSqlRecorder.Clear();
+        _factory.WriteContextSqlRecorder.Clear();
 
         // Act
         HttpResponseMessage response = await client.GetAsync(Route);
 
         // Assert
         response.StatusCode.ShouldBe(expectedStatus);
-        _factory.ReadContextSqlRecorder.Commands.Any().ShouldBe(expectedStatus is HttpStatusCode.OK);
+        _factory.ReadContextSqlRecorder.Commands.Concat(_factory.WriteContextSqlRecorder.Commands).Any()
+            .ShouldBe(expectedStatus is HttpStatusCode.OK);
     }
 
     public ListCatalogCategoriesTests(TranslationSystemApiFactory factory)

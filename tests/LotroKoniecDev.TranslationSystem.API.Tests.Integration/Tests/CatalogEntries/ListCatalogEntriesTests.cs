@@ -486,13 +486,15 @@ public sealed class ListCatalogEntriesTests : IAsyncLifetime
         // Arrange: a refused caller must not wake the database (#1955).
         await SeedEntryAsync(1);
         _factory.ReadContextSqlRecorder.Clear();
+        _factory.WriteContextSqlRecorder.Clear();
 
         // Act
         HttpResponseMessage response = await ClientAs(callerKind).GetAsync(Route);
 
         // Assert
         response.StatusCode.ShouldBe(expectedStatus);
-        _factory.ReadContextSqlRecorder.Commands.Any().ShouldBe(expectedStatus is HttpStatusCode.OK);
+        _factory.ReadContextSqlRecorder.Commands.Concat(_factory.WriteContextSqlRecorder.Commands).Any()
+            .ShouldBe(expectedStatus is HttpStatusCode.OK);
     }
 
     [Fact]

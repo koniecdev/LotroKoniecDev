@@ -39,4 +39,11 @@
         <ProjectReference Include="..\..\src\Player\LotroKoniecDev.DesktopApp.Presentation\LotroKoniecDev.DesktopApp.Presentation.csproj"/>
     </ItemGroup>
 
+    <!-- A throwaway look (/ticket step 7, #1934) is compiled only with -p:Look=true. It needs the real
+         drawing engine, about 460 MB of native files. -->
+    <ItemGroup>
+        <Compile Remove="Look/**" Condition="'$(Look)' != 'true'" />
+        <PackageReference Include="Avalonia.Desktop" Condition="'$(Look)' == 'true'" />
+    </ItemGroup>
+
 </Project>

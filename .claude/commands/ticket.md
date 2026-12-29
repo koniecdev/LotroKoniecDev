@@ -224,6 +224,11 @@ The agent's checklist, in this order of authority:
   (#1023 reversed #966 that way). "The owner decides" in the ticket body, unless a later owner
   comment answers it, is a question for the gate below, never a default to pick the strictest option
   from (PR #1063).
+- **Check the plan against our limits (#1927).** Does it change how long the site can be down, what
+  people see during a deploy, how much work can be lost, how fast a page answers, how many people the
+  system can hold, or what the hosting costs? If not, the plan's last line is `Quality limits: none`.
+  If yes, read `docs/quality-attributes.md` on `origin/main`, and name in that line each limit and
+  what the plan does to it. When that page says to ask the owner, the verdict is CLARIFY.
 - **A `/preflight` verdict comment already on the issue is input, never a skip.** The triage
   checks its claims like any other: preflight runs no agents, so nobody has tried to prove its
   diagnosis wrong.
@@ -325,10 +330,10 @@ The agent's checklist, in this order of authority:
 
 Then exactly one of three verdicts:
 
-- **READY** → post a short comment on the issue: the verdict, the plan in 3–6 lines, the lane
-  (step 3), the assumptions, the model that wrote the plan (above), and the second `/buddy`
-  run's corrections this session applied and dropped, each dropped one with its reason, unless the
-  gate's revision replaced them. That comment is the "worth following"
+- **READY** → post a short comment on the issue: the verdict, the plan in 3–6 lines with its
+  `Quality limits:` line, the lane (step 3), the assumptions, the model that wrote the plan (above),
+  and the second `/buddy` run's corrections this session applied and dropped, each dropped one with
+  its reason, unless the gate's revision replaced them. That comment is the "worth following"
   signal — the user can glance at the issue and interrupt early if the plan is wrong. Proceed.
   A `/preflight` READY comment already on the issue does not replace it: keep yours short where
   it agrees, and name where it differs (an adopted better design, or the reason one was not

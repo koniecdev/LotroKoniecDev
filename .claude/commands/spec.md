@@ -21,9 +21,9 @@ You are running the seed → questions → spec loop from `CLAUDE.md`. **Do not 
 
 ## 2. Draft the seed
 
-Fill **Business context / Goal / In scope / Out of scope / Contract / Acceptance criteria** from
-the idea plus what the code already implies. Be concrete: real record/handler/service names, real
-CLI verbs and exit codes, real file paths — not placeholders.
+Fill **Business context / Goal / In scope / Out of scope / Contract / Quality attributes /
+Acceptance criteria** from the idea plus what the code already implies. Be concrete: real
+record/handler/service names, real CLI verbs and exit codes, real file paths — not placeholders.
 
 ## 3. Surface the gaps — this is the whole point
 

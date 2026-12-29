@@ -86,6 +86,13 @@ internal sealed partial class ExportMyContributionData : IEndpoint
                 .Select(change => new ContributionGlossaryChangeDto(change.Id, change.EntryId, change.Kind, change.ChangedAt))
                 .ToListAsync(cancellationToken);
 
+            List<ContributionCatalogImportDto> catalogImports = await _readDbContext.CompanionDatasets
+                .Where(dataset => dataset.ImportedById == translator.Id)
+                .OrderBy(dataset => dataset.ImportedAt)
+                .ThenBy(dataset => dataset.Id)
+                .Select(dataset => new ContributionCatalogImportDto(dataset.Id, dataset.ImportedAt))
+                .ToListAsync(cancellationToken);
+
             ContributionSummaryDto summary = new(
                 SubmittedTotal: submittedRows.Count,
                 SubmittedDraft: submittedRows.Count(row => row.Status is TranslationStatus.Draft),
@@ -97,7 +104,8 @@ internal sealed partial class ExportMyContributionData : IEndpoint
             {
                 Proposals = proposals,
                 DecidedProposals = decidedProposals,
-                GlossaryChanges = glossaryChanges
+                GlossaryChanges = glossaryChanges,
+                CatalogImports = catalogImports
             };
 
             TranslatorProfileExportDto profile = new(

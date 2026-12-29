@@ -58,9 +58,9 @@ time, or the count means nothing.
 | `type-docs` | Documentation only |
 
 GitHub's own issue types (`Task`, `Bug`, `Feature`) do not replace these labels, and we do not set
-them: `scripts/release-changes.sh` reads the next version number from the labels, and a ticket can
-have only one issue type. The one type we use is `Epic` (**Title convention**). A type that somebody
-else set can stay, because no tool of ours reads it.
+them. `scripts/release-changes.sh` works out the next version number from the labels. A ticket has only
+one issue type, and an epic's is `Epic` (**Title convention**), so the type could not also say what
+kind of work the epic is. A type that somebody else set can stay, because no tool of ours reads it.
 
 ## `area-*` — which part of the system
 

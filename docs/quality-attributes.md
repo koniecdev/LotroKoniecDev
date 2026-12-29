@@ -15,7 +15,7 @@ one, the gap is in the system, not on this page.
 | **Lost work**, worst case: the database vendor is gone | up to 6 hours | Not met. Up to 1 day (ADR-0071) | #1928, which waits for #1357 |
 | **Speed** | 95% of page views in under 1 second, the home page too | Not met on the home page: 52%. Translation list 98%, editor 99% (15 to 29 December 2026, Prometheus) | #1924 |
 | **Capacity** | 100 translators a month and 2,000 players a day, on today's design | Not tested. 8 translators saved a text in 30 days (2026-12-29, production database) | #716. It runs on a local copy, so it gives an estimate |
-| **Hosting cost** | up to 35 dollars a month | Not shown: the bill is private | The only warning mail watches the database bill alone, and it can come too late (runbook → "Neon plan") |
+| **Hosting cost** | up to 35 dollars a month | Not shown: the bill is private | The only warning mail watches the database bill alone (runbook → "Neon plan"). The servers come on top, so it can come too late |
 
 ## How to read the limits
 
@@ -23,16 +23,17 @@ one, the gap is in the system, not on this page.
 - **Deploy.** A deploy that also replaces Caddy, the program in front of our apps, shows no page.
   ADR-0034 lists this as a known limit, so one such deploy is not a break.
 - **Lost work.** After a normal mistake we can go back to any second of the last 7 days (ADR-0071).
-- **Speed.** Each page counts on its own: its views of the last 14 days, robots included, with 100
-  views or more. We measure on the server until the whole answer is sent, so the visitor's own
-  connection is not in it. Saves, the import and downloads are not page views.
+- **Speed.** A page view is a GET that answered 200, robots included. The answer to a form, such as
+  a sign-in or a save, is not one, and neither are the import and downloads. Each page counts on its
+  own, over the last 14 days, when it has 100 views or more. We measure on the server until the whole
+  answer is sent, so the visitor's own connection is not in it.
 - **The home page.** The database still sleeps after 5 quiet minutes. If the home page is still too
   slow after #1924, the API keeps the progress numbers in memory. That gets its own ticket then.
   **(owner)**
 - **Cost.** The limit counts the servers and databases of everything the maintainer runs
   **(owner)**. Domains, mail, storage for copies and tax are not in it, and nobody has asked him
-  about them. Only he sees the bill, so ask him before a plan adds a paid service, or a new or bigger
-  server, unless he has already chosen it.
+  about them. Only he sees the bill, so ask him before a plan adds a paid service, adds a new or
+  bigger server, or keeps the database awake for much longer, unless he has already chosen it.
 - **Capacity against cost.** With 2,000 players a day the database hardly sleeps, and the bill goes
   over the limit. Nothing is built for that now. Ask the owner when the bill comes close to the
   limit. **(owner)**
@@ -44,7 +45,8 @@ A plan breaks a limit when, after the change:
 - we would miss a limit that we meet today, or
 - we would be clearly further from a limit that we do not meet, or have not tested.
 
-Then ask the owner before any code, unless he has already accepted it in this ticket or another one.
+Then ask the owner before any code, unless an `Owner decision` in this ticket or another one already
+accepts it.
 
 Work near a missed or untested limit is not a break by itself, and neither is a fix that helps but
 does not reach the limit yet. A doubt with no number and no clear reason is an assumption in the
@@ -54,7 +56,7 @@ A ticket that changes one of today's values updates its row.
 
 ## When two qualities conflict
 
-The first one in this list wins:
+The first one in this list wins. `CLAUDE.md` repeats the order, so change both.
 
 1. security of accounts and personal data
 2. the translators' work and the player's game file
@@ -68,8 +70,8 @@ faster design that goes over it is a question for the owner. **(owner)**
 
 ## The speed query
 
-Run it in Grafana → Explore. It gives the share of views under 1 second for each page, without files,
-health checks and answers other than 200.
+Run it in Grafana → Explore as an instant query. It gives the share of views under 1 second for each
+page. Rows of the sign-in server for `/` and `/connect/…` are calls from programs, not pages.
 
 ```promql
 sum by (service_name, http_route) (increase(http_server_request_duration_seconds_bucket{

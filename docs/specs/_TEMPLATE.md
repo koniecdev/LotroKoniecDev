@@ -41,7 +41,8 @@ file missing, malformed line, empty export, game already running, repeated patch
 ## Quality attributes
 
 <Which limits in `docs/quality-attributes.md` does this touch: outage, deploy, lost work, speed,
-capacity, hosting cost? One line for each. "None" is a normal answer.>
+capacity, hosting cost? One line for each. "None" is a normal answer. A limit it would break is an
+open question.>
 
 - <limit: what this changes>
 

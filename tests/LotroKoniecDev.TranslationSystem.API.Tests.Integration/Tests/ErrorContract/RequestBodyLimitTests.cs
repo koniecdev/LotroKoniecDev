@@ -67,6 +67,26 @@ public sealed class RequestBodyLimitTests : IAsyncLifetime
         response.StatusCode.ShouldBe(HttpStatusCode.NotFound);
     }
 
+    [Fact]
+    public async Task Post_OfACatalogZipOverTheLimit_IsStillRead()
+    {
+        // Arrange
+        using HttpClient client = CreateClient();
+        using MultipartFormDataContent form = new()
+        {
+            { new ByteArrayContent(new byte[2 * Limit]), "file", "companion.zip" },
+            { new StringContent("Update 50.4"), "datasetLabel" }
+        };
+
+        // Act: these bytes are no zip, so the answer comes after the body was read.
+        using HttpResponseMessage response = await client.PostAsync("/api/v1/catalog-entries/import", form);
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+        ProblemDetails? problem = await response.Content.ReadFromJsonAsync<ProblemDetails>();
+        problem.ShouldNotBeNull().Extensions["errorCode"].ShouldNotBeNull().ToString().ShouldBe("CatalogImport.NotAZip");
+    }
+
     public RequestBodyLimitTests(TranslationSystemApiFactory factory)
     {
         _host = factory.WithWebHostBuilder(builder => builder.UseUrls("http://127.0.0.1:0"));

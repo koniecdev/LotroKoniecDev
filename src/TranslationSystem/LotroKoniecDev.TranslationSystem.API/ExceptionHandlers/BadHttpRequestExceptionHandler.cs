@@ -71,8 +71,9 @@ internal sealed partial class BadHttpRequestExceptionHandler : IExceptionHandler
     /// <summary>
     /// Kestrel's body limit throws a 413, but the multipart limit throws an
     /// <see cref="InvalidDataException"/> that minimal-API binding wraps in a 400. This treats every
-    /// wrapped form-read error as too large, which holds only while the import is the one form endpoint.
-    /// Revisit it before adding another, where key, value or count limits are real 400s.
+    /// wrapped form-read error as too large, which holds only while the form endpoints are the two imports: an
+    /// admin sends one file and at most one short field. Revisit it before adding a form with more fields, where
+    /// key, value or count limits are real 400s.
     /// </summary>
     private static bool IsPayloadTooLarge(BadHttpRequestException exception)
         => exception.StatusCode == StatusCodes.Status413PayloadTooLarge

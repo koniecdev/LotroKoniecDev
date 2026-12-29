@@ -1,0 +1,234 @@
+using System.Diagnostics;
+using FluentValidation;
+using FluentValidation.Results;
+using LotroKoniecDev.SharedKernel.BuildingBlocks;
+using LotroKoniecDev.SharedKernel.Enums;
+using LotroKoniecDev.SharedKernel.Messaging;
+using LotroKoniecDev.SharedKernel.Monads;
+using LotroKoniecDev.TranslationSystem.API.Auth;
+using LotroKoniecDev.TranslationSystem.API.Auth.Provisioning;
+using LotroKoniecDev.TranslationSystem.API.Common;
+using LotroKoniecDev.TranslationSystem.API.Extensions;
+using LotroKoniecDev.TranslationSystem.Contracts.CatalogEntries;
+using LotroKoniecDev.TranslationSystem.Domain.Aggregates.CatalogEntryAggregate.Entities;
+using LotroKoniecDev.TranslationSystem.Domain.Aggregates.CatalogEntryAggregate.Repositories;
+using LotroKoniecDev.TranslationSystem.Domain.Aggregates.CompanionDatasetAggregate.Entities;
+using LotroKoniecDev.TranslationSystem.Domain.Aggregates.CompanionDatasetAggregate.Repositories;
+using LotroKoniecDev.TranslationSystem.Domain.Aggregates.CompanionDatasetAggregate.ValueObjects;
+using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.Abstractions;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslatorAggregate;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Options;
+
+namespace LotroKoniecDev.TranslationSystem.API.Features.CatalogEntries;
+
+/// <summary>
+/// Imports a zip of LOTRO Companion files into the catalog (spec 0008, ADR-0086). Each kind in the zip replaces
+/// all entries of that kind, and every other kind keeps its data. All of it lands or none of it does. It never
+/// touches a translation, so it schedules no rebuild of the players' file.
+/// </summary>
+internal sealed partial class ImportCatalog : IEndpoint
+{
+    /// <summary>
+    /// <paramref name="ZipStream"/> must support seeking, because a zip keeps its list of files at the end.
+    /// </summary>
+    internal sealed record Command(Stream ZipStream, string? DatasetLabel) : ICommand<Result<CatalogImportSummary>>;
+
+    internal sealed class Validator : AbstractValidator<Command>
+    {
+        public Validator()
+        {
+            RuleFor(command => command.ZipStream)
+                .NotNull();
+        }
+    }
+
+    internal sealed partial class Handler : ICommandHandler<Command, Result<CatalogImportSummary>>
+    {
+        /// <summary>
+        /// Memory follows one group, not the whole kind. A bigger group is not faster (ADR-0086, amendment of
+        /// 2026-12-29).
+        /// </summary>
+        private const int EntriesPerSave = 250;
+
+        private readonly IValidator<Command> _validator;
+        private readonly ITranslatorProvisioner _translatorProvisioner;
+        private readonly ICatalogEntryRepository _catalogEntryRepository;
+        private readonly ICompanionDatasetRepository _companionDatasetRepository;
+        private readonly IUnitOfWork _unitOfWork;
+        private readonly TimeProvider _timeProvider;
+        private readonly CatalogImportSettings _settings;
+        private readonly ILogger<Handler> _logger;
+
+        public async ValueTask<Result<CatalogImportSummary>> Handle(Command command, CancellationToken cancellationToken)
+        {
+            ValidationResult validationResult = await _validator.ValidateAsync(command, cancellationToken);
+            if (!validationResult.IsValid)
+            {
+                string message = string.Join("; ", validationResult.Errors.Select(failure => failure.ErrorMessage));
+                return Result.Failure<CatalogImportSummary>(
+                    new Error("CatalogImport.Validation", message, TypeOfError.Validation));
+            }
+
+            Result<CompanionDatasetLabel> labelResult = CompanionDatasetLabel.Create(command.DatasetLabel ?? string.Empty);
+            if (labelResult.IsFailure)
+            {
+                return Result.Failure<CatalogImportSummary>(labelResult.Error);
+            }
+
+            // Commits the caller's Translator row before the foreign key is written (ADR-0004).
+            Result<TranslatorId> provisionResult = await _translatorProvisioner.ProvisionCurrentAsync(cancellationToken);
+            if (provisionResult.IsFailure)
+            {
+                return Result.Failure<CatalogImportSummary>(provisionResult.Error);
+            }
+
+            Stopwatch stopwatch = Stopwatch.StartNew();
+            Result<CompanionUpload> uploadResult =
+                await CompanionZipReader.ReadAsync(command.ZipStream, _settings.MaxUnpackedBytes, cancellationToken);
+            if (uploadResult.IsFailure)
+            {
+                return Result.Failure<CatalogImportSummary>(uploadResult.Error);
+            }
+
+            CompanionUpload upload = uploadResult.Value;
+            long readMilliseconds = stopwatch.ElapsedMilliseconds;
+
+            stopwatch.Restart();
+            CompanionDataset dataset =
+                await ReplaceKindsAsync(upload, labelResult.Value, provisionResult.Value, cancellationToken);
+            long writeMilliseconds = stopwatch.ElapsedMilliseconds;
+
+            LogCatalogImported(_logger, dataset.Id.Value, DescribeCounts(dataset), readMilliseconds, writeMilliseconds);
+
+            return Result.Success(new CatalogImportSummary(
+                dataset.Label.Value,
+                [.. dataset.PerKind.Select(counts => new CatalogKindImportSummary(
+                    counts.Kind.ToString(), counts.Entries, counts.Slots, counts.MatchedSlots, counts.DanglingSlots))],
+                upload.Warnings));
+        }
+
+        public Handler(
+            IValidator<Command> validator,
+            ITranslatorProvisioner translatorProvisioner,
+            ICatalogEntryRepository catalogEntryRepository,
+            ICompanionDatasetRepository companionDatasetRepository,
+            IUnitOfWork unitOfWork,
+            TimeProvider timeProvider,
+            IOptions<CatalogImportSettings> settings,
+            ILogger<Handler> logger)
+        {
+            _validator = validator;
+            _translatorProvisioner = translatorProvisioner;
+            _catalogEntryRepository = catalogEntryRepository;
+            _companionDatasetRepository = companionDatasetRepository;
+            _unitOfWork = unitOfWork;
+            _timeProvider = timeProvider;
+            _settings = settings.Value;
+            _logger = logger;
+        }
+
+        /// <summary>
+        /// One transaction. The retrying strategy may run it again from the start, with the same entries.
+        /// </summary>
+        private async Task<CompanionDataset> ReplaceKindsAsync(
+            CompanionUpload upload,
+            CompanionDatasetLabel label,
+            TranslatorId importedById,
+            CancellationToken cancellationToken)
+        {
+            CompanionDataset? dataset = null;
+
+            await _unitOfWork.ExecuteInTransactionAsync(
+                async transactionToken =>
+                {
+                    // A retry must start empty, so nothing from a rolled-back attempt is saved twice.
+                    _unitOfWork.ClearChangeTracker();
+
+                    await _companionDatasetRepository.WaitForOtherImportsAsync(transactionToken);
+
+                    // The commit of an earlier attempt landed, and only its answer was lost. After the lock, because
+                    // then that transaction has surely ended.
+                    if (dataset is not null
+                        && await _companionDatasetRepository.ExistsAsync(dataset.Id, transactionToken))
+                    {
+                        return;
+                    }
+
+                    // After the lock too: the newest row is the data we have, also when this import had to wait.
+                    DateTimeOffset now = _timeProvider.GetUtcNow();
+
+                    List<CompanionKindCounts> perKind = [];
+                    foreach (CompanionKindUpload kind in upload.Kinds)
+                    {
+                        perKind.Add(await ReplaceKindAsync(kind, transactionToken));
+                    }
+
+                    dataset = CompanionDataset.Create(label, perKind, importedById, now).Value;
+                    _companionDatasetRepository.Insert(dataset);
+                },
+                cancellationToken);
+
+            return dataset!;
+        }
+
+        private async Task<CompanionKindCounts> ReplaceKindAsync(
+            CompanionKindUpload kind,
+            CancellationToken cancellationToken)
+        {
+            await _catalogEntryRepository.DeleteByKindAsync(kind.Kind, cancellationToken);
+
+            foreach (CatalogEntry[] entries in kind.Entries.Chunk(EntriesPerSave))
+            {
+                _catalogEntryRepository.InsertRange(entries);
+                await _unitOfWork.SaveChangesAndClearAsync(cancellationToken);
+            }
+
+            int matchedSlots = await _catalogEntryRepository.CountMatchedSlotsAsync(kind.Kind, cancellationToken);
+
+            return CompanionKindCounts.Create(kind.Kind, kind.Entries.Count, kind.SlotCount, matchedSlots);
+        }
+
+        private static string DescribeCounts(CompanionDataset dataset) =>
+            string.Join("; ", dataset.PerKind.Select(counts =>
+                $"{counts.Kind}: {counts.Entries} entries, {counts.Slots} slots, {counts.MatchedSlots} matched"));
+
+        [LoggerMessage(EventId = EventIds.CatalogImportCompleted, Level = LogLevel.Information, Message = "Catalog import {DatasetId} done ({Counts}): read {ReadMs} ms, write {WriteMs} ms.")]
+        private static partial void LogCatalogImported(ILogger logger, Guid datasetId, string counts, long readMs, long writeMs);
+    }
+
+    public void MapEndpoint(IEndpointRouteBuilder endpointRouteBuilder)
+    {
+        // Replaces the API's own body limit from Program.cs and the form limit of the text import, for this
+        // endpoint only.
+        long maxUploadBytes = endpointRouteBuilder.ServiceProvider
+            .GetRequiredService<IOptions<CatalogImportSettings>>().Value.MaxUploadBytes;
+
+        endpointRouteBuilder.MapPost("/api/v1/catalog-entries/import", async (
+                IFormFile file,
+                [FromForm] string? datasetLabel,
+                ICommandHandler<Command, Result<CatalogImportSummary>> handler,
+                CancellationToken cancellationToken) =>
+            {
+                // ASP.NET buffers multipart files, so the stream can seek.
+                await using Stream stream = file.OpenReadStream();
+
+                Result<CatalogImportSummary> result =
+                    await handler.Handle(new Command(stream, datasetLabel), cancellationToken);
+
+                return result.IsSuccess
+                    ? Results.Ok(result.Value)
+                    : Results.Problem(result.Error.ToProblemDetails());
+            })
+            .WithName(nameof(ImportCatalog))
+            .WithTags("CatalogEntries")
+            .RequireAuthorization(AuthorizationPolicies.RequireAdminRole)
+            .DisableAntiforgery()
+            .WithMetadata(new RequestSizeLimitAttribute(maxUploadBytes))
+            .WithFormOptions(multipartBodyLengthLimit: maxUploadBytes)
+            .Produces<CatalogImportSummary>(StatusCodes.Status200OK)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status413PayloadTooLarge)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+    }
+}

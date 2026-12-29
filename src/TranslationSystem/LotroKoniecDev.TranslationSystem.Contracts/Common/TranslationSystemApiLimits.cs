@@ -1,8 +1,8 @@
 namespace LotroKoniecDev.TranslationSystem.Contracts.Common;
 
 /// <summary>
-/// The API reads no more than this, and the website sends no more, so the two ends cannot disagree. The
-/// import has its own limit (<see cref="Import.ImportUploadLimits"/>).
+/// The API reads no more than this, and the website sends no more, so the two ends cannot disagree. The two
+/// endpoints that take a file have their own limit (<see cref="Import.ImportUploadLimits"/>).
 /// </summary>
 public static class TranslationSystemApiLimits
 {

@@ -113,8 +113,8 @@ internal static class ApiDependencyInjection
                     $"{ImportSettings.ConfigurationSection}:{nameof(ImportSettings.ApplyChunkSize)} must be at least 1.")
                 .ValidateOnStart();
 
-            // The import is the only multipart endpoint, so raising the global limit is safe. Without it
-            // the framework's 128 MB default would cut the upload limit short (spec 0003, #208).
+            // Without it the framework's 128 MB default would cut the upload limit short (spec 0003, #208). The
+            // catalog import, the only other multipart endpoint, sets its own limit.
             services.AddOptions<FormOptions>()
                 .Configure<IOptions<ImportSettings>>((formOptions, importSettings) =>
                     formOptions.MultipartBodyLengthLimit = importSettings.Value.MaxUploadBytes);
@@ -292,6 +292,11 @@ internal static class ApiDependencyInjection
             services.AddScoped<
                 IQueryHandler<GetCatalogEntry.Query, Result<CatalogEntryDetailResponse>>,
                 GetCatalogEntry.Handler>();
+
+            services.AddOptions<CatalogImportSettings>()
+                .BindConfiguration(CatalogImportSettings.ConfigurationSection);
+            services.AddScoped<IValidator<ImportCatalog.Command>, ImportCatalog.Validator>();
+            services.AddScoped<ICommandHandler<ImportCatalog.Command, Result<CatalogImportSummary>>, ImportCatalog.Handler>();
         }
 
         public IServiceCollection AddJwtBearerAuthentication(IWebHostEnvironment environment)

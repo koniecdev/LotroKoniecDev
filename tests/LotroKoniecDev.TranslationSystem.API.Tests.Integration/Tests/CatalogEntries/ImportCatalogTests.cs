@@ -1,0 +1,598 @@
+using System.Globalization;
+using System.Net.Http.Headers;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using LotroKoniecDev.SharedKernel.Authorization;
+using LotroKoniecDev.SharedKernel.StronglyTypedIds;
+using LotroKoniecDev.Tests.Shared;
+using LotroKoniecDev.TranslationSystem.API.Features.TranslationFiles;
+using LotroKoniecDev.TranslationSystem.Contracts.CatalogEntries;
+using LotroKoniecDev.TranslationSystem.Domain.Aggregates.CompanionDatasetAggregate.Entities;
+using LotroKoniecDev.TranslationSystem.Domain.Aggregates.GameVersionAggregate.Entities;
+using LotroKoniecDev.TranslationSystem.Domain.Aggregates.GameVersionAggregate.ValueObjects;
+using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Entities;
+using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.ValueObjects;
+using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.WriteDbContexts;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslatorAggregate;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
+
+namespace LotroKoniecDev.TranslationSystem.API.Tests.Integration.Tests.CatalogEntries;
+
+/// <summary>
+/// The import of a LOTRO Companion zip (spec 0008, ADR-0086). What the zip reader finds and refuses, case by case,
+/// is in <c>CompanionZipReaderTests</c>.
+/// </summary>
+[Collection("TranslationApi")]
+public sealed class ImportCatalogTests : IAsyncLifetime
+{
+    private const string ImportRoute = "/api/v1/catalog-entries/import";
+    private const string BirdAndBabyRoute = "/api/v1/catalog-entries/Quest/1879048195";
+    private const int BirdAndBabyFileId = 620767095;
+    private const string Label = "Update 50.4";
+    private static readonly DateTimeOffset SeededAt = new(2026, 12, 1, 12, 0, 0, TimeSpan.Zero);
+    private static readonly JsonSerializerOptions JsonOptions =
+        new(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } };
+    private static readonly TimeSpan WaitLimit = TimeSpan.FromSeconds(30);
+
+    private readonly TranslationSystemApiFactory _factory;
+    private readonly Guid _adminSubject = Guid.NewGuid();
+
+    public Task InitializeAsync() => _factory.ResetDatabaseAsync(
+        "TRUNCATE translation.\"Translations\", translation.\"GameVersions\", translation.\"Translators\" CASCADE;");
+
+    public Task DisposeAsync() => Task.CompletedTask;
+
+    [Fact]
+    public async Task Import_EveryFixture_ShouldCountTheEntriesAndTheSlotsWithALiveRow()
+    {
+        // Arrange: two slots of one quest share the first row, and a row with nothing to translate is a live one.
+        // The removed row counts as missing.
+        await SeedRowsAsync(
+            (620895125, 22075074, "Wait", Removed: false),
+            (620864643, 228870261, "TBD", Removed: false),
+            (620793638, 228870261, "Trolls in the Ettenmoors", Removed: true),
+            (620767446, 228870261, "Lore of the Blade", Removed: false));
+        using HttpClient client = AdminClient();
+
+        // Act
+        CatalogImportSummary summary = await ImportAsync(client, CompanionZip.OfEveryFixture());
+
+        // Assert
+        summary.DatasetLabel.ShouldBe(Label);
+        summary.PerKind.ShouldBe(
+        [
+            new CatalogKindImportSummary("Quest", Entries: 8, Slots: 71, MatchedSlots: 3, DanglingSlots: 68),
+            new CatalogKindImportSummary("Deed", Entries: 4, Slots: 33, MatchedSlots: 1, DanglingSlots: 32)
+        ]);
+        summary.Warnings.ShouldBeEmpty();
+        (await CountAsync("CatalogEntries"), await CountAsync("CatalogTextSlots")).ShouldBe((12, 104));
+    }
+
+    [Fact]
+    public async Task Import_TheBirdAndBaby_ShouldJoinEveryTextToItsRowByTheKey()
+    {
+        // Arrange
+        long[] gossipIds = [228870261, 54354734, 218649169, 94621393, 218649170, 22075073, 22075074];
+        await SeedRowsAsync([.. gossipIds.Select(gossipId =>
+            (BirdAndBabyFileId, gossipId, $"Text {gossipId}", Removed: false))]);
+        using HttpClient client = AdminClient();
+
+        // Act
+        await ImportAsync(client, CompanionZip.OfEveryFixture());
+
+        // Assert
+        CatalogEntryDetailResponse entry =
+            (await client.GetFromJsonAsync<CatalogEntryDetailResponse>(BirdAndBabyRoute, JsonOptions))!;
+        (entry.Name, entry.Category, entry.Level).ShouldBe(("The Bird and Baby", "Shire", 7));
+        entry.Slots.Select(slot => (slot.SortOrder, slot.Role, slot.ObjectiveIndex, slot.Translation?.SourceText)).ShouldBe(
+        [
+            (0, "Name", null, "Text 228870261"),
+            (1, "Description", null, "Text 54354734"),
+            (2, "Bestowal", null, "Text 218649169"),
+            (3, "Objective", 1, "Text 94621393"),
+            (4, "ObjectiveDialog", 1, "Text 218649170"),
+            (5, "ObjectiveProgress", 1, "Text 22075073"),
+            (6, "ObjectiveProgress", 1, "Text 22075074")
+        ]);
+    }
+
+    [Fact]
+    public async Task Import_TheSameZipTwice_ShouldKeepTheSameDataAndTwoRecordsOfTheImport()
+    {
+        // Arrange
+        using HttpClient client = AdminClient();
+        await ImportAsync(client, CompanionZip.OfEveryFixture());
+        List<string> firstData = await ReadCatalogWithoutIdsAsync();
+
+        // Act
+        CatalogImportSummary summary = await ImportAsync(client, CompanionZip.OfEveryFixture());
+
+        // Assert
+        summary.PerKind.Sum(kind => kind.Entries).ShouldBe(12);
+        firstData.Count.ShouldBe(104);
+        (await ReadCatalogWithoutIdsAsync()).ShouldBe(firstData);
+        (await CountAsync("CatalogEntries"), await CountAsync("CompanionDatasets")).ShouldBe((12, 2));
+    }
+
+    [Fact]
+    public async Task Import_OnlyTheQuestFile_ShouldReplaceTheQuestsAndLeaveTheDeedsAsTheyAre()
+    {
+        // Arrange
+        using HttpClient client = AdminClient();
+        await ImportAsync(client, CompanionZip.OfEveryFixture());
+        List<string> deeds = await ReadRowsAsync("CatalogEntries", "\"Kind\" = 'Deed'");
+        byte[] zip = CompanionZip.Of((CompanionZip.Quests, QuestsXml(count: 1)));
+
+        // Act
+        CatalogImportSummary summary = await ImportAsync(client, zip);
+
+        // Assert
+        summary.PerKind.ShouldBe([new CatalogKindImportSummary("Quest", Entries: 1, Slots: 1, MatchedSlots: 0, DanglingSlots: 1)]);
+        summary.Warnings.ShouldHaveSingleItem().ShouldStartWith("quests.xml: The categories keep their numbers");
+        deeds.Count.ShouldBe(4);
+        (await ReadRowsAsync("CatalogEntries", "\"Kind\" = 'Deed'")).ShouldBe(deeds);
+        (await CountAsync("CatalogEntries"), await CountAsync("CatalogTextSlots")).ShouldBe((5, 34));
+    }
+
+    [Fact]
+    public async Task Import_MoreEntriesThanOneSaveTakes_ShouldStoreAllOfThem()
+    {
+        // Arrange: a save takes 250.
+        using HttpClient client = AdminClient();
+
+        // Act
+        await ImportAsync(client, CompanionZip.Of((CompanionZip.Quests, QuestsXml(count: 251))));
+
+        // Assert
+        (await CountAsync("CatalogEntries"), await CountAsync("CatalogTextSlots")).ShouldBe((251, 251));
+    }
+
+    [Theory]
+    [InlineData("a text file", "CatalogImport.NotAZip")]
+    [InlineData("a file shorter than any zip", "CatalogImport.NotAZip")]
+    [InlineData("an empty file", "CatalogImport.NotAZip")]
+    [InlineData("no known file", "CatalogImport.NoKnownFile")]
+    [InlineData("the same file twice", "CatalogImport.SameFileTwice")]
+    [InlineData("broken XML", "CatalogImport.ParseFailed")]
+    [InlineData("a broken text key", "CatalogImport.ParseFailed")]
+    [InlineData("the same id twice", "CatalogImport.ParseFailed")]
+    [InlineData("no entries", "CatalogImport.NoEntries")]
+    public async Task Import_AZipThatIsRefused_ShouldAnswer422AndChangeNothing(string defect, string expectedCode)
+    {
+        // Arrange: the quests stand before the broken deeds, so a write that starts too early would show.
+        using HttpClient client = AdminClient();
+        await ImportAsync(client, CompanionZip.OfEveryFixture());
+        List<string> before = await ReadWholeCatalogAsync();
+        byte[] upload = defect switch
+        {
+            "a text file" => Encoding.UTF8.GetBytes(QuestsXml(count: 1)),
+            "a file shorter than any zip" => "quests.xml"u8.ToArray(),
+            "an empty file" => [],
+            "no known file" => CompanionZip.Of(("lore/items.xml", "<items/>")),
+            "the same file twice" => CompanionZip.Of(
+                (CompanionZip.Quests, QuestsXml(count: 1)), ("backup/quests.xml", QuestsXml(count: 1))),
+            "broken XML" => WithDeeds("<deeds><deed>"),
+            "a broken text key" => WithDeeds("""<deeds><deed id="1879048666" name="Lore" rawName="key:1"/></deeds>"""),
+            "the same id twice" => WithDeeds(
+                """
+                <deeds>
+                <deed id="1879048666" name="Lore" rawName="key:620767446:1"/>
+                <deed id="1879048666" name="Lore" rawName="key:620767446:2"/>
+                </deeds>
+                """),
+            "no entries" => WithDeeds("<deeds/>"),
+            _ => throw new ArgumentOutOfRangeException(nameof(defect), defect, null)
+        };
+
+        // Act
+        using HttpResponseMessage response = await client.PostAsync(ImportRoute, Form(upload));
+
+        // Assert
+        await ShouldBeRefusedAsync(response, HttpStatusCode.UnprocessableEntity, expectedCode);
+        (await ReadWholeCatalogAsync()).ShouldBe(before);
+
+        static byte[] WithDeeds(string deeds) =>
+            CompanionZip.Of((CompanionZip.Quests, QuestsXml(count: 1)), (CompanionZip.Deeds, deeds));
+    }
+
+    [Fact]
+    public async Task Import_UnpackedSizeOverTheSetting_ShouldAnswer422()
+    {
+        // Arrange
+        await using WebApplicationFactory<Program> host = HostWith("CatalogImport:MaxUnpackedBytes", 1_000);
+        using HttpClient client = AdminClient(host);
+
+        // Act
+        using HttpResponseMessage response = await client.PostAsync(ImportRoute, Form(CompanionZip.OfEveryFixture()));
+
+        // Assert
+        await ShouldBeRefusedAsync(response, HttpStatusCode.UnprocessableEntity, "CatalogImport.UnpackedTooLarge");
+        (await ReadWholeCatalogAsync()).ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData(null, "CompanionDataset.Label.NullOrEmpty")]
+    [InlineData(" ", "CompanionDataset.Label.NullOrEmpty")]
+    [InlineData("too long", "CompanionDataset.Label.LongerThanAllowed")]
+    public async Task Import_LabelThatIsRefused_ShouldAnswer400AndChangeNothing(string? label, string expectedCode)
+    {
+        // Arrange
+        using HttpClient client = AdminClient();
+        string? sentLabel = label is "too long" ? new string('a', 101) : label;
+
+        // Act
+        using HttpResponseMessage response =
+            await client.PostAsync(ImportRoute, Form(CompanionZip.OfEveryFixture(), sentLabel));
+
+        // Assert
+        await ShouldBeRefusedAsync(response, HttpStatusCode.BadRequest, expectedCode);
+        (await ReadWholeCatalogAsync()).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Import_NoFile_ShouldAnswer400()
+    {
+        // Arrange
+        using HttpClient client = AdminClient();
+        using MultipartFormDataContent form = new() { { new StringContent(Label), "datasetLabel" } };
+
+        // Act
+        using HttpResponseMessage response = await client.PostAsync(ImportRoute, form);
+
+        // Assert
+        await ShouldBeRefusedAsync(response, HttpStatusCode.BadRequest, "Http.BadRequest");
+    }
+
+    [Fact]
+    public async Task Import_BodyOverItsOwnLimit_ShouldAnswer413()
+    {
+        // Arrange
+        await using WebApplicationFactory<Program> host = HostWith("CatalogImport:MaxUploadBytes", 1_000);
+        using HttpClient client = AdminClient(host);
+
+        // Act
+        using HttpResponseMessage response = await client.PostAsync(ImportRoute, Form(CompanionZip.OfEveryFixture()));
+
+        // Assert
+        await ShouldBeRefusedAsync(response, HttpStatusCode.RequestEntityTooLarge, "Http.PayloadTooLarge");
+        (await ReadWholeCatalogAsync()).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Import_BodyOverTheLimitOfTheTextImport_ShouldStillBeRead()
+    {
+        // Arrange: that setting is the form limit of every other endpoint.
+        await using WebApplicationFactory<Program> host = HostWith("Import:MaxUploadBytes", 1_000);
+        using HttpClient client = AdminClient(host);
+
+        // Act
+        CatalogImportSummary summary = await ImportAsync(client, CompanionZip.OfEveryFixture());
+
+        // Assert
+        summary.PerKind.Count.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task Import_ShouldLeaveEveryTranslationAsItIsAndScheduleNoRebuild()
+    {
+        // Arrange: xmin moves on every write of a row, also on one that changes no value.
+        const string rowsWithTheirVersion = "\"Translations\".xmin::text || ' '";
+        await SeedRowsAsync(
+            (BirdAndBabyFileId, 228870261, "The Bird and Baby", Removed: false),
+            (BirdAndBabyFileId, 54354734, "Go there", Removed: true));
+        List<string> before = await ReadRowsAsync("Translations", prefix: rowsWithTheirVersion);
+        RecordingScheduler scheduler = new();
+        await using WebApplicationFactory<Program> host = _factory.WithWebHostBuilder(builder =>
+            builder.ConfigureTestServices(services => services.AddSingleton<ITranslationFileRebuildScheduler>(scheduler)));
+        using HttpClient client = AdminClient(host);
+
+        // Act
+        await ImportAsync(client, CompanionZip.OfEveryFixture());
+
+        // Assert
+        before.Count.ShouldBe(2);
+        (await ReadRowsAsync("Translations", prefix: rowsWithTheirVersion)).ShouldBe(before);
+        scheduler.Calls.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task Import_ShouldRecordWhoSentWhatAndNameNobodyInTheAnswer()
+    {
+        // Arrange
+        using HttpClient client = AdminClient();
+        DateTimeOffset before = DateTimeOffset.UtcNow.AddMilliseconds(-1);
+
+        // Act
+        using HttpResponseMessage response =
+            await client.PostAsync(ImportRoute, Form(CompanionZip.OfFixtures(CompanionZip.Deeds), $"  {Label} "));
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        using IServiceScope scope = _factory.Services.CreateScope();
+        ApplicationWriteDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
+        CompanionDataset dataset = await dbContext.CompanionDatasets.AsNoTracking().SingleAsync();
+        TranslatorId adminId = await dbContext.Translators
+            .Where(translator => translator.IdentityId == IdentityId.FromValue(_adminSubject))
+            .Select(translator => translator.Id)
+            .SingleAsync();
+        dataset.Label.Value.ShouldBe(Label);
+        dataset.ImportedById.ShouldBe(adminId);
+        dataset.ImportedAt.ShouldBeInRange(before, DateTimeOffset.UtcNow);
+        dataset.PerKind.Select(counts => (counts.Kind.ToString(), counts.Entries, counts.Slots, counts.MatchedSlots, counts.DanglingSlots))
+            .ShouldBe([("Deed", 4, 33, 0, 33)]);
+        string answer = await response.Content.ReadAsStringAsync();
+        answer.ShouldNotContain(adminId.Value.ToString());
+        answer.ShouldNotContain(_adminSubject.ToString());
+    }
+
+    [Fact]
+    public async Task Import_WhenTheLastSaveFails_ShouldKeepTheCatalogFromBefore()
+    {
+        // Arrange
+        await ImportAsync(AdminClient(), CompanionZip.OfEveryFixture());
+        List<string> before = await ReadWholeCatalogAsync();
+        OtherWriteBeforeTheRowIsSaved interceptor = new(
+            SavesTheDataset, _ => throw new InvalidOperationException("The last save failed."));
+        await using WebApplicationFactory<Program> host = _factory.WithWriteContextInterceptor(interceptor);
+        using HttpClient client = AdminClient(host);
+
+        // Act
+        using HttpResponseMessage response =
+            await client.PostAsync(ImportRoute, Form(CompanionZip.Of((CompanionZip.Quests, QuestsXml(count: 1)))));
+
+        // Assert
+        interceptor.Ran.ShouldBeTrue();
+        response.StatusCode.ShouldBe(HttpStatusCode.InternalServerError);
+        (await ReadWholeCatalogAsync()).ShouldBe(before);
+    }
+
+    [Theory]
+    [InlineData(true, 1)]
+    [InlineData(false, 2)]
+    public async Task Import_WhenTheConnectionBreaksAtTheCommit_ShouldLandOnce(bool afterTheCommit, int commits)
+    {
+        // Arrange
+        LoseTheFirstCommit interceptor = new(afterTheCommit, SavesTheDataset);
+        await using WebApplicationFactory<Program> host = _factory.WithWriteContextInterceptor(interceptor);
+        using HttpClient client = AdminClient(host);
+
+        // Act
+        CatalogImportSummary summary = await ImportAsync(client, CompanionZip.OfEveryFixture());
+
+        // Assert
+        interceptor.Commits.ShouldBe(commits);
+        summary.PerKind.Select(kind => (kind.Kind, kind.Entries, kind.Slots)).ShouldBe([("Quest", 8, 71), ("Deed", 4, 33)]);
+        (await CountAsync("CatalogEntries"), await CountAsync("CatalogTextSlots"), await CountAsync("CompanionDatasets"))
+            .ShouldBe((12, 104, 1));
+    }
+
+    [Fact]
+    public async Task Import_WhileAnotherOneIsNotDone_ShouldWaitForItAndThenReplaceItsData()
+    {
+        // Arrange: the other import holds the lock and has written a quest that this zip brings too. Without the
+        // wait, the unique index refuses that quest here.
+        await using NpgsqlConnection other = new(ConnectionString);
+        await other.OpenAsync();
+        await using NpgsqlTransaction otherImport = await other.BeginTransactionAsync();
+        await using NpgsqlCommand write = new(
+            """
+            LOCK TABLE translation."CompanionDatasets" IN SHARE ROW EXCLUSIVE MODE;
+            INSERT INTO translation."CatalogEntries" ("Id", "Did", "Kind", "Name")
+            VALUES (gen_random_uuid(), 1879048195, 'Quest', 'From the other import');
+            """,
+            other,
+            otherImport);
+        await write.ExecuteNonQueryAsync();
+        using HttpClient client = AdminClient();
+
+        // Act
+        Task<CatalogImportSummary> import = ImportAsync(client, CompanionZip.OfEveryFixture());
+        await WaitUntilAnImportWaitsAsync();
+        DateTimeOffset otherImportDoneAt = DateTimeOffset.UtcNow;
+        await otherImport.CommitAsync();
+        await import;
+
+        // Assert
+        (await CountAsync("CatalogEntries")).ShouldBe(12);
+        (await ReadRowsAsync("CatalogEntries", "\"Name\" = 'From the other import'")).ShouldBeEmpty();
+        using IServiceScope scope = _factory.Services.CreateScope();
+        ApplicationWriteDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
+        (await dbContext.CompanionDatasets.Select(dataset => dataset.ImportedAt).SingleAsync())
+            .ShouldBeGreaterThanOrEqualTo(otherImportDoneAt);
+    }
+
+    [Fact]
+    public async Task Import_TwoAtTheSameTime_ShouldBothSucceedAndLeaveOneSetOfEntries()
+    {
+        // Arrange
+        using HttpClient client = AdminClient();
+
+        // Act
+        CatalogImportSummary[] summaries = await Task.WhenAll(
+            ImportAsync(client, CompanionZip.OfEveryFixture()),
+            ImportAsync(client, CompanionZip.OfEveryFixture()));
+
+        // Assert
+        summaries.ShouldAllBe(summary => summary.PerKind.Sum(kind => kind.Entries) == 12);
+        (await CountAsync("CatalogEntries"), await CountAsync("CompanionDatasets")).ShouldBe((12, 2));
+    }
+
+    [Fact]
+    public async Task Import_WithoutToken_ShouldAnswer401()
+    {
+        // Arrange
+        using HttpClient client = _factory.CreateClient();
+
+        // Act
+        using HttpResponseMessage response = await client.PostAsync(ImportRoute, Form(CompanionZip.OfEveryFixture()));
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+    }
+
+    [Theory]
+    [InlineData(AuthConstants.Roles.Translator)]
+    [InlineData(AuthConstants.Roles.Reviewer)]
+    public async Task Import_WithARoleThatIsNotAdmin_ShouldAnswer403AndChangeNothing(string role)
+    {
+        // Arrange
+        using HttpClient client = _factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer", TranslationSystemApiFactory.CreateAccessToken(role));
+
+        // Act
+        using HttpResponseMessage response = await client.PostAsync(ImportRoute, Form(CompanionZip.OfEveryFixture()));
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await ReadWholeCatalogAsync()).ShouldBeEmpty();
+    }
+
+    public ImportCatalogTests(TranslationSystemApiFactory factory)
+    {
+        _factory = factory;
+    }
+
+    private string ConnectionString
+    {
+        get
+        {
+            using IServiceScope scope = _factory.Services.CreateScope();
+            return scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>().Database.GetConnectionString()!;
+        }
+    }
+
+    private HttpClient AdminClient(WebApplicationFactory<Program>? host = null)
+    {
+        HttpClient client = (host ?? _factory).CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer", TranslationSystemApiFactory.CreateAccessToken(AuthConstants.Roles.Admin, subject: _adminSubject));
+        return client;
+    }
+
+    private WebApplicationFactory<Program> HostWith(string setting, int value) =>
+        _factory.WithWebHostBuilder(builder => builder.ConfigureAppConfiguration((_, configuration) =>
+            configuration.AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                [setting] = value.ToString(CultureInfo.InvariantCulture)
+            })));
+
+    private static MultipartFormDataContent Form(byte[] file, string? label = Label)
+    {
+        MultipartFormDataContent form = new() { { new ByteArrayContent(file), "file", "companion.zip" } };
+        if (label is not null)
+        {
+            form.Add(new StringContent(label), "datasetLabel");
+        }
+
+        return form;
+    }
+
+    private static async Task<CatalogImportSummary> ImportAsync(HttpClient client, byte[] zip)
+    {
+        using HttpResponseMessage response = await client.PostAsync(ImportRoute, Form(zip));
+        response.StatusCode.ShouldBe(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+
+        return (await response.Content.ReadFromJsonAsync<CatalogImportSummary>(JsonOptions))!;
+    }
+
+    private static async Task ShouldBeRefusedAsync(HttpResponseMessage response, HttpStatusCode expected, string expectedCode)
+    {
+        response.StatusCode.ShouldBe(expected);
+        ProblemDetails? problem = await response.Content.ReadFromJsonAsync<ProblemDetails>();
+        problem.ShouldNotBeNull().Extensions["errorCode"].ShouldNotBeNull().ToString().ShouldBe(expectedCode);
+    }
+
+    private static string QuestsXml(int count) =>
+        $"<quests>{string.Concat(Enumerable.Range(0, count).Select(index =>
+            $"""<quest id="{1879048192 + index}" name="Quest {index}" rawName="key:620756992:{index}"/>"""))}</quests>";
+
+    private async Task SeedRowsAsync(params (int FileId, long GossipId, string Source, bool Removed)[] rows)
+    {
+        using IServiceScope scope = _factory.Services.CreateScope();
+        ApplicationWriteDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
+        GameVersion version = GameVersion.Create(LotroNotationVersion.Create("50.4").Value, SeededAt, []).Value;
+        dbContext.GameVersions.Add(version);
+
+        foreach ((int fileId, long gossipId, string source, bool removed) in rows)
+        {
+            Translation row = Translation.Create(
+                FragmentKey.Create(fileId, gossipId).Value,
+                TranslationSource.Create(source, null, null).Value,
+                version.Id,
+                SeededAt).Value;
+            if (removed)
+            {
+                row.MarkRemoved(version.Id, SeededAt);
+            }
+
+            dbContext.Translations.Add(row);
+        }
+
+        await dbContext.SaveChangesAsync();
+    }
+
+    private async Task WaitUntilAnImportWaitsAsync()
+    {
+        DateTimeOffset deadline = DateTimeOffset.UtcNow + WaitLimit;
+        while (await QueryAsync(
+                   """
+                   SELECT pid::text AS "Value" FROM pg_locks
+                   WHERE relation = 'translation."CompanionDatasets"'::regclass AND NOT granted
+                   """) is [])
+        {
+            DateTimeOffset.UtcNow.ShouldBeLessThan(deadline, "The import never waited for the lock.");
+            await Task.Delay(50);
+        }
+    }
+
+    private async Task<int> CountAsync(string table) => (await ReadRowsAsync(table)).Count;
+
+    /// <summary>Every column of every row, the ids included.</summary>
+    private async Task<List<string>> ReadWholeCatalogAsync() =>
+    [
+        .. await ReadRowsAsync("CatalogEntries"),
+        .. await ReadRowsAsync("CatalogTextSlots"),
+        .. await ReadRowsAsync("CompanionDatasets")
+    ];
+
+    private Task<List<string>> ReadRowsAsync(string table, string where = "TRUE", string prefix = "''") =>
+        QueryAsync($"""SELECT {prefix} || "{table}"::text AS "Value" FROM translation."{table}" WHERE {where} ORDER BY "Id" """);
+
+    /// <summary>One line per text slot, with the values of its entry. An import gives every row a new id.</summary>
+    private Task<List<string>> ReadCatalogWithoutIdsAsync() =>
+        QueryAsync(
+            """
+            SELECT concat_ws('|', entry."Kind", entry."Did", entry."Name", entry."Category", entry."Level",
+                             slot."SortOrder", slot."Role", slot."ObjectiveIndex", slot."FileId", slot."GossipId") AS "Value"
+            FROM translation."CatalogEntries" entry
+            JOIN translation."CatalogTextSlots" slot ON slot."EntryId" = entry."Id"
+            ORDER BY entry."Kind", entry."Did", slot."SortOrder"
+            """);
+
+    private async Task<List<string>> QueryAsync(string sql)
+    {
+        using IServiceScope scope = _factory.Services.CreateScope();
+        ApplicationWriteDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
+        return await dbContext.Database.SqlQueryRaw<string>(sql).ToListAsync();
+    }
+
+    // Only the last save and the commit see the record of the import: every group of entries clears the tracker.
+    private static bool SavesTheDataset(DbContext context) =>
+        context.ChangeTracker.Entries<CompanionDataset>().Any(entry => entry.State == EntityState.Added);
+
+    private sealed class RecordingScheduler : ITranslationFileRebuildScheduler
+    {
+        public int Calls { get; private set; }
+
+        public void Schedule(string language) => Calls++;
+    }
+}

@@ -14,6 +14,12 @@ public static class Rels
     public const string Glossary = "glossary";
 
     /// <summary>
+    /// The upload of a LOTRO Companion zip (spec 0008). It names the catalog, because <see cref="Import"/> on a
+    /// game version is the upload of the game's texts.
+    /// </summary>
+    public const string CatalogImport = "catalog-import";
+
+    /// <summary>
     /// Also the frontend's signed-in marker: its target needs only a login, so when
     /// <c>DiscoveryCache</c> does not see this rel for a signed-in user, it signs the session out.
     /// Tighten that endpoint's policy or rename this rel, and every user is signed out on the next page

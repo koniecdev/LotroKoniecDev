@@ -31,6 +31,7 @@
              the NaughtyStrings theory sources (#569). -->
         <Compile Include="..\Shared\VerifyModuleInitializer.cs" Link="Shared\VerifyModuleInitializer.cs" />
         <Compile Include="..\Shared\CapturingLoggerFactory.cs" Link="Shared\CapturingLoggerFactory.cs" />
+        <Compile Include="..\Shared\CompanionZip.cs" Link="Shared\CompanionZip.cs" />
         <Compile Include="..\Shared\GaugeReader.cs" Link="Shared\GaugeReader.cs" />
         <Compile Include="..\Shared\AskedContent.cs" Link="Shared\AskedContent.cs" />
         <Compile Include="..\Shared\HostStartOrder.cs" Link="Shared\HostStartOrder.cs" />
@@ -55,6 +56,10 @@
     <ItemGroup>
         <!-- The file the admin uploads once with the first agreed terms (spec 0024). -->
         <None Include="..\..\scripts\glossary\wiki-terms.json" Link="wiki-terms.json" CopyToOutputDirectory="PreserveNewest" />
+        <!-- The LOTRO Companion files that CompanionZip packs, shared with the unit suite. -->
+        <None Include="..\LotroKoniecDev.TranslationSystem.API.Tests.Unit\TestData\companion\**\*.xml"
+              Link="TestData\companion\%(RecursiveDir)%(Filename)%(Extension)"
+              CopyToOutputDirectory="PreserveNewest" />
     </ItemGroup>
 
 </Project>

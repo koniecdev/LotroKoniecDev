@@ -57,7 +57,7 @@ try
         options.ValidateOnBuild = true;
     });
 
-    // Kestrel's own default is 30 MB, far more than a call here needs. The import raises it for itself.
+    // Kestrel's own default is 30 MB, far more than a call here needs. The two file uploads raise it for themselves.
     builder.WebHost.ConfigureKestrel(kestrelOptions =>
         kestrelOptions.Limits.MaxRequestBodySize = TranslationSystemApiLimits.MaxRequestBodyBytes);
 

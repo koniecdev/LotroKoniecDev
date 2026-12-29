@@ -38,7 +38,8 @@ public sealed class DiscoveryHateoasTests
     private static readonly string[] AdminOnlyRels =
     [
         Rels.BulkApprove,
-        Rels.Register
+        Rels.Register,
+        Rels.CatalogImport
     ];
 
     private readonly TranslationSystemApiFactory _factory;
@@ -188,6 +189,8 @@ public sealed class DiscoveryHateoasTests
         // Assert
         response.Links.ShouldContain(link => link.Rel == Rels.BulkApprove && link.Method == "POST");
         response.Links.ShouldContain(link => link.Rel == Rels.Register && link.Method == "POST");
+        response.Links.ShouldContain(link => link.Rel == Rels.CatalogImport && link.Method == "POST"
+            && link.Href.EndsWith("/api/v1/catalog-entries/import"));
     }
 
     [Fact]

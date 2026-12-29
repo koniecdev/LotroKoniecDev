@@ -251,8 +251,8 @@ catalog entry covers.
   (Admin; `DisableAntiforgery` like the text import; size cap via settings, default 256 MB
   compressed, because a zip of the whole `lotro-data` repo has 110 MB). Response `CatalogImportSummary {
   DatasetLabel, PerKind: [{ Kind, Entries, Slots, MatchedSlots, DanglingSlots }], Warnings }`. It counts only
-  named texts, because it reports on the uploaded files. Errors: 400 no file, or a missing, blank or too long label / 401 / 403 / 413 over the size cap / 422 malformed-or-empty
-  (ProblemDetails). The service document carries the link, rel `catalog-import`, for an admin.
+  named texts, because it reports on the uploaded files. Errors: 400 no file, or a missing, blank or too long
+  label / 401 / 403 / 413 over the size cap / 422 malformed-or-empty (ProblemDetails). The service document carries the link, rel `catalog-import`, for an admin.
 - **List:** `GET /api/v1/catalog-entries?kind=Quest&category=&search=&progress=&sort=&page=&pageSize=`
   → `PaginationResponse<CatalogEntryListItemResponse>` where the item =
   `{ Did, Kind, Name, Category, Level, Progress { TotalSlots, Approved, Draft, NeedsReview,

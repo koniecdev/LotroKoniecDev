@@ -4,8 +4,9 @@
 #
 # The script's real inputs — the GitHub deployments API and the prod box's .env — exist nowhere in
 # CI, so each case runs it inside a throwaway fixture repo with STUB `gh` and `ssh` binaries first
-# on PATH, steered by env vars. Four properties carry the safety story and get the most cases:
+# on PATH, steered by env vars. Five properties carry the safety story and get the most cases:
 #
+#   * Only forward — a candidate older than the commit the box runs is refused (ADR-0091 §3).
 #   * Fail CLOSED — an unresolvable baseline (API dead + box unreadable, a tag that is no commit,
 #     a recorded sha outside history) must block the promotion, never wave it through.
 #   * The `inactive` trap — GitHub re-marks a deployment's `success` status `inactive` once a newer
@@ -101,6 +102,7 @@ UNRELATED="$(git -C "$FIXTURE" -c user.name=test -c user.email=test@test.invalid
 short_c1="$(git -C "$FIXTURE" rev-parse --short=7 "$C1")"
 short_c2="$(git -C "$FIXTURE" rev-parse --short=7 "$C2")"
 short_c3="$(git -C "$FIXTURE" rev-parse --short=7 "$C3")"
+short_c4="$(git -C "$FIXTURE" rev-parse --short=7 "$C4")"
 
 # --- Stubs: `gh` serves JSON fixtures, `ssh` plays the box ------------------------------------
 # STUB_GH_FAIL       — every `gh api` call dies (API unusable → box fallback)
@@ -157,6 +159,7 @@ statuses_json() {
 run_resolve() {
     GH_OUT="$TMP_ROOT/github_output"
     : > "$GH_OUT"
+    : > "$TMP_ROOT/step_summary"
     LAST_STATUS=0
     LAST_OUTPUT="$( (cd "$FIXTURE" && env \
         GITHUB_REPOSITORY='koniecdev/LotroKoniecDev' \
@@ -168,6 +171,17 @@ run_resolve() {
 }
 
 verdict() { grep -qx "$1" <<<"$LAST_OUTPUT"; }
+
+# A stop that judged nothing: exit 2, no verdict, and the run page says so.
+unjudged() {
+    [ "$LAST_STATUS" -eq 2 ] || fail 'a baseline that nothing confirms must fail CLOSED' "got $LAST_STATUS"
+    if grep -q '^mode=' <<<"$LAST_OUTPUT"; then fail 'a stop must give no verdict'; fi
+    [ ! -s "$GH_OUT" ] || fail 'a stop must write no output'
+    grep -qF 'the proof COULD NOT RUN' "$TMP_ROOT/step_summary" || fail 'the run page must say that the check could not run'
+    grep -qF 'run this job again' "$TMP_ROOT/step_summary" || fail 'the run page must say what to do'
+    grep -qF 'nothing was deployed to production' "$TMP_ROOT/step_summary" || fail 'the run page must say that only staging was deployed'
+    grep -q '^::error::N-1 promotion gate: the proof COULD NOT RUN' <<<"$LAST_OUTPUT" || fail 'the run must show the stop as an error'
+}
 
 # --- Usage errors fail closed ------------------------------------------------------------------
 
@@ -187,8 +201,9 @@ CASE='API happy path'
 deployments_json "[{\"id\": 11, \"sha\": \"$C3\"}, {\"id\": 10, \"sha\": \"$C2\"}]"
 statuses_json 11 '[{"state": "in_progress"}]'
 statuses_json 10 '[{"state": "success"}, {"state": "in_progress"}]'
-run_resolve CANDIDATE_SHA="$C3"
+run_resolve CANDIDATE_SHA="$C3" STUB_BOX_TAG="sha-$short_c2"
 [ "$LAST_STATUS" -eq 0 ] || fail 'expected a clean resolution' "status $LAST_STATUS"
+if grep -qF 'COULD NOT RUN' "$TMP_ROOT/step_summary"; then fail 'a gate that judged must not say that it could not'; fi
 verdict 'mode=proof' || fail 'a span with a migration must demand the proof'
 verdict "baseline=$C2" || fail "expected baseline=$C2 (the last SUCCESSFUL deployment, not the in-flight one)"
 grep -qx 'mode=proof' "$GH_OUT" || fail 'mode was not written to GITHUB_OUTPUT'
@@ -202,7 +217,7 @@ CASE='the inactive trap'
 deployments_json "[{\"id\": 21, \"sha\": \"$C3\"}, {\"id\": 20, \"sha\": \"$C2\"}]"
 statuses_json 21 '[{"state": "in_progress"}]'
 statuses_json 20 '[{"state": "inactive"}, {"state": "success"}]'
-run_resolve CANDIDATE_SHA="$C3"
+run_resolve CANDIDATE_SHA="$C3" STUB_BOX_TAG="sha-$short_c2"
 [ "$LAST_STATUS" -eq 0 ] || fail 'expected a clean resolution' "status $LAST_STATUS"
 verdict "baseline=$C2" || fail 'a deployment whose success was re-marked inactive must still be the baseline'
 verdict 'mode=proof' || fail 'the migration span must still demand the proof'
@@ -212,7 +227,7 @@ CASE='rolled-back run skipped'
 deployments_json "[{\"id\": 31, \"sha\": \"$C2\"}, {\"id\": 30, \"sha\": \"$C1\"}]"
 statuses_json 31 '[{"state": "failure"}, {"state": "in_progress"}]'
 statuses_json 30 '[{"state": "inactive"}, {"state": "success"}]'
-run_resolve CANDIDATE_SHA="$C3"
+run_resolve CANDIDATE_SHA="$C3" STUB_BOX_TAG="sha-$short_c1"
 [ "$LAST_STATUS" -eq 0 ] || fail 'expected a clean resolution' "status $LAST_STATUS"
 verdict "baseline=$C1" || fail 'a deployment that never reached success must be skipped (the box was rolled back)'
 pass 'a failed/rolled-back deployment is not the baseline — the one before it is'
@@ -220,7 +235,7 @@ pass 'a failed/rolled-back deployment is not the baseline — the one before it 
 CASE='no migrations in span'
 deployments_json "[{\"id\": 40, \"sha\": \"$C1\"}]"
 statuses_json 40 '[{"state": "success"}]'
-run_resolve CANDIDATE_SHA="$C2"
+run_resolve CANDIDATE_SHA="$C2" STUB_BOX_TAG="sha-$short_c1"
 [ "$LAST_STATUS" -eq 0 ] || fail 'expected a clean resolution' "status $LAST_STATUS"
 verdict 'mode=skip' || fail 'a migration-free span must skip the proof'
 verdict "baseline=$C1" || fail 'the skip verdict should still name the baseline'
@@ -229,7 +244,7 @@ pass 'a migration-free promotion span skips the proof (fast path)'
 CASE='a migration moved out of Migrations/'
 deployments_json "[{\"id\": 45, \"sha\": \"$C4\"}]"
 statuses_json 45 '[{"state": "success"}]'
-run_resolve CANDIDATE_SHA="$C5"
+run_resolve CANDIDATE_SHA="$C5" STUB_BOX_TAG="sha-$short_c4"
 [ "$LAST_STATUS" -eq 0 ] || fail 'expected a clean resolution' "status $LAST_STATUS"
 verdict 'mode=proof' || fail 'a migration that leaves Migrations/ is a schema change and must demand the proof'
 pass 'a migration moved out of Migrations/ still demands the proof (the old path counts)'
@@ -237,7 +252,7 @@ pass 'a migration moved out of Migrations/ still demands the proof (the old path
 CASE='re-promotion of the serving sha'
 deployments_json "[{\"id\": 50, \"sha\": \"$C3\"}]"
 statuses_json 50 '[{"state": "success"}]'
-run_resolve CANDIDATE_SHA="$C3"
+run_resolve CANDIDATE_SHA="$C3" STUB_BOX_TAG="sha-$short_c3"
 [ "$LAST_STATUS" -eq 0 ] || fail 'expected a clean resolution' "status $LAST_STATUS"
 verdict 'mode=skip' || fail 'baseline == candidate must skip (empty span)'
 pass 're-promoting the sha already serving is an empty span — skip'
@@ -286,7 +301,7 @@ pass 'a window listing only unsuccessful deployments resolves from the box (no f
 
 CASE='window without a success and no box either'
 run_resolve CANDIDATE_SHA="$C3" STUB_SSH_FAIL=1
-[ "$LAST_STATUS" -eq 2 ] || fail 'no success on record + unreadable box must fail CLOSED' "got $LAST_STATUS"
+unjudged
 pass 'a window without a success and a dead box fails closed (exit 2)'
 
 CASE='malformed API body'
@@ -326,14 +341,14 @@ verdict "baseline=$C2" || fail 'the older (box) commit must win — the wider sp
 verdict 'mode=proof' || fail 'the widened span contains a migration and must demand the proof'
 pass 'a record newer than the served artifact is widened to what the box actually serves'
 
-CASE='cross-check: the record alone would have skipped'
-# Same inputs, box silent — pins the hole the case above closes: with nothing to cross-check
-# against, the record's narrower span is all there is, and it skips.
+CASE='cross-check: the record alone, the box pins nothing'
+# Same inputs, box silent. The record names C3, the tip of main when its run started, and the span
+# C3..C4 is migration-free. Trusting it would skip the proof of C3's migration (#1930).
 run_resolve CANDIDATE_SHA="$C4"
-[ "$LAST_STATUS" -eq 0 ] || fail 'expected a clean resolution' "status $LAST_STATUS"
-verdict "baseline=$C3" || fail 'with no box answer the record stands'
-verdict 'mode=skip' || fail 'the record-only span C3..C4 is migration-free'
-pass 'the record-only span is the narrower one (documents what the cross-check buys)'
+unjudged
+grep -qF 'the box pins no IMAGE_TAG, so nothing confirms the recorded baseline' <<<"$LAST_OUTPUT" || fail 'the stop must say why'
+grep -qF '/opt/lotro/.env' <<<"$LAST_OUTPUT" || fail 'the stop must say where to put the line back'
+pass 'a box that pins no tag stops the deploy instead of trusting the record'
 
 CASE='cross-check: the box serves a NEWER commit than the record'
 deployments_json "[{\"id\": 100, \"sha\": \"$C2\"}]"
@@ -350,20 +365,72 @@ run_resolve CANDIDATE_SHA="$C4" STUB_BOX_TAG="sha-$UNRELATED"
 [ "$LAST_STATUS" -eq 2 ] || fail 'two baselines with no ancestry must fail CLOSED' "got $LAST_STATUS"
 pass 'a record and a box tag on unrelated histories fail closed (exit 2)'
 
-CASE='cross-check: an unreadable box is not a new failure mode'
-# The cross-check is hardening on top of a resolved baseline; it must never turn a working
-# promotion red on its own. ssh already proved itself in the step before this gate.
-deployments_json "[{\"id\": 120, \"sha\": \"$C2\"}]"
+CASE='cross-check: an unreadable box'
+deployments_json "[{\"id\": 120, \"sha\": \"$C3\"}]"
 statuses_json 120 '[{"state": "success"}]'
-run_resolve CANDIDATE_SHA="$C3" STUB_SSH_FAIL=1
-[ "$LAST_STATUS" -eq 0 ] || fail 'a failed cross-check must not block a resolved baseline' "status $LAST_STATUS"
-verdict "baseline=$C2" || fail 'the API baseline must survive an unreadable box'
-pass 'an unreadable box warns and keeps the API baseline (hardening, not a new gate)'
+run_resolve CANDIDATE_SHA="$C4" STUB_SSH_FAIL=1
+unjudged
+grep -qF 'Run this job again when the box answers.' <<<"$LAST_OUTPUT" || fail 'the stop must say what to do'
+pass 'a box that does not answer stops the deploy instead of trusting the record'
+
+for box_tag in latest sha-deadbee v0.17.1 'sha-abc; rm x'; do
+    CASE="cross-check: the box pins '${box_tag}'"
+    deployments_json "[{\"id\": 121, \"sha\": \"$C3\"}]"
+    statuses_json 121 '[{"state": "success"}]'
+    run_resolve CANDIDATE_SHA="$C4" STUB_BOX_TAG="$box_tag"
+    unjudged
+    grep -qF 'the tag that the box pins names no commit' <<<"$LAST_OUTPUT" || fail 'the stop must say what is wrong'
+    if grep -qF 'when the box answers' <<<"$LAST_OUTPUT"; then fail 'the box did answer, so a new run alone would not help'; fi
+    pass 'a tag that names no commit stops the deploy and says what to fix'
+done
+
+# --- Only forward (ADR-0091 §3) -----------------------------------------------------------------
+
+# A refusal: exit 1, no verdict, and the run page names both commits and the way to roll back.
+refused() {
+    [ "$LAST_STATUS" -eq 1 ] || fail 'a commit older than production must be refused' "got $LAST_STATUS"
+    if grep -q '^mode=' <<<"$LAST_OUTPUT"; then fail 'a refusal must give no verdict'; fi
+    grep -qF "REFUSED — production already runs $1, which is newer than the requested commit $2." "$TMP_ROOT/step_summary" || fail 'the run page must name both commits'
+    grep -qF 'Nothing was deployed to production' "$TMP_ROOT/step_summary" || fail 'the run page must say that only staging was deployed'
+    grep -qF 'start CD with image_tag' "$TMP_ROOT/step_summary" || fail 'the run page must say how to roll back'
+    grep -q '^::error::N-1 promotion gate: REFUSED' <<<"$LAST_OUTPUT" || fail 'the run must show the refusal as an error'
+    if grep -qF 'COULD NOT RUN' "$TMP_ROOT/step_summary"; then fail 'a refusal is no failed check'; fi
+}
+
+CASE='only forward: the box runs a newer commit'
+# The record names the newer commit too: the usual case, a newer request went out first.
+deployments_json "[{\"id\": 130, \"sha\": \"$C4\"}]"
+statuses_json 130 '[{"state": "success"}]'
+run_resolve CANDIDATE_SHA="$C2" STUB_BOX_TAG="sha-$short_c4"
+refused "$C4" "$C2"
+pass 'a request for a commit older than production is refused'
+
+CASE='only forward: the box is newer, the record is not'
+# A deploy whose monitoring step was red leaves the new release on the box and no success on record.
+deployments_json "[{\"id\": 131, \"sha\": \"$C1\"}]"
+statuses_json 131 '[{"state": "success"}]'
+run_resolve CANDIDATE_SHA="$C2" STUB_BOX_TAG="sha-$short_c3"
+refused "$C3" "$C2"
+pass 'the box decides, not the record'
+
+CASE='only forward: the record is newer, the box is not'
+# The record names the tip of main when its run started. The box still runs an older commit.
+deployments_json "[{\"id\": 132, \"sha\": \"$C4\"}]"
+statuses_json 132 '[{"state": "success"}]'
+run_resolve CANDIDATE_SHA="$C2" STUB_BOX_TAG="sha-$short_c1"
+[ "$LAST_STATUS" -eq 0 ] || fail 'a commit newer than the box goes forward' "status $LAST_STATUS"
+verdict "baseline=$C1" || fail 'the box commit is the baseline'
+pass 'a record that names a newer commit refuses nothing'
+
+CASE='only forward: the API is down'
+run_resolve CANDIDATE_SHA="$C2" STUB_GH_FAIL=1 STUB_BOX_TAG="sha-$short_c4"
+refused "$C4" "$C2"
+pass 'the box alone is enough to refuse'
 
 CASE='recorded sha outside history'
 deployments_json '[{"id": 70, "sha": "1111111111111111111111111111111111111111"}]'
 statuses_json 70 '[{"state": "success"}]'
-run_resolve CANDIDATE_SHA="$C3"
+run_resolve CANDIDATE_SHA="$C3" STUB_BOX_TAG="sha-$short_c2"
 [ "$LAST_STATUS" -eq 2 ] || fail 'a baseline sha outside the checkout history must fail CLOSED' "got $LAST_STATUS"
 pass 'a recorded baseline the checkout cannot see fails closed (exit 2)'
 

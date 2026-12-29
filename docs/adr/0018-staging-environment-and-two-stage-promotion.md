@@ -1,7 +1,7 @@
 # ADR-0018: Staging environment & two-stage promotion (staging auto → prod gated)
 
 **Status:** Accepted (amended 2026-11-14 by #1336: both environments allow only `main`; amended
-2026-12-07 by #1637: administrator bypass off)
+2026-12-07 by #1637: administrator bypass off; amended 2026-12-29 by ADR-0091: production on request)
 **Date:** 2026-06-30 (amended 2026-07-01 — shared-environment reality; 2026-11-14 — branch rule;
 2026-12-07 — bypass off)
 **Decision-makers:** Solo maintainer
@@ -48,6 +48,10 @@ the staging rollout + smoke is what a human promotes. There is no separate prod 
 
 > **Amended by #1637 (2026-12-07):** administrator bypass is off on `staging` too, as on
 > `production` (ADR-0012 §3).
+
+> **Amended by ADR-0091 (2026-12-29):** `deploy-prod` runs only in a run that somebody asked for
+> (`workflow_dispatch`). Such a run deploys the commit to staging again, so the approval still promotes the
+> images that just passed staging. A merge deploys staging only.
 
 ### 2. Staging shares the production ACA environment (forced by the 1-env cap)
 

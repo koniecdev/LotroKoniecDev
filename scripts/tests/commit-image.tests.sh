@@ -523,7 +523,7 @@ build_job_problems() {
             lookup = 0
             for (i = 1; i <= n; i++) if (id[i] == "existing") lookup = i
             if (on_error) print "the job or a step has continue-on-error"
-            if (group !~ /head_sha/ || group !~ /matrix\.image/) print "the job has no concurrency group per commit and image"
+            if (group !~ /needs\.gate\.outputs\.deploy_sha/ || group !~ /matrix\.image/) print "the job has no concurrency group per commit and image"
             if (!lookup) { print "no lookup step (id: existing)"; exit }
             # The whole line, so `|| true` or `; exit 0` cannot swallow a stop.
             if (text[lookup] !~ /\n +run: \.\/scripts\/ci\/commit-image\.sh find(\n|$)/) print "the lookup is not exactly run: ./scripts/ci/commit-image.sh find"
@@ -748,6 +748,8 @@ expect_build_problem 'a lost guard'         'runs without the exists'     '0,/^ 
 expect_build_problem 'a tagged push'        'the build step pushes tags (push: true)' 's/push-by-digest=true,//; /^          outputs: /a\          push: true'
 expect_build_problem 'a tags input'         'the build step lists tags'   '/^          outputs: /a\          tags: ghcr.io/owner/app:sha-abc1234'
 expect_build_problem 'no push by digest'    'the build step does not push by digest' 's/push-by-digest=true,//'
+expect_build_problem 'a lock on the tip of main' 'no concurrency group per commit and image' 's/^      group: cd-build-.*/      group: cd-build-${{ github.sha }}-${{ matrix.image }}/'
+expect_build_problem 'a lock without the image' 'no concurrency group per commit and image' 's/^      group: cd-build-.*/      group: cd-build-${{ needs.gate.outputs.deploy_sha }}/'
 expect_build_problem 'no lookup step'       'no lookup step (id: existing)' 's/^        id: existing$/        id: other/'
 expect_build_problem 'a push before lookup' 'writes to the registry before the lookup' '/- name: Look up this commit.s existing image/i\      - name: Early push\n        run: docker push ghcr.io/owner/app:sha-abc1234'
 expect_build_problem 'no build step'        'no build step (id: build)'   's/^        id: build$/        id: other/'

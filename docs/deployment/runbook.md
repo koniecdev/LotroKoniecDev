@@ -20,8 +20,8 @@
 - [Secrets](#secrets) — where they live, how to generate them, how to rotate them
 - [Consistency rules that bite](#consistency-rules-that-bite) — issuer / redirect / authority / CORS
 - [Bringing the stack up](#bringing-the-stack-up) — dev, prod-parity, (re)provisioning a box, and the one-time network cutover
-- [Continuous deployment (CD over ssh)](#continuous-deployment-cd-over-ssh) — build once → automatic staging → gated prod promotion
-- [Releases](#releases) — cutting a version (a git tag + a GitHub Release), cutting a desktop app release (a workflow run), and a commit whose image failed its checks or cannot be read
+- [Continuous deployment (CD over ssh)](#continuous-deployment-cd-over-ssh) — build once → automatic staging → production on request
+- [Releases](#releases) — cutting a version (`scripts/release.sh`: a deploy, a git tag and a GitHub Release), cutting a desktop app release (a workflow run), and a commit whose image failed its checks or cannot be read
 - [Database migrations](#database-migrations) — strategy, running them, and recovering from a bad migration (Neon PITR + the MIGR-04 auto-snapshot)
 - [Database backups](#database-backups) — the Neon plan, the nightly encrypted dump to R2 and B2, the copy of the repository and the wiki, the paper sheet, and how to get damaged rows back (ADR-0071)
 - [Message broker (RabbitMQ)](#message-broker-rabbitmq) — the in-stack broker, the dead-letter parking lots, replay and rotation traps
@@ -1057,7 +1057,7 @@ Everything in that list that is **not** ours (every `tks-*` container) is what t
 off. If Caddy already sits at `10.60.0.100` and a `lotro-prod_tks` network exists, the box has been
 cut over already: stop here.
 
-1. **Deploy lotro.** CD does it on merge; by hand: `IMAGE_TAG=<tag> bash /opt/lotro/deploy.sh`.
+1. **Deploy lotro.** CD does it (staging on merge, prod on request); by hand: `IMAGE_TAG=<tag> bash /opt/lotro/deploy.sh`.
 2. **Verify the boundary before touching TKS**: Caddy must hold both pinned addresses, and nothing
    but our containers may remain on `10.60.0.0/24`:
 
@@ -1092,27 +1092,31 @@ cut over already: stop here.
 
 ## Continuous deployment (CD over ssh)
 
-Merging to `main` deploys. The chain (ADR-0012 pipeline, ADR-0018 two-stage promotion, ADR-0034
-transport):
+Merging to `main` deploys staging. Production is deployed when somebody asks for it (ADR-0091). The chain
+(ADR-0012 pipeline, ADR-0018 two-stage promotion, ADR-0034 transport):
 
 ```
 CI green on main → cd.yml gate (pins the tested commit)
                  → build once, push by digest, Trivy-scan, cosign-sign + attest, then name → GHCR :sha-<short>
                  → deploy-staging   (AUTOMATIC — no gate)                 → lotro-staging box
+
+a request (scripts/release.sh, or Run workflow on cd.yml from main)
+                 → the same gate, images and deploy-staging for the requested commit
                  → deploy-prod      (required reviewer — the promotion click) → lotro-prod box
 ```
 
 | Workflow | Trigger | What it does |
 |---|---|---|
-| `cd.yml` → `gate` | CI finishing on main (`workflow_run`), dispatch | the **CI-success gate**: CD fires when CI completes, goes on only after a green CI run that a **push in this repository** started, for a commit that **is on `main`** (a fork's branch or a pushed tag can also be called `main`; `scripts/ci/cd-gate.sh`), and pins the exact tested commit (`head_sha`) for build + rollout. Docs-only pushes run no CI, so they trigger no CD. A dispatch from another branch still builds, but its deploy jobs are refused (below). |
+| `cd.yml` → `gate` | CI finishing on main (`workflow_run`), dispatch | the **CI-success gate**: CD fires when CI completes, goes on only after a green CI run that a **push in this repository** started, for a commit that **is on `main`** (a fork's branch or a pushed tag can also be called `main`; `scripts/ci/cd-gate.sh`), and pins the exact tested commit (`head_sha`) for build + rollout. Docs-only pushes run no CI, so they trigger no CD. A request for production names a commit, or takes the newest one with a green CI; the gate checks that it is on `main` and that its CI is green, and a refused request is a red run. A dispatch from another branch still builds, but its deploy jobs are refused (below). |
 | `cd.yml` → `build-and-push` | after a passing `gate` | **builds each commit once** (ADR-0070): a commit whose `:sha-<short>` this `cd.yml` built from the same ref (`--source-ref $GITHUB_REF`) is reused, not rebuilt, and any other existing `:sha-<short>` stops the job. Otherwise it builds the 4 images, pushes them to GHCR **by digest, with no tag**, **scans each with Trivy** (fails on a fixable HIGH/CRITICAL), **signs (cosign keyless) + attests (SLSA provenance + SBOM)** them, and only then names them `:sha-<short>` (+ `:latest` on the main tip). A build that fails half way leaves only an untagged digest, which nothing deploys. The deploy accepts only images built from the run's own ref, which is `main`: an image built from a branch never deploys (the one exception is a branch's own images during a temporary-rule proof, see [One-time setup per environment](#one-time-setup-per-environment)) |
 | `cd.yml` → `deploy-staging` | after `build-and-push`, `STAGING_ENABLED == true`, **automatic** | calls the reusable [`deploy.yml`](../../.github/workflows/deploy.yml) under `environment: staging` |
-| `cd.yml` → `deploy-prod` | after `deploy-staging`, **behind the `production` approval gate** | the SAME reusable `deploy.yml` under `environment: production` |
+| `cd.yml` → `deploy-prod` | after `deploy-staging`, **only in a run that somebody asked for**, **behind the `production` approval gate** | the SAME reusable `deploy.yml` under `environment: production` |
 
 **The two-stage promotion model.** Every merge to main with a green CI builds once and
-**automatically deploys to staging**. The same `sha-<short>` then **waits at the `production`
+**automatically deploys to staging**. The run ends there. A request for production deploys the
+requested commit to staging again, with the images that exist already, and then **waits at the `production`
 environment** for a human. Clicking *Approve* (GitHub → the run → *Review deployments*) **is** the
-staging→prod promotion: production receives the same image that passed staging. The one other run
+staging→prod promotion: production receives the same image that just passed staging. The one other run
 that waits at this gate is a hand-started `Smoke test` against production; approving it deploys
 nothing ([Post-deploy smoke test](#post-deploy-smoke-test) → "In CI").
 
@@ -1138,17 +1142,37 @@ moved fails the check. What this does not cover:
   could move that run's tag to a branch build and re-run its staging job, which needs no approval.
   GitHub allows a re-run for 30 days after the run, so this ends by itself.
 
-**Stale candidates expire after 24 h.** The gate pins the tested commit, so approving a days-old
-run would deploy a days-old SHA. [`cd-janitor.yml`](../../.github/workflows/cd-janitor.yml) (#527)
-cancels any CD run left `waiting` at the `production` gate for more than 24 hours (nightly cron,
-04:25 UTC; on demand: `gh workflow run cd-janitor.yml`). Nothing is lost: every newer green-CI merge
-produces a fresh candidate, and any older commit built on `main` can still be deployed: dispatch
-`cd.yml` from `main` with `image_tag=sha-<short>`. That run ships main's current compose file,
-Caddyfile, `deploy.sh` and monitoring files with the older images.
+**Asking for production (ADR-0091).** A release does it for you (`scripts/release.sh`,
+[Releases](#releases)). To deploy without a release: GitHub → Actions → CD → **Run workflow** → branch
+`main`. The inputs say what to deploy:
 
-**Cancelling a `waiting` run by hand:** the UI *Cancel* button and `gh run cancel` do **not** work on
-approval-gated runs. They only file a cancellation request no runner ever picks up, so the run stays
-`waiting` ("requested to cancel") for good (#592). Use the call the janitor makes:
+- **both empty**: the newest commit on `main` whose CI passed. That is not always the tip: the tip can be
+  a docs-only commit, which has no images, or one whose CI still runs;
+- **`commit`**, a full SHA: a commit on `main` with a green CI. It is for going **forward**;
+- **`image_tag`**: for a rollback or an emergency
+  ([Deploy or roll back by hand](#deploy-or-roll-back-by-hand)). Its commit gets no CI check and no N-1
+  gate.
+
+The run deploys staging first and then waits. Approve it in the browser: the run → *Review
+deployments* → tick `production` → *Approve and deploy*. The name of the run and of its deploy jobs says
+what it deploys. A red run with the job "CI gate" red was refused: its summary says why. A green run named
+"Nothing to deploy" belongs to a merge whose CI was red or cancelled.
+
+- **`commit` never goes back.** The production deploy refuses a commit that is older than the one the server
+  runs, and the run page says so. Do not count on it, for two reasons. Staging has taken the older commit
+  by then. And the run uses the scripts of the requested commit, so a commit from before this check
+  (#1440) does not have it; one from before 46353222c (2026-12-28) ends red anyway, because today's
+  workflow calls a script that it lacks.
+- **Staging goes to the requested commit too, and stays there** until the next merge. When that is an older
+  commit than staging runs, the same limits as for any rollback hold, first of all the ones for an older
+  RabbitMQ and for a release without #1421
+  ([Deploy or roll back by hand](#deploy-or-roll-back-by-hand)). To bring staging back at once, start an
+  empty request and reject its production step.
+
+**A request that waits holds up every later deploy**, a rollback too, because it holds production's lock.
+Nothing ends it for you before GitHub does, after 30 days. When you no longer want it, choose *Reject* in
+the same dialog. The *Cancel* button and `gh run cancel` do **not** work on a run that waits: the run
+stays `waiting` ("requested to cancel") for good (#592). When *Reject* is not possible, this call ends it:
 `gh api -X POST repos/koniecdev/LotroKoniecDev/actions/runs/<run-id>/force-cancel`.
 
 ### What `deploy.yml` does
@@ -1156,12 +1180,18 @@ approval-gated runs. They only file a cancellation request no runner ever picks 
 **Prod leg only, first: the N-1 promotion gate (#534).** Promotion is batched, so the release the
 approval replaces is the last *deployed* one, not the last *merged* one. The job finds the release
 that is actually serving: the last successful `production` deployment from the API, cross-checked
-against the `IMAGE_TAG` pinned on the box, which also stands in when the API cannot answer. When the
+against the `IMAGE_TAG` pinned on the box, which also stands in when the API cannot answer. The record alone
+is never enough: when the box does not answer, or pins no tag that names a commit, the job stops before it
+touches anything, and the run page says `COULD NOT RUN`. When the
 span since that release touches `Migrations/`, it re-runs the ADR-0024 proof against it. There are two
-different red verdicts, with two different fixes:
+different red verdicts, with two different fixes. A third one, `REFUSED`, says that the server already runs a
+newer commit than the requested one: a request by commit only goes forward ("Asking for production" above).
 
-- **`RED`: the batch's schema breaks the release prod is running right now. Do not retry.** Approve a
-  candidate that contains only the expand, let it serve, then promote the contract. One case is a
+- **`RED`: the batch's schema breaks the release prod is running right now. Do not retry.** Ask for the
+  last commit before the contract whose CI is green (*Run workflow* on `cd.yml`, input `commit`), let it
+  serve, then ask for the contract. Staging goes back to that commit too. When no commit between
+  the two has a green CI, re-run the CI of one of them (Actions → its CI run → *Re-run all jobs*) while no
+  other CI runs on `main`: a new push cancels the CI that is running. One case is a
   false alarm: the last release of the app went well, but its monitoring step was red
   ([The observability stack](#the-observability-stack) → "A red monitoring step on prod").
 - **`COULD NOT RUN`: nothing ran against the schema, so the batch is unjudged, not proven bad.** That
@@ -1177,8 +1207,8 @@ closed. "Nothing is serving yet" is the one verdict that lets a batch through un
 box pins no `IMAGE_TAG`. A silent box the API cannot back up therefore blocks instead of skipping.
 Check `/opt/lotro/.env` and `docker compose ps`; if it really is the first deploy there, dispatch with
 an explicit `image_tag`. A manual `image_tag` dispatch skips the gate with a warning, so verifying
-that path is up to you. Note that the deployment record it leaves names the *run's* sha, not the tag
-you rolled; the box cross-check catches that on the next promotion.
+that path is up to you. Note that every production record names the tip of `main` when the run started,
+not the commit or the tag that was rolled. The cross-check with the box catches that in the next deploy.
 
 On the runner, the job then resolves the tag to **digests** and checks that each image was built and
 attested by this repository's `cd.yml` from the run's own ref, which is always `main`
@@ -1418,8 +1448,8 @@ the proof, and delete the rule straight after. While the rule exists, that branc
 secrets. During the proof the production job is refused at once. The proof run's own rollback still
 works, because the rollback checks its target against `main`. But after a proof deploy, staging runs
 the branch's images, and the next `main` deploy cannot roll back to them. So after you delete the
-rule, put a `main` build back on staging at once: dispatch `cd.yml` from `main` and reject its
-production step.
+rule, put a `main` build back on staging at once: start `cd.yml` from `main` with both inputs empty and
+reject its production step.
 
 The `signed-installer` and release jobs of `desktop-release.yml` are proven only after the merge: start a
 run from `main`, sign it on your computer, approve the first gate, see the install test pass, and Reject the
@@ -1520,10 +1550,10 @@ compose or Caddyfile change, not just an image change.
 Two edges worth knowing. `deploy.sh` prunes unused images older than 14 days
 (`PRUNE_UNUSED_OLDER_THAN`), so an older tag may need a fresh pull on the box; GHCR still has it.
 `deploy.sh` pulls it for you. A pull by hand needs `DOCKER_CONFIG=/nonexistent` in front, or a stored
-login that has expired fails it ([Gotchas](#gotchas)). And re-running CD for a commit (**Actions → CD
-→ Run workflow**, optionally with an explicit `image_tag`) works only from `main`, the `image_tag` must
+login that has expired fails it ([Gotchas](#gotchas)). And rolling back through CD (**Actions → CD
+→ Run workflow** with an `image_tag`) works only from `main`, the `image_tag` must
 be an image built from `main`, and the run still goes through the staging→prod gate. It builds
-nothing for a commit whose images `cd.yml` already built from `main`. But it first builds the commit
+nothing when the tip of `main` has its images. But it first builds the commit
 it was started on (the tip of `main`) when that commit has no images yet.
 That is common: a commit that only changed docs starts no CI, so it starts no CD and gets no images.
 A failed build there stops the deploy, a rollback included (#1424).
@@ -1539,7 +1569,7 @@ off those rows again, so start the step again after each of them:
 - a database restore to a time before the last run of the step.
 
 **When.** After the deploy job of that box is green, never during a deploy or an import. Look at the deploy
-job, not at the whole CD run, which stays "waiting" while prod waits for approval. During a deploy the box's
+job, not at the whole CD run: a run that asked for production stays "waiting" until its approval. During a deploy the box's
 `.env` still names the old image. An import that meets a row the step just changed fails with a 409, and then
 it needs a second upload.
 
@@ -1595,7 +1625,7 @@ you start the step after it. The same goes for #1345 and #1385: a row that loses
 A release is an annotated git tag `vX.Y.Z` plus a GitHub Release with notes (ADR-0070). The wiki
 page `Wersje-systemu` says what the number means and what 1.0 needs. No workflow listens to the tag
 or the release: cutting one builds nothing and deploys nothing, and the images of a release are the
-`:sha-<short>` images of its commit. To deploy or roll back to a release, run CD by hand from `main`
+`:sha-<short>` images of its commit. To roll back to a release, run CD by hand from `main`
 with that `image_tag` (mind the build first, in "Two edges worth knowing" above). Such a run puts
 the release's images next to the config of the tip of `main` (the compose file, the Caddyfile,
 `deploy.sh` and the monitoring files), and it skips the N-1 gate with a warning. Before you approve it, check that neither
@@ -1603,10 +1633,56 @@ the config nor the schema changed in a way the older images cannot run with (#14
 
 ### Cutting a release
 
-The wiki page says v0.1.0 comes once the translators' work is in the daily backup. That backup is
-live since 2026-11-15 (ADR-0071), so v0.1.0 needs only a prod commit that has ADR-0070 (step 2).
+Run it in a terminal, in a clone of the repo, never in a Claude session: almost all of it is waiting.
 
-1. **Find the commit prod runs.** The box is the ground truth: its `.env` names the image tag that is
+```bash
+scripts/release.sh --list    # what is on main but not released, and the proposed number; changes nothing
+scripts/release.sh           # the whole release
+```
+
+The script:
+
+1. picks the newest commit on `main` that can be deployed, and waits for its CI;
+2. shows the change list and the number. The changed files decide which changes count, and the issue labels
+   then say minor or patch (ADR-0070, amendment of 2026-12-29). When nothing raises the number, it asks for
+   a version, and Enter stops before any deploy;
+3. asks for production, unless production runs that commit already. **You approve it in the browser**; the
+   script prints the link. It never approves, rejects, cancels or repeats a run;
+4. shows the notes that one headless `claude` call wrote during the deploy, or the raw change list when that
+   call failed;
+5. publishes after `y`. `e` edits the notes, `v` changes the version, `q` stops with no tag.
+
+Before it publishes, the script checks once more that production still runs the commit and that nobody made a
+newer release meanwhile. It never moves production back: when a newer commit went out while it waited, it stops, and
+tells you when its own request still waits and must be rejected.
+
+Ctrl-C stops only the script, never the deploy on GitHub. Start it again at any time: it follows a request that
+is not finished, and it skips the deploy when production already runs the commit. After a red deploy or a
+rejection it makes no tag, and a new start asks for a new deploy. When it stops between the tag and the
+release, it prints the commands that finish the release.
+
+**After a deploy or a rollback by hand on the box**, check the box first (step 2 of
+[Cutting a release by hand](#cutting-a-release-by-hand)). The script knows only the deploys that GitHub
+recorded, so it can think that production already runs the commit. Then ask for the commit with *Run
+workflow* before you start the script.
+
+It needs `git` and `gh` 2.87 or newer. With `jq` and the `claude` CLI it can write the notes.
+
+**The rights of the `gh` login.** With a fine-grained token for this repository, give *Actions: write* (it
+starts the deploy) and *Contents: write* (the tag and the release), and nothing else: the repository is
+public, so everything the script reads needs no right. **Never give *Deployments: write* or
+*Administration: write*** to a token on a computer: the first can approve a production deploy, the second
+can switch the gate off (owner decision of 2026-12-02, #1440). When the login may not start the deploy, the
+script prints the steps for the browser.
+
+### Cutting a release by hand
+
+For a release the script cannot make: a commit that is not the newest one, or a computer without the tools.
+
+1. **Deploy the commit**, when production does not run it yet: *Run workflow* with its full SHA in `commit`,
+   then approve it ([Continuous deployment](#continuous-deployment-cd-over-ssh) → "Asking for
+   production").
+2. **Check which commit prod runs.** The box is the ground truth: its `.env` names the image tag that is
    live, and `deploy.sh` writes it only after a good roll. On the prod box:
 
    ```bash
@@ -1614,26 +1690,26 @@ live since 2026-11-15 (ADR-0071), so v0.1.0 needs only a prod commit that has AD
    ```
 
    Then turn the short sha into the full one: `git fetch origin && git rev-parse '1a2b3c4^{commit}'`.
-   The deployment record is not enough on its own: it names the commit of the workflow run, which
-   can differ from the image that was rolled (a hand run with an explicit `image_tag`, or a commit
-   that landed while CI was running).
-2. **Check that the commit has ADR-0070.** A tag push runs the `cd.yml` of the tagged commit, and an
+   The deployment record is not enough: it names the tip of `main` when the run started, not the commit
+   that was deployed. The name of the run's production job says the commit, but a deploy by hand on the box
+   leaves no run at all.
+3. **Check that the commit has ADR-0070.** A tag push runs the `cd.yml` of the tagged commit, and an
    older `cd.yml` builds the images again on a tag. This must print `has ADR-0070`:
 
    ```bash
    git cat-file -e <sha>:docs/adr/0070-a-release-is-a-git-tag-and-cd-builds-each-commit-once.md && echo "has ADR-0070"
    ```
 
-   If it does not print `has ADR-0070`, do not tag that commit: promote a newer commit to prod
+   If it does not print `has ADR-0070`, do not tag that commit: deploy a newer commit to prod
    first, then start again at step 1.
-3. **Tag it and push the tag:**
+4. **Tag it and push the tag:**
 
    ```bash
    git tag -a v0.1.0 <sha> -m "v0.1.0"
    git push origin v0.1.0
    ```
 
-4. **Publish the release** with short notes on what changed for translators and players. `--latest`
+5. **Publish the release** with short notes on what changed for translators and players. `--latest`
    keeps GitHub's "Latest" on the server's releases; desktop releases never take it (below):
 
    ```bash
@@ -3766,7 +3842,7 @@ deployments*) runs only the smoke and deploys nothing. A run started from any br
 refused before it starts, on both environments, because each one allows only `main` (#1336). So a
 change to `smoke.yml` is proven after the merge, or with a temporary rule on `staging`
 ([One-time setup per environment](#one-time-setup-per-environment) → "Proving a change to a job that
-names an environment"). To drop a waiting run, choose *Reject* in the same dialog. The janitor clears only `cd.yml` runs, so a run nobody approves or rejects stays `waiting`;
+names an environment"). To drop a waiting run, choose *Reject* in the same dialog. A run nobody approves or rejects stays `waiting`;
 *Cancel* does not work on a gated run (see
 [Continuous deployment](#continuous-deployment-cd-over-ssh)), so end it with
 `gh api -X POST repos/koniecdev/LotroKoniecDev/actions/runs/<run-id>/force-cancel`.
@@ -3821,7 +3897,7 @@ names an environment"). To drop a waiting run, choose *Reject* in the same dialo
     `base` stage, and take it out again when the base image has the fix (#1699). If the package is
     already on that line, change the line: the build cache keeps the old package until the line or the
     base digest changes. When only prod is red, the fix may already be on staging and need a
-    promotion.
+    production deploy.
   - **The ten third-party images** (ADR-0076): Caddy and RabbitMQ from `compose.hetzner.yaml` at
     each environment's deployed commit, the backup's `postgres` and `alpine/git` from
     `compose.backup.yaml` at prod's (only prod's crontab runs it; `scripts/hetzner/backup.sh` at a
@@ -3839,7 +3915,7 @@ names an environment"). To drop a waiting run, choose *Reject* in the same dialo
   `UnavailablePageTests` starts the new Caddy with the servers' Caddyfile (#1349). `/merge-train` skips a pull request with a failed
   check, required or not, so a red leg stops the merge. Read it, then:
   - every check green → remove `on-hold` and run `/merge-train` (no self-assign for Dependabot).
-    CD deploys staging; prod gets it with the next promotion, and the daily scan turns green the
+    CD deploys staging; prod gets it with the next production deploy, and the daily scan turns green the
     day after that deploy. The scan reads an observability pin on `main`, so that leg turns green the
     day after the merge, also while prod still runs the older image;
   - a red `(proposed)` leg → keep `on-hold` and wait: Dependabot replaces the pull request when the
@@ -3862,7 +3938,7 @@ names an environment"). To drop a waiting run, choose *Reject* in the same dialo
      all means Dependabot stopped proposing same-tag builds: file a ticket for an automatic
      replacement. Either way, do not move the pin by hand. After the merge, CD deploys
      `compose.hetzner.yaml`, `compose.backup.yaml` and the observability stack.
-  2. Only prod is red: the fix may already be on staging and need a promotion.
+  2. Only prod is red: the fix may already be on staging and need a production deploy.
   3. No release fixes it yet: add an entry to that image's exception file,
      `.github/trivy/<repository, / written as ->.trivyignore.yaml` (create it when missing; it is
      JSON). One entry per finding and package:
@@ -4019,8 +4095,9 @@ What the deploy cannot do for you:
 
 **A red monitoring step on staging blocks releases.** A release needs a green staging run (ADR-0018),
 so a broken monitoring change holds back every release, and also a rollback of the app through CD.
-Fix or revert the change. When the app cannot wait, approve an older run that is green on staging and
-still waits, or [deploy or roll back by hand](#deploy-or-roll-back-by-hand).
+Fix or revert the change. When the app cannot wait, ask for the last commit before the broken change, when
+that is newer than what prod runs (*Run workflow* on `cd.yml`, input `commit`), or
+[deploy or roll back by hand](#deploy-or-roll-back-by-hand).
 
 **A red monitoring step on prod** leaves the release without a successful deployment record, although
 the app runs it. Two things follow until the next green release: the daily image scan reads the older

@@ -2,7 +2,9 @@
 
 **Status:** Accepted (amended 2026-11-16 for desktop releases, #45, 2026-11-25 for the website,
 #1575, 2026-12-07 for the owner's approval of a desktop release, #1637, 2026-12-13 for the code
-signing, #1443, and 2026-12-14 for signing on the owner's computer, #1731: see the amendments below)
+signing, #1443, 2026-12-14 for signing on the owner's computer, #1731, 2026-12-21 for re-runs and the
+`desktop-v` tags, #1709, and 2026-12-29 for the script that cuts a server release, #1440: see the
+amendments below)
 **Date:** 2026-11-12
 **Decision-makers:** Solo maintainer (owner decisions recorded in #1344, 2026-11-12)
 **Amends:** [ADR-0012](0012-continuous-deployment-pipeline.md) §1 and Alternative D (semver images
@@ -47,8 +49,9 @@ This section covers the server's releases. Desktop releases (`desktop-vX.Y.Z`) f
   with notes for translators and players. The numbers follow the wiki page `Wersje-systemu`. They are
   not strict SemVer: X changes once, from 0 to 1, at the release to players.
 - No workflow listens to the tag or the release. A release builds nothing and deploys nothing.
-- The images of a release are the `sha-<short>` images of its commit. To deploy or roll back to a
-  release, dispatch CD from `main` with that `sha-<short>` as `image_tag`.
+- The images of a release are the `sha-<short>` images of its commit. To roll back to a release,
+  dispatch CD from `main` with that `sha-<short>` as `image_tag`. (Since ADR-0091 a deploy that goes
+  forward names the commit instead, in the input `commit`.)
 - Images get no version names (owner decision 1 in #1344). When something needs them (a retention
   policy, a pull by version), they are added by retagging the existing digest, never by a build.
 
@@ -438,3 +441,52 @@ and 3), which answers point 3 of the "Owner decision" on #1456 of 2026-12-13.
   performs a carbon copy")
 - [Image and registry exporters](https://docs.docker.com/build/exporters/image-registry/)
   (`push-by-digest`)
+
+## Amendment (2026-12-29): one script cuts a server release
+
+**Ticket:** #1440. **Owner decisions:** the "Owner decision" sections and comments on #1440 of 2026-11-22,
+2026-12-02, 2026-12-22 and 2026-12-29. **The deploy itself:** ADR-0091.
+
+### What changes
+
+- `scripts/release.sh`, run by the owner in a terminal, does a whole server release from the newest
+  deployable commit on `main`: it waits for CI, shows the change list and the proposed number, asks for
+  production, waits for the owner's approval in the browser and for the deploy, and tags and publishes
+  after one `y`. §1 stays as it is: the release is a tag plus a GitHub Release on the commit production
+  runs, and it builds nothing. §3 stays too: no workflow starts on the tag.
+- **The script never approves, rejects, cancels or repeats a run.** The approval of a live deploy needs the
+  owner's own sign-in, because a token kept on a computer can leak. So the script works with a login that
+  may not approve.
+- **`scripts/release.sh --list`** shows what is on `main` but not released, and the proposed number. It
+  starts nothing.
+- **The changed files decide what counts for the server's number**, not the title of the issue. A PR counts
+  when it changes the website, the translation API, the sign-in server, the code they share, or their
+  configuration on the server (`scripts/release-changes.sh`, `SERVER_PATHS`). Then the labels of its closing
+  issues decide, by the wiki page `Wersje-systemu`: a feature gives the next minor, otherwise a bug the next
+  patch. A PR that changes only the app or the patcher is listed in its own group, because the app has its
+  own numbers. The script never proposes 1.0.0.
+- **AI writes the notes, and never blocks a release.** One headless `claude` call with no tools turns the
+  change list into text. When it fails, the notes are the raw list. The owner reads and can edit the notes
+  before anything is published. The list holds texts from public issues, and the CLI adds the content of a
+  file to the prompt for every `@path` in it, even with no tools. So the script takes every `@` out and
+  denies the call every read.
+
+Replayed over the 19 releases from v0.2.0 to v0.17.1, the file rule proposes the number that was really
+used 17 times. It proposes nothing for v0.12.0, which had only app features, and for v0.17.1, whose one
+server PR closed no issue. When nothing is proposed, the script asks for a number before the deploy. The
+owner can also change the number at the last prompt.
+
+### Alternatives considered for this amendment
+
+- **A "Next release" issue that CD keeps up to date** (the first decision, 2026-11-16). Dropped by the
+  owner: 20 of the 22 good production deploys became a release within minutes, so the issue would open and
+  close at once. `--list` gives the same facts when somebody asks.
+- **The `M4-` prefix of an issue's title marks an app change** (2026-11-22). Dropped by the owner: #1650 had
+  the prefix and added a page to the website, so the rule would have proposed no release for v0.16.0. It
+  gave the right number for 15 of the 19 releases.
+- **No split between the server and the app.** Right for 16 of the 19, and the least code. Rejected: a
+  feature of the app would raise the server's number.
+- **A release from *Run workflow* in the browser, like the desktop app.** Rejected: the notes call would
+  need a long-lived Claude login in the Actions of a public repo.
+- **A draft release that the owner publishes by hand, or raw issue titles as the notes.** Rejected by the
+  owner. The titles describe problems, not what changed, so they are only the fallback.

@@ -106,8 +106,8 @@ parsers always agree.
 - The **TMS backend is built**: import, editor endpoints, approval, file distribution, auth.
 - The **frontend is built**: home page, translation list, side-by-side editor, dashboard,
   game-version management, import/export page, "Moje konto" and the terms of service.
-- The system **deploys automatically to Hetzner servers** (staging first, then production after a
-  human approves). The public site is `https://lotro-translator.pl`. Hosting moved off Azure in
+- The system **deploys to Hetzner servers**: staging after every merge, production when the owner asks
+  for it and approves it. The public site is `https://lotro-translator.pl`. Hosting moved off Azure in
   2026-07 (ADR-0034).
 - Since 2026-11-11 the first **outside translator** works on prod, so prod data cannot be re-created
   by hand. Breaking changes in the API and code are still cheap in 0.x (ADR-0070), but several
@@ -1442,7 +1442,7 @@ away in real production too.
 |---|---|---|
 | `pr-verify` | every PR | **the merge gate** ("Pull Request Verification"): the cheap script guards (SSR purity, client hypermedia, Docker restore graph, the compose files and both Caddyfiles) and their self-tests, the check that the backlog loop's scripts are an unchanged copy of the shared loop engine, a Release build with **zero warnings**, unit tests and integration tests — each run only when the diff can break it; plus a build and Trivy scan of each image when the images can change. The details are in `CLAUDE.md` and `.claude/rules/scripts-ci.md` |
 | `ci` | push to main | the build and both test suites after the merge; CD starts only from a green CI |
-| `cd` | after CI succeeds | build 4 images once → security scan (Trivy, fails on fixable HIGH/CRITICAL) → sign (cosign, keyless) + provenance + SBOM → auto-deploy **staging** → wait for human approval → deploy **production** |
+| `cd` | after CI succeeds | build 4 images once → security scan (Trivy, fails on fixable HIGH/CRITICAL) → sign (cosign, keyless) + provenance + SBOM → auto-deploy **staging**. Production only when somebody asks for it (`scripts/release.sh` or *Run workflow*): staging again → wait for human approval → deploy **production** (ADR-0091) |
 | `deploy` | reusable | the rollout over ssh described below |
 | `n1-compat` | PRs touching migrations | previous release's integration tests against the new schema (Part 6.3) |
 | `mutation-test` | PRs touching Domain/SharedKernel | Stryker, break at 67% |
@@ -1450,7 +1450,6 @@ away in real production too.
 | `smoke` | after deploys | health + a real OIDC token round trip + file distribution |
 | `health-ping` | daily cron | probes the three public origins once a day (deep `/health`, with the health check key) |
 | `image-scan` | daily cron | scans every image the servers run with the same Trivy gate as `cd`, so a vulnerability published after the build shows up: our four images (#1326) and the ten third-party images, with an exception file per image whose entries expire (ADR-0076) |
-| `cd-janitor` | nightly cron | cancels CD runs left waiting at the `production` approval gate for more than 24 h, so an old candidate can never be approved by accident (#527) |
 | `delete-merged-dependabot-branches` | after a Dependabot merge + daily cron + manual | deletes the branch of a merged Dependabot pull request, because Dependabot loses its next pull request with the same branch name while the old branch exists; our own branches stay (#1763, ADR-0060) |
 | `codeql` | PRs + weekly schedule | static security analysis; no PR merges with an open alert |
 | `gitleaks` | PRs/pushes | secret scanning |
@@ -1467,8 +1466,10 @@ away in real production too.
    check). Only `main` may use the staging and production environments.
 3. **Staging deploys automatically.** Staging is a full, separate environment (own box, own
    database, own secrets, own domain `staging.lotro-translator.pl`).
-4. A human clicks **Approve** in GitHub → the *same images* are promoted to production. Approvals
-   are batched, so one promotion may carry several merges.
+4. **Production is deployed on request** (ADR-0091). `scripts/release.sh` asks for the newest commit with a
+   green CI; that run deploys staging once more and waits. The owner clicks **Approve** in GitHub, and
+   the *same images* go to production. One such deploy usually carries several merges. The script then
+   makes the git tag and the GitHub Release (ADR-0070).
 5. Each deploy runs the same steps (`deploy.yml`, `scripts/hetzner/deploy.sh`): for production,
    prove the N-1 rule against the release that is actually serving (#534) → resolve the tag to
    digests and verify provenance → cut a Neon snapshot branch → copy the stack files to the box
@@ -1708,7 +1709,7 @@ theme, so you know which one to open.
 | Abuse limits | 0054 (frontend calls metered per visitor), 0055 (mail budget per recipient), 0057 (mail budgets per inbox) |
 | Messaging | 0035 (signal-driven outbox relay), 0036 (dead-lettering with a delivery limit), 0037 (inbox de-duplication), 0038 (one pipeline for every e-mail) |
 | Frontend | 0005 (Data Protection keys on a volume), 0006 (apps on the host in dev), 0009 (browser E2E in Testcontainers), 0044 (the frontend owns the Polish error text) |
-| Deployment and operations | 0008 (cloud-agnostic apps), 0012 (CD pipeline; rollout target superseded by ADR-0034), 0015 (derive dependency versions), 0018 (staging + two-stage promotion), 0025 (database-free readiness probes), 0028 (Docker restore graph is gated), 0034 (Hetzner instead of Azure), 0050 (observability backend on staging), 0051 (Tempo in the first cut), 0058 (full health check needs a key) |
+| Deployment and operations | 0008 (cloud-agnostic apps), 0012 (CD pipeline; rollout target superseded by ADR-0034), 0015 (derive dependency versions), 0018 (staging + two-stage promotion), 0091 (production on request), 0025 (database-free readiness probes), 0028 (Docker restore graph is gated), 0034 (Hetzner instead of Azure), 0050 (observability backend on staging), 0051 (Tempo in the first cut), 0058 (full health check needs a key) |
 | Process | 0026 (only maintainer-written issues drive the loop), 0033 (Avalonia for the desktop app), 0060 (the loop stops at the PR; approval by self-assign) |
 | Obsolete with Azure (ADR-0034) | 0013 (Key Vault), 0016 (managed telemetry agent), 0017 (per-environment IaC), 0019 (external probes), 0020 (FinOps right-sizing), 0027 (warm window — the daily ping survives), 0029 (one active revision) |
 

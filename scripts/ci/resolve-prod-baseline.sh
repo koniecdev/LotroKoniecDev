@@ -2,8 +2,8 @@
 #
 # Prod-promotion N-1 gate — baseline & span resolution (#534).
 #
-# Prod promotion is batched: staging deploys every push to main, prod ships every Nth candidate
-# behind the approval gate. That breaks the assumption the migration safety story was built on —
+# Prod promotion is batched: staging deploys every push to main, prod is deployed on request (ADR-0091)
+# and ships several merges at once. That breaks the assumption the migration safety story was built on —
 # "previous merge == previous deploy". The PR-time proof (n1-compat.yml) checks HEAD^1, i.e. the
 # previous MERGE; ADR-0023's expand → backfill → contract "across ≥ 2 deploys" is a property of
 # DEPLOYS. An expand and its contract can ride one approved batch with every per-step check green
@@ -29,8 +29,8 @@
 #      .env restored or reprovisioned without the line) — which is why its silence alone is not
 #      allowed to bootstrap, see below.
 #   3. Cross-check. A deployment record carries the sha of the workflow RUN, not of the artifact
-#      that was rolled: a `workflow_dispatch` with an explicit image_tag rolls one commit while its
-#      record (and its `success`) names another. The box .env is the ground truth, so when the two
+#      that was rolled. Every production run is a request, so its record (and its `success`) names
+#      the tip of main at that moment, not the commit it rolled. The box .env is the ground truth, so when the two
 #      disagree this takes the OLDER commit — the WIDER span — and an unorderable pair (unrelated
 #      histories) fails closed. Never the narrower span: that is how a migration goes unseen.
 #      The cross-check is hardening on top of a resolved baseline and never blocks on its own — an

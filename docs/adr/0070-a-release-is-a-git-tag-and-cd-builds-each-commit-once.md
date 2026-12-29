@@ -438,3 +438,49 @@ and 3), which answers point 3 of the "Owner decision" on #1456 of 2026-12-13.
   performs a carbon copy")
 - [Image and registry exporters](https://docs.docker.com/build/exporters/image-registry/)
   (`push-by-digest`)
+
+## Amendment (2026-12-29): one script cuts a server release
+
+**Ticket:** #1440. **Owner decisions:** the "Owner decision" sections and comments on #1440 of 2026-11-22,
+2026-12-02, 2026-12-22 and 2026-12-29. **The deploy itself:** ADR-0091.
+
+### What changes
+
+- `scripts/release.sh`, run by the owner in a terminal, does a whole server release from the newest
+  deployable commit on `main`: it waits for CI, shows the change list and the proposed number, asks for
+  production, waits for the owner's approval in the browser and for the deploy, and tags and publishes
+  after one `y`. §1 stays as it is: the release is a tag plus a GitHub Release on the commit production
+  runs, and it builds nothing. §3 stays too: no workflow starts on the tag.
+- **The script never approves, rejects, cancels or repeats a run.** The approval of a live deploy needs the
+  owner's own sign-in, because a token kept on a computer can leak. So the script works with a login that
+  may not approve.
+- **`scripts/release.sh --list`** shows what is on `main` but not released, and the proposed number. It
+  starts nothing.
+- **The changed files decide what counts for the server's number**, not the title of the issue. A PR counts
+  when it changes the website, the translation API, the sign-in server, the code they share, or their
+  configuration on the server (`scripts/release-changes.sh`, `SERVER_PATHS`). Then the labels of its closing
+  issues decide, by the wiki page `Wersje-systemu`: a feature gives the next minor, otherwise a bug the next
+  patch. A PR that changes only the app or the patcher is listed in its own group, because the app has its
+  own numbers. The script never proposes 1.0.0.
+- **AI writes the notes, and never blocks a release.** One headless `claude` call with no tools turns the
+  change list into text. When it fails, the notes are the raw list. The owner reads and can edit the notes
+  before anything is published.
+
+Replayed over the 19 releases from v0.2.0 to v0.17.1, the file rule proposes the number that was really
+used 17 times. It proposes nothing for v0.12.0, which had only app features, and for v0.17.1, whose one
+server PR closed no issue. The owner can type another number at the last prompt.
+
+### Alternatives considered for this amendment
+
+- **A "Next release" issue that CD keeps up to date** (the first decision, 2026-11-16). Dropped by the
+  owner: 20 of the 22 good production deploys became a release within minutes, so the issue would open and
+  close at once. `--list` gives the same facts when somebody asks.
+- **The `M4-` prefix of an issue's title marks an app change** (2026-11-22). Dropped by the owner: #1650 had
+  the prefix and added a page to the website, so the rule would have proposed no release for v0.16.0. It
+  gave the right number for 15 of the 19 releases.
+- **No split between the server and the app.** Right for 16 of the 19, and the least code. Rejected: a
+  feature of the app would raise the server's number.
+- **A release from *Run workflow* in the browser, like the desktop app.** Rejected: the notes call would
+  need a long-lived Claude login in the Actions of a public repo.
+- **A draft release that the owner publishes by hand, or raw issue titles as the notes.** Rejected by the
+  owner. The titles describe problems, not what changed, so they are only the fallback.

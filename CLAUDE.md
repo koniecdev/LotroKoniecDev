@@ -32,7 +32,8 @@ epic #1346). Since 2026-11-11 an outside translator works on prod, so **prod dat
 re-created by hand**. **API/code breaking changes stay free in 0.x** (owner decision, #1344),
 because every client ships from this repo and deploys with it: no back-compat shims, no deprecation
 windows. A release is a git tag + a GitHub Release on the commit prod runs, and CD builds each
-commit once (ADR-0070; runbook → "Releases"). The desktop app has its own `desktop-vX.Y.Z`
+commit once (ADR-0070; runbook → "Releases"). A merge deploys staging only; production is deployed on
+request, and the owner approves it in the browser, never through the API (ADR-0091). The desktop app has its own `desktop-vX.Y.Z`
 releases, made by "Run workflow" on `desktop-release.yml`. The owner approves each run twice in the
 `desktop-release` environment, before the run takes the installer he signed on his own computer
 (ADR-0082) and before the publish, only in the browser and never through the API; no workflow starts
@@ -122,6 +123,7 @@ The order is fixed (precedent #726 → #728):
 | Re-investigate update behaviour, vnum, translation survival, launch flow | **don't**: empirically settled in `docs/knowledge-base/` (start at its README) |
 | Make a non-trivial architectural/modeling decision | skim `docs/adr/`, then **write a new ADR** (`/adr`); anchors: 0001 (no mediator), 0002 (TMS pivot + freeze/unfreeze amendments), 0008 (cloud-agnostic deployment + env strategy), 0009 (browser E2E via Testcontainers + Playwright) |
 | Plan a change that touches outages, deploys, lost work, speed, capacity or hosting cost, or that trades one quality for another | `docs/quality-attributes.md`: the limits, and when to ask the owner. When two qualities conflict, the first one wins: security of accounts and personal data; the translators' work and the player's game file; simplicity for one maintainer; speed; uptime; cost. Cost is last, but its limit stays hard. This order is for new choices and reopens no older decision (owner decision 2026-12-29, #1927) |
+| Cut a server release, or see what waits for one | **`scripts/release.sh`** (`--list` only shows the changes and the number), run by the owner in a plain terminal, never from a session: runbook → "Releases", ADR-0070, ADR-0091 |
 | Deploy/operate the stack, or set env vars per environment | `docs/deployment/runbook.md`: env-var matrix, secret generation, the issuer/redirect/authority/CORS gotchas, bring-up sequence, DB migrations. Ingress: ADR-0034 (Caddy) + **ADR-0041** (no gateway behind it) |
 | Add a proxy/gateway, expose a new service, or wire a client to an API path | **ADR-0041**: no API gateway. Clients resolve endpoints by **rel name** (ADR-0040's vocabulary), never by hardcoded path |
 | Touch the update lifecycle (GameVersion, import diff, invalidation, distribution, CLI sync) | `docs/specs/0001-game-update-lifecycle-and-translation-invalidation.md` + **ADR-0089**: the version number is the order, never `DetectedAt`; a new version must move forward, and a wrong number is corrected, not re-registered |
@@ -186,6 +188,10 @@ gh pr create --fill --body "Closes #<n>"               # PR title mirrors the ti
 scripts/claude/start-loop.sh 123 130 131               # exactly these tickets (the normal use); -j 1 = one at a time; -n 3 = next 3 ready
 touch .claude/backlog-loop.lock/stop-after-running     # from the main checkout: finish the running tickets, start no new ones (#1050); Ctrl-C twice within 5 s stops them too (#1547)
 scripts/claude/next-ticket.sh                          # print the next READY ticket
+
+# Server release — the owner runs it in a plain TERMINAL; he approves the production deploy in the browser
+scripts/release.sh --list                              # what is on main but not released, and the proposed number
+scripts/release.sh                                     # wait for CI, ask for production, write the notes, tag, publish
 
 # TMS — EF Core migrations (the write context owns them; --connection works without appsettings or a live DB).
 # dotnet-ef is a pinned local tool (dotnet tool restore). No --startup-project: dotnet-ef 10.0.9
@@ -823,7 +829,7 @@ this repo's settings and their reasons are in `docs/claude-loop.md`.
   contributor works #85 without an explicit owner go-ahead.
 - **M3 — Frontend (Blazor Static SSR): DONE.**
 - **M6 — Deployment: DONE.** CD over ssh + `docker compose` to a **Hetzner VPS** (Caddy ingress,
-  Let's Encrypt TLS) + Neon Postgres, staging + prod two-stage promotion (ADRs 0008–0029 for the
+  Let's Encrypt TLS) + Neon Postgres, staging on merge + prod on request (ADR-0091; ADRs 0008–0029 for the
   pipeline; **ADR-0034** moved the hosting off Azure). Ops details: `docs/deployment/runbook.md`.
 - **LEGAL — GDPR/compliance pack: DONE** (epic #459). Account-takeover hardening continues under
   epic SEC-00 (#691).

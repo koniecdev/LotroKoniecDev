@@ -6,7 +6,7 @@
 # scripts/n1-compat.sh keeps two failures apart on purpose:
 #   exit 1 — the serving release CANNOT live on this batch's schema. The batch is proven bad.
 #            Retrying changes nothing; the resolution is to promote in smaller steps (ADR-0023:
-#            approve a candidate carrying only the expand, let it serve, then promote the contract).
+#            deploy a commit that has only the expand, let it serve, then deploy the contract).
 #   exit 2 — the proof never ran (a temp folder it could not make, dotnet tool restore,
 #            schema-script generation, the worktree, a missing seam, no integration suites found,
 #            or a serving release that no longer restores/builds or that executed zero tests —
@@ -53,7 +53,7 @@ case "$status" in
         say "N-1 promotion gate: GREEN — the release serving on prod (${BASELINE_SHA}) survives this batch's schema."
         ;;
     1)
-        say "::error::N-1 promotion gate RED — this batch's migrations break the release currently serving on prod (baseline ${BASELINE_SHA}; the failing suites are in the log above). Do NOT retry: promote in smaller steps — first approve a candidate containing only the expand, let it serve, then promote the contract (ADR-0023)."
+        say "::error::N-1 promotion gate RED — this batch's migrations break the release currently serving on prod (baseline ${BASELINE_SHA}; the failing suites are in the log above). Do NOT retry: promote in smaller steps — first request a commit that has only the expand (Run workflow on cd.yml, input commit), let it serve, then request the contract (ADR-0023; runbook, What deploy.yml does)."
         exit 1
         ;;
     *)

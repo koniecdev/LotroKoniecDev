@@ -224,6 +224,12 @@ between two tags, so the previous tag is not the release that is running.)
 
 ## Amendment: the deploy-time leg — prove against the sha actually serving on prod (2026-07-27, #534)
 
+> **Since ADR-0091 (2026-12-29)** a merge no longer makes a production candidate. "Approve a candidate
+> containing only the expand" now means: ask for that commit (*Run workflow* on `cd.yml` with `commit`), let
+> it serve, then ask for the contract. Every production record now names the tip of `main` and not the
+> deployed commit, so the cross-check with the box below decides in every deploy, not only after a manual
+> `image_tag` one.
+
 Prod promotion is now **batched** (owner decision 2026-07-27, discussion on CD #180): staging
 deploys every push to `main`, prod ships every Nth candidate behind the approval gate, and batch
 diffs are deliberately **not** inspected by hand. That breaks the assumption Decision 1 was built

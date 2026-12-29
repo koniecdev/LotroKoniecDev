@@ -3,9 +3,9 @@ using LotroKoniecDev.Hateoas.Abstractions;
 namespace LotroKoniecDev.TranslationSystem.Contracts.CatalogEntries;
 
 /// <summary>
-/// One game object with the texts that LOTRO Companion names for it, in their order (spec 0008). The game can
-/// have more texts for it (#1895). The kind and the DID together name the entry, because two kinds can share a
-/// DID (ADR-0086).
+/// One game object with its texts (spec 0008): first the texts that LOTRO Companion names for it, in their
+/// order, then the other texts of its own file, with the role <c>Other</c> (#1895). The kind and the DID
+/// together name the entry, because two kinds can share a DID (ADR-0086).
 /// </summary>
 /// <param name="Kind">Plain text. A client shows a kind it does not know as it is.</param>
 /// <param name="Level">

@@ -22,7 +22,8 @@ namespace LotroKoniecDev.TranslationSystem.API.Features.CatalogEntries;
 
 /// <summary>
 /// One catalog entry with its texts in order, each joined to its live translation row by the game's key
-/// (spec 0008). Anyone may read it, like the translation list. A caller with no user gets no author (#1543).
+/// (spec 0008). The texts of its own file that it does not name come last (#1895). Anyone may read it, like the
+/// translation list. A caller with no user gets no author (#1543).
 /// </summary>
 internal sealed class GetCatalogEntry : IEndpoint
 {
@@ -44,9 +45,9 @@ internal sealed class GetCatalogEntry : IEndpoint
                 ? TranslationProjections.ToVisitorListRow
                 : TranslationProjections.ToListRow;
 
-            // One statement, because the entry ids change on every import: with two, an import in between gives an
-            // entry with no texts (ADR-0086 §3). The rows stay a list, although a slot has one at most: with
-            // FirstOrDefault PostgreSQL numbers the whole Translations table first.
+            // The entry and its named texts are one statement, because the entry ids change on every import: with
+            // two, an import in between gives an entry with no texts (ADR-0086 §3). The rows stay a list, although a
+            // slot has one at most: with FirstOrDefault PostgreSQL numbers the whole Translations table first.
             EntryRow? entry = await _readDbContext.CatalogEntries
                 .AsSingleQuery()
                 .Where(catalogEntry => catalogEntry.Did == query.Did && catalogEntry.Kind.ToLower() == kind)
@@ -79,7 +80,26 @@ internal sealed class GetCatalogEntry : IEndpoint
                 return Result.Failure<CatalogEntryDetailResponse>(DomainErrors.CatalogEntry.NotFound(query.Kind, query.Did));
             }
 
-            CatalogTextSlotResponse[] slots = [.. entry.Slots.Select(slot => slot.ToResponse())];
+            // A second statement, because in one the database would repeat every named text for every other text. It
+            // looks up by kind and DID, never by the entry id, so an import in between cannot empty the group.
+            List<TranslationListRow> others = await CatalogEntryTexts.OthersIn(_readDbContext)
+                .Where(other => other.Entry.Did == entry.Did && other.Entry.Kind == entry.Kind)
+                .OrderBy(other => other.Translation.GossipId)
+                .Select(other => other.Translation)
+                .Select(toListRow)
+                .ToListAsync(cancellationToken);
+
+            CatalogTextSlotResponse[] slots =
+            [
+                .. entry.Slots.Select(slot => slot.ToResponse()),
+                .. others.Select((row, index) => new CatalogTextSlotResponse(
+                    entry.Slots[^1].SortOrder + 1 + index,
+                    CatalogEntryTexts.OtherRole,
+                    ObjectiveIndex: null,
+                    row.Item.FileId,
+                    row.Item.GossipId,
+                    row.ToResponse()))
+            ];
 
             return Result.Success(new CatalogEntryDetailResponse(
                 entry.Did,

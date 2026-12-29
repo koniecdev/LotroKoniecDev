@@ -173,9 +173,10 @@ public sealed class GetTranslationTests : IAsyncLifetime
     [Fact]
     public async Task Get_WithARowNoCatalogEntryUses_ShouldReturnAnEmptyList()
     {
-        // Arrange: each text of this entry shares one half of the row's key, so a lookup by one half would find it.
+        // Arrange: each text of these entries shares one half of the row's key, so a lookup by one half would find it.
+        // The quest has no Name text, so nothing says that the row's file is its own.
         TranslationId id = await SeedAsync(gossipId: 1001, source: "Witaj");
-        await SeedCatalogEntryAsync(CatalogKind.Quest, 1879048441, "Mathoms", ("Name", null, 1002));
+        await SeedCatalogEntryAsync(CatalogKind.Quest, 1879048441, "Mathoms", ("Description", null, 1002));
         using (IServiceScope scope = _factory.Services.CreateScope())
         {
             await scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>().SeedCatalogEntryAsync(
@@ -188,6 +189,96 @@ public sealed class GetTranslationTests : IAsyncLifetime
         // Assert
         JsonNode memberships = JsonNode.Parse(body).ShouldNotBeNull()["memberships"].ShouldNotBeNull();
         memberships.AsArray().ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData(CatalogKind.Quest)]
+    [InlineData(CatalogKind.Deed)]
+    public async Task Get_WithARowOfAnEntrysOwnFileThatItDoesNotName_ShouldListItAsOtherWithALink(CatalogKind kind)
+    {
+        // Arrange (#1895)
+        TranslationId id = await SeedAsync(gossipId: 1001, source: "Collected the yellowed recipe");
+        await SeedCatalogEntryAsync(kind, 1879048441, "Mathoms", ("Name", null, 1002));
+        using HttpClient client = TranslatorClient();
+        using HttpRequestMessage request = new(HttpMethod.Get, $"/api/v1/translations/{id.Value}");
+        request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue(MediaTypes.HateoasJson));
+
+        // Act
+        HttpResponseMessage response = await client.SendAsync(request);
+        TranslationDetailResponse? body = await response.Content.ReadFromJsonAsync<TranslationDetailResponse>(JsonOptions);
+
+        // Assert
+        CatalogEntryMembershipResponse membership = body.ShouldNotBeNull().Memberships.ShouldHaveSingleItem();
+        (membership.Did, membership.Kind, membership.Name, membership.Role, membership.ObjectiveIndex)
+            .ShouldBe((1879048441, kind.ToString(), "Mathoms", "Other", null));
+        LinkDto link = membership.Links.ShouldHaveSingleItem();
+        link.Rel.ShouldBe(Rels.CatalogEntry);
+        new Uri(link.Href).AbsolutePath.ShouldBe($"/api/v1/catalog-entries/{kind}/1879048441");
+    }
+
+    [Fact]
+    public async Task Get_WithARowThatTheEntryOfItsFileNames_ShouldListOnlyTheNamedUse()
+    {
+        // Arrange
+        TranslationId id = await SeedAsync(gossipId: 1001, source: "Speak to the innkeeper");
+        await SeedCatalogEntryAsync(
+            CatalogKind.Quest, 1879048441, "Mathoms", ("Name", null, 1002), ("Objective", 1, 1001));
+
+        // Act
+        TranslationDetailResponse? body =
+            await TranslatorClient().GetFromJsonAsync<TranslationDetailResponse>($"/api/v1/translations/{id.Value}", JsonOptions);
+
+        // Assert
+        body.ShouldNotBeNull().Memberships.ShouldHaveSingleItem().Role.ShouldBe("Objective");
+    }
+
+    [Fact]
+    public async Task Get_WithNamedAndOtherUses_ShouldSortThemTogether()
+    {
+        // Arrange
+        TranslationId id = await SeedAsync(gossipId: 1001, source: "Speak to the innkeeper");
+        await SeedCatalogEntryAsync(CatalogKind.Quest, 1879048443, "Wolves", ("Name", null, 1004));
+        await SeedCatalogEntryAsync(CatalogKind.Quest, 1879048442, "Mathoms", ("Name", null, 1003), ("Objective", 1, 1001));
+        await SeedCatalogEntryAsync(CatalogKind.Quest, 1879048441, "Barrows", ("Name", null, 1002));
+
+        // Act
+        TranslationDetailResponse? body =
+            await TranslatorClient().GetFromJsonAsync<TranslationDetailResponse>($"/api/v1/translations/{id.Value}", JsonOptions);
+
+        // Assert
+        body.ShouldNotBeNull().Memberships.Select(membership => (membership.Name, membership.Role))
+            .ShouldBe([("Barrows", "Other"), ("Mathoms", "Objective"), ("Wolves", "Other")]);
+    }
+
+    [Fact]
+    public async Task Get_WithARemovedRowThatNoEntryNames_ShouldReturnAnEmptyList()
+    {
+        // Arrange
+        TranslationId id = await SeedAsync(gossipId: 1001, source: "Witaj", removed: true);
+        await SeedCatalogEntryAsync(CatalogKind.Quest, 1879048441, "Mathoms", ("Name", null, 1002));
+
+        // Act
+        TranslationDetailResponse? body =
+            await TranslatorClient().GetFromJsonAsync<TranslationDetailResponse>($"/api/v1/translations/{id.Value}", JsonOptions);
+
+        // Assert
+        body.ShouldNotBeNull().Memberships.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Get_WithARowInTheFileOfAnotherKindsEntry_ShouldReturnAnEmptyList()
+    {
+        // Arrange: only quests and deeds have a file of their own.
+        TranslationId id = await SeedAsync(gossipId: 1001, source: "Witaj");
+        await SeedCatalogEntryAsync(CatalogKind.Quest, 1879048441, "Mathoms", ("Name", null, 1002));
+        await _factory.ExecuteSqlAsync("UPDATE translation.\"CatalogEntries\" SET \"Kind\" = 'NewerKind';");
+
+        // Act
+        TranslationDetailResponse? body =
+            await TranslatorClient().GetFromJsonAsync<TranslationDetailResponse>($"/api/v1/translations/{id.Value}", JsonOptions);
+
+        // Assert
+        body.ShouldNotBeNull().Memberships.ShouldBeEmpty();
     }
 
     [Fact]

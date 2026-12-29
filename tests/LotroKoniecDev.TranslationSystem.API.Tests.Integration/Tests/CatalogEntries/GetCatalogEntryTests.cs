@@ -63,7 +63,11 @@ public sealed class GetCatalogEntryTests : IAsyncLifetime
         _approverId = approver.Id;
     }
 
-    public Task DisposeAsync() => Task.CompletedTask;
+    public Task DisposeAsync()
+    {
+        _factory.ReadContextSqlRecorder.BeforeCommand = null;
+        return Task.CompletedTask;
+    }
 
     [Fact]
     public async Task Get_ExistingEntry_ShouldReturnItsHeaderAndItsSlotsInTheirOrder()
@@ -182,9 +186,10 @@ public sealed class GetCatalogEntryTests : IAsyncLifetime
     public async Task Get_TextsWithoutALiveRow_ShouldKeepTheSlotsWithNoTranslation()
     {
         // Arrange: we never had the first row, and an import removed the second. The other two rows share one
-        // half of the missing key each, so a join on one half would find them.
+        // half of the missing key each, so a join on one half would find them. One of them is in the quest's own
+        // file, so it comes after the named texts.
         await SeedRowAsync(gossipId: 2, TranslationStatus.Draft, removed: true);
-        await SeedRowAsync(gossipId: 3, TranslationStatus.Draft);
+        Translation other = await SeedRowAsync(gossipId: 3, TranslationStatus.Draft);
         await SeedRowAsync(gossipId: 1, TranslationStatus.Draft, fileId: FileId + 1);
         await SeedEntryAsync(
             CatalogKind.Quest, QuestDid, [("Name", null, FileId, 1), ("Description", null, FileId, 2)]);
@@ -193,9 +198,10 @@ public sealed class GetCatalogEntryTests : IAsyncLifetime
         CatalogEntryDetailResponse entry = await GetEntryAsync(QuestRoute);
 
         // Assert
-        entry.Slots.Select(slot => (slot.Role, slot.Translation)).ShouldBe([("Name", null), ("Description", null)]);
+        entry.Slots.Select(slot => (slot.Role, slot.Translation?.Id))
+            .ShouldBe([("Name", null), ("Description", null), ("Other", other.Id)]);
         entry.Progress.ShouldBe(new CatalogEntryProgressResponse(
-            TotalSlots: 0, Approved: 0, Draft: 0, NeedsReview: 0, Untranslated: 0, MissingSlots: 2));
+            TotalSlots: 1, Approved: 0, Draft: 1, NeedsReview: 0, Untranslated: 0, MissingSlots: 2));
     }
 
     [Fact]
@@ -246,6 +252,310 @@ public sealed class GetCatalogEntryTests : IAsyncLifetime
         entry.Progress.TotalSlots.ShouldBe(2);
     }
 
+    [Fact]
+    public async Task Get_TheBirdAndBaby_ShouldShowAllNineTextsOfItsFile()
+    {
+        // Arrange: the real keys (Update 50.3). LOTRO Companion names seven of the nine texts (#1895).
+        const int birdAndBabyFileId = 620767095;
+        long[] gossipIds =
+            [228870261, 54354734, 218649169, 94621393, 218649170, 22075073, 22075074, 218649171, 136263297];
+        foreach (long gossipId in gossipIds)
+        {
+            await SeedRowAsync(gossipId, TranslationStatus.Untranslated, fileId: birdAndBabyFileId);
+        }
+
+        await SeedEntryAsync(
+            CatalogKind.Quest,
+            1879048195,
+            [
+                ("Name", null, birdAndBabyFileId, 228870261),
+                ("Description", null, birdAndBabyFileId, 54354734),
+                ("Bestowal", null, birdAndBabyFileId, 218649169),
+                ("Objective", 1, birdAndBabyFileId, 94621393),
+                ("ObjectiveDialog", 1, birdAndBabyFileId, 218649170),
+                ("ObjectiveProgress", 1, birdAndBabyFileId, 22075073),
+                ("ObjectiveProgress", 1, birdAndBabyFileId, 22075074)
+            ]);
+
+        // Act
+        CatalogEntryDetailResponse entry = await GetEntryAsync("/api/v1/catalog-entries/Quest/1879048195");
+
+        // Assert
+        entry.Slots.Select(slot => (slot.Role, slot.GossipId)).ShouldBe(
+        [
+            ("Name", 228870261L),
+            ("Description", 54354734L),
+            ("Bestowal", 218649169L),
+            ("Objective", 94621393L),
+            ("ObjectiveDialog", 218649170L),
+            ("ObjectiveProgress", 22075073L),
+            ("ObjectiveProgress", 22075074L),
+            ("Other", 136263297L),
+            ("Other", 218649171L)
+        ]);
+        entry.Progress.TotalSlots.ShouldBe(9);
+    }
+
+    [Theory]
+    [InlineData(CatalogKind.Quest)]
+    [InlineData(CatalogKind.Deed)]
+    public async Task Get_RowsOfTheOwnFileThatTheEntryDoesNotName_ShouldComeLastInTheOrderOfTheirGossipId(CatalogKind kind)
+    {
+        // Arrange: the stored numbers start at 100, so the numbers of the other texts must go on from there.
+        await SeedRowAsync(gossipId: 30, TranslationStatus.Untranslated);
+        await SeedRowAsync(gossipId: 10, TranslationStatus.Untranslated);
+        await SeedRowAsync(gossipId: 20, TranslationStatus.Untranslated);
+        await SeedEntryAsync(kind, QuestDid, [("Name", null, FileId, 40), ("Objective", 3, FileId, 50)]);
+        await _factory.ExecuteSqlAsync("UPDATE translation.\"CatalogTextSlots\" SET \"SortOrder\" = 100 + \"SortOrder\";");
+
+        // Act
+        CatalogEntryDetailResponse entry = await GetEntryAsync($"/api/v1/catalog-entries/{kind}/{QuestDid}");
+
+        // Assert
+        entry.Slots.Select(slot => (slot.SortOrder, slot.Role, slot.ObjectiveIndex, slot.FileId, slot.GossipId)).ShouldBe(
+        [
+            (100, "Name", null, FileId, 40L),
+            (101, "Objective", 3, FileId, 50L),
+            (102, "Other", null, FileId, 10L),
+            (103, "Other", null, FileId, 20L),
+            (104, "Other", null, FileId, 30L)
+        ]);
+    }
+
+    [Fact]
+    public async Task Get_EntryWithNoNameText_ShouldHaveNoOtherTexts()
+    {
+        // Arrange: only the Name text says which file is the entry's own.
+        await SeedRowAsync(gossipId: 2, TranslationStatus.Untranslated);
+        await SeedEntryAsync(CatalogKind.Quest, QuestDid, [("Description", null, FileId, 1)]);
+
+        // Act
+        CatalogEntryDetailResponse entry = await GetEntryAsync(QuestRoute);
+
+        // Assert
+        entry.Slots.ShouldHaveSingleItem().Role.ShouldBe("Description");
+    }
+
+    [Fact]
+    public async Task Get_EntryOfAnotherKind_ShouldHaveNoOtherTexts()
+    {
+        // Arrange: only quests and deeds have a file of their own.
+        await SeedRowAsync(gossipId: 2, TranslationStatus.Untranslated);
+        await SeedEntryAsync(CatalogKind.Quest, QuestDid, [("Name", null, FileId, 1)]);
+        await _factory.ExecuteSqlAsync("UPDATE translation.\"CatalogEntries\" SET \"Kind\" = 'NewerKind';");
+
+        // Act
+        CatalogEntryDetailResponse entry = await GetEntryAsync($"/api/v1/catalog-entries/NewerKind/{QuestDid}");
+
+        // Assert
+        entry.Slots.ShouldHaveSingleItem().Role.ShouldBe("Name");
+    }
+
+    [Theory]
+    [InlineData("quest")]
+    [InlineData("QUEST")]
+    public async Task Get_KindInAnotherLetterCase_ShouldStillShowTheOtherTexts(string kind)
+    {
+        // Arrange
+        await SeedRowAsync(gossipId: 2, TranslationStatus.Untranslated);
+        await SeedEntryAsync(CatalogKind.Quest, QuestDid, [("Name", null, FileId, 1)]);
+
+        // Act
+        CatalogEntryDetailResponse entry = await GetEntryAsync($"/api/v1/catalog-entries/{kind}/{QuestDid}");
+
+        // Assert
+        entry.Slots.Select(slot => (slot.Role, slot.GossipId)).ShouldBe([("Name", 1L), ("Other", 2L)]);
+    }
+
+    [Fact]
+    public async Task Get_OneDidUnderTwoKinds_ShouldShowTheOtherTextsOfTheAskedKindOnly()
+    {
+        // Arrange
+        await SeedRowAsync(gossipId: 2, TranslationStatus.Untranslated);
+        await SeedRowAsync(gossipId: 2, TranslationStatus.Untranslated, fileId: FileId + 1);
+        await SeedEntryAsync(CatalogKind.Quest, QuestDid, [("Name", null, FileId, 1)]);
+        await SeedEntryAsync(CatalogKind.Deed, QuestDid, [("Name", null, FileId + 1, 1)]);
+
+        // Act
+        CatalogEntryDetailResponse entry = await GetEntryAsync(QuestRoute);
+
+        // Assert
+        entry.Slots.Select(slot => (slot.Role, slot.FileId, slot.GossipId))
+            .ShouldBe([("Name", FileId, 1L), ("Other", FileId, 2L)]);
+    }
+
+    [Fact]
+    public async Task Get_NamedTextOfAnotherFileWithTheSameGossipId_ShouldNotHideTheRowOfTheOwnFile()
+    {
+        // Arrange: four real deeds name such a text.
+        await SeedRowAsync(gossipId: 7, TranslationStatus.Untranslated);
+        await SeedEntryAsync(
+            CatalogKind.Deed, QuestDid, [("Name", null, FileId, 1), ("ObjectiveProgress", 1, FileId + 1, 7)]);
+
+        // Act
+        CatalogEntryDetailResponse entry = await GetEntryAsync($"/api/v1/catalog-entries/Deed/{QuestDid}");
+
+        // Assert
+        entry.Slots.Select(slot => (slot.Role, slot.FileId, slot.GossipId)).ShouldBe(
+        [
+            ("Name", FileId, 1L),
+            ("ObjectiveProgress", FileId + 1, 7L),
+            ("Other", FileId, 7L)
+        ]);
+    }
+
+    [Fact]
+    public async Task Get_RemovedRowOrRowOfAnotherFile_ShouldNotBeAmongTheOtherTexts()
+    {
+        // Arrange: nobody names the removed row, so it is not missing either.
+        await SeedRowAsync(gossipId: 1, TranslationStatus.Approved);
+        await SeedRowAsync(gossipId: 2, TranslationStatus.Approved, removed: true);
+        await SeedRowAsync(gossipId: 3, TranslationStatus.Approved, fileId: FileId + 1);
+        await SeedEntryAsync(CatalogKind.Quest, QuestDid, [("Name", null, FileId, 1)]);
+
+        // Act
+        CatalogEntryDetailResponse entry = await GetEntryAsync(QuestRoute);
+
+        // Assert
+        entry.Slots.ShouldHaveSingleItem().Role.ShouldBe("Name");
+        entry.Progress.ShouldBe(new CatalogEntryProgressResponse(
+            TotalSlots: 1, Approved: 1, Draft: 0, NeedsReview: 0, Untranslated: 0, MissingSlots: 0));
+    }
+
+    [Fact]
+    public async Task Get_OtherTextsInEveryState_ShouldCountThemLikeNamedTexts()
+    {
+        // Arrange
+        await SeedRowAsync(gossipId: 1, TranslationStatus.Approved);
+        await SeedRowAsync(gossipId: 2, TranslationStatus.Approved, waitingCorrection: "Poprawiony tekst");
+        await SeedRowAsync(gossipId: 3, TranslationStatus.Draft);
+        await SeedRowAsync(gossipId: 4, TranslationStatus.NeedsReview);
+        await SeedRowAsync(gossipId: 5, TranslationStatus.Untranslated);
+        await SeedRowAsync(gossipId: 6, TranslationStatus.NothingToTranslate);
+        await SeedEntryAsync(CatalogKind.Quest, QuestDid, [("Name", null, FileId, 1)]);
+
+        // Act
+        CatalogEntryDetailResponse entry = await GetEntryAsync(QuestRoute);
+
+        // Assert
+        entry.Slots.Where(slot => slot.Role == "Other").Select(slot => slot.Translation?.Status).ShouldBe(
+        [
+            TranslationStatus.Approved,
+            TranslationStatus.Draft,
+            TranslationStatus.NeedsReview,
+            TranslationStatus.Untranslated,
+            TranslationStatus.NothingToTranslate
+        ]);
+        entry.Progress.ShouldBe(new CatalogEntryProgressResponse(
+            TotalSlots: 5, Approved: 2, Draft: 1, NeedsReview: 1, Untranslated: 1, MissingSlots: 0));
+    }
+
+    [Theory]
+    [InlineData(QuestDid, new[] { "Name 1", "Description 2", "Other 3" })]
+    [InlineData(QuestDid + 1, new[] { "Name 1", "Description 3", "Other 2" })]
+    public async Task Get_TwoQuestsOnOneFile_ShouldEachShowTheTextsOnlyTheOtherOneNames(int did, string[] expectedTexts)
+    {
+        // Arrange
+        await SeedRowAsync(gossipId: 1, TranslationStatus.Untranslated);
+        await SeedRowAsync(gossipId: 2, TranslationStatus.Untranslated);
+        await SeedRowAsync(gossipId: 3, TranslationStatus.Untranslated);
+        await SeedEntryAsync(
+            CatalogKind.Quest, QuestDid, [("Name", null, FileId, 1), ("Description", null, FileId, 2)]);
+        await SeedEntryAsync(
+            CatalogKind.Quest, QuestDid + 1, [("Name", null, FileId, 1), ("Description", null, FileId, 3)]);
+
+        // Act
+        CatalogEntryDetailResponse entry = await GetEntryAsync($"/api/v1/catalog-entries/Quest/{did}");
+
+        // Assert
+        entry.Slots.Select(slot => $"{slot.Role} {slot.GossipId}").ShouldBe(expectedTexts);
+    }
+
+    [Fact]
+    public async Task Get_WhenAnImportLandsBetweenTheTwoStatements_ShouldStillShowTheOtherTexts()
+    {
+        // Arrange: an import replaces the entry, so it gets a new id right before the second statement.
+        Translation other = await SeedRowAsync(gossipId: 2, TranslationStatus.Untranslated);
+        await SeedEntryAsync(CatalogKind.Quest, QuestDid, [("Name", null, FileId, 1)]);
+        bool replaced = false;
+        _factory.ReadContextSqlRecorder.BeforeCommand = command =>
+        {
+            if (!replaced && command.Contains("NOT EXISTS"))
+            {
+                replaced = true;
+                _factory.ExecuteSqlAsync("DELETE FROM translation.\"CatalogEntries\";").GetAwaiter().GetResult();
+                SeedEntryAsync(CatalogKind.Quest, QuestDid, [("Name", null, FileId, 1)]).GetAwaiter().GetResult();
+            }
+        };
+
+        // Act
+        CatalogEntryDetailResponse entry = await GetEntryAsync(QuestRoute);
+
+        // Assert
+        replaced.ShouldBeTrue();
+        entry.Slots.Select(slot => (slot.Role, slot.Translation?.Id)).ShouldBe([("Name", null), ("Other", other.Id)]);
+    }
+
+    [Fact]
+    public async Task Get_EveryEntryAndEveryRow_ShouldAgreeOnTheOtherTexts()
+    {
+        // Arrange: the page of an entry and the detail of a row show the two ends of one rule. Entry 1 and 2 share
+        // a file, 3 names a text of that file too, 4 has no name and 5 is of another kind.
+        List<Translation> rows = [];
+        foreach ((int fileId, long gossipId, bool removed) in new (int, long, bool)[]
+                 {
+                     (FileId, 1, false), (FileId, 2, false), (FileId, 3, false), (FileId, 4, false), (FileId, 5, true),
+                     (FileId + 1, 1, false), (FileId + 1, 3, false), (FileId + 2, 1, false), (FileId + 2, 2, false)
+                 })
+        {
+            rows.Add(await SeedRowAsync(gossipId, TranslationStatus.Untranslated, removed: removed, fileId: fileId));
+        }
+
+        await SeedEntryAsync(CatalogKind.Quest, QuestDid, [("Name", null, FileId, 1), ("Description", null, FileId, 2)]);
+        await SeedEntryAsync(CatalogKind.Quest, QuestDid + 1, [("Name", null, FileId, 1), ("Description", null, FileId, 3)]);
+        await SeedEntryAsync(CatalogKind.Deed, QuestDid, [("Name", null, FileId + 1, 1), ("LoreInfo", 1, FileId, 3)]);
+        await SeedEntryAsync(CatalogKind.Quest, QuestDid + 2, [("Description", null, FileId, 4)]);
+        await SeedEntryAsync(CatalogKind.Deed, QuestDid + 3, [("Name", null, FileId + 2, 1)]);
+        await _factory.ExecuteSqlAsync(
+            $"UPDATE translation.\"CatalogEntries\" SET \"Kind\" = 'NewerKind' WHERE \"Did\" = {QuestDid + 3};");
+        using HttpClient client = ClientWith(TokenOf("translator"));
+        (string Kind, int Did)[] entries =
+            [("Quest", QuestDid), ("Quest", QuestDid + 1), ("Deed", QuestDid), ("Quest", QuestDid + 2), ("NewerKind", QuestDid + 3)];
+
+        // Act
+        List<(string Kind, int Did, int FileId, long GossipId)> fromEntries = [];
+        foreach ((string kind, int did) in entries)
+        {
+            CatalogEntryDetailResponse entry = await GetEntryAsync($"/api/v1/catalog-entries/{kind}/{did}");
+            fromEntries.AddRange(entry.Slots
+                .Where(slot => slot.Role == "Other")
+                .Select(slot => (entry.Kind, entry.Did, slot.FileId, slot.GossipId)));
+        }
+
+        List<(string Kind, int Did, int FileId, long GossipId)> fromRows = [];
+        foreach (Translation row in rows)
+        {
+            TranslationDetailResponse detail =
+                (await client.GetFromJsonAsync<TranslationDetailResponse>($"/api/v1/translations/{row.Id.Value}", JsonOptions))
+                .ShouldNotBeNull();
+            fromRows.AddRange(detail.Memberships
+                .Where(membership => membership.Role == "Other")
+                .Select(membership => (membership.Kind, membership.Did, detail.FileId, detail.GossipId)));
+        }
+
+        // Assert
+        (string, int, int, long)[] expected =
+        [
+            ("Quest", QuestDid, FileId, 3L),
+            ("Quest", QuestDid, FileId, 4L),
+            ("Quest", QuestDid + 1, FileId, 2L),
+            ("Quest", QuestDid + 1, FileId, 4L),
+            ("Deed", QuestDid, FileId + 1, 3L)
+        ];
+        fromEntries.ShouldBe(expected, ignoreOrder: true);
+        fromRows.ShouldBe(expected, ignoreOrder: true);
+    }
+
     [Theory]
     [InlineData("admin")]
     [InlineData("translator")]
@@ -254,13 +564,20 @@ public sealed class GetCatalogEntryTests : IAsyncLifetime
     public async Task Get_AnyCaller_ShouldShowEachRowExactlyAsTheTranslationListDoes(string callerKind)
     {
         // Arrange: raw JSON, so a field that is added to the list later is compared too. Only the place differs:
-        // it is a position in the list. The rows show all three kinds of proposal to approve, and none.
-        await SeedRowAsync(gossipId: 1, TranslationStatus.Draft);
-        await SeedRowAsync(gossipId: 2, TranslationStatus.Approved, waitingCorrection: "Poprawiony tekst");
-        await SeedRowAsync(gossipId: 3, TranslationStatus.NeedsReview);
-        await SeedRowAsync(gossipId: 4, TranslationStatus.Untranslated);
+        // it is a position in the list. The rows show all three kinds of proposal to approve, and none, first as
+        // named texts and then as other texts.
+        foreach (long firstId in new long[] { 1, 5 })
+        {
+            await SeedRowAsync(firstId, TranslationStatus.Draft);
+            await SeedRowAsync(firstId + 1, TranslationStatus.Approved, waitingCorrection: "Poprawiony tekst");
+            await SeedRowAsync(firstId + 2, TranslationStatus.NeedsReview);
+            await SeedRowAsync(firstId + 3, TranslationStatus.Untranslated);
+        }
+
         await SeedEntryAsync(
-            CatalogKind.Quest, QuestDid, [.. Enumerable.Range(1, 4).Select(id => ("Objective", (int?)null, FileId, (long)id))]);
+            CatalogKind.Quest,
+            QuestDid,
+            [("Name", null, FileId, 1), ("Objective", 1, FileId, 2), ("Objective", 2, FileId, 3), ("Objective", 3, FileId, 4)]);
         using HttpClient client = ClientWith(TokenOf(callerKind));
 
         // Act
@@ -281,7 +598,7 @@ public sealed class GetCatalogEntryTests : IAsyncLifetime
             item.Remove("place");
         }
 
-        items.Length.ShouldBe(4);
+        items.Length.ShouldBe(8);
         translations.Select(translation => translation.ToJsonString()).ShouldBe(items.Select(item => item.ToJsonString()));
     }
 
@@ -296,6 +613,7 @@ public sealed class GetCatalogEntryTests : IAsyncLifetime
         // Arrange: the expired token names the author, and the valid service token names a client, not a user (#1543).
         await SeedRowAsync(gossipId: 1, TranslationStatus.Approved);
         await SeedRowAsync(gossipId: 2, TranslationStatus.Approved, waitingCorrection: "Poprawiony tekst");
+        await SeedRowAsync(gossipId: 3, TranslationStatus.Approved, waitingCorrection: "Poprawiony tekst");
         await SeedEntryAsync(
             CatalogKind.Quest, QuestDid, [("Name", null, FileId, 1), ("Description", null, FileId, 2)]);
         using HttpClient client = ClientWith(TokenOf(callerKind));
@@ -309,6 +627,9 @@ public sealed class GetCatalogEntryTests : IAsyncLifetime
         CatalogEntryDetailResponse entry = JsonSerializer.Deserialize<CatalogEntryDetailResponse>(body, JsonOptions).ShouldNotBeNull();
         entry.Slots[0].Translation.ShouldNotBeNull().Submitter.ShouldBeNull();
         entry.Slots[1].Translation.ShouldNotBeNull().ProposalToApprove.ShouldNotBeNull().Author.ShouldBeNull();
+        entry.Slots[2].Role.ShouldBe("Other");
+        entry.Slots[2].Translation.ShouldNotBeNull().Submitter.ShouldBeNull();
+        entry.Slots[2].Translation.ShouldNotBeNull().ProposalToApprove.ShouldNotBeNull().Author.ShouldBeNull();
         body.ShouldNotContain(AuthorName, Case.Insensitive);
         body.ShouldNotContain(ApproverName, Case.Insensitive);
         body.ShouldNotContain(_authorId.ToString(), Case.Insensitive);
@@ -388,11 +709,12 @@ public sealed class GetCatalogEntryTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Get_ExistingEntry_ShouldReadAllOfItInOneStatement()
+    public async Task Get_ExistingEntry_ShouldReadItsNamedTextsInOneStatementAndTheOthersInASecond()
     {
-        // Arrange: with two statements, an import in between gives an entry with no texts (ADR-0086 §3), and a
-        // ROW_NUMBER would number every live translation first.
+        // Arrange: with the named texts in a statement of their own, an import in between gives an entry with no
+        // texts (ADR-0086 §3), and a ROW_NUMBER would number every live translation first.
         await SeedRowAsync(gossipId: 1, TranslationStatus.Approved, waitingCorrection: "Poprawiony tekst");
+        await SeedRowAsync(gossipId: 3, TranslationStatus.Approved, waitingCorrection: "Poprawiony tekst");
         await SeedEntryAsync(
             CatalogKind.Quest, QuestDid, [("Name", null, FileId, 1), ("Description", null, FileId, 2)]);
         _factory.ReadContextSqlRecorder.Clear();
@@ -401,9 +723,10 @@ public sealed class GetCatalogEntryTests : IAsyncLifetime
         CatalogEntryDetailResponse entry = await GetEntryAsync(QuestRoute);
 
         // Assert
-        entry.Slots.Count.ShouldBe(2);
-        string statement = _factory.ReadContextSqlRecorder.Commands.ShouldHaveSingleItem();
-        statement.ShouldNotContain("ROW_NUMBER", Case.Insensitive);
+        entry.Slots.Count.ShouldBe(3);
+        IReadOnlyList<string> statements = _factory.ReadContextSqlRecorder.Commands;
+        statements.Count.ShouldBe(2);
+        statements.ShouldAllBe(statement => !statement.Contains("ROW_NUMBER", StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]

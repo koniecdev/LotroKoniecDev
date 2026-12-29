@@ -42,7 +42,7 @@ public sealed class TranslationsCleanUpSettingsMigrationTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Migrate_ShouldStartACleanUpAfterHalfAPercentOfTheTextsChangedOrWereAdded()
+    public async Task Migrate_WithAllMigrations_ShouldSetBothCleanUpSettingsToHalfAPercent()
     {
         // Act: with no target, EF also refuses a model that the migrations do not match.
         await _dbContext.Database.MigrateAsync();

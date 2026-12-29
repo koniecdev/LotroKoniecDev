@@ -178,6 +178,7 @@ unjudged() {
     [ ! -s "$GH_OUT" ] || fail 'a stop must write no output'
     grep -qF 'the proof COULD NOT RUN' "$TMP_ROOT/step_summary" || fail 'the run page must say that the check could not run'
     grep -qF 'run this job again' "$TMP_ROOT/step_summary" || fail 'the run page must say what to do'
+    grep -qF 'nothing was deployed to production' "$TMP_ROOT/step_summary" || fail 'the run page must say that only staging was deployed'
     grep -q '^::error::N-1 promotion gate: the proof COULD NOT RUN' <<<"$LAST_OUTPUT" || fail 'the run must show the stop as an error'
 }
 
@@ -389,6 +390,7 @@ refused() {
     [ "$LAST_STATUS" -eq 1 ] || fail 'a commit older than production must be refused' "got $LAST_STATUS"
     if grep -q '^mode=' <<<"$LAST_OUTPUT"; then fail 'a refusal must give no verdict'; fi
     grep -qF "REFUSED — production already runs $1, which is newer than the requested commit $2." "$TMP_ROOT/step_summary" || fail 'the run page must name both commits'
+    grep -qF 'Nothing was deployed to production' "$TMP_ROOT/step_summary" || fail 'the run page must say that only staging was deployed'
     grep -qF 'start CD with image_tag' "$TMP_ROOT/step_summary" || fail 'the run page must say how to roll back'
     grep -q '^::error::N-1 promotion gate: REFUSED' <<<"$LAST_OUTPUT" || fail 'the run must show the refusal as an error'
     if grep -qF 'COULD NOT RUN' "$TMP_ROOT/step_summary"; then fail 'a refusal is no failed check'; fi

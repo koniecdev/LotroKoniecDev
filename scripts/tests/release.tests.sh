@@ -2006,8 +2006,25 @@ push
 touch "$STUB/origin-down"
 run_release 'y\n' "${ORIGIN_SWITCH[@]}"
 stopped 'git fetch failed.'
+[ "$(grep -cF 'fatal: the test took origin away' <<< "$LAST_OUTPUT")" -eq 1 ] || fail "git's own error must be shown, and only for the last try"
 [ "$(log_count .)" -eq 0 ] || fail 'nothing must be written'
 pass 'a failed fetch stops the script before it reads old commits'
+
+new_case 'the pause between two tries of git fetch'
+base
+push
+touch "$STUB/origin-down"
+: > "$STUB/sleeps"
+mkdir -p "$T/bin"
+cat > "$T/bin/sleep" <<'STUB'
+#!/usr/bin/env bash
+echo "$1" >> "$STUB/sleeps"
+STUB
+chmod +x "$T/bin/sleep"
+run_release 'y\n' RELEASE_POLL_SECONDS=7 PATH="$T/bin:$PATH" "${ORIGIN_SWITCH[@]}"
+stopped 'git fetch failed.'
+[ "$(grep -cxF 7 "$STUB/sleeps")" -eq 2 ] || fail 'the script must pause RELEASE_POLL_SECONDS between two tries'
+pass 'a lost git fetch is tried again after a pause, three times in all'
 
 new_case 'the work folder'
 base_on_prod

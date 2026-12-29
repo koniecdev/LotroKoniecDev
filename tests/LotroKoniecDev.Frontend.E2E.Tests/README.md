@@ -100,8 +100,9 @@ LOOK_DIR=<scratchpad>/<n>-look-<short SHA> dotnet test tests/LotroKoniecDev.Fron
 
 - `SaveLookAsync(name, part)` writes into `LOOK_DIR`, at 390, 1280 and 1920 px: the page from top to
   bottom as `<name>-<width>-1.png`, `-2.png` and so on, and the edges of its fields and buttons as
-  `<name>-<width>.txt`. With `part` it saves only that element. Save the whole page once, then the
-  changed part in each other state.
+  `<name>-<width>.txt`. Each picture repeats the last 120 px of the one above it.
+- With `part` it saves only that element, cut at its edges. Save the whole page once, then the changed
+  part in each other state. A state that can push or cover something outside the part is saved whole too.
 - Two controls of one row are level when their `top` and their `bottom` differ by at most 1 (rounding).
   Checkboxes are not listed: check them in the picture.
 - The cookie notice lies across the first website page a test opens. Without a sign-in, open another

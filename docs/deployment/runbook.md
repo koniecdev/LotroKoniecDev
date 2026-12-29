@@ -4954,7 +4954,8 @@ works for `up` too. It does not.
   (#1924). The count can use a small index alone only after a clean-up (autovacuum). By default PostgreSQL
   starts one after 20% of a table changed. For this table that is about 165,000 rows, and until then the
   count reads more and more of the table. `TranslationConfiguration` therefore sets 0.5%: about 4,200
-  changed or deleted rows, or about 5,100 new ones, start the next clean-up while the database is awake.
+  changed or deleted rows, or at most about 5,100 new ones, start the next clean-up while the database is
+  awake.
 
   The last clean-up, the last one by hand, and what waits for the next one:
 
@@ -4975,8 +4976,16 @@ works for `up` too. It does not.
   unset PGPASSWORD
   ```
 
-  It shows in `last_vacuum`, and `autovacuum_count` stays 0. Right after a clean-up the count reads fewer
-  than 2,000 pages. Changes spread over the whole table can bring the slow read back until the next one.
+  It shows in `last_vacuum`, and `autovacuum_count` stays 0. Right after a clean-up the count should read
+  fewer than 2,000 pages (measured on a local copy of the same size). `Buffers`, hit plus read, shows it:
+
+  ```sql
+  EXPLAIN (ANALYZE, BUFFERS) SELECT "Status", count(*) FROM translation."Translations"
+  WHERE "RemovedInVersion" IS NULL GROUP BY "Status";
+  ```
+
+  Changes spread over the whole table, or an import that ends while a clean-up runs, can bring the slow
+  read back until the next one.
 - **4 GB box + ~9 containers → swap is mandatory, and `bootstrap.sh` provisions it** (#708).
   Hetzner images ship with none, and a box with no swap does not slow down under a memory spike: the
   kernel OOM-kills a container and picks the victim by score, not by importance. The bootstrap's first

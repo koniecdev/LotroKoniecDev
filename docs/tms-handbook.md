@@ -873,9 +873,16 @@ always holds a unique key, so pages never repeat or lose rows. Search is fast th
 trigram indexes (Part 6.2), in every `match` mode; the id part uses the unique `(FileId, GossipId)`
 index.
 
-**One quest at a time.** `GET /api/v1/catalog-entries/{kind}/{did}` (spec 0008, #368) is public too. It
-returns one catalog entry, such as a quest, with the texts that LOTRO Companion names for it, in order, and
-its progress. For a quest or a deed the other texts of its own file follow, with the role `Other`, and they
+**The list of quests.** `GET /api/v1/catalog-entries` (spec 0008, #367) lists the entries of one kind, quests by
+default, with filters for the category, a part of the name and the progress. Only signed-in people get it (#1955).
+Each entry shows how many of its texts are approved. The numbers come from one grouped SQL query. A normal page
+runs it for its own entries only. A filter or a sort by progress first runs it once for the whole filtered list,
+because the database must know every number before it can pick a page: about 0.3 s for all quests on a PC with
+791,000 rows. `GET /api/v1/catalog-entries/categories` gives the names for the category filter.
+
+**One quest at a time.** `GET /api/v1/catalog-entries/{kind}/{did}` (spec 0008, #368) is open to everybody until
+#1955 ships. It returns one catalog entry, such as a quest, with the texts that LOTRO Companion names for it, in
+order, and its progress. For a quest or a deed the other texts of its own file follow, with the role `Other`, and they
 count too (#1895). Each text carries the same item as the list, or `null` when we have no live row for it. The way
 back is on the detail of a translation: `memberships` names the entries that use its text. The entry, its named
 texts and their rows come from one SQL statement, because an import gives every entry a new id.
@@ -1125,7 +1132,8 @@ back afterwards: as a whole when no auth migration is to blame, account by accou
   search of the `WholeWord` and `WholeText` modes fast; a partial index on `Status` for non-removed
   rows (the only rows lists show); and real foreign keys on the three GameVersion columns of
   `Translations` (AUDIT-EF-05). The catalog has a unique `(Did, Kind)`, a trigram GIN index on the
-  entry's name, and `(FileId, GossipId)` on the slots, which finds the entries that use a text.
+  entry's name, `(Kind, Category, Level, Name)` for the list's filters, and `(FileId, GossipId)` on the slots,
+  which finds the entries that use a text.
 - **A `CHECK` constraint caps `TranslatedText` at the DAT limit** (ADR-0043). It is a `CHECK`
   and not `varchar(n)`, because changing the column type would rewrite the big table during a
   deploy.
@@ -1736,7 +1744,7 @@ questions go to the owner, never invented.
 | 0005 | Game-versions management UI | Implemented |
 | 0006 | Streaming two-pass import, phase 2 (the OOM fix) | Implemented |
 | 0007 | Bulk approve from the translations list | Implemented |
-| 0008 | Game-content catalog (LOTRO Companion data as a lens over the rows, joined by `(FileId, GossipId)`) | Agreed; milestone M7, started (the tables, ADR-0086, the import of `quests.xml` and `deeds.xml` with their category lists, #366, and the read of one entry, #368) |
+| 0008 | Game-content catalog (LOTRO Companion data as a lens over the rows, joined by `(FileId, GossipId)`) | Agreed; milestone M7, started (the tables, ADR-0086, the import of `quests.xml` and `deeds.xml` with their category lists, #366, the read of one entry, #368, and the list of entries with its categories, #367) |
 | 0009 | "Moje konto": GDPR self-service in the frontend | Implemented |
 | 0010 | Terms of service | Implemented |
 | 0011 | Legal risk mitigation pack | Implemented |

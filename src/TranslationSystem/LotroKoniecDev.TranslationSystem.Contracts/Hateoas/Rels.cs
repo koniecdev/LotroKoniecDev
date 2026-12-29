@@ -12,6 +12,8 @@ public static class Rels
     public const string TranslationStats = "translation-stats";
     public const string GameVersions = "game-versions";
     public const string Glossary = "glossary";
+    public const string CatalogEntries = "catalog-entries";
+    public const string CatalogCategories = "catalog-categories";
 
     /// <summary>
     /// The upload of a LOTRO Companion zip (spec 0008). It names the catalog, because <see cref="Import"/> on a

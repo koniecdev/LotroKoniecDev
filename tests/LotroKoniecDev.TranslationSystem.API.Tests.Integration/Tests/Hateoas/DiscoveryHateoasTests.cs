@@ -31,6 +31,8 @@ public sealed class DiscoveryHateoasTests
         Rels.TranslationStats,
         Rels.GameVersions,
         Rels.Glossary,
+        Rels.CatalogEntries,
+        Rels.CatalogCategories,
         Rels.ContributionDataExport
     ];
 
@@ -175,6 +177,23 @@ public sealed class DiscoveryHateoasTests
             .ShouldHaveSingleItem();
         translationFile.Method.ShouldBe("GET");
         translationFile.Href.ShouldEndWith("/api/v1/translation-files/pl");
+    }
+
+    [Theory]
+    [InlineData(Rels.CatalogEntries, "/api/v1/catalog-entries")]
+    [InlineData(Rels.CatalogCategories, "/api/v1/catalog-entries/categories")]
+    public async Task Discovery_AsTranslator_ShouldGiveTheAddressesOfTheCatalog(string rel, string expectedPathAndQuery)
+    {
+        // Arrange: a client adds the kind and the filters itself, so the addresses carry none.
+        using HttpClient client = ClientForRole(AuthConstants.Roles.Translator);
+
+        // Act
+        DiscoveryResponse response = await GetDiscoveryAsync(client);
+
+        // Assert
+        LinkDto link = response.Links.Single(link => link.Rel == rel);
+        link.Method.ShouldBe("GET");
+        new Uri(link.Href).PathAndQuery.ShouldBe(expectedPathAndQuery);
     }
 
     [Fact]

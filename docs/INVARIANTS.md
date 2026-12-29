@@ -302,6 +302,7 @@ Krótka lista miejsc oznaczonych ⚠️; szczegóły są w podanym wierszu.
 - Nowy użytkownik dostaje rolę `Translator`; ról są trzy: `Admin`, `Translator` i `Reviewer`, a `Reviewer` nie może zatwierdzać aż do #1368 (INV-11.4).
 - Rejestracja nie tworzy profilu `Translator` (INV-11.8).
 - Postęp wpisu katalogu liczy teksty wpisu, więc wiersz użyty w nim dwa razy liczy się dwa razy (INV-13.9). Liczą się też teksty, których LOTRO Companion nie wymienia (INV-13.12).
+- Filtr `progress` listy wpisów liczy tylko zatwierdzone teksty: `Untouched` obejmuje też wpis, w którym czekają same szkice (INV-13.16).
 - DID z gry nie jest unikalny: każdy ptak i każdy przedmiot zużywalny z danych LOTRO Companion jest też przedmiotem o tym samym DID. Wpis katalogu wskazuje para rodzaj + DID ([sekcja 13](#13-katalog-treści-gry)).
 
 ---
@@ -310,8 +311,8 @@ Krótka lista miejsc oznaczonych ⚠️; szczegóły są w podanym wierszu.
 
 Dwa agregaty (ADR-0086, spec 0008): `CatalogEntry` ze swoimi tekstami i `CompanionDataset`, czyli zapis jednego
 importu. Dziś są one, tabele, import pliku zip z `quests.xml` i `deeds.xml` razem z listami kategorii (#366, parser w
-`API/Parsing/Companion/`) oraz odczyt jednego wpisu (#368); strona do wysyłania pliku (#1952) i pozostałe odczyty
-dojdą w kolejnych ticketach epika #362.
+`API/Parsing/Companion/`), odczyt jednego wpisu (#368) oraz lista wpisów z ich kategoriami (#367); strona do wysyłania
+pliku (#1952) i pozostałe odczyty dojdą w kolejnych ticketach epika #362.
 
 | Value Object | Reguła | Dokładna wartość | Błąd |
 |--------------|--------|------------------|------|
@@ -335,13 +336,16 @@ API zostają przy tekście (ADR-0086 §7). `Unset` i wartość spoza listy rzuca
 | INV-13.6 | 🔵 Unikalna para DID + rodzaj | Pilnuje jej indeks w bazie, bo dotyczy wielu wpisów naraz. | `CatalogEntryConfiguration.cs` |
 | INV-13.7 | 🔵 Wpis wskazuje rodzaj i DID, nigdy nasze id | Rodzaj z adresu pasuje bez względu na wielkość liter, a odpowiedź podaje zapisaną pisownię. Rodzaj zostaje tekstem, więc działa też taki, którego to wydanie nie zna. | `CatalogEntry.NotFound` (`GetCatalogEntry.cs`) |
 | INV-13.8 | 🔵 Wpis, jego wymienione teksty i ich wiersze to **jedno** zapytanie | Nasze id wpisów zmieniają się przy każdym imporcie, więc import między dwoma zapytaniami dałby wpis bez tekstów. Pozostałe teksty z pliku wpisu to drugie zapytanie, które szuka po rodzaju i DID, więc import ich nie ukryje. | `GetCatalogEntry.cs` |
-| INV-13.9 | 🔵 ⚠️ Postęp wpisu liczy **teksty wpisu**, nie wiersze | Wiersz użyty w dwóch miejscach liczy się dwa razy. Tekst bez żywego wiersza jest tylko w `missingSlots`, a wiersz „Nie do tłumaczenia” (#1421) w żadnym liczniku, więc `totalSlots` może być 0. Tekst o roli `Other` liczy się jak każdy inny i nigdy nie jest w `missingSlots`. | `CatalogEntryProgress.cs` |
+| INV-13.9 | 🔵 ⚠️ Postęp wpisu liczy **teksty wpisu**, nie wiersze | Wiersz użyty w dwóch miejscach liczy się dwa razy. Tekst bez żywego wiersza jest tylko w `missingSlots`, a wiersz „Nie do tłumaczenia” (#1421) w żadnym liczniku, więc `totalSlots` może być 0. Tekst o roli `Other` liczy się jak każdy inny i nigdy nie jest w `missingSlots`. Regułę mają dwie kopie, w C# dla jednego wpisu i w SQL dla listy, a test porównuje ich liczby. | `CatalogEntryProgress.cs` |
 | INV-13.10 | 🔵 Każda odpowiedź ze szczegółami tłumaczenia ma prawdziwą listę `memberships` | Pusta lista znaczy, że żaden wpis nie wymienia tekstu ani nie ma go, jako żywego, w swoim pliku. Odczyt, zapis i kopia do identycznych wierszy czytają szczegóły jednym kodem, bo jego projekcja jest prywatna. | `TranslationDetailReader.cs` |
 | INV-13.11 | 🔵 Nazwa kategorii pochodzi tylko z listy **swojego** rodzaju | Questy i deedy używają tych samych numerów do różnych kategorii: 9 to „Hoarhallow” albo „Class”. Lista niesie swoją nazwę, a parser bierze tę, którą podaje rodzaj. Bez niej kategoria zostaje numerem. | `CompanionFileParser.cs`, `ICompanionRecordMap.cs` |
 | INV-13.12 | 🔵 Quest i deed pokazują **wszystkie** żywe teksty ze swojego pliku | Plik wpisu to `FileId` jego tekstu `Name`. Teksty, których wpis nie wymienia (porównanie po obu numerach klucza), stoją na końcu, w kolejności `GossipId`, z rolą `Other`. Nie są zapisane w bazie. Regułę ma jedno wspólne zapytanie, z którego korzysta każdy odczyt tekstów wpisu. Wpis innego rodzaju albo bez tekstu `Name` nie ma takiej grupy. | `CatalogEntryTexts.cs` |
 | INV-13.13 | 🔵 Importy katalogu idą **jeden po drugim**, wygrywa ostatni | Import blokuje tabelę `CompanionDatasets` do końca transakcji, więc drugi czeka, a potem podmienia dane pierwszego. Czas importu jest brany po blokadzie, więc najnowszy zapis zawsze opisuje dane, które mamy. | `ImportCatalog.cs`, `CompanionDatasetRepository.cs` |
 | INV-13.14 | 🔵 Import podmienia **cały rodzaj albo nic** i nigdy nie podmienia go na pusty | Plik bez ani jednego wpisu odpada (422), zanim cokolwiek zostanie usunięte. Rodzaj, którego nie ma w pliku zip, zostaje. | `CatalogImport.NoEntries` (`CompanionZipReader.cs`) |
 | INV-13.15 | 🔵 Import katalogu nie zmienia żadnego tłumaczenia i nie zleca przebudowy pliku dla graczy | Katalog tylko pokazuje wiersze. Liczbę pasujących tekstów czyta, a do `Translations` nic nie pisze. | `ImportCatalog.cs` |
+| INV-13.16 | 🔵 ⚠️ Filtr i sortowanie `progress` liczą tylko **zatwierdzone** teksty | `Untouched` to zero zatwierdzonych, nawet gdy czekają szkice; `InProgress` to część, `Complete` to wszystkie. Wpis bez tekstu do tłumaczenia nie pasuje do żadnego z trzech i sortuje się jak 0%. | `CatalogEntries.UnknownProgress` (`ListCatalogEntries.cs`) |
+| INV-13.17 | 🔵 Lista wpisów ma pełną kolejność: kategoria, poziom, nazwa, DID | Klucze z `sort` stają przed nimi. Kod poziomu (poniżej zera) i brak poziomu to jedna grupa **po** prawdziwych poziomach, w obu kierunkach. Tak samo wpis bez kategorii stoi po wszystkich kategoriach. | `CatalogEntryListOrder.cs` |
+| INV-13.18 | 🔵 Listę wpisów i kategorie widzą tylko zalogowani | Decyzja właściciela z 2026-12-29 (#1955). Token usługi nie wystarcza, bo nie wskazuje osoby. | `ListCatalogEntries.cs`, `ListCatalogCategories.cs` |
 
 ---
 

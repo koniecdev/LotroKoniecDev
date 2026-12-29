@@ -1,7 +1,9 @@
 using LotroKoniecDev.SharedKernel.Monads;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Services;
+using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.ValueObjects;
 using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.WriteDbContexts;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.GameVersionAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslatorAggregate;
 using Microsoft.EntityFrameworkCore;
@@ -76,6 +78,52 @@ internal static class TranslationProposalSeeding
                 : throw new InvalidOperationException("The seed step could not put the older text back.");
             await dbContext.SaveChangesAsync();
             return copy;
+        }
+
+        /// <summary>
+        /// A new row in <paramref name="status"/>. The author wrote each of its texts, and the approver approved it.
+        /// </summary>
+        /// <param name="waitingCorrection">A newer text that waits on top of the row's state.</param>
+        public async Task<Translation> SeedRowInStatusAsync(
+            FragmentKey key,
+            TranslationStatus status,
+            GameVersionId version,
+            TranslatorId author,
+            TranslatorId approver,
+            DateTimeOffset at,
+            string? waitingCorrection = null,
+            bool removed = false)
+        {
+            string source = status is TranslationStatus.NothingToTranslate ? "TBD" : $"Text {key.GossipId}";
+            Translation row = Translation.Create(key, TranslationSource.Create(source, null, null).Value, version, at).Value;
+            await dbContext.SaveRowFirstAsync(row);
+
+            switch (status)
+            {
+                case TranslationStatus.Draft:
+                    await dbContext.SeedProposalAsync(row, "Polski tekst", author, at);
+                    break;
+                case TranslationStatus.Approved:
+                    await dbContext.SeedApprovedTextAsync(row, "Polski tekst", author, approver, at);
+                    break;
+                case TranslationStatus.NeedsReview:
+                    await dbContext.SeedApprovedTextAsync(row, "Polski tekst", author, approver, at);
+                    row.ApplySourceChange(TranslationSource.Create($"{source}, reworded", null, null).Value, version, at);
+                    break;
+            }
+
+            if (waitingCorrection is not null)
+            {
+                await dbContext.SeedProposalAsync(row, waitingCorrection, author, at);
+            }
+
+            if (removed)
+            {
+                row.MarkRemoved(version, at);
+            }
+
+            await dbContext.SaveChangesAsync();
+            return row;
         }
 
         /// <summary>Saves a row that is new or that the seed changed after its last step.</summary>

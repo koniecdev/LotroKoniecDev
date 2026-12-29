@@ -9,4 +9,7 @@ public sealed record CatalogTextSlotReadModel(
     int? ObjectiveIndex,
     int SortOrder,
     int FileId,
-    long GossipId);
+    long GossipId)
+{
+    public CatalogEntryReadModel? Entry { get; init; }
+}

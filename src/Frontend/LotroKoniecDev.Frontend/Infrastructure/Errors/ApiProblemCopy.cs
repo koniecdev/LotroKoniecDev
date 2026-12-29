@@ -200,6 +200,10 @@ internal static partial class ApiProblemCopy
             ["Translations.UnknownSearchMatch"] =
                 "Nieznany sposób dopasowania wyszukiwania. Wybierz „Zawiera”, „Całe słowo” albo „Cały tekst”.",
 
+            // ── TMS · catalog (spec 0008) ──────────────────────────────────────────────────────
+            ["CatalogEntries.UnknownProgress"] =
+                "Nieznany filtr postępu. Wybierz jeden z filtrów z listy.",
+
             // ── TMS · glossary (spec 0024) ─────────────────────────────────────────────────────
             ["GlossaryEntry.NotFound"] =
                 "Tego terminu nie ma już w glosariuszu.",

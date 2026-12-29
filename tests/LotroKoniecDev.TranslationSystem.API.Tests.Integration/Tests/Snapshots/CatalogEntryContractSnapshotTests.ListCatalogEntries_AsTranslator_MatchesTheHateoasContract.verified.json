@@ -1,0 +1,39 @@
+﻿{
+  "items": [
+    {
+      "did": 1879048439,
+      "kind": "Quest",
+      "name": "The Bird and Baby",
+      "category": "Shire",
+      "level": 12,
+      "progress": {
+        "totalSlots": 2,
+        "approved": 0,
+        "draft": 1,
+        "needsReview": 0,
+        "untranslated": 1,
+        "missingSlots": 1
+      },
+      "links": [
+        {
+          "href": "http://localhost/api/v1/catalog-entries/Quest/1879048439",
+          "rel": "self",
+          "method": "GET"
+        }
+      ]
+    }
+  ],
+  "page": 1,
+  "pageSize": 50,
+  "totalCount": 1,
+  "totalPages": 1,
+  "hasNextPage": false,
+  "hasPreviousPage": false,
+  "links": [
+    {
+      "href": "http://localhost/api/v1/catalog-entries?page=1&pageSize=50",
+      "rel": "self",
+      "method": "GET"
+    }
+  ]
+}

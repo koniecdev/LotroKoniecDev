@@ -12,5 +12,10 @@ public sealed class CatalogEntryReadModelConfiguration : IEntityTypeConfiguratio
 
         builder.Property(catalogEntry => catalogEntry.Id)
             .ValueGeneratedNever();
+
+        // Both ends in one mapping. With one mapping per side EF Core looks for a column that does not exist.
+        builder.HasMany(catalogEntry => catalogEntry.TextSlots)
+            .WithOne(catalogTextSlot => catalogTextSlot.Entry)
+            .HasForeignKey(catalogTextSlot => catalogTextSlot.EntryId);
     }
 }

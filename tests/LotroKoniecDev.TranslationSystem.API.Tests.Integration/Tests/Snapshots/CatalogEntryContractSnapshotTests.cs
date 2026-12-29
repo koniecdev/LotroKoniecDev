@@ -15,8 +15,8 @@ using Microsoft.Extensions.DependencyInjection;
 namespace LotroKoniecDev.TranslationSystem.API.Tests.Integration.Tests.Snapshots;
 
 /// <summary>
-/// Pins the whole shape of a catalog entry (#571): names, nesting, JSON types and every link. The rules stay in
-/// <c>GetCatalogEntryTests</c>.
+/// Pins the whole shape of a catalog entry and of the catalog list (#571): names, nesting, JSON types and every
+/// link. The rules stay in <c>GetCatalogEntryTests</c> and <c>ListCatalogEntriesTests</c>.
 /// </summary>
 /// <remarks>
 /// Three texts let one fixture cover a row with a proposal to approve, a row full of nulls and a missing row.
@@ -89,6 +89,19 @@ public sealed class CatalogEntryContractSnapshotTests : IAsyncLifetime
         string body = await ApiSnapshot.IndentAsync(response);
 
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        await Verifier.Verify(body, "json");
+    }
+
+    [Fact]
+    public async Task ListCatalogEntries_AsTranslator_MatchesTheHateoasContract()
+    {
+        using HttpClient client = _factory.TranslatorClient();
+
+        using HttpResponseMessage response = await ApiSnapshot.GetHateoasAsync(client, "/api/v1/catalog-entries");
+        string body = await ApiSnapshot.IndentAsync(response);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        response.Content.Headers.ContentType.ShouldNotBeNull().MediaType.ShouldBe(MediaTypes.HateoasJson);
         await Verifier.Verify(body, "json");
     }
 

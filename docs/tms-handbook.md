@@ -325,7 +325,7 @@ Three roles exist (defined once, in `SharedKernel/Authorization/AuthConstants.cs
   meant for fresh accounts: 300 TMS requests a minute counted per account, and no daily save budget.
   The right to approve comes in #1368.
 - **Admin** — everything a Translator can, plus: approve translations (single and bulk), import
-  export files, register and delete game versions, give and take the Reviewer role. The admin
+  export files and the zip of the game-content catalog, register and delete game versions, give and take the Reviewer role. The admin
   account is seeded at startup.
 
 A few endpoints are public on purpose: the **translation list** and one **catalog entry** (read-only
@@ -840,7 +840,8 @@ Details that make this flow production-grade:
 - **The upload cap is 256 MB** (configurable in the API), about 3× today's file, on *both* hops: the
   API, with a clean 413 beyond it, and the frontend, only for an admin on the import page (and for a
   request there with no user, which gets the sign-in and is never read). Every other form of the website
-  and every other request to the API takes at most 1 MB (spec 0003).
+  and every other request to the API takes at most 1 MB (spec 0003), with one exception: the import of the
+  game-content catalog takes a zip of 256 MB too, with its own setting.
 - **The memory story (spec 0006):** the first real import crashed the production container with
   an out-of-memory kill, because four full copies of the file's data were alive at once. The fix
   was this two-pass streaming design: nothing may hold the whole file or the whole catalog.
@@ -877,8 +878,13 @@ returns one catalog entry, such as a quest, with the texts that LOTRO Companion 
 its progress. For a quest or a deed the other texts of its own file follow, with the role `Other`, and they
 count too (#1895). Each text carries the same item as the list, or `null` when we have no live row for it. The way
 back is on the detail of a translation: `memberships` names the entries that use its text. The entry, its named
-texts and their rows come from one SQL statement, because an import gives every entry a new id. The tables stay
-empty until the import ships (#366).
+texts and their rows come from one SQL statement, because an import gives every entry a new id.
+
+**The data of that catalog** comes from one zip of LOTRO Companion files, which an admin sends to
+`POST /api/v1/catalog-entries/import` (#366). Each kind in the zip replaces all entries of that kind, in one
+transaction, and a second import waits for the first. A broken file is refused with its errors, and nothing
+changes. The import never touches a translation. The website has no page for it yet (#1952), so the tables on
+production stay empty until then.
 
 **Editing.** The editor page loads one row (`GET /api/v1/translations/{id}` — this one needs a
 login) and shows English and Polish side by side, with every `<--DO_NOT_TOUCH!-->` placeholder
@@ -1730,7 +1736,7 @@ questions go to the owner, never invented.
 | 0005 | Game-versions management UI | Implemented |
 | 0006 | Streaming two-pass import, phase 2 (the OOM fix) | Implemented |
 | 0007 | Bulk approve from the translations list | Implemented |
-| 0008 | Game-content catalog (LOTRO Companion data as a lens over the rows, joined by `(FileId, GossipId)`) | Agreed; milestone M7, started (the tables, ADR-0086, and the parser of `quests.xml` and `deeds.xml` with their category lists, which nothing uses yet, and the read of one entry, #368) |
+| 0008 | Game-content catalog (LOTRO Companion data as a lens over the rows, joined by `(FileId, GossipId)`) | Agreed; milestone M7, started (the tables, ADR-0086, the import of `quests.xml` and `deeds.xml` with their category lists, #366, and the read of one entry, #368) |
 | 0009 | "Moje konto": GDPR self-service in the frontend | Implemented |
 | 0010 | Terms of service | Implemented |
 | 0011 | Legal risk mitigation pack | Implemented |

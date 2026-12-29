@@ -1,6 +1,6 @@
 # ADR-0086: A catalog entry is an aggregate with its texts
 
-**Status:** Accepted (amended 2026-12-29, #1895)
+**Status:** Accepted (amended 2026-12-29, #1895 and #366)
 **Date:** 2026-12-24
 **Decision-makers:** Solo maintainer (owner decisions of 2026-11-16 and 2026-12-24 on #363, of
 2026-12-24 on #368 and #375, and of 2026-12-26 and 2026-12-29 on #1895)
@@ -48,6 +48,64 @@ that only the new version names. Nothing stores the answer.
 - **Both lists in one statement.** The database repeats every named text for every other text: 101 ms against
   3 ms for the biggest quest.
 
+## Amendment (2026-12-29, #366): how an import writes
+
+Three points were left to #366. This settles them.
+
+**The write (§2).** An import runs in one transaction, in this order:
+
+1. It locks the table of the import records with `LOCK TABLE … IN SHARE ROW EXCLUSIVE MODE`. Only the import
+   writes that table, so nothing but another import waits. One lock covers all kinds, so two imports can
+   never each wait for the other.
+2. On a second attempt after a lost connection, it asks whether its own import record is there. If it is, the
+   first commit landed, and nothing is written again. The question comes after the lock, because only then has
+   the first transaction surely ended.
+3. It takes the time of the import. After the lock too: otherwise an import that waited would get an older time
+   than the one it replaced, and the newest record is the current one.
+4. For each kind of the upload it deletes the whole kind with one statement, inserts whole `CatalogEntry`
+   aggregates through EF, 250 per save, and counts the texts that match a live row.
+5. It inserts the import record.
+
+**EF inserts the entries. There is no `COPY`.** The measurement that #1600 asks for, on the real files (15,489
+quests and 5,535 deeds with 218,179 texts, one run each, both kinds replaced):
+
+| Replace both kinds | Local database | Database held to a quarter of a CPU |
+|---|---|---|
+| delete + EF insert, 1,000 entries per save | 11.3 s | 32.5 s |
+| delete + `COPY` | 3.5 s | 14.8 s |
+| the import as built, 250 per save, 798,155 translation rows in the database | 12.0 s | 41.3 s |
+
+`COPY` is two to three times faster, but it saves seconds once per game update, and the website's upload may take
+5 minutes. For that it needs a writer and two column lists that follow the mapping by hand. ADR-0011 chose `COPY`
+for about 790,000 rows, which is another size. A bigger group is not faster: with 1,000 per save the process took
+about 40 MB more memory for the same time.
+
+Memory, with the garbage collector and the two CPUs of the server: the process grew by at most 264 MB in one
+import. Not measured: EF gives the SQL text of every save to the traces, so one import sends more trace data than
+any other request, and some of its traces may be lost.
+
+**The delete stays one statement.** Deleting through EF would load every entry first, and such a load fails on a
+row that this release does not accept (see "Negative" below). The import is the only way to replace such a row, so
+it must not have to load it. It is also faster (0.3 s, against 12 to 15 s and about 240 MB).
+
+**The repositories (§1).** `ICatalogEntryRepository` and `ICompanionDatasetRepository` offer only what the import
+needs. They do not extend `IRepository`, because that base offers two loads that this ADR forbids. The
+architecture test for query handlers counts them as the write side all the same.
+
+**The export of a person's data (§6)** lists the imports the person made, each with its id and time (ADR-0032). The
+label stays out, like the glossary terms.
+
+Not taken:
+
+- **Catch the refused pair and try once more,** as the glossary's file upload does: it writes everything twice, and a
+  third import can break the second try.
+- **A lock on `CatalogEntries`:** it would also wait for the cleanup that PostgreSQL runs on that large table, or
+  block it.
+- **An advisory lock:** the same effect, but its number says nothing to a reader.
+- **Refuse a second import while one runs:** spec 0008 says the last commit wins.
+- **`MaxCharactersInDocument` of the XML reader for the unpacked size:** it needs no setting, but it stops only after
+  it read up to the limit, it limits each file and not the whole upload, and its message is not ours.
+
 ## Context
 
 Spec 0008 adds a catalog over the flat translation rows: quests, deeds, items and more, each with the
@@ -87,7 +145,8 @@ Both live in `TranslationSystem.Domain/Aggregates/` (owner decision, 2026-12-24)
 - **The mapping.** The DID, the name and the category map through a value converter, because their
   columns share an index with other columns (ADR-0079, amendment of 2026-12-24). A read goes through
   `Create` too, because the constructors are private.
-- **No repository yet.** Nothing loads an entry to change it. #366 adds one if it needs one.
+- **No repository that loads.** Nothing loads an entry to change it. The amendment of 2026-12-29 adds two that
+  only write.
 
 ### 2. An import replaces a whole kind
 
@@ -99,8 +158,8 @@ Two imports of one kind must not run at the same time: the second would insert t
 one just committed, and the unique index of §3 refuses that. Spec 0008 says the last commit wins, so
 #366 makes the second import wait for the first.
 
-How the import writes and deletes is #366's choice. A bulk write and a delete by kind go around the
-aggregate, so the house rule of #1600 asks for a measurement first.
+How the import writes and deletes was left to #366, and the amendment of 2026-12-29 settles it. A bulk write and a
+delete by kind go around the aggregate, so the house rule of #1600 asks for a measurement first.
 
 ### 3. Our own key. The DID is a column, unique together with the kind
 
@@ -143,8 +202,8 @@ share one text (spec 0008; ADR-0079 §2).
 `CompanionDatasets.ImportedById` is a foreign key to the translator profile, with no navigation. The import
 creates the profile itself before it writes this row, as every save does (INV-8.4), because the middleware
 gives no guarantee. The key refuses to delete the profile, because an audit row keeps its author. An erased
-account keeps its profile row (ADR-0065). #366 decides whether the export of a person's data (ADR-0032)
-shows these rows.
+account keeps its profile row (ADR-0065). The export of a person's data (ADR-0032) shows these rows, without the
+label (amendment of 2026-12-29).
 
 ### 7. A role is text. A kind is an enum to write and text to read
 

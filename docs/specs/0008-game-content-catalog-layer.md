@@ -68,8 +68,9 @@ catalog entry covers.
 - **Import slice** `POST /api/v1/catalog-entries/import` (Admin): multipart **zip** upload
   containing any subset of Companion's `lore/*.xml` files (+ optional `enums/*.xml`,
   `labels/en/enum-*.xml` for category names). Streaming parse (`XmlReader`), all-or-nothing
-  **replace per imported kind** in one transaction, bulk write via a COPY port (ADR-0011 idiom) when
-  #366's measurement supports it (the house rule of #1600), summary with dangling/matched counts per kind.
+  **replace per imported kind** in one transaction, summary with dangling/matched counts per kind. EF writes
+  the entries in groups of 250. There is no `COPY`: #366 measured both, and the time it saves is no bottleneck
+  (ADR-0086, amendment of 2026-12-29).
 - **Two-tier parsing (decided Q1 — "everything with tokens"):** tier 1 = curated mappers for
   `quests.xml` and `deeds.xml` (rich role taxonomy, objective structure); tier 2 = the
   **harvester registry** for every other token-bearing lore file (items, NPCs, skills, traits,
@@ -127,7 +128,11 @@ catalog entry covers.
 ### Import & dataset lifecycle
 
 - Upload is a zip; the importer locates known file names at any depth (`quests.xml`, `deeds.xml`,
-  every registered harvester file, enum/category files). Unknown zip entries are ignored. A zip
+  every registered harvester file, enum/category files), without regard to letter case. One exception: a data
+  file under a folder named `labels` is a translated copy, such as `labels/de/quests.xml`, so it is neither
+  read nor a duplicate. A category file has to match the whole end of its path, because
+  `enum-QuestCategory.xml` is there once for each language. Unknown zip entries are ignored. The same known
+  file twice → 422, because nothing says which one to read. A zip
   containing **no** known token-bearing file → 422 (nothing to import). Present kinds are
   imported; absent kinds keep their current data (**replace-per-kind**, so a quests+deeds-only
   zip never wipes items and vice versa).
@@ -141,11 +146,20 @@ catalog entry covers.
   - a name longer than 256 characters or a category longer than 100. The English name of a category counts
     too, when a code of its list uses it. An error in a category file names that file, because a category
     needs two files;
-  - an element whose path inside its record is longer than 200 characters (the longest real one has 75).
+  - an element whose path inside its record is longer than 200 characters (the longest real one has 75);
+  - an element more than 128 levels deep (the deepest real one is on level 7);
+  - the same DID in two entries of one file;
+  - a file that is not a zip, or a zip whose files cannot be unpacked;
+  - files that have more than 256 MB together when they are unpacked. Only the files we read count (41 MB in
+    Update 50.3).
+- The answer to a refused upload names the number of errors and shows the first 10, from all files together,
+  each with its file, its line and its DID. A message is cut at 300 characters, because it can repeat a value
+  of the file.
 - Re-upload of the same zip gives the same data with new row ids, so nothing outside the catalog
   stores a `CatalogEntryId` (ADR-0086). Concurrent import requests: the last commit wins; imports are
   admin-only and rare (per game update). The unique index on Did + Kind refuses the second of two
   imports of one kind that run at the same time, so the import makes the second one wait (ADR-0086 §2).
+  One lock covers all kinds, so an import of deeds waits for one of quests too.
 - Unknown *attributes/elements inside known files* are skipped silently (their schema evolves —
   e.g. new reward types must not break us). In quests and deeds only the whitelisted role-bearing
   attributes are read. One thing is not silent: a token in an attribute that is not on that list gives a
@@ -166,8 +180,9 @@ catalog entry covers.
   (`QuestCategory`, `DeedCategory`), and the same number means different things in them: 9 is "Hoarhallow"
   for quests and "Class" for deeds. So each kind names its list (owner decision on #365, 2026-12-28), and a
   category name comes only from that list. A list needs both of its files, `enums/<list>.xml` and
-  `labels/en/enum-<list>.xml`. A code that the list gives no name keeps its number, and the import gives one
-  warning with a count. `Level` = `level=` when
+  `labels/en/enum-<list>.xml`. Without one of them every category of the kind keeps its number, and the import
+  gives a warning that names the missing file. It never refuses the upload for that. A code that the list
+  gives no name keeps its number too, and the import gives one warning with a count. `Level` = `level=` when
   present. Two values are codes, not levels: `-1` means the level of the character and `-2` the level of the
   skirmish (`ChallengeLevel` in LOTRO Companion). 2,280 of 15,489 quests carry one (Update 50.3), so a sort
   and a page must not treat them as low levels.
@@ -232,11 +247,11 @@ catalog entry covers.
 - **Kinds:** `Kind` is plain text in every request and answer, never the `CatalogKind` enum. A client
   shows a kind it does not know as its raw text (ADR-0086 §7).
 - **Import:** `POST /api/v1/catalog-entries/import` — multipart zip + form field `datasetLabel`
-  (Admin; `DisableAntiforgery` like the text import; size cap via settings, default 100 MB
-  compressed). Response `CatalogImportSummary { DatasetLabel, PerKind: [{ Kind, Entries, Slots,
-  MatchedSlots, DanglingSlots }], Warnings }`. It counts only named texts, because it reports on the
-  uploaded files. Errors: 400 validation / 401 / 403 / 422
-  malformed-or-empty (ProblemDetails).
+  (Admin; `DisableAntiforgery` like the text import; size cap via settings, default 256 MB
+  compressed, because a zip of the whole `lotro-data` repo has 110 MB). Response `CatalogImportSummary {
+  DatasetLabel, PerKind: [{ Kind, Entries, Slots, MatchedSlots, DanglingSlots }], Warnings }`. It counts only
+  named texts, because it reports on the uploaded files. Errors: 400 no file, or a missing, blank or too long label / 401 / 403 / 413 over the size cap / 422 malformed-or-empty
+  (ProblemDetails). The service document carries the link, rel `catalog-import`, for an admin.
 - **List:** `GET /api/v1/catalog-entries?kind=Quest&category=&search=&progress=&sort=&page=&pageSize=`
   → `PaginationResponse<CatalogEntryListItemResponse>` where the item =
   `{ Did, Kind, Name, Category, Level, Progress { TotalSlots, Approved, Draft, NeedsReview,
@@ -267,15 +282,15 @@ catalog entry covers.
 
 ## Acceptance criteria
 
-- [ ] Importing the golden fixture zip creates the expected entries + slots with correct roles,
+- [x] Importing the golden fixture zip creates the expected entries + slots with correct roles,
       objective indexes, document order, and category names; the summary's matched/dangling
       counts equal the fixture's designed truth.
-- [ ] The Bird & Baby fixture quest's slots resolve — via pure key join — to seeded translation
+- [x] The Bird & Baby fixture quest's slots resolve — via pure key join — to seeded translation
       rows (name, description, bestowal, objective, dialog, progress), proving the end-to-end
       join in an integration test.
-- [ ] Re-importing the identical zip leaves the same data (only the row ids are new); importing a
+- [x] Re-importing the identical zip leaves the same data (only the row ids are new); importing a
       quests-only zip leaves deeds untouched (replace-per-kind).
-- [ ] Malformed XML, malformed token, or zero-entry file → 422, database state intact
+- [x] Malformed XML, malformed token, or zero-entry file → 422, database state intact
       (all-or-nothing).
 - [ ] Catalog list: filters (kind/category/search/progress) and sorts return correct, totally
       ordered pages; progress counters match the seeded row statuses; a dangling slot never
@@ -288,7 +303,7 @@ catalog entry covers.
 - [ ] Entry-scoped bulk approve approves exactly the entry's approvable slots (existing endpoint
       semantics: skips report as skipped) and the artifact converges to include them
       (poll-with-timeout per ADR-0021 test idiom).
-- [ ] Catalog import alone never schedules an artifact rebuild and never mutates any
+- [x] Catalog import alone never schedules an artifact rebuild and never mutates any
       `Translations` row (byte-identical rows incl. timestamps).
 - [ ] A registry-kind fixture (items) harvests exactly its token-bearing attributes as slots
       (description/pluralName), invents **no** Name slot, and lands under its own kind without
@@ -375,9 +390,9 @@ catalog entry covers.
 ## Assumptions
 
 - One current Companion dataset at a time (per kind); no per-version catalog snapshots.
-- Import cadence ≈ once per game update, admin-driven, single-flight; volumes (≈20k entries /
-  ≈220k slots for quests+deeds; ≈120k entries / ≈375k slots at full registry coverage, counted
-  2026-12-24) sit comfortably in the COPY-import envelope proven at 792k rows.
+- Import cadence ≈ once per game update, admin-driven, one at a time. Volumes: ≈20k entries / ≈220k slots
+  for quests+deeds; ≈120k entries / ≈375k slots at full registry coverage (counted 2026-12-24). The real quests and deeds import in one request in 13 s on a PC, and in 42 s with the database on a
+  quarter of a CPU (#366).
 - Companion's XML schema evolves additively in practice; the importer does not break on something new
   inside a known file. "Import & dataset lifecycle" says what it reads and what it skips.
 - The existing editor, upsert, approve, bulk-approve, artifact and distribution slices remain the
@@ -396,7 +411,7 @@ catalog entry covers.
   decision and the no-"entity" naming rule.
 - **Knowledge base:** `lotro-companion-data-model.md` committed (2026-07-06).
 
-## Epic cut (M7 — GitHub issues #362–#375 and #1895)
+## Epic cut (M7 — GitHub issues #362–#375, #1895 and #1952)
 
 | # | Issue | Ticket | Depends on | Scope |
 |---|---|---|---|---|
@@ -404,14 +419,15 @@ catalog entry covers.
 | M7-01 | #363 | ADR + catalog model: aggregates, tables, migration, read models, indexes | — | `CatalogEntries`, `CatalogTextSlots` (+ `(FileId, GossipId)` index), `CompanionDatasets` |
 | M7-02 | #364 | Companion parsing core + quest mapper + golden fixtures | #363 | token parser, streaming `XmlReader` walker, role taxonomy, Bird & Baby + argful + multi-objective fixtures |
 | M7-03 | #365 | Deed mapper + enum/category resolution | #364 | deeds.xml, `QuestCategory`/`DeedCategory` enum + label files, category fallback |
-| M7-04 | #366 | Import slice: zip intake → replace-per-kind → bulk write → summary | #364, #365 | guards (422s), idempotence, dangling stats, integration tests, wrong-role 403 |
+| M7-04 | #366 | Import slice: zip intake → replace-per-kind → write in groups → summary | #364, #365 | guards (422s), idempotence, dangling stats, integration tests, wrong-role 403 |
 | M7-05 | #367 | Catalog list + categories endpoints (filters, paging, progress) | #363, #1895 | read models, aggregation, HATEOAS, integration tests |
 | M7-06 | #368 | Catalog entry detail + translation memberships | #363 | ordered slots, dangling flags, `GetTranslation.Memberships`, tests |
 | M7-07 | #369 | FE: catalog browser `/catalog` + Companion credit | #367 | SSR list, filters, progress bars |
 | M7-08 | #370 | FE: catalog entry `/catalog/{kind}/{did}` + entry bulk approve | #367, #368, #1895 | slots by role, status badges, editor links, bulk-approve form |
 | M7-09 | #371 | FE: editor catalog context | #368, #1895 | breadcrumb, prev/next, next-untranslated |
 | M7-10 | #372 | Coverage stats endpoint + dashboard widget | #367 | by kind+category |
-| M7-11 | #373 | E2E: atomic quest translation loop | #366, #369–#371 | Playwright scenario per the E2E acceptance criterion |
+| M7-11 | #373 | E2E: atomic quest translation loop | #366, #369–#371, #1952 | Playwright scenario per the E2E acceptance criterion |
 | M7-12 | #374 | Harvester registry + items kind | #366 | generic token harvester over registry config; `items.xml` (152,275 records, 65,948 with texts — descriptions/pluralName, **no Name slot**); fixture + integration tests |
 | M7-13 | #375 | Long-tail kinds via registry | #374 | NPCs, skills, traits, titles, emotes, factions, effects, sets, … — one registry row + one `CatalogKind` line + one fixture each; kind dropdown fed from data |
 | M7-14 | #1895 | The texts of a quest's own file that Companion does not name | #368 | role `Other` in the detail and in the memberships, counted in the progress; one shared query for #367 and #372 |
+| M7-16 | #1952 | FE: the upload page for the catalog zip | #366 | a form on `/import-export`, admin only; on production before #369 |

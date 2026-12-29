@@ -202,7 +202,7 @@ variable that does not appear there does nothing, whatever this table says.
   `staging.lotro-translator.pl`. The local production-parity stack (`compose.prod.yaml`) wires the
   same keys with `*.lotro.test` hostnames.
 
-Optional tuning knobs with safe defaults are left out: `Import:*`,
+Optional tuning knobs with safe defaults are left out: `Import:*`, `CatalogImport:*`,
 `TranslationFileRebuild:DebounceWindow` = 2 s (ADR-0021), `Email:TimeoutSeconds` = 10 /
 `Email:MaxSendAttempts` = 3, `Gdpr:DeletionGracePeriod` = 14 days /
 `Gdpr:DeletionFinalizationPollInterval` = 1 day, `RabbitMq:Port` = 5672, `RabbitMq:VirtualHost` = `/`,

@@ -229,8 +229,7 @@ For every row of the uploaded export, compared against the stored source state b
   (since #1384 a save is a waiting proposal and never changes the set, spec 0014), plus, at every API
   start, a rebuild of an already stored file (ADR-0047 amendment of 2026-12-19, #1728), which never
   adds or drops a row and, with no change, writes the same file and ETag; players receive newly approved translations without
-  waiting for a game patch. Since #1954 a corrected version number schedules a rebuild too, for the home page
-  numbers that are counted after it (ADR-0021 amendment of 2026-12-29): it writes the same rows, bytes and ETag.
+  waiting for a game patch.
 - The CLI is the end-user client (decided): on `launch` it asks the endpoint with
   `If-None-Match` of the cached artifact's ETag — 304 → proceed with the cached file (the proven
   255 ms skip path), 200 → save the new file, then the existing hash flow patches only on change

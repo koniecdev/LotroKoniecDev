@@ -4,6 +4,7 @@ using LotroKoniecDev.SharedKernel.Monads;
 using LotroKoniecDev.SharedKernel.StronglyTypedIds;
 using LotroKoniecDev.Tests.Shared;
 using LotroKoniecDev.TranslationSystem.API;
+using LotroKoniecDev.TranslationSystem.API.Features.Progress;
 using LotroKoniecDev.TranslationSystem.API.Features.Translations;
 using LotroKoniecDev.TranslationSystem.API.Tests.Unit.Shared;
 using LotroKoniecDev.TranslationSystem.Contracts.Translations;
@@ -46,6 +47,7 @@ public sealed class FillIdenticalTranslationsHandlerTests
     private readonly List<TranslationProposalReadModel> _proposalReadModels = [];
     private readonly InMemorySaveLedger _saveLedger = new();
     private readonly CapturingLoggerFactory _loggerFactory = new();
+    private readonly List<string> _callOrder = [];
 
     private StubTranslatorProvisioner _provisioner = new(Result.Success(CurrentTranslator));
     private TranslationSaveBudgetSettings _budgetSettings = new();
@@ -446,6 +448,7 @@ public sealed class FillIdenticalTranslationsHandlerTests
         await _unitOfWork.DidNotReceive().SaveChangesInTransactionAsync(
             Arg.Any<Func<CancellationToken, Task<bool>>>(), Arg.Any<CancellationToken>());
         FilledEntries().ShouldBeEmpty();
+        _callOrder.ShouldBeEmpty();
     }
 
     [Fact]
@@ -589,6 +592,7 @@ public sealed class FillIdenticalTranslationsHandlerTests
         _saveLedger.CountFor(CurrentTranslator).ShouldBe(new TranslationSaveCounts(2, 0));
         twins.ShouldAllBe(translation => translation.TranslatedText == null);
         BudgetEntries().Count.ShouldBe(1);
+        _callOrder.ShouldBeEmpty();
     }
 
     [Fact]
@@ -746,6 +750,7 @@ public sealed class FillIdenticalTranslationsHandlerTests
         _saveLedger.CountFor(CurrentTranslator).ShouldBe(new TranslationSaveCounts(0, 0));
         OverwriteEntries().ShouldBeEmpty();
         FilledEntries().ShouldBeEmpty();
+        _callOrder.ShouldBeEmpty();
     }
 
     [Fact]
@@ -863,6 +868,24 @@ public sealed class FillIdenticalTranslationsHandlerTests
         await _unitOfWork.Received(1).SaveChangesInTransactionAsync(
             Arg.Any<Func<CancellationToken, Task<bool>>>(), CancellationToken.None);
         twins.ShouldAllBe(translation => translation.TranslatedText == Polish);
+        _callOrder.ShouldBe([nameof(IPublicProgressRefreshScheduler.ScheduleRefresh)]);
+    }
+
+    [Fact]
+    public async Task Handle_WhenRowsAreFilled_ShouldScheduleOneCountOfTheHomePageNumbersAfterTheCommit()
+    {
+        // Arrange
+        Translation row = Row(1);
+        GivenRows(row, Row(2), Row(3));
+        _unitOfWork.When(unitOfWork => unitOfWork.SaveChangesInTransactionAsync(Arg.Any<Func<CancellationToken, Task<bool>>>(), Arg.Any<CancellationToken>()))
+            .Do(_ => _callOrder.Add(nameof(IUnitOfWork.SaveChangesInTransactionAsync)));
+
+        // Act
+        await Fill(row, Polish);
+
+        // Assert
+        _callOrder.ShouldBe([
+            nameof(IUnitOfWork.SaveChangesInTransactionAsync), nameof(IPublicProgressRefreshScheduler.ScheduleRefresh)]);
     }
 
     [Fact]
@@ -1080,6 +1103,7 @@ public sealed class FillIdenticalTranslationsHandlerTests
                 new StubCurrentUserAccessor(ValueMaybe<IdentityId>.From(IdentityId.Create()), isAdmin: _callerIsAdmin),
                 _saveLedger,
                 Microsoft.Extensions.Options.Options.Create(_budgetSettings)),
+            new RecordingProgressRefreshScheduler(_callOrder),
             new Logger<FillIdenticalTranslations.Handler>(_loggerFactory));
 
     /// <summary>From a page that shows the row as it is now.</summary>

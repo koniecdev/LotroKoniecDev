@@ -8,8 +8,8 @@ namespace LotroKoniecDev.TranslationSystem.API.Features.TranslationFiles;
 /// runs one rebuild per language (PERF-04, ADR-0021). The window is fixed, not restarted per signal, so
 /// a steady stream of writes can never block the rebuild. It uses the host's token, so a disconnecting
 /// client cannot cancel it. The artifact can always be rebuilt, so signals lost at shutdown, and a
-/// single-instance design, are accepted. After each rebuild it also counts the home page numbers, because
-/// the same writes change them and the database is awake then (#1954).
+/// single-instance design, are accepted. Every signal also means that the home page numbers changed, so each
+/// round ends with one count of them, while the database is awake (#1954).
 /// </summary>
 internal sealed partial class TranslationFileRebuildWorker : BackgroundService
 {
@@ -45,15 +45,30 @@ internal sealed partial class TranslationFileRebuildWorker : BackgroundService
                 await Task.Delay(_settings.DebounceWindow, _timeProvider, stoppingToken);
             }
 
+            int signalCount = 0;
             Dictionary<string, int> signalCountsByLanguage = new(StringComparer.OrdinalIgnoreCase);
             while (_scheduler.Reader.TryRead(out string? language))
             {
-                signalCountsByLanguage[language] = signalCountsByLanguage.GetValueOrDefault(language) + 1;
+                signalCount++;
+                if (language is not null)
+                {
+                    signalCountsByLanguage[language] = signalCountsByLanguage.GetValueOrDefault(language) + 1;
+                }
             }
 
-            foreach ((string language, int signalCount) in signalCountsByLanguage)
+            try
             {
-                await RebuildAsync(language, signalCount, stoppingToken);
+                foreach ((string language, int languageSignalCount) in signalCountsByLanguage)
+                {
+                    await RebuildAsync(language, languageSignalCount, stoppingToken);
+                }
+
+                // Also after a failed rebuild: the writes behind the signals are committed either way.
+                await RefreshPublicProgressAsync(stoppingToken);
+            }
+            finally
+            {
+                _scheduler.MarkCompleted(signalCount);
             }
         }
     }
@@ -64,7 +79,6 @@ internal sealed partial class TranslationFileRebuildWorker : BackgroundService
         {
             await _projector.RebuildAsync(language, stoppingToken);
             LogRebuildCompleted(_logger, language, signalCount);
-            await RefreshPublicProgressAsync(stoppingToken);
         }
         catch (Exception exception)
             when (exception is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
@@ -74,15 +88,11 @@ internal sealed partial class TranslationFileRebuildWorker : BackgroundService
             LogRebuildFailed(_logger, exception, language);
             _scheduler.Schedule(language);
         }
-        finally
-        {
-            _scheduler.MarkCompleted(signalCount);
-        }
     }
 
     /// <summary>
-    /// Has its own catch, so a failed count never repeats a rebuild that worked. It gets no retry: the read
-    /// context already repeats a lost connection, and until the next signal the old numbers stay.
+    /// A failed count repeats no rebuild and gets no retry: the read context already repeats a lost connection,
+    /// and the last good count stays until the next signal.
     /// </summary>
     private async Task RefreshPublicProgressAsync(CancellationToken stoppingToken)
     {
@@ -103,6 +113,6 @@ internal sealed partial class TranslationFileRebuildWorker : BackgroundService
     [LoggerMessage(EventId = EventIds.TranslationFileRebuildFailed, Level = LogLevel.Error, Message = "Precomputed translation file rebuild for '{Language}' failed; re-scheduled for the next debounce window")]
     private static partial void LogRebuildFailed(ILogger logger, Exception exception, string language);
 
-    [LoggerMessage(EventId = EventIds.PublicProgressCountFailed, Level = LogLevel.Warning, Message = "Could not count the home page numbers after a rebuild; the old ones stay until the next approval, import, corrected version number or restart")]
+    [LoggerMessage(EventId = EventIds.PublicProgressCountFailed, Level = LogLevel.Warning, Message = "Could not count the home page numbers; the last good count stays until the next save, approval, import, corrected version number or restart")]
     private static partial void LogPublicProgressCountFailed(ILogger logger, Exception exception);
 }

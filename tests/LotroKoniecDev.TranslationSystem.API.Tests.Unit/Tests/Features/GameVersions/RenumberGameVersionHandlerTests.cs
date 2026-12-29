@@ -1,6 +1,6 @@
 using LotroKoniecDev.SharedKernel.Monads;
 using LotroKoniecDev.TranslationSystem.API.Features.GameVersions;
-using LotroKoniecDev.TranslationSystem.API.Features.TranslationFiles;
+using LotroKoniecDev.TranslationSystem.API.Features.Progress;
 using LotroKoniecDev.TranslationSystem.API.Tests.Unit.Shared;
 using LotroKoniecDev.TranslationSystem.Contracts.GameVersions;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.GameVersionAggregate.Entities;
@@ -120,7 +120,7 @@ public sealed class RenumberGameVersionHandlerTests
     [Theory]
     [InlineData("49.2")]
     [InlineData("50")]
-    public async Task Handle_OnSuccess_ShouldScheduleOneRebuildAfterTheSave(string number)
+    public async Task Handle_OnSuccess_ShouldScheduleOneCountOfTheHomePageNumbersAfterTheSave(string number)
     {
         // Arrange: the number the version already has is a success too. The runbook sends it again to repair
         // the home page numbers after a failed count.
@@ -135,7 +135,7 @@ public sealed class RenumberGameVersionHandlerTests
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
-        _callOrder.ShouldBe([nameof(IUnitOfWork.SaveChangesAsync), nameof(ITranslationFileRebuildScheduler.Schedule)]);
+        _callOrder.ShouldBe([nameof(IUnitOfWork.SaveChangesAsync), nameof(IPublicProgressRefreshScheduler.ScheduleRefresh)]);
     }
 
     private RenumberGameVersion.Handler CreateHandler()
@@ -143,7 +143,7 @@ public sealed class RenumberGameVersionHandlerTests
             new RenumberGameVersion.Validator(),
             _gameVersionRepository,
             _unitOfWork,
-            new RecordingRebuildScheduler(_callOrder));
+            new RecordingProgressRefreshScheduler(_callOrder));
 
     private void GivenRegistry(GameVersion corrected, params GameVersion[] others)
     {

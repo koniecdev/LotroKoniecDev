@@ -7,7 +7,7 @@ using LotroKoniecDev.SharedKernel.Monads;
 using LotroKoniecDev.TranslationSystem.API.Auth;
 using LotroKoniecDev.TranslationSystem.API.Common;
 using LotroKoniecDev.TranslationSystem.API.Extensions;
-using LotroKoniecDev.TranslationSystem.API.Features.TranslationFiles;
+using LotroKoniecDev.TranslationSystem.API.Features.Progress;
 using LotroKoniecDev.TranslationSystem.Contracts.GameVersions;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.GameVersionAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.GameVersionAggregate.Repositories;
@@ -20,8 +20,8 @@ namespace LotroKoniecDev.TranslationSystem.API.Features.GameVersions;
 
 /// <summary>
 /// Corrects a version number that was typed wrong, also after an import (ADR-0089). The rules live in
-/// <see cref="GameVersion.Renumber"/>. No other row is rewritten: every other table points at the version
-/// by its id. The home page shows the number, so its held numbers are counted again (#1954).
+/// <see cref="GameVersion.Renumber"/>. Nothing else is rewritten: every other table points at the version
+/// by its id.
 /// </summary>
 internal sealed class RenumberGameVersion : IEndpoint
 {
@@ -46,7 +46,7 @@ internal sealed class RenumberGameVersion : IEndpoint
         private readonly IValidator<Command> _validator;
         private readonly IGameVersionRepository _gameVersionRepository;
         private readonly IUnitOfWork _unitOfWork;
-        private readonly ITranslationFileRebuildScheduler _rebuildScheduler;
+        private readonly IPublicProgressRefreshScheduler _progressScheduler;
 
         public async ValueTask<Result<GameVersionResponse>> Handle(Command command, CancellationToken cancellationToken)
         {
@@ -81,9 +81,9 @@ internal sealed class RenumberGameVersion : IEndpoint
 
             await _unitOfWork.SaveChangesAsync(cancellationToken);
 
-            // The file holds no version number, so it stays the same. The worker also counts the home page
-            // numbers after each rebuild, and they show this number (ADR-0021).
-            _rebuildScheduler.Schedule(SupportedLanguages.Polish);
+            // The home page names the version. A repeated number counts too: that is how an admin repairs the
+            // page after a failed count (runbook).
+            _progressScheduler.ScheduleRefresh();
 
             return Result.Success(new GameVersionResponse(
                 gameVersion.Id,
@@ -96,12 +96,12 @@ internal sealed class RenumberGameVersion : IEndpoint
             IValidator<Command> validator,
             IGameVersionRepository gameVersionRepository,
             IUnitOfWork unitOfWork,
-            ITranslationFileRebuildScheduler rebuildScheduler)
+            IPublicProgressRefreshScheduler progressScheduler)
         {
             _validator = validator;
             _gameVersionRepository = gameVersionRepository;
             _unitOfWork = unitOfWork;
-            _rebuildScheduler = rebuildScheduler;
+            _progressScheduler = progressScheduler;
         }
     }
 

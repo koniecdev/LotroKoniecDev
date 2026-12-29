@@ -2,8 +2,7 @@ using System.Net.Http.Headers;
 using System.Text;
 using LotroKoniecDev.SharedKernel.Authorization;
 using LotroKoniecDev.SharedKernel.StronglyTypedIds;
-using LotroKoniecDev.TranslationSystem.API.Common;
-using LotroKoniecDev.TranslationSystem.API.Features.TranslationFiles;
+using LotroKoniecDev.TranslationSystem.API.Features.Progress;
 using LotroKoniecDev.TranslationSystem.API.Features.Translations;
 using LotroKoniecDev.TranslationSystem.Contracts.Progress;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.GameVersionAggregate.Entities;
@@ -379,7 +378,7 @@ public sealed class NothingToTranslateMarkerTests : IAsyncLifetime
 
     private async Task<int> PublicTotalAfterARefreshAsync()
     {
-        _factory.Services.GetRequiredService<ITranslationFileRebuildScheduler>().Schedule(SupportedLanguages.Polish);
+        _factory.Services.GetRequiredService<IPublicProgressRefreshScheduler>().ScheduleRefresh();
         await _factory.WaitForArtifactRebuildQuiesceAsync();
 
         PublicProgressResponse? progress =

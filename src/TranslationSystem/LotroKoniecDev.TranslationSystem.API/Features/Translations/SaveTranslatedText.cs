@@ -8,6 +8,7 @@ using LotroKoniecDev.TranslationSystem.API.Auth;
 using LotroKoniecDev.TranslationSystem.API.Auth.Provisioning;
 using LotroKoniecDev.TranslationSystem.API.Common;
 using LotroKoniecDev.TranslationSystem.API.Extensions;
+using LotroKoniecDev.TranslationSystem.API.Features.Progress;
 using LotroKoniecDev.TranslationSystem.Contracts.Translations;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Repositories;
@@ -60,6 +61,7 @@ internal sealed partial class SaveTranslatedText : IEndpoint
         private readonly IApplicationReadDbContext _readDbContext;
         private readonly TimeProvider _timeProvider;
         private readonly TranslationSaveBudgetGate _saveBudgetGate;
+        private readonly IPublicProgressRefreshScheduler _progressScheduler;
         private readonly ILogger<Handler> _logger;
 
         public async ValueTask<Result<TranslationDetailResponse>> Handle(Command command, CancellationToken cancellationToken)
@@ -140,6 +142,7 @@ internal sealed partial class SaveTranslatedText : IEndpoint
                 verifyCancellationToken => _readDbContext.TranslationProposals
                     .AnyAsync(proposal => proposal.Id == writtenId, verifyCancellationToken),
                 cancellationToken);
+            _progressScheduler.ScheduleRefresh();
 
             if (replacesPolish)
             {
@@ -161,6 +164,7 @@ internal sealed partial class SaveTranslatedText : IEndpoint
             IApplicationReadDbContext readDbContext,
             TimeProvider timeProvider,
             TranslationSaveBudgetGate saveBudgetGate,
+            IPublicProgressRefreshScheduler progressScheduler,
             ILogger<Handler> logger)
         {
             _validator = validator;
@@ -170,6 +174,7 @@ internal sealed partial class SaveTranslatedText : IEndpoint
             _readDbContext = readDbContext;
             _timeProvider = timeProvider;
             _saveBudgetGate = saveBudgetGate;
+            _progressScheduler = progressScheduler;
             _logger = logger;
         }
 

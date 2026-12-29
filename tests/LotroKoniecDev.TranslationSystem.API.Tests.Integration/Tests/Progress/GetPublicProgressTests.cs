@@ -238,6 +238,47 @@ public sealed class GetPublicProgressTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Progress_AfterASave_ShouldReturnTheNewNumbersOnceTheCountEnded()
+    {
+        // Arrange
+        Translation row = Row(1, "a");
+        await SeedAsync(row, Row(2, "b"));
+        PublicProgressResponse before = await ProgressAsync();
+
+        // Act
+        HttpResponseMessage response = await AdminClient().SaveTranslatedTextAsync(
+            row.Id, "Polski", await _factory.ShownTextTagAsync(row.Id));
+        await _factory.WaitForArtifactRebuildQuiesceAsync();
+
+        // Assert
+        response.EnsureSuccessStatusCode();
+        before.ShouldBe(new PublicProgressResponse(Total: 2, Translated: 0, Approved: 0, CurrentGameVersion: null));
+        (await ProgressAsync()).ShouldBe(before with { Translated = 1 });
+    }
+
+    [Fact]
+    public async Task Progress_AfterACopyIntoIdenticalRows_ShouldReturnTheNewNumbersOnceTheCountEnded()
+    {
+        // Arrange
+        Translation row = Row(1, "same");
+        await SeedAsync(row, Row(2, "same"), Row(3, "same"), Row(4, "other"));
+        PublicProgressResponse before = await ProgressAsync();
+
+        // Act
+        HttpResponseMessage response = await AdminClient().SendWithTextTagAsync(
+            HttpMethod.Post,
+            $"/api/v1/translations/{row.Id.Value}/fill-identical",
+            new FillIdenticalTranslationsRequest("Polski"),
+            await _factory.ShownTextTagAsync(row.Id));
+        await _factory.WaitForArtifactRebuildQuiesceAsync();
+
+        // Assert
+        response.EnsureSuccessStatusCode();
+        before.ShouldBe(new PublicProgressResponse(Total: 4, Translated: 0, Approved: 0, CurrentGameVersion: null));
+        (await ProgressAsync()).ShouldBe(before with { Translated = 3 });
+    }
+
+    [Fact]
     public async Task Progress_AfterAnImport_ShouldReturnTheNewNumbersAndTheNewVersionOnceTheRebuildEnded()
     {
         // Arrange
@@ -259,7 +300,7 @@ public sealed class GetPublicProgressTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Progress_AfterACorrectedVersionNumber_ShouldReturnTheCorrectedOneOnceTheRebuildEnded()
+    public async Task Progress_AfterACorrectedVersionNumber_ShouldReturnTheCorrectedOneOnceTheCountEnded()
     {
         // Arrange
         GameVersionId mistypedId = await SeedVersionAsync("50", Now.AddDays(1), processed: true);

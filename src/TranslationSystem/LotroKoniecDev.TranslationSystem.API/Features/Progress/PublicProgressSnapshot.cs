@@ -9,8 +9,9 @@ namespace LotroKoniecDev.TranslationSystem.API.Features.Progress;
 
 /// <summary>
 /// The home page numbers, held in memory with no time limit (#1954, ADR-0021). The database sleeps after
-/// five quiet minutes, and a visitor must not wake it. So the rebuild worker counts again after its work,
-/// while the database is awake. A visitor counts only when nothing is held yet, right after a start.
+/// five quiet minutes, and a visitor must not wake it. So the rebuild worker counts again after a write that
+/// changes a number, while the database is awake. A visitor counts only when nothing is held yet, right after
+/// a start.
 /// </summary>
 /// <remarks>
 /// No HybridCache: there a count that began before a commit can end last and replace the newer numbers.

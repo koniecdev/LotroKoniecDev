@@ -6,6 +6,7 @@ using LotroKoniecDev.Tests.Shared;
 using LotroKoniecDev.TranslationSystem.API;
 using LotroKoniecDev.TranslationSystem.API.Auth.Provisioning;
 using LotroKoniecDev.TranslationSystem.API.Features.TranslationFiles;
+using LotroKoniecDev.TranslationSystem.API.Features.Progress;
 using LotroKoniecDev.TranslationSystem.API.Features.Translations;
 using LotroKoniecDev.TranslationSystem.API.Tests.Unit.Shared;
 using LotroKoniecDev.TranslationSystem.Contracts.Translations;
@@ -37,7 +38,7 @@ public sealed class SaveTranslatedTextHandlerTests
     private static readonly GameVersionId VersionId = GameVersionId.Create();
     private static readonly TranslatorId CurrentTranslator = TranslatorId.Create();
 
-    // The provisioner and the rebuild scheduler are internal, which NSubstitute cannot proxy, so each
+    // The provisioner and the progress scheduler are internal, which NSubstitute cannot proxy, so each
     // gets a hand-written double.
     private readonly ITranslationRepository _translationRepository = Substitute.For<ITranslationRepository>();
     private readonly IUnitOfWork _unitOfWork = Substitute.For<IUnitOfWork>();
@@ -726,6 +727,7 @@ public sealed class SaveTranslatedTextHandlerTests
         // Assert
         result.IsFailure.ShouldBeTrue();
         _saveLedger.RecordCalls.ShouldBe(0);
+        _callOrder.ShouldBeEmpty();
     }
 
     [Theory]
@@ -1055,6 +1057,58 @@ public sealed class SaveTranslatedTextHandlerTests
             .ShouldContain("budget Overwrites, outcome AlertThreshold, 2 with this save, limit 5 per 24 h");
     }
 
+    [Fact]
+    public async Task Handle_WhenTheTextIsSaved_ShouldScheduleACountOfTheHomePageNumbersAfterTheCommit()
+    {
+        // Arrange
+        Translation row = Untranslated();
+        GivenStoredRow(row);
+        GivenReadBack(row, "Witaj");
+
+        // Act
+        await CreateHandler().Handle(Command("Witaj"), CancellationToken.None);
+
+        // Assert
+        _callOrder.ShouldBe([
+            nameof(IUnitOfWork.SaveChangesInTransactionAsync), nameof(IPublicProgressRefreshScheduler.ScheduleRefresh)]);
+    }
+
+    [Fact]
+    public async Task Handle_WhenTheClientLeavesRightAfterTheCommit_ShouldStillScheduleTheCount()
+    {
+        // Arrange
+        Translation row = Untranslated();
+        GivenStoredRow(row);
+        GivenReadBack(row, "Witaj");
+        using CancellationTokenSource clientLeaves = new();
+        _unitOfWork.When(unitOfWork => unitOfWork.SaveChangesInTransactionAsync(Arg.Any<Func<CancellationToken, Task<bool>>>(), Arg.Any<CancellationToken>()))
+            .Do(_ => clientLeaves.Cancel());
+
+        // Act: the read of the answer follows the token.
+        await Should.ThrowAsync<OperationCanceledException>(
+            CreateHandler().Handle(Command("Witaj"), clientLeaves.Token).AsTask());
+
+        // Assert
+        _callOrder.ShouldContain(nameof(IPublicProgressRefreshScheduler.ScheduleRefresh));
+    }
+
+    [Fact]
+    public async Task Handle_WhenTheRowAlreadyShowsTheText_ShouldScheduleNoCount()
+    {
+        // Arrange
+        Translation row = Translated(TranslationSeed.Draft);
+        GivenStoredRow(row);
+        GivenReadBack(row, row.ShownText!);
+
+        // Act
+        Result<TranslationDetailResponse> result =
+            await CreateHandler().Handle(Command(row.ShownText!), CancellationToken.None);
+
+        // Assert
+        result.IsSuccess.ShouldBeTrue();
+        _callOrder.ShouldBeEmpty();
+    }
+
     private SaveTranslatedText.Handler CreateHandler(IApplicationReadDbContext? readDbContext = null)
         => new(
             new SaveTranslatedText.Validator(),
@@ -1067,6 +1121,7 @@ public sealed class SaveTranslatedTextHandlerTests
                 new StubCurrentUserAccessor(ValueMaybe<IdentityId>.From(IdentityId.Create()), isAdmin: _callerIsAdmin),
                 _saveLedger,
                 Microsoft.Extensions.Options.Options.Create(_budgetSettings)),
+            new RecordingProgressRefreshScheduler(_callOrder),
             new Logger<SaveTranslatedText.Handler>(_loggerFactory));
 
     /// <summary>From a page that shows the stored row as it is now.</summary>

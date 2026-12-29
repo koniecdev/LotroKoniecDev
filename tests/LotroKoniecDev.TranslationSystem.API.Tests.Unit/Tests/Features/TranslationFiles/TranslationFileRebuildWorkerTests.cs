@@ -239,9 +239,9 @@ public sealed class TranslationFileRebuildWorkerTests
     }
 
     [Fact]
-    public async Task ExecuteAsync_WhenTheRebuildFails_ShouldCountOnlyAfterTheOneThatWorks()
+    public async Task ExecuteAsync_WhenTheRebuildFails_ShouldStillCountTheHomePageNumbers()
     {
-        // Arrange
+        // Arrange: a file that cannot be built must not hold the numbers back.
         int counts = 0;
         PublicProgressSnapshot publicProgress = PublicProgressTestData.CreateSnapshot(
             () => PublicProgressTestData.CatalogOf(approvedRows: ++counts));
@@ -256,7 +256,79 @@ public sealed class TranslationFileRebuildWorkerTests
 
         // Assert
         projector.CallCount.ShouldBe(2);
+        counts.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WhenOnlyTheNumbersChanged_ShouldCountOnceAndRebuildNoFile()
+    {
+        // Arrange: three saves within one debounce window.
+        int counts = 0;
+        PublicProgressSnapshot publicProgress = PublicProgressTestData.CreateSnapshot(
+            () => PublicProgressTestData.CatalogOf(approvedRows: ++counts));
+        await publicProgress.GetAsync(CancellationToken.None);
+        RecordingProjector projector = new();
+        using TranslationFileRebuildWorker worker = CreateWorker(projector, publicProgress: publicProgress);
+        _scheduler.ScheduleRefresh();
+        _scheduler.ScheduleRefresh();
+        _scheduler.ScheduleRefresh();
+
+        // Act
+        await worker.StartAsync(CancellationToken.None);
+        await WaitUntilIdleAsync();
+        await worker.StopAsync(CancellationToken.None);
+
+        // Assert
+        projector.CallCount.ShouldBe(0);
+        counts.ShouldBe(2);
+        (await publicProgress.GetAsync(CancellationToken.None)).Total.ShouldBe(2);
+        _scheduler.PendingCount.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WhenASaveAndAnApprovalComeTogether_ShouldRebuildOnceAndCountOnce()
+    {
+        // Arrange
+        int counts = 0;
+        PublicProgressSnapshot publicProgress = PublicProgressTestData.CreateSnapshot(
+            () => PublicProgressTestData.CatalogOf(approvedRows: ++counts));
+        RecordingProjector projector = new();
+        using TranslationFileRebuildWorker worker = CreateWorker(projector, publicProgress: publicProgress);
+        _scheduler.ScheduleRefresh();
+        _scheduler.Schedule("pl");
+
+        // Act
+        await worker.StartAsync(CancellationToken.None);
+        await WaitUntilIdleAsync();
+        await worker.StopAsync(CancellationToken.None);
+
+        // Assert
+        projector.Languages.ShouldBe(["pl"]);
         counts.ShouldBe(1);
+        _scheduler.PendingCount.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_DuringTheCount_ShouldStillHoldEverySignalAsPending()
+    {
+        // Arrange: whoever waits for zero must find the new numbers.
+        int pendingDuringTheCount = 0;
+        PublicProgressSnapshot publicProgress = PublicProgressTestData.CreateSnapshot(() =>
+        {
+            pendingDuringTheCount = _scheduler.PendingCount;
+            return PublicProgressTestData.CatalogOf(approvedRows: 1);
+        });
+        using TranslationFileRebuildWorker worker = CreateWorker(new RecordingProjector(), publicProgress: publicProgress);
+        _scheduler.Schedule("pl");
+        _scheduler.ScheduleRefresh();
+
+        // Act
+        await worker.StartAsync(CancellationToken.None);
+        await WaitUntilIdleAsync();
+        await worker.StopAsync(CancellationToken.None);
+
+        // Assert
+        pendingDuringTheCount.ShouldBe(2);
     }
 
     [Fact]

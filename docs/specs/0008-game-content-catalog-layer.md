@@ -7,7 +7,8 @@
   carries the whole item of the translation list, because a bulk approve needs the proposal and the time of
   the last change (ADR-0078), and memberships need a translator's login, #368. Amended 2026-12-28: where the
   lore texts of a deed stand, and how a category gets its name, #365. Amended 2026-12-29: an entry also shows
-  and counts the texts of its own file that Companion does not name, #1895)
+  and counts the texts of its own file that Companion does not name, #1895, and the list and its categories
+  are for signed-in people only, with their order and their progress filter written out, #367)
 - **Date:** 2026-07-06
 - **Author:** Artur Koniec (vision) — researched & structured by Claude
 - **Ticket:** epic **#362** (M7-00) + #363–#375 (M7-01…M7-13) and #1895 (M7-14), milestone "M7: Game-content
@@ -80,7 +81,8 @@ catalog entry covers.
   record has a token of its own (the table in `docs/knowledge-base/lotro-companion-data-model.md`).
   Files with no tokens (e.g. `geoAreas.xml` — inline names) are not kinds, and neither are the four
   files whose records have no id of their own.
-- **Read surface** (anonymous read, mirroring `/translations` browsability):
+- **Read surface** (for signed-in people, #1955. The address of one entry stays open to everybody until that
+  ticket ships):
   `GET /api/v1/catalog-entries` (kind/category/search/progress filters, paged, per-entry progress
   counters), `GET /api/v1/catalog-entries/{kind}/{did}` (ordered slots joined to translation rows, then the other
   texts of the entry's own file),
@@ -221,19 +223,27 @@ catalog entry covers.
 
 - Catalog list default sort: `Category, Level, Name` with `Did` tiebreaker (total order — the
   AUDIT-EF-03 lesson); sortable by name/level/category/progress; offset pagination mirroring
-  `ListTranslations` (`PageSize` clamp 1..100).
+  `ListTranslations` (`PageSize` clamp 1..100). The keys a caller names go first, and the default ones stay
+  behind them.
+- **The level codes and a missing level are one group after the real levels**, in both directions. The next
+  keys order it, so inside a category it goes by name (#367).
+- `progress` sorts by Approved / total. An entry with no text to translate counts as 0.
 - Filters: `kind` (single-select dropdown, default `Quest` — the kind list is registry-sized, so
-  no tabs), `category`, `search` (entry **name**, trigram ILIKE), `progress`
-  (`untouched | inProgress | complete`).
+  no tabs), `category` (the whole name), `search` (entry **name**, trigram ILIKE), `progress`
+  (`Untouched | InProgress | Complete`). An unknown kind gives an empty list, because kinds are data.
+- **`progress` counts Approved only**, like the bar: `Untouched` = none approved, also when drafts wait,
+  `InProgress` = some but not all, `Complete` = all. An entry with no text to translate is in none of the
+  three. 3 of 5,535 deeds are like that, and no quest (measured 2026-12-29, Update 50.3).
 - **Progress bar = Approved / total live slots (decided Q3)** — "done" means shippable in the
   distributed artifact. Draft and NeedsReview appear as secondary counters, never in the bar.
   The other texts of an entry count here like its named ones (#1895).
-- Progress counters are computed on read (GROUP BY join over the page's entries — bounded by
-  page size × slots/entry), and every one of them counts the other texts too, from the one shared query
-  `CatalogEntryTexts.OthersIn` (ADR-0086); the coverage **stats** endpoint aggregates by kind+category. If the
+- Progress counters are computed on read, and every one of them counts the other texts too, from the one shared
+  query `CatalogEntryTexts.OthersIn` (ADR-0086). A normal page counts only its own entries, so its cost is
+  bounded by page size × slots/entry. **A `progress` filter or sort counts every entry that the other filters
+  leave**, once per request (#367). The coverage **stats** endpoint aggregates by kind+category. If the
   landing/stats query ever proves hot, caching follows the #354 pattern — not built now (YAGNI).
-- Anonymous visitors get the same read-only browse the flat list already gives (decided Q5);
-  HATEOAS action links appear per role exactly like `ListTranslations` does today.
+- Only signed-in people browse the catalog (Q5 as replaced below). A link appears only for a caller who may
+  follow it (ADR-0040).
 
 ### Editor integration
 
@@ -258,7 +268,8 @@ catalog entry covers.
 - **List:** `GET /api/v1/catalog-entries?kind=Quest&category=&search=&progress=&sort=&page=&pageSize=`
   → `PaginationResponse<CatalogEntryListItemResponse>` where the item =
   `{ Did, Kind, Name, Category, Level, Progress { TotalSlots, Approved, Draft, NeedsReview,
-  Untranslated, MissingSlots } }` + HATEOAS links. `Progress` is the one of the detail, other texts included.
+  Untranslated, MissingSlots } }` + HATEOAS links: `self` on each item, and the page links. `Progress` is the one
+  of the detail, other texts included. 400 for an unknown `progress`, 401 with no token, 403 for a service token.
 - **Detail:** `GET /api/v1/catalog-entries/{kind}/{did:int}` → `CatalogEntryDetailResponse { Did, Kind,
   Name, Category, Level, Progress, Slots: [ { SortOrder, Role, ObjectiveIndex?, FileId, GossipId,
   Translation?: TranslationListItemResponse } ] }` (`Translation: null` = dangling). `Translation` is the
@@ -269,7 +280,8 @@ catalog entry covers.
 - **Progress** counts slots, the `Other` ones too, so a row that two slots of one entry share counts twice.
   `TotalSlots` is the sum of the four status counters. It can be 0, for example when every live row of the entry has nothing to
   translate.
-- **Categories:** `GET /api/v1/catalog-entries/categories?kind=Quest` → distinct category strings.
+- **Categories:** `GET /api/v1/catalog-entries/categories?kind=Quest` → `{ Items: [string] }`, the distinct
+  categories in alphabetical order, for the same callers as the list. An entry with no category adds none.
 - **Stats:** `GET /api/v1/catalog-entries/stats` → coverage rows by kind+category (counts as in
   Progress, other texts included).
 - **Membership:** `GetTranslation` response gains
@@ -313,7 +325,7 @@ catalog entry covers.
       touching quest/deed data (replace-per-kind proof across tiers).
 - [ ] The frontend shows the LOTRO Companion credit (footer/about) once catalog pages ship.
 - [ ] Authorization: import is Admin-only (403 for translator — the wrong-role matrix extends per
-      AUDIT-TEST-02); reads are anonymous; SSR purity gate stays green with the new pages.
+      AUDIT-TEST-02); reads need a signed-in user (#1955); SSR purity gate stays green with the new pages.
 - [ ] E2E: upload fixture → browse `/catalog` → open the quest → translate two slots via the
       editor (with breadcrumb/next-slot nav) → bulk approve on the entry page → downloaded
       artifact contains the rows.
@@ -384,8 +396,10 @@ catalog entry covers.
 - **Q4 — Attribution: visible UI credit + contact the maintainer.** Footer/about credit ships
   with the frontend tickets; reaching out (Discord/forum — also seeding the future `labels/pl`
   contribution) is Artur's checklist item on the epic issue.
-- **Q5 — Anonymous browsing: yes** — catalog browser/detail/stats are public read-only, exactly
-  like `/translations`; writes stay role-gated.
+- **Q5 — Anonymous browsing: replaced on 2026-12-29 (owner decision, #1955).** The answer of July 2026 was
+  "yes". Now only signed-in people see the texts and the catalog, because the texts belong to the maker of the
+  game. The list and its categories follow it (#367), and the stats must too (#372). The address of one entry
+  follows in #1955. Writes stay role-gated.
 - **Naming (amendment, same day):** the layer's concept is **CatalogEntry** (tables
   `CatalogEntries`/`CatalogTextSlots`, routes `/api/v1/catalog-entries` + `/catalog`) — the word
   "entity" is banned for the concept to avoid the DDD-Entity misconception (ADR-0086 §9).

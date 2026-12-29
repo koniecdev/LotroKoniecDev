@@ -31,7 +31,7 @@ internal static class CatalogEntryProgress
     }
 
     /// <summary>
-    /// Counts every text of <paramref name="entries"/>, so the cost grows with their number: about 0.5 s for all
+    /// Counts every text of <paramref name="entries"/>, so the cost grows with their number: about 0.3 s for all
     /// quests (#367). Narrow them before the call. PostgreSQL does not push a filter on the result down into
     /// the count.
     /// </summary>

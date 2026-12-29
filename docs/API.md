@@ -103,7 +103,7 @@ endpoint without its own metadata returns **401** to an anonymous caller. Public
 |---|---|---|
 | (fallback) | authenticated user | every endpoint without its own metadata |
 | `RequireAuthenticatedUser` | authenticated user, any role | `GET /api/v1/translators/me/data-export` |
-| `RequireTranslatorRole` | role `Admin` **or** `Translator` | translation detail and stats, game-version reads, translation save, glossary reads |
+| `RequireTranslatorRole` | role `Admin` **or** `Translator` | translation detail and stats, game-version reads, translation save, glossary reads, the catalog list and its categories |
 | `RequireReviewerRole` | role `Admin` **or** `Reviewer` | add, change and remove a glossary entry (#1369) |
 | `RequireAdminRole` | role `Admin` | approve, bulk approve, register, renumber and delete a game version, import, the catalog import, the glossary's file upload |
 | `ApiScope` / `RequireServiceScope` | `scope` contains `api` / `service` | defined for service paths, used by no endpoint today |
@@ -211,6 +211,7 @@ ids use the `:guid` constraint.
   `NothingToTranslate` (plus `Unset`, never sent). See [DOMAIN.md §state machine](DOMAIN.md#maszyna-stanów-translation--cykl-aktualizacji-spec-0001).
 - **`GameVersionStatus`**: `Unprocessed`, `Processed`, `Superseded` (plus `Unset`, never sent).
 - **`GlossaryChangeKind`**: `Created`, `Changed`, `Removed` (plus `Unset`, never sent).
+- **`CatalogEntryProgressFilter`**: `Untouched`, `InProgress`, `Complete` (only in a request, §8.8).
 
 ---
 
@@ -290,21 +291,22 @@ Paginated lists return a `PaginationResponse<T>`:
 ```
 
 `page` defaults to `1` (at least 1); `pageSize` defaults to `50` and is **clamped to 1–100** on the
-server. Unpaged collections (game versions — there are few) return a `CollectionResponse<T>`
-(`{ items, links }`) instead.
+server. Unpaged collections (game versions and the categories of the catalog — there are few) return a
+`CollectionResponse<T>` (`{ items, links }`) instead.
 
-Both list endpoints take an optional multi-field **`?sort=`** (`SortParser.cs`,
+Three list endpoints take an optional multi-field **`?sort=`** (`SortParser.cs`,
 `IQueryableExtensions.ApplyMultipleSorting`): comma-separated keys, each with an optional `:asc`/`:desc`
 (default ascending), e.g. `?sort=status:desc,fileId`. Keys — translations: `fileId`, `gossipId`,
-`status`, `submittedAt` (orders by `UpdatedAt`); game versions: `version`, `detectedAt`, `status`.
+`status`, `submittedAt` (orders by `UpdatedAt`); game versions: `version`, `detectedAt`, `status`; catalog
+entries: `name`, `level`, `category`, `progress` (§8.8).
 `status` and `version` sort by the stored **text**, not by meaning. An unknown key falls back to the
 slice's first default key, in the direction it asks for (for game versions `?sort=unknown` is oldest
 first, the opposite of the default order), instead of failing. Each column sorts once: when two keys
 mean the same column, the first one counts. The order always holds the slice's unique keys, so it is
 total. A `sort` that names no key (`?sort=,`) counts as no `sort`. Without `sort`, translations order
 by `(FileId, GossipId)` (with `mine=true`: the shown proposal newest written first,
-then `FileId`, then `GossipId`, #1491, #1384) and game versions by
-version number, the highest first (ADR-0089).
+then `FileId`, then `GossipId`, #1491, #1384), game versions by
+version number, the highest first (ADR-0089), and catalog entries by category, level, name and DID.
 Only these two default translation orders give each row a `place` and take `after` (ADR-0077); with a
 `sort`, `place` is `null` and `after` is refused.
 
@@ -852,16 +854,48 @@ the data in ADR-0090).
   `GlossaryEntry.ChangedMeanwhile` for another text. **409** `Db.ConcurrencyConflict` is left for a third write
   in between.
 
-### 8.8 Catalog entry (`GET /catalog-entries/{kind}/{did}`)
+### 8.8 Catalog entries
 
 | Method | Route | Auth | Result |
 |---|---|---|---|
+| `GET` | `/api/v1/catalog-entries` | `RequireTranslatorRole` | **200** `PaginationResponse<CatalogEntryListItemResponse>` · **400** (a `progress` that does not bind, such as `progress=done` or `progress=untouched`: the name is case-sensitive. Also one that binds to a number which is no filter, such as `progress=7`: `CatalogEntries.UnknownProgress`.) |
+| `GET` | `/api/v1/catalog-entries/categories` | `RequireTranslatorRole` | **200** `CollectionResponse<string>` |
 | `GET` | `/api/v1/catalog-entries/{kind}/{did:int}` | **anonymous** (no author without a user, #1543) | **200** `CatalogEntryDetailResponse` · **404** `CatalogEntry.NotFound` |
 
-One quest, deed or other game object with its texts (spec 0008, ADR-0086). `did` is the game's own id. Two
-kinds can share one, so the address always carries both. `kind` matches in any letter case, and the answer
-has the stored spelling. It is plain text: show a kind you do not know as it is. The catalog tables stay empty
-until an admin imports the first zip (§8.9), and until then every address here is a 404.
+One entry is a quest, a deed or another game object with its texts (spec 0008, ADR-0086). `did` is the game's own
+id. Two kinds can share one, so the address of an entry always carries both. `kind` matches in any letter case,
+and the answer has the stored spelling. It is plain text: show a kind you do not know as it is. The catalog tables
+stay empty until an admin imports the first zip (§8.9). Until then the lists are empty and every address of an entry
+is a 404.
+
+**The list** (`GET /catalog-entries`) shows the entries of one kind.
+
+| Option | Meaning |
+|---|---|
+| `kind` | the kind, in any letter case. Default: `Quest`. An unknown one gives an empty list |
+| `category` | the whole name of a category, as `/categories` gives it |
+| `search` | a part of the entry's name, in any letter case |
+| `progress` | `Untouched` (no approved text, also when drafts wait), `InProgress` (some approved, not all) or `Complete` (all approved). An entry with no text to translate is in none of them |
+| `sort` | `name`, `level`, `category`, `progress` (§6). The default order stays behind the keys you name: category, level, name, DID |
+| `page`, `pageSize` | §6 |
+
+```json
+{ "did": 1879048439, "kind": "Quest", "name": "The Bird and Baby", "category": "Shire", "level": 12,
+  "progress": { "totalSlots": 2, "approved": 0, "draft": 1, "needsReview": 0, "untranslated": 1, "missingSlots": 1 } }
+```
+
+- `progress` has the same numbers as the entry's own address.
+- A level code (`-1`, `-2`) and a missing level come after the real levels in both directions of `level`.
+- `progress` sorts by approved / total. An entry with no text to translate counts as 0.
+- **A `progress` filter or sort is slower.** It counts the texts of every entry that the other filters leave, and
+  a normal page counts only its own. On a PC with 791,000 rows a normal page took about 30 ms, and a `progress`
+  filter over all 15,489 quests about 0.3 s (#367).
+- **Links:** `self` on each entry, and the page links on the list.
+
+**The categories** (`GET /catalog-entries/categories?kind=`) are the names for the `category` option, each once and
+in alphabetical order. `kind` works as in the list.
+
+**One entry** (`GET /catalog-entries/{kind}/{did}`) shows its texts.
 A `did` that is not a 32-bit integer matches no endpoint, so a signed-in caller gets a 404 and any other caller a 401,
 as every unknown address does.
 
@@ -897,7 +931,8 @@ as every unknown address does.
   counter, so `totalSlots` can be 0.
 - **`level`** below zero is a code: `-1` is the level of the character, `-2` the level of the skirmish.
 - **Links:** `self` for every caller, and `bulk-approve` for an admin. No entry point in the service document leads
-  here, because the address needs a kind and a DID. Follow the `catalog-entry` link of a membership (§8.2).
+  here, because the address needs a kind and a DID. Follow the `self` link of an entry in the list, or the
+  `catalog-entry` link of a membership (§8.2).
 
 The entry and its named texts are read in one SQL statement, because our own ids of the entries change on every
 import (ADR-0086 §3). The `Other` texts are a second one, which looks up by kind and DID.
@@ -1005,6 +1040,8 @@ Entry points in the discovery document `GET /` (each shown only to a caller who 
 | `game-versions` | GET | `/api/v1/game-versions` |
 | `register` | POST | `/api/v1/game-versions` |
 | `glossary` | GET | `/api/v1/glossary` |
+| `catalog-entries` | GET | `/api/v1/catalog-entries` |
+| `catalog-categories` | GET | `/api/v1/catalog-entries/categories` |
 | `catalog-import` | POST | `/api/v1/catalog-entries/import` |
 | `contribution-data-export` | GET | `/api/v1/translators/me/data-export` |
 

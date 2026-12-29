@@ -52,18 +52,35 @@ public sealed class HomeProgressViewTests
         (view.ApprovedPercent + view.AwaitingApprovalPercent).ShouldBeLessThanOrEqualTo(100);
     }
 
-    [Fact]
-    public void From_FormatsTheCountersWithNonBreakingSpaceGroups()
+    [Theory]
+    [InlineData(0, "mniej niż 100")]
+    [InlineData(99, "mniej niż 100")]
+    [InlineData(100, "100+")]
+    [InlineData(199, "100+")]
+    [InlineData(32_165, "32\u00A0100+")]
+    [InlineData(1_234_567, "1\u00A0234\u00A0500+")]
+    public void From_RoundsEveryCounterDownToHundreds(int count, string expected)
     {
-        // The fixed NBSP separator keeps the rendering identical across ICU versions.
-        PublicProgressResponse progress = new(Total: 1234567, Translated: 12345, Approved: 999, CurrentGameVersion: null);
+        // The fixed non-breaking separator keeps the rendering identical across ICU versions.
+        HomeProgressView allApproved = HomeProgressView.From(new PublicProgressResponse(
+            Total: count, Translated: count, Approved: count, CurrentGameVersion: null));
+        HomeProgressView allAwaiting = HomeProgressView.From(new PublicProgressResponse(
+            Total: count, Translated: count, Approved: 0, CurrentGameVersion: null));
 
-        HomeProgressView view = HomeProgressView.From(progress);
+        allApproved.TotalDisplay.ShouldBe(expected);
+        allApproved.TranslatedDisplay.ShouldBe(expected);
+        allApproved.ApprovedDisplay.ShouldBe(expected);
+        allAwaiting.AwaitingApprovalDisplay.ShouldBe(expected);
+    }
 
-        view.TotalDisplay.ShouldBe("1 234 567");
-        view.TranslatedDisplay.ShouldBe("12 345");
-        view.ApprovedDisplay.ShouldBe("999");
-        view.AwaitingApprovalDisplay.ShouldBe("11 346");
+    [Fact]
+    public void From_RoundsTheAwaitingCounterItself_NotTheDifferenceOfTheRoundedOnes()
+    {
+        // 150 of 300 wait, and the rounded numbers would give 300 - 100 = 200.
+        HomeProgressView view = HomeProgressView.From(new PublicProgressResponse(
+            Total: 400, Translated: 300, Approved: 150, CurrentGameVersion: null));
+
+        view.AwaitingApprovalDisplay.ShouldBe("100+");
     }
 
     [Fact]

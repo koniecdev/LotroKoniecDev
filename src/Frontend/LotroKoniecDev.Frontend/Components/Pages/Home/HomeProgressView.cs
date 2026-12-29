@@ -5,10 +5,13 @@ namespace LotroKoniecDev.Frontend.Components.Pages.Home;
 
 /// <summary>
 /// The landing page's numbers from the public progress counters (#309). Kept out of the razor file so
-/// the maths and the formatting can be unit-tested without rendering.
+/// the maths and the formatting can be unit-tested without rendering. The API may hold old numbers, so the
+/// page shows them rounded down and never claims an exact count (#1954).
 /// </summary>
 internal sealed record HomeProgressView
 {
+    private const int RoundingStep = 100;
+
     // A fixed non-breaking space instead of pl-PL's "N0": the culture's separator differs between ICU
     // versions, which would make the output depend on the machine.
     private static readonly NumberFormatInfo GroupedFormat = new()
@@ -91,5 +94,8 @@ internal sealed record HomeProgressView
         return (int)Math.Round(part / (double)whole * 100, MidpointRounding.AwayFromZero);
     }
 
-    private static string Format(int value) => value.ToString("#,0", GroupedFormat);
+    private static string Format(int value) =>
+        value < RoundingStep
+            ? $"mniej niż {RoundingStep}"
+            : $"{(value - value % RoundingStep).ToString("#,0", GroupedFormat)}+";
 }

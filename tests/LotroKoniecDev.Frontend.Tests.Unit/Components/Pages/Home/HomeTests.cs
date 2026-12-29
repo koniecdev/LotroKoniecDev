@@ -58,6 +58,37 @@ public sealed class HomeTests : BunitContext
     }
 
     [Fact]
+    public void Render_WithProgress_ShowsTheRoundedNumbers()
+    {
+        AddAuthorization().SetNotAuthorized();
+        StubProgress(ApiResult.Success(new PublicProgressResponse(
+            Total: 32_165, Translated: 1_286, Approved: 1_250, CurrentGameVersion: "48.1")));
+
+        IRenderedComponent<HomeComponent> component = RenderHome();
+
+        component.FindAll(".stat-tile .num").Select(tile => tile.TextContent)
+            .ShouldBe(["32\u00A0100+", "1\u00A0200+", "1\u00A0200+"]);
+        component.FindAll(".legend-chip strong").Select(chip => chip.TextContent)
+            .ShouldBe(["1\u00A0200+", "mniej niż 100"]);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Render_WithNoVersionToName_PutsNoLabelNextToTheHeading(bool apiAnswers)
+    {
+        // The numbers come from memory and may be old, so nothing here may call them live (#1954).
+        AddAuthorization().SetNotAuthorized();
+        StubProgress(apiAnswers
+            ? ApiResult.Success(new PublicProgressResponse(Total: 200, Translated: 150, Approved: 80, CurrentGameVersion: null))
+            : ApiResult.Failure<PublicProgressResponse>(new ProblemDetails { Title = "API nieosiągalne", Status = 503 }));
+
+        IRenderedComponent<HomeComponent> component = RenderHome();
+
+        component.FindAll("#postep .panel-aside").ShouldBeEmpty();
+    }
+
+    [Fact]
     public void Render_WithProgress_SizesTheTwoMeterSegmentsFromTheView()
     {
         AddAuthorization().SetNotAuthorized();

@@ -438,7 +438,8 @@ i guard truncacji nie zadziała. `HasPolish` (`Draft`/`Approved`/`NeedsReview`) 
 Gotowy do pobrania plik `polish.txt`: wiersze `Approved` i nieusunięte, posortowane po `FileId`, potem
 `GossipId`. Serwuje go `GET /api/v1/translation-files/{lang}` z ETagiem z treści (hex SHA-256).
 ETag jest też hashem integralności dla patchera (AUDIT-SEC-01). Plik jest przebudowywany po każdym
-zapisie, który zmienia zbiór dystrybucji. Pełne pobranie strumieniuje kopię z dysku API, zapisaną raz
+zapisie, który zmienia zbiór dystrybucji. Poprawienie numeru wersji też planuje przebudowę: plik zostaje
+taki sam, ale po niej API liczy od nowa liczby strony głównej (#1954). Pełne pobranie strumieniuje kopię z dysku API, zapisaną raz
 na każdy hash treści (ADR-0064).
 
 **Nie jest agregatem (ADR-0007 „read projections are not aggregates").** To `Entity`, nie

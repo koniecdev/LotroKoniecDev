@@ -1609,8 +1609,10 @@ these numbers, counted there on 2026-12-26 (282 of the 59,742 marked rows are re
   with Ctrl+C, and wait for a deploy that contains #1822. The web server also ends with exit code 0, and
   nothing was marked.
 
-The website keeps working while the step runs. The progress numbers follow within 30 seconds, and players'
-files do not change. On a local database with as many untranslated rows as prod the first run took 32 seconds
+The website keeps working while the step runs, and players' files do not change. The translator's panel shows
+the new numbers within 30 seconds. The home page keeps the old ones until its next count, because the step
+runs outside the API's process ("The home page numbers come from memory", in
+[Gotchas](#gotchas)). On a local database with as many untranslated rows as prod the first run took 32 seconds
 and used about 320 MB, and the second run took 12 seconds. The boxes are further from their database, so
 expect it to take longer there (not measured).
 
@@ -4982,6 +4984,15 @@ works for `up` too. It does not.
   Right after a clean-up the count should read fewer than 2,000 pages (measured on a local test table of the
   same size). Changes spread over the whole table, or an import that ends while a clean-up runs, can bring the
   slow read back until the next one.
+- **The home page numbers come from memory** (#1954, ADR-0021). The API counts them after each background
+  rebuild of the players' file: after an approval, a bulk approval, an import, a corrected version number and
+  a start. Nothing else changes them. A save alone does not, and neither does a write from outside the API's
+  process, such as SQL by hand or the step of #1822.
+
+  `Could not count the home page numbers after a rebuild` (a Warning, event 1405) means that the players' file
+  is new and the home page still shows the old numbers, or the old game version after an import. The next
+  approval, import or restart repairs it. To repair it at once, open „Wersje gry” as the admin, click
+  „Popraw numer” on any version and then „Zapisz numer”, with the number left as it is.
 - **4 GB box + ~9 containers → swap is mandatory, and `bootstrap.sh` provisions it** (#708).
   Hetzner images ship with none, and a box with no swap does not slow down under a memory spike: the
   kernel OOM-kills a container and picks the victim by score, not by importance. The bootstrap's first

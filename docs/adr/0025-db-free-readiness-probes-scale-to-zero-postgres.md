@@ -64,9 +64,9 @@ itself is what prevents the suspend. The probe defeats the platform feature it s
   never re-tagging the probe.
   **Amended 2026-12-29 (#1927):** a speed limit exists now (`docs/quality-attributes.md`), and the
   home page misses it, more because of a slow count than because of the wake-up (#1924). The owner
-  was offered a database that never sleeps and one kept awake in the daytime, and chose neither. If
-  the page is still too slow after #1924, the API keeps the progress numbers in memory. The rule
-  about the probe stays.
+  was offered a database that never sleeps and one kept awake in the daytime, and chose neither. The
+  same day he decided not to wait for the result of #1924: the API keeps the progress numbers in memory
+  (#1954, ADR-0021 amendment of 2026-12-29). The rule about the probe stays.
 - `Down()`-style regression risk is pinned by tests: re-tagging the db check `"ready"` fails both
   integration suites.
 - The full `/health` is public and unthrottled (mapped outside the rate-limited group in both

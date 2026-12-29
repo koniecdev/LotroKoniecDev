@@ -434,10 +434,13 @@ status, also after an import. `RenumberGameVersionRequest`: `{ version }`, with 
 new number must be free, higher than every version registered before this one and lower than every version
 registered after it. Otherwise **422** (`GameVersionEntity.LotroNotationVersion.AlreadyTaken` /
 `GameVersionEntity.NotHigherThanEarlierVersions` / `GameVersionEntity.NotLowerThanLaterVersions`). Sending
-the number the version already has is a **200** that changes nothing, so a repeated request is safe. Nothing
-else is written: translations point at the version by its id. `GET /progress` shows the new number within
-30 s. A correction sent while an import is being saved waits until that import commits. When another request
-deletes the version meanwhile, the answer is **409** (`Db.ConcurrencyConflict`).
+the number the version already has is a **200** that changes nothing, so a repeated request is safe. No other
+row is written: translations point at the version by its id. Every success, a repeated number too, schedules
+one background rebuild of the translation file. The file holds no version number, so its bytes and its ETag
+stay the same. After the rebuild the API counts the numbers of `GET /progress` again (§8.5), so they show the
+new number a few seconds later. A correction sent while an import is being saved waits until that import
+commits. When another request deletes the version meanwhile, the answer is **409**
+(`Db.ConcurrencyConflict`).
 
 **`DELETE /game-versions/{id}`** (#209) removes a version that was registered by mistake. A
 `Processed` version is never deleted, because an import ran against it. An `Unprocessed` or
@@ -757,8 +760,9 @@ Failure modes (all **422 `DataConflict`** unless noted):
 | `GET` | `/api/v1/translation-files/{lang}` | **anonymous** | **200** `text/plain; charset=utf-8` (the `||` file) · **304** · **404** · **429** |
 
 The CLI and the player app download the ready-made Polish file here. A background worker rebuilds it
-after every write that changes the distributed set (PERF-04, ADR-0021). It is never built per request,
-so a download can trail a commit for a moment. A full download streams a copy from the API's own disk,
+after every write that changes the distributed set (PERF-04, ADR-0021), and after a corrected version
+number, which leaves the bytes and the ETag as they are (#1954). It is never built per request, so a
+download can trail a commit for a moment. A full download streams a copy from the API's own disk,
 written once per content hash (ADR-0064). HTTP caching:
 
 - the response carries a strong **`ETag`** = the content hash (hex SHA-256 of the UTF-8 body) and
@@ -791,8 +795,13 @@ a fragment, so Polish approved for an older English never lands over a changed t
 The landing page's public numbers (#309): `{ total, translated, approved, currentGameVersion }` over
 the active catalog — the same grouping as `/translations/stats`, so `total` leaves out the rows with
 nothing to translate (#1421) — plus the **Processed** game version with the highest number (`null` until
-the first import). A separate public contract with totals only, from a **30 s
-server-side cache** (`HybridCache`).
+the first import). A separate public contract with totals only.
+
+The API holds the answer in memory with no time limit, so a request sends no query to the database (#1954,
+ADR-0021). It counts again after each background rebuild of the translation file: after an approval, a bulk
+approval, an import, a corrected version number and a start. A save alone changes nothing here. So
+`translated` can be days old, and a client must not call these numbers live. Only right after a start, before
+the first count, does a request count by itself.
 
 ### 8.6 Contribution data export (`GET /translators/me/data-export`)
 

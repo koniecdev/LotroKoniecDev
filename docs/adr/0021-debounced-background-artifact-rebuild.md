@@ -1,6 +1,6 @@
 # ADR-0021: Debounced background artifact rebuild — writes schedule, a worker projects
 
-**Status:** Accepted
+**Status:** Accepted (amended 2026-12-29 — see "Amendment: the worker also counts the home page numbers")
 **Date:** 2026-07-02
 **Decision-makers:** Solo maintainer
 **Related:** TranslationSystem.API (TranslationFiles/Translations/Import slices), Persistence store, ticket #289 (PERF-04), performance audit 2026-07-02 finding P1-2, ADR-0007 (amended by this ADR), spec 0001
@@ -180,3 +180,50 @@ A framework for one loop. The repo precedent (`OpenIddictPruneService`, PERF-02)
 - PERF-01 (#286/#294) — the read-side half: hash-only 304 revalidation
 - `OpenIddictPruneService` (PERF-02, #297) — the BackgroundService house pattern mirrored here
 - `iac/azure-container-apps.tf` / `iac/vars.tf` — `max_replicas = 1` (the single-replica pin)
+
+## Amendment: the worker also counts the home page numbers (2026-12-29, #1954)
+
+The home page shows how many texts are translated. The API kept these numbers for 30 seconds, and the database
+sleeps after 5 quiet minutes. So after a quiet time the next visitor woke the database and waited: 44 of its 56
+wake-ups a day (requests of 22 to 29 December 2026). The owner decided that the numbers always come from
+memory, that work in the system refreshes them, and that a visitor never does.
+
+**What changes**
+
+- `PublicProgressSnapshot`, a singleton, holds the answer of `GET /api/v1/progress` with no time limit.
+- `TranslationFileRebuildWorker` counts again after each good rebuild. The writes that change the file are the
+  ones that change these numbers, and the database is awake at that moment. A save changes two of the numbers
+  too, but it never schedules a rebuild, so they can be days old. This list of moments is our choice.
+- `RenumberGameVersion` calls `Schedule` too, on every success. The file holds no version number, so the rebuild
+  writes the same rows, the same bytes and the same ETag, and players download nothing. That is the argument
+  ADR-0047 has for the rebuild at start (amendment of 2026-12-19), and it keeps the owner decision of
+  2026-06-11 (wiki `Import-do-TMS`).
+- `PendingCount` at zero now means that every rebuild has finished and the count after it was tried.
+
+**One count at a time.** A visitor's count that began before a commit must never replace the numbers counted
+after it. All counts go through one gate, so the last one to begin is also the last one stored. A visitor who
+finds numbers never waits at that gate. With nothing held, right after a start, one visitor counts and the
+others wait for that answer.
+
+**Two tokens.** The worker's count runs on the worker's token, so it does not hold up a shutdown. A visitor's
+token stops only the wait: the count runs until the host has stopped, as the disk copy's write does (ADR-0064).
+
+**A failed count.** The file is already new, so the rebuild is not repeated. The old numbers stay, and one
+Warning (event 1405) says so. There is no retry of its own: the read context already repeats a lost connection
+and a timeout three times. What is left is an outage of more than about 5 seconds right after a good rebuild,
+or a bug. The next approval, import, corrected number or restart counts again (runbook → "Gotchas").
+
+**One process (§5) holds this up too.** A second API process would keep its own numbers and never hear about
+the other one's writes. The step of #1822 is such a process: the home page follows it only after the next count.
+
+**Not chosen**
+
+- **`HybridCache` with no expiry, written by the worker.** A count that ends late overwrites a newer `SetAsync`
+  (checked with 10.11.1). It would need the same gate, and then the cache adds nothing.
+- **A longer expiry.** The next visitor would still wake the database.
+- **Dropping the numbers when the count fails.** The next visitor would count, which the owner ruled out.
+- **A refresh after every save.** It needs a second kind of signal, because a save must never schedule a
+  rebuild. The page rounds the numbers down to hundreds, so few saves would show.
+- **A signal that only counts, for the corrected number.** A second kind of signal for one rare action.
+- **Domain events (#1917, #1918).** The better shape once they exist, because no action could then forget the
+  refresh.

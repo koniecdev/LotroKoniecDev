@@ -21,10 +21,10 @@ At this scale it is not needed:
 
 - **The website is the only program that signs people in.** The CLI and the desktop app use no token.
   The API client `lotrokoniecdev-api` is used only by our smoke scripts.
-- **The split makes work.** The `area-auth` label exists since 6 September 2026, and 196 tickets have
-  had it since then. Going by their titles, about 48 of them, about 13 a month, exist mostly because
-  the website and the translation API get their sign-in from another service: renewals, sign-outs,
-  timeouts, client secrets, token checks. ADR-0067 tells the story of the longest chain.
+- **The split makes work.** The first ticket with the `area-auth` label is from 6 September 2026, and
+  196 tickets have the label. Going by their titles, about 48 of them, about 13 a month, exist mostly
+  because the website and the translation API get their sign-in from another service: renewals,
+  sign-outs, timeouts, client secrets, token checks. ADR-0067 tells the story of the longest chain.
 
 But most of that price is paid. 38 of those 48 tickets are closed. The server works in production, and
 about 48,000 lines of test code cover it.
@@ -55,7 +55,7 @@ review finding. These limits stay:
 
 - who checks what, and what is not a finding (ADR-0067 §2 and §8)
 - library behaviour before our own protocol code, and a library default changes only for a harm that a
-  real user can meet or an attacker can cause (ADR-0067 §5)
+  real user can meet in normal use or an attacker can cause (ADR-0067 §5)
 - no introspection (ADR-0049)
 - one caller key per box (ADR-0054)
 - no tokens tied to a certificate or a key (ADR-0074, alternative F)
@@ -85,9 +85,9 @@ The owner decided this in #1024 on 2026-12-02 and confirmed it on 2026-12-29:
   the sign-in server is stuck (30 seconds each today).
 - **What happens on the day of the deploy.** The seeder writes a client's permissions only when it
   creates the client. So a new scope or resource is missing on every box that runs today, OpenIddict
-  would refuse every sign-in that asks for it, and smoke would stay green, because it signs in as
-  another client. ADR-0074 §2 solved this with a new client id. A session from before the deploy has
-  one token for both APIs, so the plan also says if it renews or ends.
+  would refuse every sign-in or renewal that asks for it, and smoke would stay green, because it signs
+  in as another client. ADR-0074 §2 solved this with a new client id. A session from before the deploy
+  has one token for both APIs, so the plan also says if it renews or ends.
 - **What it costs in limits.** The session cookie grows (#1024 puts today's three tokens at about
   3 KB). A sign-in with no click takes two calls to the sign-in server today. ADR-0087 §7 removed a
   third one, because four tabs opened at once used up the visitor's 10 calls a minute. The second
@@ -98,7 +98,8 @@ The owner decided this in #1024 on 2026-12-02 and confirmed it on 2026-12-29:
 
 After 1.0, if new tickets that exist only because of the split keep coming at a similar rate (about 13
 a month before this ADR). Until then no plan proposes a move, unless a new fact breaks a reason given
-here, for example a second program that signs people in.
+here, for example 1.0 moves by many months. A second program that signs people in would be a reason to
+keep the split.
 
 If it opens, the first design to look at is alternative B, where the website is inside too, and not
 alternative A.

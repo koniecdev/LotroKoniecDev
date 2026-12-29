@@ -1,6 +1,6 @@
 # ADR-0025: DB-free readiness probes — health checks must not keep the scale-to-zero database awake
 
-**Status:** Accepted — and it **survives** the move off Azure (ADR-0034, 2026-07-13 / #492). The ACA probe wiring it cites (`iac/azure-container-apps.tf`) is gone, but the ruling binds unchanged: **Neon still scales to zero**, so readiness must stay DB-free (the container healthchecks and CD now play the role the ACA probes did), and the deep `/health` remains the on-demand check the daily ping uses. **Amended 2026-09-24 by ADR-0058 (#853):** the deep `/health` now answers only a caller with the health check key; everyone else gets 404, and no check runs.
+**Status:** Accepted — and it **survives** the move off Azure (ADR-0034, 2026-07-13 / #492). The ACA probe wiring it cites (`iac/azure-container-apps.tf`) is gone, but the ruling binds unchanged: **Neon still scales to zero**, so readiness must stay DB-free (the container healthchecks and CD now play the role the ACA probes did), and the deep `/health` remains the on-demand check the daily ping uses. **Amended 2026-09-24 by ADR-0058 (#853):** the deep `/health` now answers only a caller with the health check key; everyone else gets 404, and no check runs. **Amended 2026-12-29 (#1927):** when a page is too slow, a database that stays awake is no longer the answer; see the note under Consequences.
 **Date:** 2026-07-05
 **Decision-makers:** Solo maintainer
 **Related:** ADR-0012 (health-gated rollout; prod `min_replicas = 1`), ADR-0014 (Neon adoption),
@@ -62,6 +62,11 @@ itself is what prevents the suspend. The probe defeats the platform feature it s
 - The first request after an idle spell pays the Neon cold start (~0.5–1 s). Acceptable at zero
   users; if that ever violates an SLO, the knob is a paid always-on compute or a scheduled warmer —
   never re-tagging the probe.
+  **Amended 2026-12-29 (#1927):** a speed limit exists now (`docs/quality-attributes.md`), and the
+  home page misses it, more because of a slow count than because of the wake-up (#1924). The owner
+  was offered a database that never sleeps and one kept awake in the daytime, and chose neither. If
+  the page is still too slow after #1924, the API keeps the progress numbers in memory. The rule
+  about the probe stays.
 - `Down()`-style regression risk is pinned by tests: re-tagging the db check `"ready"` fails both
   integration suites.
 - The full `/health` is public and unthrottled (mapped outside the rate-limited group in both

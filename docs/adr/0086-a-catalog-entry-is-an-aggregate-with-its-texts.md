@@ -80,8 +80,8 @@ quests and 5,535 deeds with 218,179 texts, one run each, both kinds replaced):
 for about 790,000 rows, which is another size. A bigger group is not faster: 100, 250 and 1,000 per save take the
 same time, and a bigger one takes more memory.
 
-Memory, with the garbage collector and the two CPUs of the server: the process grew by at most 227 MB in one
-import.
+Memory, with the garbage collector and the two CPUs of the server: the process grew by at most 240 MB in one
+import, with and without the trace export.
 
 **An upload cannot take the memory of the server.** Only an admin sends one, but the files come from another
 project, and a very small zip can hold a very big file. Before there was a limit, one record with 200,000 texts, in

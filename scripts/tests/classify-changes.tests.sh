@@ -257,6 +257,12 @@ expect 'code=false guards=true images=false' 'a helper in a subfolder of the sel
 expect 'code=true guards=true images=false'   'the desktop installer script (unknown path)' 'installer/LotroPoPolsku.iss'
 expect 'code=false guards=true images=false' 'the desktop release workflow'               '.github/workflows/desktop-release.yml'
 expect 'code=false guards=true images=false' 'the deploy workflow (a self-test runs one of its steps)' '.github/workflows/deploy.yml'
+expect 'code=false guards=true images=false' 'the CD workflow (three self-tests read it)'  '.github/workflows/cd.yml'
+expect 'code=false guards=true images=false' 'the gitleaks workflow (the release script reads its runs)' '.github/workflows/gitleaks.yml'
+expect 'code=false guards=true images=false' 'the release script'                         'scripts/release.sh'
+expect 'code=false guards=true images=false' 'the change list of a release'               'scripts/release-changes.sh'
+expect 'code=false guards=true images=false' 'the prompt of the release notes'            'scripts/release-notes-prompt.txt'
+expect 'code=true guards=true images=false'  'another text file in scripts/'              'scripts/other-prompt.txt'
 # check-stack-files.sh renders every root compose file with its env template and validates both
 # Caddyfiles (#1005).
 expect 'code=false guards=true images=false' 'the compose and Caddyfile check'            'scripts/ci/check-stack-files.sh'

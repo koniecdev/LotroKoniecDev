@@ -1,5 +1,13 @@
 name: CD
 
+# What the run deploys, so that a person and scripts/release.sh can read it. The run's own commit does
+# not say it: under workflow_run, and in a request, that is the tip of main at the start of the run.
+run-name: >-
+  ${{ github.event_name == 'workflow_run' && format('Staging: {0}', github.event.workflow_run.head_sha)
+  || inputs.image_tag != '' && format('Production: image {0}', inputs.image_tag)
+  || inputs.commit != '' && format('Production: {0}', inputs.commit)
+  || 'Production: the newest green commit on main' }}
+
 # Continuous delivery + deployment for the TMS (ADR-0012, amended 2026-06-29 audit 0001 C2,
 # 2026-06-30 audit 0001 H9 + H1 — supply-chain hardening: Trivy image gate + cosign signing + SLSA
 # provenance/SBOM, verified before rollout; 2026-07-13 ADR-0034 / #490 — the rollout target moved
@@ -8,7 +16,8 @@ name: CD
 #   gate           → CI-success gate. CD is TRIGGERED BY the CI workflow finishing (workflow_run); it
 #                    proceeds only when CI concluded `success` for a push in this repository, for a
 #                    commit that is on main, and pins the exact tested commit (head_sha) for everything
-#                    downstream. A manual dispatch passes through.
+#                    downstream. A request for production (workflow_dispatch) gets the same two checks
+#                    on the commit it names, or on the newest green commit on main when it names none.
 #   build-and-push → builds the four OCI images ONCE per commit (ADR-0070: a commit whose `sha-<short>`
 #                    this cd.yml already built from the same ref is reused, and any other existing
 #                    `sha-<short>` stops the job; neither is rebuilt), pushes them to GHCR by
@@ -17,7 +26,8 @@ name: CD
 #                    deployment unit (ADR-0008 §1/§6; supply-chain hardening, audit 0001 H9 + H1).
 #   deploy-staging → calls the reusable deploy.yml under environment: staging — AUTOMATIC (no gate),
 #                    active once vars.STAGING_ENABLED is on (ADR-0018).
-#   deploy-prod    → calls the SAME reusable deploy.yml under environment: production — GATED by the
+#   deploy-prod    → ONLY in a run that somebody asked for (workflow_dispatch, ADR-0091): calls the SAME
+#                    reusable deploy.yml under environment: production — GATED by the
 #                    required-reviewer rule AND needs: deploy-staging, so the approval IS the
 #                    staging→prod promotion of the artifact that just passed staging. The rollout
 #                    itself lives in deploy.yml: N-1 promotion gate (#534 — prove the batch's
@@ -69,22 +79,31 @@ name: CD
 # release names are the `sha-<short>` images of its commit, built once and never rebuilt. When a
 # commit's images are reused, `latest` does not move.
 #
-# Deploy: every green-CI commit on main auto-deploys to STAGING (deploy-staging, no gate) and then
-# pauses at the `production` approval gate (deploy-prod) — the approval promotes the staging-verified
-# artifact to prod. The approver sees the CI conclusion + deploying commit in the run summary before
-# approving. `workflow_dispatch` deploys on demand, still behind the same staging→prod flow (and
-# not CI-gated), but only from main: both environments allow only main, so the deploy jobs of a
-# dispatch from any other ref are refused before they start (#1336). Until vars.STAGING_ENABLED is set,
-# deploy-staging is skipped and prod deploys exactly as before (ADR-0018).
+# Deploy: every green-CI commit on main auto-deploys to STAGING (deploy-staging, no gate), and the run
+# ends there. PRODUCTION is deployed on request (ADR-0091): scripts/release.sh, or *Run workflow* here,
+# starts a run that deploys the commit to staging again and then waits at the `production` approval
+# gate. The approval, in the browser, promotes the artifact that just passed staging. So a run waits at
+# the gate only when somebody asked for it. The owner stops a request with *Reject* in the same dialog;
+# until then it holds production's lock, and a newer request waits behind it.
+# A request works only from main: both environments allow only main, so the deploy jobs of a dispatch
+# from any other ref are refused before they start (#1336). Until vars.STAGING_ENABLED is set,
+# deploy-staging is skipped and a request deploys prod directly (ADR-0018).
 on:
   workflow_run:
     workflows: ["CI"]
     types: [completed]
     branches: ["main"]
+  # Asks for production. Both inputs empty = the newest commit on main whose CI passed.
   workflow_dispatch:
     inputs:
+      # Only for going forward. An older commit runs today's workflow with its own, older scripts, and
+      # the N-1 gate tests the newer code on prod against the older schema, which can be a false RED.
+      commit:
+        description: 'Full SHA of a commit on main with a green CI, to go forward. Empty = the newest one.'
+        required: false
+        default: ''
       image_tag:
-        description: 'Image tag to deploy (e.g. sha-1a2b3c4, built by CD from main). Empty = the dispatched commit SHA.'
+        description: 'To roll back, or in an emergency: an image tag built from main (sha-1a2b3c4). Skips the N-1 gate.'
         required: false
         default: ''
 
@@ -107,16 +126,17 @@ jobs:
   # CI-success gate (audit 0001 C2). Reached via workflow_run, this decides whether the deploy
   # candidate may proceed AND pins the exact commit CI tested (head_sha) for build + rollout — so the
   # image content, its `sha-<short>` tag and the containers that end up running are all the same tested commit,
-  # never main's tip if it raced ahead (which would otherwise re-open C2 under a push race). A manual
-  # dispatch passes through ungated. The decision, and why it also needs a push in
-  # this repository and a commit on main, lives in scripts/ci/cd-gate.sh (#1336). workflow_run fields
-  # reach it only through env, never interpolated into run:.
+  # never main's tip if it raced ahead (which would otherwise re-open C2 under a push race). A request
+  # for production is checked the same way, and a refused one makes the run red. The decision, and why
+  # it also needs a push in this repository and a commit on main, lives in scripts/ci/cd-gate.sh
+  # (#1336). workflow_run fields and inputs reach it only through env, never interpolated into run:.
   gate:
     name: CI gate (deploy candidate)
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       contents: read # the checkout, and the branches + compare API calls of the on-main check
+      actions: read # the CI run of a requested commit
     outputs:
       proceed: ${{ steps.eval.outputs.proceed }}
       deploy_sha: ${{ steps.eval.outputs.deploy_sha }}
@@ -142,6 +162,8 @@ jobs:
           WR_ID: ${{ github.event.workflow_run.id }}
           WR_URL: ${{ github.event.workflow_run.html_url }}
           FALLBACK_SHA: ${{ github.sha }}
+          INPUT_COMMIT: ${{ inputs.commit }}
+          INPUT_IMAGE_TAG: ${{ inputs.image_tag }}
         run: ./scripts/ci/cd-gate.sh
 
   build-and-push:
@@ -159,17 +181,17 @@ jobs:
       packages: write
       id-token: write
       attestations: write
-    # Serialize builds of the SAME image for the SAME tested commit (e.g. a CI re-run while the first
-    # build runs). The later run waits, then finds the named image and reuses it when it runs from the
-    # same ref, or stops when it does not (ADR-0070); it never builds over a named image. Keyed on the
-    # tested commit (workflow_run.head_sha, else github.sha for a dispatch), NOT github.ref: under
-    # workflow_run github.ref is always refs/heads/main, so a github.ref key would queue builds of
+    # Serialize builds of the SAME image for the SAME commit (e.g. a request for production while the
+    # merge's build runs). The later run waits, then finds the named image and reuses it when it runs
+    # from the same ref, or stops when it does not (ADR-0070); it never builds over a named image. Keyed
+    # on the commit the gate pinned, NOT github.sha, which in a request is main's tip, and NOT
+    # github.ref: that is always refs/heads/main here, so a github.ref key would queue builds of
     # *different* commits behind each other. Deploys are serialized separately (deploy-prod has its
     # own group). The group MUST include matrix.image, else the four legs share one group: one runs,
     # one waits and the others are cancelled. The group also keeps two runs of one commit from naming
     # it at once (commit-image.sh name reads the tag, then writes it).
     concurrency:
-      group: cd-build-${{ github.event.workflow_run.head_sha || github.sha }}-${{ matrix.image }}
+      group: cd-build-${{ needs.gate.outputs.deploy_sha }}-${{ matrix.image }}
       cancel-in-progress: false
 
     strategy:
@@ -360,8 +382,11 @@ jobs:
       image_tag: ${{ github.event.inputs.image_tag }}
     secrets: inherit
 
-  # Promote to PRODUCTION — behind the `production` approval gate AND only after staging is green
-  # (needs: deploy-staging). The approval click IS the staging→prod promotion of the same artifact
+  # Promote to PRODUCTION — only in a run that somebody asked for (workflow_dispatch, ADR-0091), behind
+  # the `production` approval gate AND only after staging is green (needs: deploy-staging). A merge never
+  # gets here, so no candidate waits at the gate, blocks a newer one or blocks a rollback.
+  # scripts/tests/cd-gate.tests.sh pins that condition.
+  # The approval click IS the staging→prod promotion of the same artifact
   # (the sha-<short> that passed staging). always() + the (success||skipped) guard keep prod deploying
   # UNCHANGED while STAGING_ENABLED is false (deploy-staging is skipped, not a blocker); with staging on,
   # a red staging rollout/smoke leaves deploy-staging != success and blocks the promotion (ADR-0018).
@@ -376,7 +401,7 @@ jobs:
       && needs.gate.outputs.proceed == 'true'
       && needs.build-and-push.result == 'success'
       && (needs.deploy-staging.result == 'success' || needs.deploy-staging.result == 'skipped')
-      && (github.event_name == 'workflow_run' || github.event_name == 'workflow_dispatch')
+      && github.event_name == 'workflow_dispatch'
     permissions:
       contents: read
       packages: read

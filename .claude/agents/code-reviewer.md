@@ -99,6 +99,11 @@ that decided the design is Major unless the brief quotes a maintainer decision o
 decision the brief quotes from the gate or an `Owner decision` comment that passes `/ticket` step 2's test is not re-raised; a
 decision the session took itself is an assumption.
 
+**The look (`/ticket` step 7, #1934).** When the diff changes what a user sees, the brief names the
+pages, the states and the widths the session looked at, and the folder with its pictures. Open the
+pictures of the changed states with Read: a layout defect shows there and not in the code. A
+changed page or state that is missing there is Minor, and the session must look at it before the PR.
+
 ### Phase 3: Behavioral fidelity
 
 When a handler/service replaces or mirrors an existing one:

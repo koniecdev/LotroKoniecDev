@@ -447,10 +447,11 @@ rebase brings them.
   report the conflict without a PR (step 8). Every gate below then runs on what will merge.
 - **The session runs the quick checks, never the whole suite** (#1594). The quick checks are
   `dotnet build LotroKoniecDev.slnx`, `dotnet test <project>` for each test project the diff
-  touches and no other, the guard runner (below), and, through the same runner, each bash
+  touches and no other, the guard runner (below), through the same runner each bash
   self-test `scripts/tests/*.tests.sh` that the diff touches or that runs a script the diff
-  touches (`grep -l <script name> scripts/tests/*.tests.sh`; the gate runs none of them). The
-  PowerShell self-test runs only in CI (`desktop-release.yml`), so it is not a quick check. The diff is
+  touches (`grep -l <script name> scripts/tests/*.tests.sh`; the gate runs none of them), and the
+  look at a changed page (the next bullet). The PowerShell self-test runs only in CI
+  (`desktop-release.yml`), so it is not a quick check. The diff is
   `git diff --name-only origin/main...HEAD` before the first review round and after a rebase, and
   `git diff --name-only <last reviewed SHA>..HEAD` after a fix. A touched integration or E2E
   project takes minutes (the auth integration suite about 1.5); you may limit it with `--filter`
@@ -460,6 +461,31 @@ rebase brings them.
   whole-suite run. A test that fails only in the whole suite then shows up in the round's gate run
   and costs one more round: the owner accepted that trade for a shorter round and a Fable share that lasts
   longer (#1594).
+- **The look at a changed page is one more quick check** (#1934). It is due when one of these
+  commands prints a path, with `origin/main...HEAD` as `<range>`:
+
+  ```bash
+  git diff --name-only --no-renames <range> -- 'src/*.razor*' 'src/*.cshtml*' 'src/*.axaml*' 'src/*/wwwroot/*' 'src/Frontend/*Display.cs' 'src/Player/*/Assets/*' 'src/AuthSystem/*/Services/Emails/Templates/*' 'src/AuthSystem/*/Middleware/*Page.cs' 'src/Patcher/*/PlayerNoticeConstants.cs'
+  git diff --name-only --no-renames -G'ą|ć|ę|ł|ń|ó|ś|ź|ż|„' <range> -- 'src/Frontend/*.cs' 'src/AuthSystem/*.cs' 'src/Player/*.cs' '.docker/*/Caddyfile'
+  ```
+
+  The second one finds user text in C#. A look on commit X covers `HEAD` until one of them, with
+  `<X> HEAD` as `<range>`, prints a path or fails. Then look again: at every page your own change
+  reaches (a shared style reaches other pages too), and after a rebase at this diff's pages.
+  - Commit, take the pictures with the recipe in
+    `tests/LotroKoniecDev.Frontend.E2E.Tests/README.md` (desktop app: `tests/CLAUDE.md`), and open
+    each one with Read.
+  - Cover every state the change can reach (the page as it opens, an open form, an error, an empty
+    list, after a save) at 390, 1280 and 1920 px, and a desktop window at its own size.
+  - Fields and buttons of one row start and end level (compare the edges the recipe writes). Gaps
+    are equal. Nothing is cut or covered. Labels stay on one line. A phone never scrolls sideways.
+  - Fix everything this diff caused, an uneven row too, and look again. Before the review ends, the
+    next round reviews the fix. After it has ended, a fix that only moves or restyles something
+    counts as a Minor fix, because the new look proves it: no new round. Any other fix goes back to
+    the rounds. An older defect goes into the second pass's sort.
+  - A website or sign-in page you cannot look at is an unproven gate (step 8). For a state you
+    cannot bring up, or what the recipe cannot draw (a Windows message box), Proof says "not done,
+    because …" and Doubts names it.
 - `dotnet build LotroKoniecDev.slnx` — green with **zero warnings** (TreatWarningsAsErrors).
 - **The whole suite, locally, on every ticket — unconditional.** `dotnet test` (no filter) runs
   everything runnable on this OS and exits 0 when it all passes; off Windows the two Windows-only
@@ -500,8 +526,10 @@ rebase brings them.
   `.editorconfig` marks style rules `:error`), print no test summary and look like a failing test.
   The proof counts only when the run prints a test summary with that test failing by name. Then `git
   worktree remove --force` it; an E2E proof also leaves Docker images tagged with the folder name,
-  so remove them as `tests/LotroKoniecDev.Frontend.E2E.Tests/README.md` shows. A change no test can
-  pin (pure presentation) goes under **Doubts** with the page or step to check by hand.
+  so remove them as `tests/LotroKoniecDev.Frontend.E2E.Tests/README.md` shows. Presentation that no
+  test pins is proven by the look (above). A fixed layout bug still gets a layout test, like
+  `EditorLayoutTests`. Any other change no test can pin goes under **Doubts** with the page or step
+  to check by hand.
   - **The mutant version proves a test against a saved mutant script** (the reviewer's for a Minor
     test gap, or the hunter's for a draft you changed; both below): commit the test, then
     `git worktree add --detach .claude/worktrees/m<round> HEAD` (or `m<round>b` when taken; a
@@ -601,9 +629,9 @@ rebase brings them.
     - **Spawn** one `test-gap-hunter`, alone and in the foreground, never with `name`, `model` or
       `effort`. Its brief: the ticket number, the round, the commit, the base, the probe folder
       (the absolute path of `.claude/worktrees/h<round>` in this worktree, or `h<round>b`,
-      `h<round>c` when taken), the test projects and filters of the last quick checks, and
-      `<scratchpad>/<n>-hunt-r<round>.md` (with `-<k>` when taken). A session whose agent list has
-      no `test-gap-hunter` spawns `general-purpose` instead, told to read
+      `h<round>c` when taken), the test projects and filters of the last quick checks (never the
+      look's), and `<scratchpad>/<n>-hunt-r<round>.md` (with `-<k>` when taken). A session whose
+      agent list has no `test-gap-hunter` spawns `general-purpose` instead, told to read
       `.claude/agents/test-gap-hunter.md`, to follow it and to use only the tools it lists. One
       that goes to the background follows the rule for that below.
     - **Check its file and the tree.** The file exists, it is newer than the commit, it names the
@@ -689,6 +717,8 @@ rebase brings them.
     - whether a `test-gap-hunter` ran before this round, the commit it hunted, and the branches it
       left without a test, each with its reason. Never its report or its list of caught mutants: a fresh reviewer
       would trust them and probe elsewhere;
+    - the look: its commit, the folder with its pictures, the pages, states and widths, and what it
+      found and fixed, or that none was due;
     - the maintainer's decisions, quoted from the gate's answers, the ticket's body and the `Owner decision` comments on the issue that pass step 2's test, and the follow-up tickets already filed, so they are not raised again as blockers;
     - every assumption the plan made and every reason it gives for not taking an alternative the
       ticket or `/buddy` names, and the second `/buddy` run's corrections this session applied
@@ -861,7 +891,7 @@ rebase brings them.
 - **Second pass — after the review has ended, on every diff: run
   `/code-review xhigh origin/main...HEAD --include-pre-existing --include-nits --max-findings all`.**
   It runs once per review: after it has run, a later
-  APPROVE after a fix that went back to the review rounds (bucket 1 below, step 8's
+  APPROVE after a fix that went back to the review rounds (bucket 1 below, the look, step 8's
   `GATES: RED` or a resolved rebase conflict) does not run it again. A redesign under step 8's
   route, a follow-up PR's diff (step 8) and a later session for the same ticket are new reviews,
   and each runs it. It forks into a fresh
@@ -1013,12 +1043,13 @@ rebase brings them.
   stop pushes nothing, also where step 7 or 8 says to push the branch: the final reply names the
   commits that wait.
 - **Every pushed commit has a whole-suite run behind it** (#1319, #1594, #1748). Every push needs a
-  `GATES: GREEN` report that covers the pushed commit (step 7): the push before
-  `gh pr create`, every push to an open PR, and a push that parks the branch at a stop for a choice that needs the
-  maintainer or at a round with no verdict (step 7, "Nothing takes the place of the Fable
-  reviewer"). The only push without one is a stop for a gate that is not proven: a gate that
+  `GATES: GREEN` report that covers the pushed commit (step 7), and a look that covers it when one
+  is due: the push before `gh pr create`, every push to an open PR, and a push that parks the branch
+  at a stop for a choice that needs the maintainer or at a round with no verdict (step 7, "Nothing takes the place of the Fable
+  reviewer"). The only push without them is a stop for a gate that is not proven: a gate that
   cannot get green, Docker down, two stalled or infrastructure-red gate runs, a gate folder git
-  cannot add, a rebase conflict you cannot settle, or two security passes that both could not run.
+  cannot add, a page the look needs and cannot show, a rebase conflict you cannot settle, or two
+  security passes that both could not run.
   That report says the gate is not proven.
   - **When this session holds no such report for `HEAD`** (Minor fixes, second-pass fixes, a
     rebase or a CodeQL fix moved it), run the gate before the push. First check that the spec says
@@ -1133,7 +1164,7 @@ The PR body (or the issue comment, when there is no PR) ends with:
 ```markdown
 ## Ticket report
 **Shipped:** <what changed, behaviorally, 1-3 lines>
-**Proof:** <each gate with its actual result: build, the suite counts (from the gate report that covers the pushed commit, step 8; when it names an earlier commit, name both commits, say that only documentation changed between them, and list the paths step 7's check printed), guards, the model the triage ran on, every review report with its round, its verdict and the model it ran on (for a fallback, why it ran in plain words, never the raw error), each security pass by its command and result, or that it did not run, each hunt (its round and model, the branches caught / survived / equivalent / no mutant / not probed here / suspected defect, or why it did not run), each test added for a survivor or a Minor test gap with its mutant and its green and red results, the second-pass `/code-review` counts (written / received) and split (fixed / filed / already decided, each with its link / opinion, small or false, each with its reason), the same split for what the other checks found and this diff leaves in the code, CodeQL (see below)>
+**Proof:** <each gate with its actual result: build, the suite counts (from the gate report that covers the pushed commit, step 8; when it names an earlier commit, name both commits, say that only documentation changed between them, and list the paths step 7's check printed), guards, the look as one entry that starts with "Look:" (its commit, the pages, states and widths, and what it found and fixed; or "not due"; or "not done, because …"), the model the triage ran on, every review report with its round, its verdict and the model it ran on (for a fallback, why it ran in plain words, never the raw error), each security pass by its command and result, or that it did not run, each hunt (its round and model, the branches caught / survived / equivalent / no mutant / not probed here / suspected defect, or why it did not run), each test added for a survivor or a Minor test gap with its mutant and its green and red results, the second-pass `/code-review` counts (written / received) and split (fixed / filed / already decided, each with its link / opinion, small or false, each with its reason), the same split for what the other checks found and this diff leaves in the code, CodeQL (see below)>
 **Assumptions:** <every judgment call made without the user, each with why + risk — "none" is a valid entry, silence is not; the second `/buddy` run's corrections applied without a revision, and each dropped one with its reason (step 2), or none when the gate's revision replaced them>
 **Doubts:** <anything not fully verified or that smells — same rule>
 **Follow-ups:** <tickets filed, by number; a bullet with no ticket never names a known bug, except a small one that no player or translator can meet>

@@ -69,8 +69,8 @@ catalog entry covers.
   containing any subset of Companion's `lore/*.xml` files (+ optional `enums/*.xml`,
   `labels/en/enum-*.xml` for category names). Streaming parse (`XmlReader`), all-or-nothing
   **replace per imported kind** in one transaction, summary with dangling/matched counts per kind. EF writes
-  the entries in groups of at most 2,000 texts. There is no `COPY`: #366 measured both, and the time it saves is no bottleneck
-  (ADR-0086, amendment of 2026-12-29).
+  the entries in groups of at most 2,000 rows. There is no `COPY`: #366 measured both, and the time it saves is
+  no bottleneck (ADR-0086, amendment of 2026-12-29).
 - **Two-tier parsing (decided Q1 — "everything with tokens"):** tier 1 = curated mappers for
   `quests.xml` and `deeds.xml` (rich role taxonomy, objective structure); tier 2 = the
   **harvester registry** for every other token-bearing lore file (items, NPCs, skills, traits,
@@ -149,7 +149,7 @@ catalog entry covers.
   - an element whose path inside its record is longer than 200 characters (the longest real one has 75);
   - an element more than 128 levels deep (the deepest real one is on level 7);
   - a record with more than 1,000 texts (the largest real one has 163);
-  - a file with more than 500,000 texts (`quests.xml` has 181,408);
+  - a file with more than 500,000 entries and texts together (`quests.xml` has 196,897);
   - the same DID in two entries of one file;
   - a file that is not a zip, or a zip whose files cannot be unpacked;
   - files that have more than 128 MB together when they are unpacked. Only the files we read count (41 MB in
@@ -395,7 +395,7 @@ catalog entry covers.
 - One current Companion dataset at a time (per kind); no per-version catalog snapshots.
 - Import cadence ≈ once per game update, admin-driven, one at a time. Volumes: ≈20k entries / ≈220k slots
   for quests+deeds; ≈120k entries / ≈375k slots at full registry coverage (counted 2026-12-24). The real quests
-  and deeds import in one request in 13 s on a PC, and in 43 s with the database on a quarter of a CPU (#366).
+  and deeds import in one request in 14 s on a PC, and in 48 s with the database on a quarter of a CPU (#366).
 - Companion's XML schema evolves additively in practice; the importer does not break on something new
   inside a known file. "Import & dataset lifecycle" says what it reads and what it skips.
 - The existing editor, upsert, approve, bulk-approve, artifact and distribution slices remain the

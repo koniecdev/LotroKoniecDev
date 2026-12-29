@@ -177,19 +177,20 @@ public sealed class ImportCatalogTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Import_MoreTextsThanOneSaveTakes_ShouldHoldNoEntryOfAnEarlierSave()
+    public async Task Import_MoreEntriesThanOneSaveTakes_ShouldHoldNoEntryOfAnEarlierSave()
     {
-        // Arrange: a save takes 2,000 texts, and each entry has one. With older entries still tracked, every save would look through all of them.
+        // Arrange: a save takes 2,000 rows, so 1,000 entries with one text. With older entries still tracked, every
+        // save would look through all of them.
         SavedGroupsRecorder saves = new();
         await using WebApplicationFactory<Program> host = _factory.WithWriteContextInterceptor(saves);
         using HttpClient client = AdminClient(host);
 
         // Act
-        await ImportAsync(client, CompanionZip.Of((CompanionZip.Quests, QuestsXml(count: 2_001))));
+        await ImportAsync(client, CompanionZip.Of((CompanionZip.Quests, QuestsXml(count: 1_001))));
 
         // Assert
         saves.LeftoverEntries.ShouldBe([0, 0]);
-        saves.Texts.ShouldBe([2_000, 1]);
+        saves.Texts.ShouldBe([1_000, 1]);
     }
 
     [Fact]
@@ -213,16 +214,16 @@ public sealed class ImportCatalogTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Import_MoreTextsThanOneSaveTakes_ShouldStoreAllOfThem()
+    public async Task Import_MoreEntriesThanOneSaveTakes_ShouldStoreAllOfThem()
     {
-        // Arrange: a save takes 2,000 texts, and each entry has one.
+        // Arrange: a save takes 2,000 rows, so 1,000 entries with one text.
         using HttpClient client = AdminClient();
 
         // Act
-        await ImportAsync(client, CompanionZip.Of((CompanionZip.Quests, QuestsXml(count: 2_001))));
+        await ImportAsync(client, CompanionZip.Of((CompanionZip.Quests, QuestsXml(count: 1_001))));
 
         // Assert
-        (await CountAsync("CatalogEntries"), await CountAsync("CatalogTextSlots")).ShouldBe((2_001, 2_001));
+        (await CountAsync("CatalogEntries"), await CountAsync("CatalogTextSlots")).ShouldBe((1_001, 1_001));
     }
 
     [Theory]

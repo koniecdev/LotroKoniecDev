@@ -63,7 +63,7 @@ Three points were left to #366. This settles them.
 3. It takes the time of the import. After the lock too: otherwise an import that waited would get an older time
    than the one it replaced, and the newest record is the current one.
 4. For each kind of the upload it deletes the whole kind with one statement, inserts whole `CatalogEntry`
-   aggregates through EF, at most 2,000 texts per save, and counts the texts that match a live row.
+   aggregates through EF, at most 2,000 rows per save, and counts the texts that match a live row.
 5. It inserts the import record.
 
 **EF inserts the entries. There is no `COPY`.** The measurement that #1600 asks for, on the real files (15,489
@@ -73,7 +73,7 @@ quests and 5,535 deeds with 218,179 texts, one run each, both kinds replaced):
 |---|---|---|
 | delete + EF insert, 1,000 entries per save | 11.3 s | 32.5 s |
 | delete + `COPY` | 3.5 s | 14.8 s |
-| the import as built, 2,000 texts per save, 798,155 translation rows in the database | 11.9 s | 42.1 s |
+| the import as built, 2,000 rows per save, 798,155 translation rows in the database | 12.7 s | 47.1 s |
 
 `COPY` is two to three times faster, but it saves seconds once per game update, and the website's upload may take
 5 minutes. For that it needs a writer and two column lists that follow the mapping by hand. ADR-0011 chose `COPY`
@@ -89,19 +89,20 @@ grow by 844 MB. So:
 
 - a record has at most 1,000 texts (the largest real one has 163). `GET /catalog-entries/{kind}/{did}` shows all
   texts of an entry to everybody, so this limit protects that read too;
-- a file has at most 500,000 texts (`quests.xml` has 181,408). All entries stay in memory until the import ends;
-- a save has at most 2,000 texts. A number of entries is no limit: 100 of them can have 100,000 texts;
+- a file has at most 500,000 rows, where an entry is one row and so is each of its texts (`quests.xml` has 196,897).
+  All of them stay in memory until the import ends;
+- a save has at most 2,000 rows. A number of entries is no limit, because an entry can have 1 or 1,000 texts;
 - the files that are read have at most 128 MB together when they are unpacked (41 MB today).
 
-With them the process grew by 317 MB for the largest upload they allow (two files with 500,000 texts each), and by
-436 MB while it read two files with 500,000 very small records each. A file with 4.4 million texts is refused in half
-a second.
+Two files at the limit of rows made the process grow by 214 to 450 MB. That depends on the size of the records and on
+how much memory the process already held. A file with 4.4 million texts is refused in half a second.
 
-Two shapes stay without a limit, because .NET has no setting for them and a guard of our own would be one more class
-to keep. One element with 5 million attributes, in a zip of 11 MB, took 1.4 GB. The list of files in the zip is built
-as a whole, but millions of files need an upload of a real 256 MB. At worst the server runs out of memory while an
-admin imports, stops the API, and Docker starts it again. Simplicity ranks above uptime
-(`docs/quality-attributes.md`).
+**These limits are for records and texts, not for every possible file.** A file that looks like nothing Companion
+writes can still take more. We measured one element with 5 million attributes (1.4 GB, in a zip of 11 MB), one value
+of 125 MB (768 MB, in a zip of 124 KB) and a huge category list (661 MB, in a zip of 18 MB). The list of files in the
+zip has no limit either. We accept that: a check for each shape is code to keep, and there is always one shape more.
+At worst the server runs out of memory while an admin imports, stops the API, and Docker starts it again. Simplicity
+ranks above uptime (`docs/quality-attributes.md`).
 
 **The saves of the entries leave no traces.** Npgsql writes the whole SQL text of a command into its trace, and one
 import has 44 million characters of it. The collector takes a message of at most 4 MB, so it refused those messages,

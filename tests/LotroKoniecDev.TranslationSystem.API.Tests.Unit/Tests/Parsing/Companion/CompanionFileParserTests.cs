@@ -806,21 +806,26 @@ public sealed class CompanionFileParserTests
     }
 
     [Theory]
-    [InlineData(500, 0)]
-    [InlineData(501, 1)]
-    [InlineData(503, 1)]
-    public async Task ParseAsync_WithManyTextsInOneFile_ShouldStopAtTheFirstRecordAboveTheLimit(int records, int expectedErrors)
+    [InlineData(500, 0, 0)]
+    [InlineData(501, 0, 1)]
+    [InlineData(501, 2, 1)]
+    public async Task ParseAsync_WithManyRowsInOneFile_ShouldStopAtTheFirstRecordAboveTheLimit(
+        int textsOfTheLastOne, int recordsAfterIt, int expectedErrors)
     {
-        // Arrange: every record has 1,000 texts, its name included.
-        string content = string.Concat(Enumerable.Repeat("<endDialog text=\"key:1:2\"/>", 999));
-        string quests = string.Concat(Enumerable.Range(0, records).Select(index => $"{Quest(Did + index, content)}\n"));
+        // Arrange: a record is one row, and so is each of its texts, the name included. The first 499 records have
+        // 1,001 rows each, so 501 rows are left.
+        string quests = string.Concat(Enumerable.Range(0, 500 + recordsAfterIt).Select(index =>
+        {
+            int texts = index is 499 ? textsOfTheLastOne : 1_000;
+            return $"{Quest(Did + index, string.Concat(Enumerable.Repeat("<endDialog text=\"key:1:2\"/>", texts - 1)))}\n";
+        }));
 
         // Act
         CompanionParseResult result = await ParseAsync($"<quests>\n{quests}</quests>");
 
         // Assert
         result.Errors.Select(error => (error.LineNumber, error.Did, error.Message)).ShouldBe(
-            Enumerable.Repeat((502, (int?)(Did + 500), "The file has more than 500000 texts."), expectedErrors));
+            Enumerable.Repeat((501, (int?)(Did + 499), "The file has more than 500000 entries and texts."), expectedErrors));
     }
 
     [Theory]

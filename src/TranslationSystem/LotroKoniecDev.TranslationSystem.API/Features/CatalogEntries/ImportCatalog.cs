@@ -47,11 +47,10 @@ internal sealed partial class ImportCatalog : IEndpoint
     internal sealed partial class Handler : ICommandHandler<Command, Result<CatalogImportSummary>>
     {
         /// <summary>
-        /// The change tracker holds one group, not the whole kind. It counts texts, because they are most of the
-        /// rows, and an entry can have 1 or 1,000 of them. A bigger group is not faster (ADR-0086, amendment of
-        /// 2026-12-29).
+        /// The change tracker holds one group, not the whole kind. An entry is one row, and so is each of its texts:
+        /// it can have 1 or 1,000 of them. A bigger group is not faster (ADR-0086, amendment of 2026-12-29).
         /// </summary>
-        private const int TextsPerSave = 2_000;
+        private const int RowsPerSave = 2_000;
 
         private readonly IValidator<Command> _validator;
         private readonly ITranslatorProvisioner _translatorProvisioner;
@@ -199,20 +198,20 @@ internal sealed partial class ImportCatalog : IEndpoint
         private static IEnumerable<List<CatalogEntry>> GroupForSaves(IReadOnlyList<CatalogEntry> entries)
         {
             List<CatalogEntry> group = [];
-            int textCount = 0;
+            int groupRows = 0;
 
             foreach (CatalogEntry entry in entries)
             {
-                int entryTextCount = entry.TextSlots.Count;
-                if (textCount + entryTextCount > TextsPerSave)
+                int entryRows = 1 + entry.TextSlots.Count;
+                if (groupRows + entryRows > RowsPerSave)
                 {
                     yield return group;
                     group = [];
-                    textCount = 0;
+                    groupRows = 0;
                 }
 
                 group.Add(entry);
-                textCount += entryTextCount;
+                groupRows += entryRows;
             }
 
             yield return group;

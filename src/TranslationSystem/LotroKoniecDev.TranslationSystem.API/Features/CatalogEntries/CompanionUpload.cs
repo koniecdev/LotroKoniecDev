@@ -10,7 +10,7 @@ internal sealed record CompanionUpload(
     IReadOnlyList<CompanionKindUpload> Kinds,
     IReadOnlyList<string> Warnings);
 
-/// <param name="SlotCount">Counted once, because an entry sorts its texts on every access.</param>
+/// <param name="SlotCount">The texts of all entries together.</param>
 internal sealed record CompanionKindUpload(
     CatalogKind Kind,
     IReadOnlyList<CatalogEntry> Entries,

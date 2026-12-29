@@ -15,7 +15,7 @@ internal sealed class CatalogImportSettings
 
     /// <summary>
     /// In bytes, for the unpacked size of the files we read together (41 MB in 2026). A small zip can unpack to
-    /// many gigabytes. The memory that the entries take is bounded by <see cref="CompanionFileParser.MaxTexts"/>.
+    /// many gigabytes. The memory that the entries take is bounded by <see cref="CompanionFileParser.MaxRows"/>.
     /// </summary>
     public long MaxUnpackedBytes { get; init; } = 128L * 1024 * 1024;
 }

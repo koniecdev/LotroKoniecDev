@@ -10,10 +10,10 @@ namespace LotroKoniecDev.TranslationSystem.API.Parsing.Companion;
 internal static class CompanionFileParser
 {
     /// <summary>
-    /// <c>quests.xml</c> has 181,408 texts. All entries of a file stay in memory until the import ends, and a zip of
-    /// a few hundred kilobytes can hold millions of texts.
+    /// An entry is one row, and so is each of its texts. <c>quests.xml</c> has 196,897. All of them stay in memory
+    /// until the import ends, and a zip of a few hundred kilobytes can hold millions.
     /// </summary>
-    internal const int MaxTexts = 500_000;
+    internal const int MaxRows = 500_000;
 
     /// <param name="categoryLists">
     /// Every category list of the upload, each name only once. The parser takes only the one that the kind names.
@@ -34,7 +34,7 @@ internal static class CompanionFileParser
 
         List<CatalogEntry> entries = [];
         HashSet<int> usedDids = [];
-        int textCount = 0;
+        int rowCount = 0;
         CompanionParseReport report = new();
         CompanionRecordMapper mapper = new(recordMap, categoryList, report);
 
@@ -67,11 +67,11 @@ internal static class CompanionFileParser
                             lineNumber, entry.Did.Value, "An earlier record of this file has the same id."));
                     }
 
-                    textCount += entry.TextSlots.Count;
-                    if (textCount > MaxTexts)
+                    rowCount += 1 + entry.TextSlots.Count;
+                    if (rowCount > MaxRows)
                     {
                         report.AddError(new CompanionParseError(
-                            lineNumber, entry.Did.Value, $"The file has more than {MaxTexts} texts."));
+                            lineNumber, entry.Did.Value, $"The file has more than {MaxRows} entries and texts."));
                         break;
                     }
                 }

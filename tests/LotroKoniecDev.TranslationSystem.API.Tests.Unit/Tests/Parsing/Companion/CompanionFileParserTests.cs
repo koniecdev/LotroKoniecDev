@@ -790,6 +790,7 @@ public sealed class CompanionFileParserTests
     [Theory]
     [InlineData(1_000, false)]
     [InlineData(1_001, true)]
+    [InlineData(1_002, true)]
     public async Task ParseAsync_WithManyTextsInOneRecord_ShouldStopAboveTheLimitAndGoOnWithTheNextRecord(int texts, bool isRejected)
     {
         // Arrange: the name is one of the texts.

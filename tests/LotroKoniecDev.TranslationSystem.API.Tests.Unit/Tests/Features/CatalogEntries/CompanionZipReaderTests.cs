@@ -258,6 +258,20 @@ public sealed class CompanionZipReaderTests
     }
 
     [Fact]
+    public async Task ReadAsync_WithTheLimitFromTheSettings_ShouldRefuseMoreThan128Megabytes()
+    {
+        // Arrange: the zip only says that its file is this big.
+        byte[] zip = CompanionZip.Of((CompanionZip.Quests, OneQuest));
+        WriteInt32(zip, CompanionZip.Quests, UnpackedSizeOffset, 128 * 1024 * 1024 + 1);
+
+        // Act
+        Result<CompanionUpload> result = await ReadAsync(zip, new CatalogImportSettings().MaxUnpackedBytes);
+
+        // Assert
+        result.Error.Code.ShouldBe("CatalogImport.UnpackedTooLarge");
+    }
+
+    [Fact]
     public async Task ReadAsync_WithAStoredFileThatHidesItsSize_ShouldCountWhatItReallyGives()
     {
         // Arrange: a stored file gives all of its bytes, whatever unpacked size the zip names.

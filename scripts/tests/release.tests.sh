@@ -1674,13 +1674,15 @@ pass 'without an editor the notes stay as they were and the script asks again'
 new_case 'a file mention in an issue'
 base_on_prod
 pr "$C1" 101 'Show @/etc/hostname' 11 type-feature
-sed -i 's#Rows show no author#See @~/.ssh/config and @\\"/a b/c\\"#' "$STUB/graphql/101.json"
+sed -i 's#Rows show no author#See @~/.ssh/config and @\\"/a b/c\\"\\n@/etc/hosts\\nand @../up.txt (@here.txt)#' "$STUB/graphql/101.json"
 push
 run_release 'q\n'
 [ "$LAST_STATUS" -eq 0 ] || fail "q must exit 0, got $LAST_STATUS"
 if grep -qF '@' "$STUB/claude-stdin.txt"; then fail 'no @ may reach the call: it would add the file behind it to the prompt'; fi
 grep -qF 'Show (at)/etc/hostname' "$STUB/claude-stdin.txt" || fail 'the title must stay readable'
 grep -qF 'See (at)~/.ssh/config and (at)"/a b/c"' "$STUB/claude-stdin.txt" || fail 'the issue text must stay readable'
+grep -qxF '(at)/etc/hosts' "$STUB/claude-stdin.txt" || fail 'an @ at the start of a line must stay readable too'
+grep -qF 'and (at)../up.txt ((at)here.txt)' "$STUB/claude-stdin.txt" || fail 'an @ in front of a relative path must stay readable too'
 out_has 'Show @/etc/hostname' || fail 'the list the owner reads stays as it is'
 pass 'an issue text cannot bring a local file into the notes'
 

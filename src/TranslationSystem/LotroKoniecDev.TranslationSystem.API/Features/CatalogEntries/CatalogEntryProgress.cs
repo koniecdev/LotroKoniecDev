@@ -1,8 +1,14 @@
 using LotroKoniecDev.TranslationSystem.Contracts.CatalogEntries;
+using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.ReadDbContexts;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums;
+using LotroKoniecDev.TranslationSystem.ReadModels.Aggregates.CatalogEntryAggregate;
 
 namespace LotroKoniecDev.TranslationSystem.API.Features.CatalogEntries;
 
+/// <summary>
+/// The counters of a catalog entry (spec 0008), in memory for one entry and in SQL for a list. The two copies
+/// follow one rule, and <c>ListCatalogEntriesTests</c> compares their numbers.
+/// </summary>
 internal static class CatalogEntryProgress
 {
     /// <param name="slotStatuses">
@@ -22,5 +28,55 @@ internal static class CatalogEntryProgress
             needsReview,
             untranslated,
             MissingSlots: slotStatuses.Count(status => status is null));
+    }
+
+    /// <summary>
+    /// Counts every text of <paramref name="entries"/>, so the cost grows with their number: about 0.5 s for all
+    /// quests (#367). Narrow them before the call. PostgreSQL does not push a filter on the result down into
+    /// the count.
+    /// </summary>
+    public static IQueryable<CatalogEntryProgressRow> CountedIn(
+        IApplicationReadDbContext readDbContext,
+        IQueryable<CatalogEntryReadModel> entries)
+    {
+        // A left join, because a named text may have no live row, and that is what "missing" counts.
+        var namedTexts = entries
+            .SelectMany(entry => entry.TextSlots!)
+            .LeftJoin(
+                readDbContext.Translations.Where(translation => translation.RemovedInVersion == null),
+                slot => new { slot.FileId, slot.GossipId },
+                translation => new { translation.FileId, translation.GossipId },
+                (slot, translation) => new { slot.EntryId, Status = translation == null ? (TranslationStatus?)null : translation.Status });
+
+        var otherTexts = CatalogEntryTexts.OthersIn(readDbContext)
+            .Where(other => entries.Any(entry => entry.Id == other.Entry.Id))
+            .Select(other => new { EntryId = other.Entry.Id, Status = (TranslationStatus?)other.Translation.Status });
+
+        return namedTexts
+            .Concat(otherTexts)
+            .GroupBy(text => text.EntryId)
+            .Select(texts => new
+            {
+                EntryId = texts.Key,
+                Approved = texts.Count(text => text.Status == TranslationStatus.Approved),
+                Draft = texts.Count(text => text.Status == TranslationStatus.Draft),
+                NeedsReview = texts.Count(text => text.Status == TranslationStatus.NeedsReview),
+                Untranslated = texts.Count(text => text.Status == TranslationStatus.Untranslated),
+                MissingSlots = texts.Count(text => text.Status == null)
+            })
+            .Join(
+                entries,
+                counts => counts.EntryId,
+                entry => entry.Id,
+                (counts, entry) => new CatalogEntryProgressRow
+                {
+                    Entry = entry,
+                    TotalSlots = counts.Approved + counts.Draft + counts.NeedsReview + counts.Untranslated,
+                    Approved = counts.Approved,
+                    Draft = counts.Draft,
+                    NeedsReview = counts.NeedsReview,
+                    Untranslated = counts.Untranslated,
+                    MissingSlots = counts.MissingSlots
+                });
     }
 }

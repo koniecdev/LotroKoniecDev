@@ -77,6 +77,16 @@ internal sealed class DiscoveryLinkFactory : IDiscoveryLinkFactory
             method: HttpMethods.Get));
 
         links.AddIfPresent(await _linkFactory.CreateAsync(
+            endpoint: nameof(ListCatalogEntries),
+            rel: Rels.CatalogEntries,
+            method: HttpMethods.Get));
+
+        links.AddIfPresent(await _linkFactory.CreateAsync(
+            endpoint: nameof(ListCatalogCategories),
+            rel: Rels.CatalogCategories,
+            method: HttpMethods.Get));
+
+        links.AddIfPresent(await _linkFactory.CreateAsync(
             endpoint: nameof(ImportCatalog),
             rel: Rels.CatalogImport,
             method: HttpMethods.Post));

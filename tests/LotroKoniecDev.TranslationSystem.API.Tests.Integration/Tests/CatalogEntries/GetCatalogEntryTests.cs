@@ -810,8 +810,6 @@ public sealed class GetCatalogEntryTests : IAsyncLifetime
         return await dbContext.SeedCatalogEntryAsync(kind, did, "The Bird and Baby", texts, category, level);
     }
 
-    /// <summary>A row in <paramref name="status"/>. The author wrote each of its texts, and the approver approved it.</summary>
-    /// <param name="waitingCorrection">A newer text that waits on top of the row's state.</param>
     private async Task<Translation> SeedRowAsync(
         long gossipId,
         TranslationStatus status,
@@ -821,39 +819,14 @@ public sealed class GetCatalogEntryTests : IAsyncLifetime
     {
         using IServiceScope scope = _factory.Services.CreateScope();
         ApplicationWriteDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
-        string source = status is TranslationStatus.NothingToTranslate ? "TBD" : $"Text {gossipId}";
-        Translation row = Translation.Create(
+        return await dbContext.SeedRowInStatusAsync(
             FragmentKey.Create(fileId, gossipId).Value,
-            TranslationSource.Create(source, null, null).Value,
+            status,
             _versionId,
-            Now).Value;
-        await dbContext.SaveRowFirstAsync(row);
-
-        switch (status)
-        {
-            case TranslationStatus.Draft:
-                await dbContext.SeedProposalAsync(row, "Polski tekst", _authorId, Now);
-                break;
-            case TranslationStatus.Approved:
-                await dbContext.SeedApprovedTextAsync(row, "Polski tekst", _authorId, _approverId, Now);
-                break;
-            case TranslationStatus.NeedsReview:
-                await dbContext.SeedApprovedTextAsync(row, "Polski tekst", _authorId, _approverId, Now);
-                row.ApplySourceChange(TranslationSource.Create($"{source}, reworded", null, null).Value, _versionId, Now);
-                break;
-        }
-
-        if (waitingCorrection is not null)
-        {
-            await dbContext.SeedProposalAsync(row, waitingCorrection, _authorId, Now);
-        }
-
-        if (removed)
-        {
-            row.MarkRemoved(_versionId, Now);
-        }
-
-        await dbContext.SaveChangesAsync();
-        return row;
+            _authorId,
+            _approverId,
+            Now,
+            waitingCorrection,
+            removed);
     }
 }

@@ -1,4 +1,5 @@
 using System.Reflection;
+using LotroKoniecDev.TranslationSystem.Contracts.CatalogEntries;
 using LotroKoniecDev.TranslationSystem.Contracts.GameVersions;
 using LotroKoniecDev.TranslationSystem.Contracts.Glossary;
 using LotroKoniecDev.TranslationSystem.Contracts.Import;
@@ -43,6 +44,14 @@ public sealed class QueryOptionContractTests
             After: "azo2MjA3NTY5OTI6MQ",
             ChangeWaiting: true),
         new ListTranslationHistoryRequest(Page: 2, PageSize: 25),
+        new ListCatalogEntriesRequest(
+            Kind: "Deed",
+            Category: "Lore",
+            Search: "Stout-axe",
+            Progress: CatalogEntryProgressFilter.InProgress,
+            Sort: "level:desc",
+            Page: 2,
+            PageSize: 25),
         new ImportExportedTextsRequest(AllowMassRemoval: true),
         new ListGlossaryEntriesRequest(Search: "Stout-axe", Page: 2, PageSize: 25),
         new ListGlossaryChangesRequest(EntryId: Guid.Parse("3f0c1f8e-6c0a-4f0e-9f61-1f3e3b6f7a10"), Page: 2, PageSize: 25)

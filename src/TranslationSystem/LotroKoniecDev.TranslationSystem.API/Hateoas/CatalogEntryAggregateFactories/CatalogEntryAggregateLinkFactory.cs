@@ -15,6 +15,19 @@ internal sealed class CatalogEntryAggregateLinkFactory : ICatalogEntryAggregateL
     public ValueTask<List<LinkDto>> CreateMembershipLinksAsync(string kind, int did) =>
         CreateEntryLinkAsync(Rels.CatalogEntry, kind, did);
 
+    public async ValueTask<List<LinkDto>> CreateCategoryListLinksAsync(string? kind)
+    {
+        List<LinkDto> links = [];
+
+        links.AddIfPresent(await _linkFactory.CreateAsync(
+            endpoint: nameof(ListCatalogCategories),
+            rel: Rels.Self,
+            method: HttpMethods.Get,
+            values: new { kind }));
+
+        return links;
+    }
+
     public CatalogEntryAggregateLinkFactory(ILinkFactory linkFactory)
     {
         _linkFactory = linkFactory;

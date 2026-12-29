@@ -1184,7 +1184,8 @@ against the `IMAGE_TAG` pinned on the box, which also stands in when the API can
 is never enough: when the box does not answer, or pins no tag that names a commit, the job stops before it
 touches anything, and the run page says `COULD NOT RUN`. When the
 span since that release touches `Migrations/`, it re-runs the ADR-0024 proof against it. There are two
-different red verdicts, with two different fixes:
+different red verdicts, with two different fixes. A third one, `REFUSED`, says that the server already runs a
+newer commit than the requested one: a request by commit only goes forward ("Asking for production" above).
 
 - **`RED`: the batch's schema breaks the release prod is running right now. Do not retry.** Ask for the
   last commit before the contract whose CI is green (*Run workflow* on `cd.yml`, input `commit`), let it

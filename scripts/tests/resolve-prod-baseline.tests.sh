@@ -4,8 +4,9 @@
 #
 # The script's real inputs — the GitHub deployments API and the prod box's .env — exist nowhere in
 # CI, so each case runs it inside a throwaway fixture repo with STUB `gh` and `ssh` binaries first
-# on PATH, steered by env vars. Four properties carry the safety story and get the most cases:
+# on PATH, steered by env vars. Five properties carry the safety story and get the most cases:
 #
+#   * Only forward — a candidate older than the commit the box runs is refused (ADR-0091 §3).
 #   * Fail CLOSED — an unresolvable baseline (API dead + box unreadable, a tag that is no commit,
 #     a recorded sha outside history) must block the promotion, never wave it through.
 #   * The `inactive` trap — GitHub re-marks a deployment's `success` status `inactive` once a newer

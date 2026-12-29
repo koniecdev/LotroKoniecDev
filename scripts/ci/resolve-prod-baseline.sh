@@ -51,8 +51,9 @@
 # refused. This is the place where no race can get past that rule: the approval is given, production's
 # lock is held, and the box itself says what it runs.
 #
-# Exit codes: 0 = verdict emitted, 1 = refused, production runs a newer commit, 2 = cannot resolve. Fail CLOSED: an unresolvable baseline
-# blocks the promotion — a gate that cannot compute its input must not wave a batch through.
+# Exit codes: 0 = verdict emitted, 1 = refused, production runs a newer commit, 2 = cannot resolve.
+# Fail CLOSED: an unresolvable baseline blocks the promotion — a gate that cannot compute its input
+# must not wave a batch through.
 #
 # Env: CANDIDATE_SHA (required — the pinned deploy sha, checked out as HEAD with full history),
 # GITHUB_REPOSITORY + GH_TOKEN with `deployments: read` (the API leg), DEPLOY_ENVIRONMENT

@@ -751,7 +751,7 @@ cd_run 300 'Production: image sha-abc1234' workflow_dispatch image:sha-abc1234 '
 push
 run_release 'y\n'
 released v0.3.0 "$C1"
-out_has 'The newest production deploy: Deploy to prod / Deploy image sha-abc1234 to production (Hetzner) (https://github.com/koniecdev/LotroKoniecDev/actions/runs/300/job/300), which started and has not succeeded, so nobody can say what production runs.' \
+out_has 'The newest production deploy: Deploy to prod / Deploy image sha-abc1234 to production (Hetzner) (https://github.com/koniecdev/LotroKoniecDev/actions/runs/300/job/300), which started and has not succeeded, so GitHub does not say what production runs.' \
     || fail 'the unknown state must be said, with its run'
 logged "request ${C1}" || fail 'a rollback with a red last step may have replaced the release, so a new deploy is needed'
 pass 'a deploy that reached the server and did not succeed leaves production unknown'
@@ -898,10 +898,10 @@ push
 run_release 'y\n'
 released v0.3.0 "$C1"
 if logged request; then fail 'the deploy that runs must be followed'; fi
-if out_has 'nobody can say what production runs'; then fail 'a deploy that this script follows is no alarm'; fi
+if out_has 'does not say what production runs'; then fail 'a deploy that this script follows is no alarm'; fi
 pass 'a new start during the deploy follows it without an alarm'
 
-new_case 'one lost git fetch'
+new_case 'two lost git fetches'
 base
 push
 mkdir -p "$T/bin"
@@ -2130,7 +2130,7 @@ push
 printf '%s\n' "printf '9000\tstarted\n8000\t490\n' > '$STUB/deployments'" > "$STUB/meanwhile"
 run_release 'e\ny\n' GIT_EDITOR="$BIN/editor-meanwhile"
 stopped "GitHub does not say any more that production runs ${C1}: the newest production deploy is Deploy to prod / Deploy sha-${C1:0:7} to production (Hetzner)"
-out_has 'which started and has not succeeded, so nobody can say what production runs. Nothing is published.' || fail 'the stop must say why'
+out_has 'which started and has not succeeded, so GitHub does not say what production runs. Nothing is published.' || fail 'the stop must say why'
 pass 'a red deploy made meanwhile stops the publish, also of the same commit'
 
 new_case 'the newest tag deleted while the last question was open'

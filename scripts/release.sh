@@ -263,7 +263,7 @@ deploys_release() {
 # Sets PROD_NAME (the deploy job's name) and PROD_URL from the newest production deployment that reached
 # the server, and PROD_GOOD when it succeeded. A newer success re-marks an older one `inactive`, so the
 # whole status history counts. A deploy that never started (rejected, or replaced by a newer one) has no
-# `in_progress` in it. After one that started and did not succeed, nobody can say what production runs: a
+# `in_progress` in it. After one that started and did not succeed, GitHub does not say what production runs: a
 # red rollout goes back to the version before it, but a red monitoring step leaves the new one.
 # The deployment record itself names another commit: the tip of main when the run started.
 read_prod() {
@@ -303,7 +303,7 @@ prod_runs_release() {
 prod_text() {
     printf '%s' "${PROD_NAME}${PROD_URL:+ (${PROD_URL})}"
     if [ -n "$PROD_URL" ] && [ "$PROD_GOOD" = no ]; then
-        printf ', which started and has not succeeded, so nobody can say what production runs'
+        printf ', which started and has not succeeded, so GitHub does not say what production runs'
     fi
 }
 

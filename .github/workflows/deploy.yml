@@ -208,7 +208,8 @@ jobs:
       # pays for the proof below. Bootstrap (nothing serving yet) is a loud skip. A manual image_tag
       # override deploys an artifact this checkout cannot reason about — the gate steps aside with a
       # warning (dispatch is the runbook's human-driven emergency hatch; the failure mode this gate
-      # closes is the UNATTENDED batch).
+      # closes is the UNATTENDED batch). The same script refuses a commit older than the one the box runs:
+      # a deploy by commit only goes forward (ADR-0091 §3).
       - name: Resolve the serving release & the promotion's migration span
         id: n1gate
         if: inputs.environment == 'production' && env.PROVABLE_TAG == 'true'

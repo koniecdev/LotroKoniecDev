@@ -100,8 +100,8 @@ on:
   # Asks for production. Both inputs empty = the newest commit on main whose CI passed.
   workflow_dispatch:
     inputs:
-      # Only for going forward. An older commit runs today's workflow with its own, older scripts, and
-      # the N-1 gate tests the newer code on prod against the older schema, which can be a false RED.
+      # Only for going forward: the production deploy refuses a commit older than the one the server runs
+      # (ADR-0091 §3). Staging has taken it by then.
       commit:
         description: 'Full SHA of a commit on main with a green CI, to go forward. Empty = the newest one.'
         required: false

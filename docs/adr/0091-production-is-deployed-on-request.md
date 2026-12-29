@@ -161,5 +161,6 @@ the release script names it. GitHub ends it after 30 days.
 
 - Tests: `scripts/tests/cd-gate.tests.sh` (the checks of a request, and that only a request reaches
   `deploy-prod`), `scripts/tests/commit-image.tests.sh` (the build lock follows the deployed commit),
-  `scripts/tests/release.tests.sh` (the names).
+  `scripts/tests/release.tests.sh` (the names), `scripts/tests/resolve-prod-baseline.tests.sh` (a commit
+  older than production is refused, and the record alone is never enough).
 - The first production request after the merge is the live proof. CI cannot try the gate.

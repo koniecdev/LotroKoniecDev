@@ -11,6 +11,7 @@ using LotroKoniecDev.SharedKernel.StronglyTypedIds;
 using LotroKoniecDev.Tests.Shared;
 using LotroKoniecDev.TranslationSystem.API.Features.TranslationFiles;
 using LotroKoniecDev.TranslationSystem.Contracts.CatalogEntries;
+using LotroKoniecDev.TranslationSystem.Domain.Aggregates.CatalogEntryAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.CompanionDatasetAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.GameVersionAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.GameVersionAggregate.ValueObjects;
@@ -146,6 +147,21 @@ public sealed class ImportCatalogTests : IAsyncLifetime
         deeds.Count.ShouldBe(4);
         (await ReadRowsAsync("CatalogEntries", "\"Kind\" = 'Deed'")).ShouldBe(deeds);
         (await CountAsync("CatalogEntries"), await CountAsync("CatalogTextSlots")).ShouldBe((5, 34));
+    }
+
+    [Fact]
+    public async Task Import_MoreEntriesThanOneSaveTakes_ShouldHoldNoEntryOfAnEarlierSave()
+    {
+        // Arrange: a save takes 250. With older entries still tracked, every save would look through all of them.
+        LeftoverEntriesRecorder leftovers = new();
+        await using WebApplicationFactory<Program> host = _factory.WithWriteContextInterceptor(leftovers);
+        using HttpClient client = AdminClient(host);
+
+        // Act
+        await ImportAsync(client, CompanionZip.Of((CompanionZip.Quests, QuestsXml(count: 251))));
+
+        // Assert
+        leftovers.PerSave.ShouldBe([0, 0]);
     }
 
     [Fact]
@@ -329,6 +345,8 @@ public sealed class ImportCatalogTests : IAsyncLifetime
 
         // Assert
         traces.Statements.ShouldContain(sql => sql.Contains("LOCK TABLE"));
+        traces.Statements.ShouldContain(sql => sql.Contains("DELETE FROM translation.\"CatalogEntries\""));
+        traces.Statements.ShouldContain(sql => sql.Contains("count(*)") && sql.Contains("FROM translation.\"CatalogTextSlots\""));
         traces.Statements.ShouldContain(sql => sql.Contains("INSERT INTO translation.\"CompanionDatasets\""));
         traces.Statements.ShouldNotContain(sql => sql.Contains("INSERT INTO translation.\"CatalogEntries\""));
         traces.Statements.ShouldNotContain(sql => sql.Contains("INSERT INTO translation.\"CatalogTextSlots\""));
@@ -660,6 +678,27 @@ public sealed class ImportCatalogTests : IAsyncLifetime
     // Only the last save and the commit see the record of the import: every group of entries clears the tracker.
     private static bool SavesTheDataset(DbContext context) =>
         context.ChangeTracker.Entries<CompanionDataset>().Any(entry => entry.State == EntityState.Added);
+
+    /// <summary>For each save that adds entries: how many entries of earlier saves the change tracker still holds.</summary>
+    private sealed class LeftoverEntriesRecorder : SaveChangesInterceptor
+    {
+        public List<int> PerSave { get; } = [];
+
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData,
+            InterceptionResult<int> result,
+            CancellationToken cancellationToken = default)
+        {
+            List<EntityState> states =
+                [.. eventData.Context!.ChangeTracker.Entries<CatalogEntry>().Select(entry => entry.State)];
+            if (states.Contains(EntityState.Added))
+            {
+                PerSave.Add(states.Count(state => state != EntityState.Added));
+            }
+
+            return base.SavingChangesAsync(eventData, result, cancellationToken);
+        }
+    }
 
     /// <summary>How long the database may take over the lock, which is where one import waits for another.</summary>
     private sealed class LockTimeoutRecorder : DbCommandInterceptor

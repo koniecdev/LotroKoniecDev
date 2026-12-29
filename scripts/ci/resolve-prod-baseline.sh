@@ -33,8 +33,8 @@
 #      the tip of main at that moment, not the commit it rolled. The box .env is the ground truth, so when the two
 #      disagree this takes the OLDER commit — the WIDER span — and an unorderable pair (unrelated
 #      histories) fails closed. Never the narrower span: that is how a migration goes unseen.
-#      The cross-check is hardening on top of a resolved baseline and never blocks on its own — an
-#      unreadable box warns and keeps the API's answer (ssh already proved itself one step earlier).
+#      The record alone is never enough, so a box that cannot be read, or that pins no tag, fails
+#      closed: a record that names a newer commit than the box runs would hide a migration (#1930).
 #
 # Bootstrap is the single fail-OPEN verdict, so it takes TWO agreeing signals: the API must
 # positively establish that no deployment here ever reached `success`, AND the box must pin no
@@ -182,12 +182,13 @@ cross_check_with_box() {
     case "$box_rc" in
         0) ;;
         3)
-            log "NOTE: the box pins no IMAGE_TAG — nothing to cross-check the recorded baseline against."
-            return 0
+            log "ERROR: the box pins no IMAGE_TAG, so nothing confirms the recorded baseline ${baseline}: the record names the tip of main when its run started, which can be newer than the commit that was deployed (fail closed)."
+            log "Put the IMAGE_TAG line of the running release back into ${STACK_DIR}/.env (docker compose ps shows the tag), then run this job again."
+            exit 2
             ;;
         *)
-            log "WARNING: could not read the box IMAGE_TAG to cross-check the recorded baseline — proceeding with the API's answer."
-            return 0
+            log "ERROR: could not read the box IMAGE_TAG, so nothing confirms the recorded baseline ${baseline}: the record names the tip of main when its run started, which can be newer than the commit that was deployed (fail closed). Run this job again when the box answers."
+            exit 2
             ;;
     esac
     if [ "$box_baseline" = "$baseline" ]; then

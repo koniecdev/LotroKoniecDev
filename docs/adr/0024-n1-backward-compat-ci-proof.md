@@ -228,7 +228,9 @@ between two tags, so the previous tag is not the release that is running.)
 > containing only the expand" now means: ask for that commit (*Run workflow* on `cd.yml` with `commit`), let
 > it serve, then ask for the contract. Every production record now names the tip of `main` and not the
 > deployed commit, so the cross-check with the box below decides in every deploy, not only after a manual
-> `image_tag` one.
+> `image_tag` one. That is why it also blocks on its own now (#1930): "an unreadable box warns and keeps the
+> API's answer" below is no longer true. A box that cannot be read, or that pins no `IMAGE_TAG`, stops the
+> deploy as unjudged.
 
 Prod promotion is now **batched** (owner decision 2026-07-27, discussion on CD #180): staging
 deploys every push to `main`, prod ships every Nth candidate behind the approval gate, and batch

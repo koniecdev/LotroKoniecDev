@@ -101,6 +101,7 @@ UNRELATED="$(git -C "$FIXTURE" -c user.name=test -c user.email=test@test.invalid
 short_c1="$(git -C "$FIXTURE" rev-parse --short=7 "$C1")"
 short_c2="$(git -C "$FIXTURE" rev-parse --short=7 "$C2")"
 short_c3="$(git -C "$FIXTURE" rev-parse --short=7 "$C3")"
+short_c4="$(git -C "$FIXTURE" rev-parse --short=7 "$C4")"
 
 # --- Stubs: `gh` serves JSON fixtures, `ssh` plays the box ------------------------------------
 # STUB_GH_FAIL       — every `gh api` call dies (API unusable → box fallback)
@@ -187,7 +188,7 @@ CASE='API happy path'
 deployments_json "[{\"id\": 11, \"sha\": \"$C3\"}, {\"id\": 10, \"sha\": \"$C2\"}]"
 statuses_json 11 '[{"state": "in_progress"}]'
 statuses_json 10 '[{"state": "success"}, {"state": "in_progress"}]'
-run_resolve CANDIDATE_SHA="$C3"
+run_resolve CANDIDATE_SHA="$C3" STUB_BOX_TAG="sha-$short_c2"
 [ "$LAST_STATUS" -eq 0 ] || fail 'expected a clean resolution' "status $LAST_STATUS"
 verdict 'mode=proof' || fail 'a span with a migration must demand the proof'
 verdict "baseline=$C2" || fail "expected baseline=$C2 (the last SUCCESSFUL deployment, not the in-flight one)"
@@ -202,7 +203,7 @@ CASE='the inactive trap'
 deployments_json "[{\"id\": 21, \"sha\": \"$C3\"}, {\"id\": 20, \"sha\": \"$C2\"}]"
 statuses_json 21 '[{"state": "in_progress"}]'
 statuses_json 20 '[{"state": "inactive"}, {"state": "success"}]'
-run_resolve CANDIDATE_SHA="$C3"
+run_resolve CANDIDATE_SHA="$C3" STUB_BOX_TAG="sha-$short_c2"
 [ "$LAST_STATUS" -eq 0 ] || fail 'expected a clean resolution' "status $LAST_STATUS"
 verdict "baseline=$C2" || fail 'a deployment whose success was re-marked inactive must still be the baseline'
 verdict 'mode=proof' || fail 'the migration span must still demand the proof'
@@ -212,7 +213,7 @@ CASE='rolled-back run skipped'
 deployments_json "[{\"id\": 31, \"sha\": \"$C2\"}, {\"id\": 30, \"sha\": \"$C1\"}]"
 statuses_json 31 '[{"state": "failure"}, {"state": "in_progress"}]'
 statuses_json 30 '[{"state": "inactive"}, {"state": "success"}]'
-run_resolve CANDIDATE_SHA="$C3"
+run_resolve CANDIDATE_SHA="$C3" STUB_BOX_TAG="sha-$short_c1"
 [ "$LAST_STATUS" -eq 0 ] || fail 'expected a clean resolution' "status $LAST_STATUS"
 verdict "baseline=$C1" || fail 'a deployment that never reached success must be skipped (the box was rolled back)'
 pass 'a failed/rolled-back deployment is not the baseline — the one before it is'
@@ -220,7 +221,7 @@ pass 'a failed/rolled-back deployment is not the baseline — the one before it 
 CASE='no migrations in span'
 deployments_json "[{\"id\": 40, \"sha\": \"$C1\"}]"
 statuses_json 40 '[{"state": "success"}]'
-run_resolve CANDIDATE_SHA="$C2"
+run_resolve CANDIDATE_SHA="$C2" STUB_BOX_TAG="sha-$short_c1"
 [ "$LAST_STATUS" -eq 0 ] || fail 'expected a clean resolution' "status $LAST_STATUS"
 verdict 'mode=skip' || fail 'a migration-free span must skip the proof'
 verdict "baseline=$C1" || fail 'the skip verdict should still name the baseline'
@@ -229,7 +230,7 @@ pass 'a migration-free promotion span skips the proof (fast path)'
 CASE='a migration moved out of Migrations/'
 deployments_json "[{\"id\": 45, \"sha\": \"$C4\"}]"
 statuses_json 45 '[{"state": "success"}]'
-run_resolve CANDIDATE_SHA="$C5"
+run_resolve CANDIDATE_SHA="$C5" STUB_BOX_TAG="sha-$short_c4"
 [ "$LAST_STATUS" -eq 0 ] || fail 'expected a clean resolution' "status $LAST_STATUS"
 verdict 'mode=proof' || fail 'a migration that leaves Migrations/ is a schema change and must demand the proof'
 pass 'a migration moved out of Migrations/ still demands the proof (the old path counts)'
@@ -237,7 +238,7 @@ pass 'a migration moved out of Migrations/ still demands the proof (the old path
 CASE='re-promotion of the serving sha'
 deployments_json "[{\"id\": 50, \"sha\": \"$C3\"}]"
 statuses_json 50 '[{"state": "success"}]'
-run_resolve CANDIDATE_SHA="$C3"
+run_resolve CANDIDATE_SHA="$C3" STUB_BOX_TAG="sha-$short_c3"
 [ "$LAST_STATUS" -eq 0 ] || fail 'expected a clean resolution' "status $LAST_STATUS"
 verdict 'mode=skip' || fail 'baseline == candidate must skip (empty span)'
 pass 're-promoting the sha already serving is an empty span — skip'
@@ -326,14 +327,15 @@ verdict "baseline=$C2" || fail 'the older (box) commit must win — the wider sp
 verdict 'mode=proof' || fail 'the widened span contains a migration and must demand the proof'
 pass 'a record newer than the served artifact is widened to what the box actually serves'
 
-CASE='cross-check: the record alone would have skipped'
-# Same inputs, box silent — pins the hole the case above closes: with nothing to cross-check
-# against, the record's narrower span is all there is, and it skips.
+CASE='cross-check: the record alone, the box pins nothing'
+# Same inputs, box silent. The record names C3, the tip of main when its run started, and the span
+# C3..C4 is migration-free. Trusting it would skip the proof of C3's migration (#1930).
 run_resolve CANDIDATE_SHA="$C4"
-[ "$LAST_STATUS" -eq 0 ] || fail 'expected a clean resolution' "status $LAST_STATUS"
-verdict "baseline=$C3" || fail 'with no box answer the record stands'
-verdict 'mode=skip' || fail 'the record-only span C3..C4 is migration-free'
-pass 'the record-only span is the narrower one (documents what the cross-check buys)'
+[ "$LAST_STATUS" -eq 2 ] || fail 'a record that nothing confirms must fail CLOSED' "got $LAST_STATUS"
+if verdict 'mode=skip'; then fail 'no verdict may come from the record alone'; fi
+grep -qF 'the box pins no IMAGE_TAG, so nothing confirms the recorded baseline' <<<"$LAST_OUTPUT" || fail 'the stop must say why'
+grep -qF '/opt/lotro/.env' <<<"$LAST_OUTPUT" || fail 'the stop must say where to put the line back'
+pass 'a box that pins no tag stops the deploy instead of trusting the record'
 
 CASE='cross-check: the box serves a NEWER commit than the record'
 deployments_json "[{\"id\": 100, \"sha\": \"$C2\"}]"
@@ -350,20 +352,19 @@ run_resolve CANDIDATE_SHA="$C4" STUB_BOX_TAG="sha-$UNRELATED"
 [ "$LAST_STATUS" -eq 2 ] || fail 'two baselines with no ancestry must fail CLOSED' "got $LAST_STATUS"
 pass 'a record and a box tag on unrelated histories fail closed (exit 2)'
 
-CASE='cross-check: an unreadable box is not a new failure mode'
-# The cross-check is hardening on top of a resolved baseline; it must never turn a working
-# promotion red on its own. ssh already proved itself in the step before this gate.
-deployments_json "[{\"id\": 120, \"sha\": \"$C2\"}]"
+CASE='cross-check: an unreadable box'
+deployments_json "[{\"id\": 120, \"sha\": \"$C3\"}]"
 statuses_json 120 '[{"state": "success"}]'
-run_resolve CANDIDATE_SHA="$C3" STUB_SSH_FAIL=1
-[ "$LAST_STATUS" -eq 0 ] || fail 'a failed cross-check must not block a resolved baseline' "status $LAST_STATUS"
-verdict "baseline=$C2" || fail 'the API baseline must survive an unreadable box'
-pass 'an unreadable box warns and keeps the API baseline (hardening, not a new gate)'
+run_resolve CANDIDATE_SHA="$C4" STUB_SSH_FAIL=1
+[ "$LAST_STATUS" -eq 2 ] || fail 'a record that nothing confirms must fail CLOSED' "got $LAST_STATUS"
+if verdict 'mode=skip'; then fail 'no verdict may come from the record alone'; fi
+grep -qF 'Run this job again when the box answers.' <<<"$LAST_OUTPUT" || fail 'the stop must say what to do'
+pass 'a box that does not answer stops the deploy instead of trusting the record'
 
 CASE='recorded sha outside history'
 deployments_json '[{"id": 70, "sha": "1111111111111111111111111111111111111111"}]'
 statuses_json 70 '[{"state": "success"}]'
-run_resolve CANDIDATE_SHA="$C3"
+run_resolve CANDIDATE_SHA="$C3" STUB_BOX_TAG="sha-$short_c2"
 [ "$LAST_STATUS" -eq 2 ] || fail 'a baseline sha outside the checkout history must fail CLOSED' "got $LAST_STATUS"
 pass 'a recorded baseline the checkout cannot see fails closed (exit 2)'
 

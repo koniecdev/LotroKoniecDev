@@ -1093,9 +1093,9 @@ public sealed class SaveTranslatedTextHandlerTests
     }
 
     [Fact]
-    public async Task Handle_WhenTheRowAlreadyShowsTheText_ShouldScheduleNoCount()
+    public async Task Handle_WhenTheRowAlreadyShowsTheText_ShouldStillScheduleACount()
     {
-        // Arrange
+        // Arrange: a first attempt that committed and then failed before its signal looks like this.
         Translation row = Translated(TranslationSeed.Draft);
         GivenStoredRow(row);
         GivenReadBack(row, row.ShownText!);
@@ -1106,7 +1106,7 @@ public sealed class SaveTranslatedTextHandlerTests
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
-        _callOrder.ShouldBeEmpty();
+        _callOrder.ShouldBe([nameof(IPublicProgressRefreshScheduler.ScheduleRefresh)]);
     }
 
     private SaveTranslatedText.Handler CreateHandler(IApplicationReadDbContext? readDbContext = null)

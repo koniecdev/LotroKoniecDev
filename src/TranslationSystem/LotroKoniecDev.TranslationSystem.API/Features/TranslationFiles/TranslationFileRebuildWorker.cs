@@ -91,8 +91,8 @@ internal sealed partial class TranslationFileRebuildWorker : BackgroundService
     }
 
     /// <summary>
-    /// A failed count repeats no rebuild and gets no retry: the read context already repeats a lost connection,
-    /// and the last good count stays until the next signal.
+    /// A failed count repeats no rebuild. It is scheduled again like a failed rebuild, and the last good
+    /// numbers stay until one succeeds.
     /// </summary>
     private async Task RefreshPublicProgressAsync(CancellationToken stoppingToken)
     {
@@ -104,6 +104,7 @@ internal sealed partial class TranslationFileRebuildWorker : BackgroundService
             when (exception is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
         {
             LogPublicProgressCountFailed(_logger, exception);
+            _scheduler.ScheduleRefresh();
         }
     }
 
@@ -113,6 +114,6 @@ internal sealed partial class TranslationFileRebuildWorker : BackgroundService
     [LoggerMessage(EventId = EventIds.TranslationFileRebuildFailed, Level = LogLevel.Error, Message = "Precomputed translation file rebuild for '{Language}' failed; re-scheduled for the next debounce window")]
     private static partial void LogRebuildFailed(ILogger logger, Exception exception, string language);
 
-    [LoggerMessage(EventId = EventIds.PublicProgressCountFailed, Level = LogLevel.Warning, Message = "Could not count the home page numbers; the next save, approval, import, corrected version number or restart counts them again")]
+    [LoggerMessage(EventId = EventIds.PublicProgressCountFailed, Level = LogLevel.Warning, Message = "Could not count the home page numbers; re-scheduled for the next debounce window")]
     private static partial void LogPublicProgressCountFailed(ILogger logger, Exception exception);
 }

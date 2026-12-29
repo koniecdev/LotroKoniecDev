@@ -107,9 +107,11 @@ internal sealed partial class SaveTranslatedText : IEndpoint
                 return Result.Failure<TranslationDetailResponse>(shownTextResult.Error);
             }
 
-            // A retry after a lost answer, a double click, or two people who typed the same text.
+            // A retry after a lost answer, a double click, or two people who typed the same text. The first
+            // attempt may have committed and failed before its signal, so this one sends it too.
             if (translation.Shows(command.TranslatedText))
             {
+                _progressScheduler.ScheduleRefresh();
                 return await ReadDetailAsync(translation.Id, cancellationToken);
             }
 

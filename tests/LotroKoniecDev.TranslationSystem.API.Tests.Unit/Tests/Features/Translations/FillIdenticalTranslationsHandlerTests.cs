@@ -448,7 +448,8 @@ public sealed class FillIdenticalTranslationsHandlerTests
         await _unitOfWork.DidNotReceive().SaveChangesInTransactionAsync(
             Arg.Any<Func<CancellationToken, Task<bool>>>(), Arg.Any<CancellationToken>());
         FilledEntries().ShouldBeEmpty();
-        _callOrder.ShouldBeEmpty();
+        // A first attempt that committed and then failed before its signal looks like this.
+        _callOrder.ShouldBe([nameof(IPublicProgressRefreshScheduler.ScheduleRefresh)]);
     }
 
     [Fact]

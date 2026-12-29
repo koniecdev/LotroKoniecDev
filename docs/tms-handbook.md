@@ -1030,8 +1030,8 @@ file inline. It drops a signal into an in-process queue and returns. A save neve
    and updates the single artifact row with a set-based UPDATE (never loading the old multi-MB
    content);
 4. counts the **home page numbers** once and holds them in memory, with no time limit. The database is awake
-   at that moment, and a visitor never has to wake it. When this count fails, the last good numbers stay and
-   a Warning says so; no rebuild is repeated;
+   at that moment, and a visitor never has to wake it. When this count fails, the last good numbers stay, a
+   Warning says so and only the count is scheduled again;
 5. when a rebuild fails, logs and **schedules it again**, so the file always catches up. Step 4 runs anyway.
 
 Why (ADR-0021): an inline rebuild paid a full scan + serialize + hash on every approve, under a

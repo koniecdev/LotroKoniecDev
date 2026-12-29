@@ -794,11 +794,13 @@ the active catalog — the same grouping as `/translations/stats`, so `total` le
 nothing to translate (#1421) — plus the **Processed** game version with the highest number (`null` until
 the first import). A separate public contract with totals only.
 
-The API holds the answer in memory with no time limit, so a request sends no query to the database (#1954,
-ADR-0021). It counts again in the background after each write that changes a number: a save, a copy into
-identical rows, an approval, a bulk approval, an import and a corrected version number, and also after a
-start. The answer follows the write by a few seconds. A write from outside the API's process does not count
-again. Only right after a start, before the first count, does a request count by itself.
+The API holds the answer in memory with no time limit, so a request without a token sends no query to the
+database (#1954, ADR-0021). One with a token can still cause the profile lookup that every endpoint makes, at
+most once in 5 minutes. The API counts again in the background after each write that changes a number: a save,
+a copy into identical rows, an approval, a bulk approval, an import and a corrected version number. It also
+counts after a start when a translation file is already stored. The answer follows the write by a few seconds.
+A write from outside the API's process does not count again. Only right after a start, before the first count,
+does a request count by itself.
 
 ### 8.6 Contribution data export (`GET /translators/me/data-export`)
 

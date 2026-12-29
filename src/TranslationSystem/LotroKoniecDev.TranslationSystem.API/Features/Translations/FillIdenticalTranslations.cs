@@ -161,8 +161,6 @@ internal sealed partial class FillIdenticalTranslations : IEndpoint
                     return Result.Failure<FillIdenticalTranslationsResponse>(saveResult.Error);
                 }
 
-                _progressScheduler.ScheduleRefresh();
-
                 if (replacesPolish)
                 {
                     _saveBudgetGate.LogOverwrite(
@@ -179,6 +177,10 @@ internal sealed partial class FillIdenticalTranslations : IEndpoint
                     _logger, translatorId.Value, translation.FragmentKey.FileId, translation.FragmentKey.GossipId,
                     rowsToFill.Count, replacedDrafts.Count, changed);
             }
+
+            // Also when nothing was left to write: an earlier attempt may have committed and failed before its
+            // signal.
+            _progressScheduler.ScheduleRefresh();
 
             // Through the read model, so the response carries the joined display names (ADR-0004).
             TranslationDetailRow? detail = await TranslationDetailReader.ReadAsync(_readDbContext, translation.Id, cancellationToken);

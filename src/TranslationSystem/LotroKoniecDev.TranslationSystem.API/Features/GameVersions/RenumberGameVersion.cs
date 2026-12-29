@@ -81,8 +81,7 @@ internal sealed class RenumberGameVersion : IEndpoint
 
             await _unitOfWork.SaveChangesAsync(cancellationToken);
 
-            // The home page names the version. A repeated number counts too: that is how an admin repairs the
-            // page after a failed count (runbook).
+            // The home page names the version.
             _progressScheduler.ScheduleRefresh();
 
             return Result.Success(new GameVersionResponse(

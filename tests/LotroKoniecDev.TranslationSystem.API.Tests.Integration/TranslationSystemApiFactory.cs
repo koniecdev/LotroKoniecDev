@@ -196,7 +196,7 @@ public class TranslationSystemApiFactory : WebApplicationFactory<Program>, IAsyn
 
     /// <summary>
     /// Waits until the worker has finished every signal: the rebuilds, and the count of the home page numbers
-    /// after them. A failed count leaves the old numbers, so a test that holds them first sees it.
+    /// after them. A failed one is scheduled again, so zero means that both succeeded.
     /// </summary>
     public async Task WaitForArtifactRebuildQuiesceAsync()
     {

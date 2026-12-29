@@ -198,8 +198,7 @@ memory, that work in the system refreshes them, and that a visitor never does.
 - `TranslationFileRebuildWorker` drains the queue, rebuilds the files that were asked for, and then counts
   once. So many saves in one debounce window cost one count, and an approval or an import needs no second
   signal. A rebuild that fails does not hold the count back.
-- `PendingCount` at zero now means that every signal is finished: the rebuilds, and the count after them was
-  tried.
+- `PendingCount` at zero now means that every signal is finished: the rebuilds and the count after them.
 
 **Every write that changes a number refreshes it.** The page rounds „32 165” down to „32 100+”, which stays
 true while the number grows. Under 100 it says „mniej niż 100”, and that is an upper limit: after 150 saves
@@ -209,21 +208,20 @@ staging (#1924), at a moment when the save has just used the database.
 **One count at a time.** A visitor's count that began before a commit must never replace the numbers counted
 after it. All counts go through one gate, so the last one to begin is also the last one stored. A visitor who
 finds numbers never waits at that gate. With nothing held, right after a start, one visitor counts and the
-others wait for that answer.
+others wait for that answer. When that count fails, the next visitor in the line tries.
 
 **Two tokens.** The worker's count runs on the worker's token, so it does not hold up a shutdown. A visitor's
 token stops only the wait: the count runs until the host has stopped, as the disk copy's write does (ADR-0064).
 
-**A failed count.** No rebuild is repeated. The last good numbers stay, and one Warning (event 1405) says so.
-There is no retry of its own: the read context already repeats a lost connection and a timeout three times.
-What is left is an outage of more than about 5 seconds, or a bug. The next signal or a restart counts again
-(runbook → "Gotchas"). While the database is down, a rebuild that keeps failing logs its Error and this Warning
-in every round. A count that waits on a connection that hangs also holds back the next rebuild, for as long as
-its tries take; that rebuild would wait on the same connection.
+**A failed count.** No rebuild is repeated. The last good numbers stay, a Warning (event 1405) says so, and the
+count is scheduled again for the next debounce window, as a failed rebuild is (§2). So an outage right after an
+import cannot leave the old game version on the page for days. A count that waits on a connection that hangs
+holds back the next rebuild, for as long as its tries take; that rebuild would wait on the same connection.
 
-**When the numbers can still be old:** after a failed count; after a write from outside the API's process (the
-step of #1822, SQL by hand); and when a commit landed but its handler threw, so the signal was never sent. A
-second API process (§5) would keep its own numbers and never hear about the other one's writes. A new write that
+**When the numbers can still be old:** after a write from outside the API's process (the step of #1822, SQL by
+hand), until the next count; and when a commit landed but its handler threw before the signal, until the next
+write. A repeat of the same save or copy sends the signal too, so it repairs that. A second API process (§5)
+would keep its own numbers and never hear about the other one's writes. A new write that
 changes a number has to send a signal, as #1422 will. #1918 can replace these calls with an event.
 
 **Not chosen**

@@ -3,6 +3,7 @@ using LotroKoniecDev.Tests.Shared;
 using LotroKoniecDev.TranslationSystem.API.Features.Progress;
 using LotroKoniecDev.TranslationSystem.API.Features.TranslationFiles;
 using LotroKoniecDev.TranslationSystem.API.Tests.Unit.Shared;
+using LotroKoniecDev.TranslationSystem.Contracts.Progress;
 using Microsoft.Extensions.Logging;
 
 namespace LotroKoniecDev.TranslationSystem.API.Tests.Unit.Tests.Features.TranslationFiles;
@@ -184,15 +185,30 @@ public sealed class TranslationFileRebuildWorkerTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task ExecuteAsync_WhenTheCountFails_ShouldKeepTheOldNumbersAndNotRepeatTheRebuild(bool faultIsACancellation)
+    public async Task ExecuteAsync_WhenTheCountFails_ShouldKeepTheOldNumbersAndCountAgainWithoutARebuild(bool faultIsACancellation)
     {
         // Arrange: a cancelled database command while the host runs is a failure like any other.
         Exception fault = faultIsACancellation
             ? new OperationCanceledException("Transient command cancellation.")
             : new InvalidOperationException("The database is down.");
         int counts = 0;
-        PublicProgressSnapshot publicProgress = PublicProgressTestData.CreateSnapshot(
-            () => ++counts == 2 ? throw fault : PublicProgressTestData.CatalogOf(approvedRows: counts));
+        PublicProgressResponse? heldAfterTheFault = null;
+        PublicProgressSnapshot? publicProgress = null;
+        publicProgress = PublicProgressTestData.CreateSnapshot(() =>
+        {
+            counts++;
+            if (counts == 2)
+            {
+                throw fault;
+            }
+
+            if (counts == 3)
+            {
+                heldAfterTheFault = publicProgress!.GetAsync(CancellationToken.None).GetAwaiter().GetResult();
+            }
+
+            return PublicProgressTestData.CatalogOf(approvedRows: counts);
+        });
         await publicProgress.GetAsync(CancellationToken.None);
         RecordingProjector projector = new();
         using TranslationFileRebuildWorker worker = CreateWorker(projector, publicProgress: publicProgress);
@@ -205,37 +221,14 @@ public sealed class TranslationFileRebuildWorkerTests
 
         // Assert
         projector.CallCount.ShouldBe(1);
-        counts.ShouldBe(2);
-        (await publicProgress.GetAsync(CancellationToken.None)).Total.ShouldBe(1);
+        counts.ShouldBe(3);
+        heldAfterTheFault.ShouldNotBeNull().Total.ShouldBe(1);
+        (await publicProgress.GetAsync(CancellationToken.None)).Total.ShouldBe(3);
         CapturingLoggerFactory.LogEntry warning =
             _loggerFactory.Entries.Where(entry => entry.Level >= LogLevel.Warning).ShouldHaveSingleItem();
         warning.Level.ShouldBe(LogLevel.Warning);
         warning.EventId.Id.ShouldBe(EventIds.PublicProgressCountFailed);
         warning.Exception.ShouldBe(fault);
-    }
-
-    [Fact]
-    public async Task ExecuteAsync_AfterAFailedCount_ShouldCountAgainOnTheNextSignal()
-    {
-        // Arrange
-        int counts = 0;
-        PublicProgressSnapshot publicProgress = PublicProgressTestData.CreateSnapshot(
-            () => ++counts == 2
-                ? throw new InvalidOperationException("The database is down.")
-                : PublicProgressTestData.CatalogOf(approvedRows: counts));
-        await publicProgress.GetAsync(CancellationToken.None);
-        using TranslationFileRebuildWorker worker = CreateWorker(new RecordingProjector(), publicProgress: publicProgress);
-        _scheduler.Schedule("pl");
-        await worker.StartAsync(CancellationToken.None);
-        await WaitUntilIdleAsync();
-
-        // Act
-        _scheduler.Schedule("pl");
-        await WaitUntilIdleAsync();
-        await worker.StopAsync(CancellationToken.None);
-
-        // Assert
-        (await publicProgress.GetAsync(CancellationToken.None)).Total.ShouldBe(3);
     }
 
     [Fact]

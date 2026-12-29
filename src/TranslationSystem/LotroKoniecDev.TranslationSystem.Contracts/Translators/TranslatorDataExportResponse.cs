@@ -1,4 +1,5 @@
 using LotroKoniecDev.SharedKernel.StronglyTypedIds;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.CompanionDatasetAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.GlossaryEntryAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.GlossaryEntryAggregate.Enums;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
@@ -45,6 +46,9 @@ public sealed record ContributionSummaryDto(
 
     /// <summary>Every change of the glossary the person made (spec 0024).</summary>
     public IReadOnlyList<ContributionGlossaryChangeDto> GlossaryChanges { get; init; } = [];
+
+    /// <summary>Every catalog import the person made, without the label they gave it (spec 0008).</summary>
+    public IReadOnlyList<ContributionCatalogImportDto> CatalogImports { get; init; } = [];
 }
 
 public sealed record ContributionGlossaryChangeDto(
@@ -52,6 +56,10 @@ public sealed record ContributionGlossaryChangeDto(
     GlossaryEntryId EntryId,
     GlossaryChangeKind Kind,
     DateTimeOffset ChangedAt);
+
+public sealed record ContributionCatalogImportDto(
+    CompanionDatasetId DatasetId,
+    DateTimeOffset ImportedAt);
 
 public sealed record ContributionRowDto(
     TranslationId Id,

@@ -242,7 +242,8 @@ nie zmienia.
 `Create(did, kind, name, category, level, texts)` dostaje teksty jako listę `CatalogText` i odmawia pustej.
 Miejsce na liście jest kolejnością, więc kolejność nie może się powtórzyć, a tekst nie może trafić do
 cudzego wpisu. `CatalogTextSlot` (rola, numer celu, `FragmentKey`) to encja w agregacie: tworzy ją tylko
-wpis. Nie ma repozytorium, bo dziś nic nie wczytuje wpisu, żeby go zmienić (ADR-0086 §1).
+wpis. `ICatalogEntryRepository` ma tylko to, czego potrzebuje import: dodanie wpisów, usunięcie całego rodzaju i
+liczbę pasujących tekstów. Nie wczytuje wpisu, bo dziś nic go nie zmienia (ADR-0086).
 
 ### 6. CompanionDataset — zapis jednego importu (spec 0008, ADR-0086)
 
@@ -465,8 +466,9 @@ Strona odczytu (`PrecomputedTranslationFileReadModel`) i typ zapisu mapują się
   agregatów** (`where TAggregateRoot : AggregateRoot<TId>`). Konkretnie: `ITranslationRepository`
   (wczytuje wiersz z obiema propozycjami, ADR-0078), `IGameVersionRepository`, `ITranslatorRepository`,
   `IGlossaryEntryRepository` (interfejsy w Domain, implementacje w
-  `…Persistence/DomainRepositories/` nad `GenericRepository`). `CatalogEntry` i `CompanionDataset` jeszcze go nie
-  mają: import dojdzie w #366.
+  `…Persistence/DomainRepositories/` nad `GenericRepository`). `ICatalogEntryRepository` i
+  `ICompanionDatasetRepository` celowo go nie rozszerzają, bo ta baza daje wczytanie agregatu, a wczytanie wpisu z
+  rodzajem, którego wydanie nie zna, kończy się błędem (ADR-0086).
 - Metoda repozytorium nigdy nie wymienia `Include`: części agregatu wczytuje model kontekstu zapisu
   (obiekt wartości jako typ złożony, posiadany albo właściwość z konwerterem, encja podrzędna przez
   `AutoInclude`), a inny

@@ -105,7 +105,7 @@ endpoint without its own metadata returns **401** to an anonymous caller. Public
 | `RequireAuthenticatedUser` | authenticated user, any role | `GET /api/v1/translators/me/data-export` |
 | `RequireTranslatorRole` | role `Admin` **or** `Translator` | translation detail and stats, game-version reads, translation save, glossary reads |
 | `RequireReviewerRole` | role `Admin` **or** `Reviewer` | add, change and remove a glossary entry (#1369) |
-| `RequireAdminRole` | role `Admin` | approve, bulk approve, register, renumber and delete a game version, import, the glossary's file upload |
+| `RequireAdminRole` | role `Admin` | approve, bulk approve, register, renumber and delete a game version, import, the catalog import, the glossary's file upload |
 | `ApiScope` / `RequireServiceScope` | `scope` contains `api` / `service` | defined for service paths, used by no endpoint today |
 
 Anonymous by explicit opt-out: the discovery document `GET /` (ADR-0040), `GET /api/v1/translation-files/{lang}`,
@@ -131,11 +131,11 @@ Authorization: Bearer <access_token>      # every tms-api endpoint except the an
 Accept: application/json                   # default — responses without HATEOAS links
 Accept: application/vnd.dev-lotrokoniecdev.hateoas.json   # opt into HATEOAS links (§4)
 Content-Type: application/json             # JSON request bodies
-Content-Type: multipart/form-data          # the import upload only
+Content-Type: multipart/form-data          # the two file uploads only (§8.3, §8.9)
 ```
 
 Both APIs read a request body of at most **1 MB**, and refuse a larger one with **413**
-`Http.PayloadTooLarge`. Only the import of `exported.txt` takes more (§8.3). A refusal also closes the
+`Http.PayloadTooLarge`. Only the import of `exported.txt` (§8.3) and the catalog import (§8.9) take more. A refusal also closes the
 connection, so a client that still sends the body can get a **502** from the proxy, or a broken connection, in
 place of the 413. Sending it again does not help.
 
@@ -806,7 +806,8 @@ the texts. It also lists the proposals they wrote (`proposals`) and the ones the
 (`decidedProposals`), each with its row, origin, outcome, `writtenAt` and `decidedAt` (spec 0014). A
 backfill proposal has no times, and a copy of one has no `writtenAt`, because those times are the
 row's last change, not the person's act (ADR-0032). `glossaryChanges` lists every change of the glossary they
-made: the change, the entry, the kind and the time, never the terms (#1369). Soft-removed rows are included. No role is needed, because access to your own data must not
+made: the change, the entry, the kind and the time, never the terms (#1369). `catalogImports` lists every
+catalog import they made: its id and time, never the label (#366). Soft-removed rows are included. No role is needed, because access to your own data must not
 depend on your role. It asks for no password; the frontend calls it only after `auth-api` accepted the
 password for the Art. 15 file (ADR-0052). Its rel `contribution-data-export` is also what the frontend
 uses to detect a token that never reached the API — see the warning on `Rels.ContributionDataExport`.
@@ -860,7 +861,7 @@ the data in ADR-0090).
 One quest, deed or other game object with its texts (spec 0008, ADR-0086). `did` is the game's own id. Two
 kinds can share one, so the address always carries both. `kind` matches in any letter case, and the answer
 has the stored spelling. It is plain text: show a kind you do not know as it is. The catalog tables stay empty
-until the import of #366 ships, and until then every address here is a 404.
+until an admin imports the first zip (§8.9), and until then every address here is a 404.
 A `did` that is not a 32-bit integer matches no endpoint, so a signed-in caller gets a 404 and any other caller a 401,
 as every unknown address does.
 
@@ -900,6 +901,55 @@ as every unknown address does.
 
 The entry and its named texts are read in one SQL statement, because our own ids of the entries change on every
 import (ADR-0086 §3). The `Other` texts are a second one, which looks up by kind and DID.
+
+### 8.9 Catalog import (`POST /catalog-entries/import`)
+
+| Method | Route | Auth | Result |
+|---|---|---|---|
+| `POST` | `/api/v1/catalog-entries/import` | `RequireAdminRole` | **200** `CatalogImportSummary` · **400** · **413** · **422** |
+
+Upload of one zip with the files of LOTRO Companion (spec 0008, ADR-0086), **admin only**, `multipart/form-data`:
+
+- form field `file`: the zip. It can be a zip of the whole `lotro-data` repository: the import reads
+  `quests.xml`, `deeds.xml`, and the two files of each category list (`enums/<list>.xml` and
+  `labels/en/enum-<list>.xml`), from any folder. It ignores every other file, and the copies of a data file under
+  `labels/`. The size limit is **256 MB** by default (`CatalogImport:MaxUploadBytes`); a larger file → **413**.
+  The files it reads may have 128 MB together when they are unpacked (`CatalogImport:MaxUnpackedBytes`);
+- form field `datasetLabel`: what the admin calls this data, such as `Update 50.4`, 1 to 100 characters.
+
+Each kind in the zip replaces all entries of that kind. A kind that is not in the zip keeps its data. All of it lands
+or none of it does. A second import waits for the one that runs, and the last one wins. The import changes no
+translation and schedules no rebuild of the players' file.
+
+```json
+{
+  "datasetLabel": "Update 50.4",
+  "perKind": [
+    { "kind": "Quest", "entries": 15489, "slots": 181408, "matchedSlots": 181000, "danglingSlots": 408 },
+    { "kind": "Deed", "entries": 5535, "slots": 36771, "matchedSlots": 36700, "danglingSlots": 71 }
+  ],
+  "warnings": [ "deeds.xml: A record with no texts was left out. Count: 3, first id: 1879048195." ]
+}
+```
+
+- **`matchedSlots`** are the texts that have a live row at the time of the import, also a row with nothing to
+  translate. **`danglingSlots`** are the others. Some are normal, because the files and our export can come from
+  different game versions.
+- **`warnings`** are notices: records that were left out, categories that kept their number, and texts in a place
+  the import does not know.
+
+No file, or a missing, blank or too long label (`CompanionDataset.Label.NullOrEmpty` / `.LongerThanAllowed`) →
+**400**. Every other defect of the upload is a **422**, and nothing changes:
+
+| `errorCode` | When |
+|---|---|
+| `CatalogImport.NotAZip` | the file is not a zip, or its list of files is damaged |
+| `CatalogImport.NoKnownFile` | the zip has neither `quests.xml` nor `deeds.xml` |
+| `CatalogImport.SameFileTwice` | the zip has a file the import reads more than once |
+| `CatalogImport.UnpackedTooLarge` | the files the import reads are over the unpacked limit |
+| `CatalogImport.DamagedFile` | a file cannot be unpacked, does not match its checksum in the zip, or uses a password or an unknown compression |
+| `CatalogImport.ParseFailed` | errors inside the files. The answer has their number and the first 10, each with its file, line and id |
+| `CatalogImport.NoEntries` | a data file gives no entries, so the import would only delete. The answer says why its records were left out |
 
 ---
 
@@ -955,6 +1005,7 @@ Entry points in the discovery document `GET /` (each shown only to a caller who 
 | `game-versions` | GET | `/api/v1/game-versions` |
 | `register` | POST | `/api/v1/game-versions` |
 | `glossary` | GET | `/api/v1/glossary` |
+| `catalog-import` | POST | `/api/v1/catalog-entries/import` |
 | `contribution-data-export` | GET | `/api/v1/translators/me/data-export` |
 
 Rels on resources and collections:

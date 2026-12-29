@@ -24,6 +24,12 @@ internal sealed class CompanionRecordMapper
     /// </summary>
     internal const int MaxPathLength = 200;
 
+    /// <summary>
+    /// The largest real record has 163 texts. One entry is saved whole and shown whole, so a record with a million
+    /// texts would take the memory of the server.
+    /// </summary>
+    internal const int MaxTexts = 1_000;
+
     private readonly ICompanionRecordMap _recordMap;
     private readonly CompanionCategoryList? _categoryList;
     private readonly CompanionParseReport _report;
@@ -197,6 +203,12 @@ internal sealed class CompanionRecordMapper
             {
                 ReadText(reader.Value, Join(path, $"@{reader.LocalName}"), objectiveIndex, position, texts);
             }
+
+            if (texts.Count > MaxTexts)
+            {
+                AddError(position, $"The record has more than {MaxTexts} texts.");
+                break;
+            }
         }
         while (await reader.ReadAsync());
 
@@ -255,17 +267,7 @@ internal sealed class CompanionRecordMapper
 
     private static string Join(string path, string name) => path.Length is 0 ? name : $"{path}/{name}";
 
-    private static string Shorten(string value)
-    {
-        if (value.Length <= MaxShownValueLength)
-        {
-            return value;
-        }
-
-        // A cut between the two halves of one character would leave half of it in the message.
-        int kept = char.IsHighSurrogate(value[MaxShownValueLength - 1]) ? MaxShownValueLength - 1 : MaxShownValueLength;
-        return $"{value[..kept]}…";
-    }
+    private static string Shorten(string value) => CompanionMessageText.Shorten(value, MaxShownValueLength);
 
     private readonly record struct RecordPosition(int LineNumber, int Did);
 }

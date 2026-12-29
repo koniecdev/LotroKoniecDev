@@ -1,7 +1,7 @@
 # ADR-0032: The GDPR Data Export Gains a TMS Leg, Composed by the Frontend with the User's Own Token
 
 **Status:** Accepted
-**Date:** 2026-07-12, amended 2026-11-28 (#1384) and 2026-12-26 (#1369)
+**Date:** 2026-07-12, amended 2026-11-28 (#1384), 2026-12-26 (#1369) and 2026-12-29 (#366)
 **Decision-makers:** Solo maintainer (ticket #456, legal & GDPR compliance pack #459)
 **Related:** `ExportAccountData` (AuthSystem), `ExportMyContributionData` (TranslationSystem),
 `AccountEndpointsExtensions` (Frontend, LEGAL-02), ADR-0031 (deletion needs no cross-context
@@ -68,6 +68,9 @@ frontend download route calls it with the user's own token and composes the file
 - **Amendment of 2026-12-26 (#1369):** the payload also lists every change of the glossary the user made
   (spec 0024): the change, the entry, what kind of change it was, and the exact time. The terms themselves
   stay out, like the texts of the rows.
+- **Amendment of 2026-12-29 (#366):** the payload also lists every import of the game-content catalog the user
+  made (spec 0008): the id of the import and the exact time. The label they typed stays out, like the glossary
+  terms.
 
 Rationale for the locus: YAGNI (house rule) — the service-token pipeline is real
 infrastructure with per-environment configuration for a hypothetical direct-API consumer

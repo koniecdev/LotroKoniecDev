@@ -13,6 +13,8 @@ internal sealed class DeedRecordMap : ICompanionRecordMap
     private const string LoreSuffix = "/@loreInfo";
     private const string ProgressSuffix = "/@progressOverride";
 
+    public string FileName => "deeds.xml";
+
     public string RecordName => "deed";
 
     public CatalogKind Kind => CatalogKind.Deed;

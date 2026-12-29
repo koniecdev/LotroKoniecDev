@@ -1,5 +1,7 @@
 using FluentValidation;
 using LotroKoniecDev.Options;
+using LotroKoniecDev.TranslationSystem.Domain.Aggregates.CatalogEntryAggregate.Repositories;
+using LotroKoniecDev.TranslationSystem.Domain.Aggregates.CompanionDatasetAggregate.Repositories;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.GameVersionAggregate.Repositories;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.GlossaryEntryAggregate.Repositories;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Repositories;
@@ -66,6 +68,8 @@ public static class PersistenceDependencyInjection
             services.AddScoped<IPrecomputedTranslationFileStore, PrecomputedTranslationFileStore>();
             services.AddScoped<ITranslatorRepository, TranslatorRepository>();
             services.AddScoped<IGlossaryEntryRepository, GlossaryEntryRepository>();
+            services.AddScoped<ICatalogEntryRepository, CatalogEntryRepository>();
+            services.AddScoped<ICompanionDatasetRepository, CompanionDatasetRepository>();
             services.AddScoped<ITranslationSaveLedger, TranslationSaveLedger>();
 
             return services;

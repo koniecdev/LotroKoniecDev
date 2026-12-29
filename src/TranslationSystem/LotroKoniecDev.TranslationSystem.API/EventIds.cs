@@ -16,6 +16,7 @@ internal static class EventIds
 
     // Import (1200-1299)
     public const int ImportPassesCompleted = 1200;
+    public const int CatalogImportCompleted = 1201;
 
     // Middleware (1300-1399)
     public const int UnauthorizedAccessAttempt = 1300;

@@ -6,7 +6,7 @@ namespace LotroKoniecDev.Frontend.Infrastructure.HttpClients;
 /// <summary>
 /// Refuses a JSON body over the API's limit before it leaves. The API would close the connection while the
 /// website still sends, and the resilience handler would take that for an API that does not answer. A file
-/// upload passes, because the import has its own limit.
+/// upload passes, because an endpoint that takes a file has its own limit.
 /// </summary>
 internal sealed partial class JsonBodyLimitDelegatingHandler : DelegatingHandler
 {

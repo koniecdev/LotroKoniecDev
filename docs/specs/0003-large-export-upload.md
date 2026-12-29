@@ -48,13 +48,14 @@ and have it imported, without the request being rejected for its size or aborted
   surfaces) — consistently, whether Kestrel's request-body cap (real 413) or the multipart
   form-length cap (an `InvalidDataException` that minimal-API binding wraps as a 400) trips first.
 - The endpoint stays admin-only and rate-limited, which bounds the abuse surface of a high ceiling.
-- **Only the import takes a body of that size (2026-12-26).** On the Frontend the ceiling holds for an
+- **Only the import takes a body of that size on the Frontend (2026-12-26).** There the ceiling holds for an
   admin on `/import-export` (`ImportUploadSizeMiddleware`). Every other form, and that page for any other
   account, takes at most 1 MB (`FormBodyLimits.MaxBytes`); a page refuses a bigger one with a 400, and
   the server reads no more of it than the limit. An admin whose session ended while the page was open
   still gets to the sign-in: a request there with no user keeps the ceiling, and nothing reads its form.
 - **The API reads at most 1 MB on every other endpoint (2026-12-28).** `TranslationSystemApiLimits` holds the
-  number, and the import raises it for itself. The website refuses a longer JSON body before it sends it. The
+  number, and the import raises it for itself. So does the import of the game-content catalog (spec 0008, #366),
+  with its own setting. The website refuses a longer JSON body before it sends it. The
   sign-in server has the same limit and no exception (`AuthSystemApiLimits`).
 - No server-side request timeout is added: a full-catalog import legitimately runs for minutes.
 

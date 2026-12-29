@@ -309,9 +309,9 @@ Krótka lista miejsc oznaczonych ⚠️; szczegóły są w podanym wierszu.
 ## 13. Katalog treści gry
 
 Dwa agregaty (ADR-0086, spec 0008): `CatalogEntry` ze swoimi tekstami i `CompanionDataset`, czyli zapis jednego
-importu. Dziś są one, tabele i parser plików `quests.xml` i `deeds.xml` razem z listami kategorii
-(`API/Parsing/Companion/`), którego jeszcze nic nie używa, oraz odczyt jednego wpisu (#368); import i pozostałe
-odczyty dojdą w kolejnych ticketach epika #362.
+importu. Dziś są one, tabele, import pliku zip z `quests.xml` i `deeds.xml` razem z listami kategorii (#366, parser w
+`API/Parsing/Companion/`) oraz odczyt jednego wpisu (#368); strona do wysyłania pliku (#1952) i pozostałe odczyty
+dojdą w kolejnych ticketach epika #362.
 
 | Value Object | Reguła | Dokładna wartość | Błąd |
 |--------------|--------|------------------|------|
@@ -339,6 +339,9 @@ API zostają przy tekście (ADR-0086 §7). `Unset` i wartość spoza listy rzuca
 | INV-13.10 | 🔵 Każda odpowiedź ze szczegółami tłumaczenia ma prawdziwą listę `memberships` | Pusta lista znaczy, że żaden wpis nie wymienia tekstu ani nie ma go, jako żywego, w swoim pliku. Odczyt, zapis i kopia do identycznych wierszy czytają szczegóły jednym kodem, bo jego projekcja jest prywatna. | `TranslationDetailReader.cs` |
 | INV-13.11 | 🔵 Nazwa kategorii pochodzi tylko z listy **swojego** rodzaju | Questy i deedy używają tych samych numerów do różnych kategorii: 9 to „Hoarhallow” albo „Class”. Lista niesie swoją nazwę, a parser bierze tę, którą podaje rodzaj. Bez niej kategoria zostaje numerem. | `CompanionFileParser.cs`, `ICompanionRecordMap.cs` |
 | INV-13.12 | 🔵 Quest i deed pokazują **wszystkie** żywe teksty ze swojego pliku | Plik wpisu to `FileId` jego tekstu `Name`. Teksty, których wpis nie wymienia (porównanie po obu numerach klucza), stoją na końcu, w kolejności `GossipId`, z rolą `Other`. Nie są zapisane w bazie. Regułę ma jedno wspólne zapytanie, z którego korzysta każdy odczyt tekstów wpisu. Wpis innego rodzaju albo bez tekstu `Name` nie ma takiej grupy. | `CatalogEntryTexts.cs` |
+| INV-13.13 | 🔵 Importy katalogu idą **jeden po drugim**, wygrywa ostatni | Import blokuje tabelę `CompanionDatasets` do końca transakcji, więc drugi czeka, a potem podmienia dane pierwszego. Czas importu jest brany po blokadzie, więc najnowszy zapis zawsze opisuje dane, które mamy. | `ImportCatalog.cs`, `CompanionDatasetRepository.cs` |
+| INV-13.14 | 🔵 Import podmienia **cały rodzaj albo nic** i nigdy nie podmienia go na pusty | Plik bez ani jednego wpisu odpada (422), zanim cokolwiek zostanie usunięte. Rodzaj, którego nie ma w pliku zip, zostaje. | `CatalogImport.NoEntries` (`CompanionZipReader.cs`) |
+| INV-13.15 | 🔵 Import katalogu nie zmienia żadnego tłumaczenia i nie zleca przebudowy pliku dla graczy | Katalog tylko pokazuje wiersze. Liczbę pasujących tekstów czyta, a do `Translations` nic nie pisze. | `ImportCatalog.cs` |
 
 ---
 

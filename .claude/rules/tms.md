@@ -30,9 +30,13 @@ This file holds the detail a session needs when it changes the translation syste
   (`GetProposalAsync`, #50). "The table will grow" or "it loads 5,000 rows at
   a time" is a guess, not a measurement. The rule is not retroactive: a shortcut that an ADR or an
   owner decision took before it stays, such as the import's `COPY` of new rows (a full import took
-  about 3 minutes through EF; ADR-0011, spec 0004) and the set-based bulk paths of ADR-0078 §5.
+  about 3 minutes through EF; ADR-0011, spec 0004) and the set-based bulk paths of ADR-0078 §5. One came
+  later, with its reason and its numbers: the catalog import deletes a whole kind with one statement
+  (ADR-0086, amendment of 2026-12-29).
   Data backfills in migrations (ADR-0023) are not domain writes.
 - **A request body holds at most 1 MB** (`TranslationSystemApiLimits.MaxRequestBodyBytes`). An endpoint that
-  takes a file raises the limit for itself with `RequestSizeLimitAttribute`, as the import does. The website
+  takes a file raises the limit for itself with `RequestSizeLimitAttribute`, as the text import and the catalog
+  import do. It also sets its own form limit with `WithFormOptions`, because the global one is the setting of the
+  text import. The website
   refuses a longer JSON body before it sends it (`JsonBodyLimitDelegatingHandler`), so a JSON endpoint that
   needs more changes both.

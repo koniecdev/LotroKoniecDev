@@ -4,6 +4,9 @@ using System.Text.Json.Serialization;
 using LotroKoniecDev.SharedKernel.Authorization;
 using LotroKoniecDev.SharedKernel.StronglyTypedIds;
 using LotroKoniecDev.TranslationSystem.Contracts.Translators;
+using LotroKoniecDev.TranslationSystem.Domain.Aggregates.CatalogEntryAggregate.Enums;
+using LotroKoniecDev.TranslationSystem.Domain.Aggregates.CompanionDatasetAggregate.Entities;
+using LotroKoniecDev.TranslationSystem.Domain.Aggregates.CompanionDatasetAggregate.ValueObjects;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.GameVersionAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.GameVersionAggregate.ValueObjects;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.GlossaryEntryAggregate.Entities;
@@ -163,6 +166,33 @@ public sealed class ExportMyContributionDataTests : IAsyncLifetime
             new ContributionGlossaryChangeDto(removed.Id, entry.Id, GlossaryChangeKind.Removed, Now.AddHours(2)),
         ]);
         export.Contributions.GlossaryChanges.ShouldNotContain(change => change.ChangeId == changedByTheOther.Id);
+    }
+
+    [Fact]
+    public async Task Export_ShouldListOnlyTheCatalogImportsTheCallerMadeOldestFirst()
+    {
+        // Arrange
+        CompanionDataset later = Import(_callerId, Now.AddDays(1));
+        CompanionDataset earlier = Import(_callerId, Now);
+        await InWriteContextAsync(dbContext =>
+            dbContext.CompanionDatasets.AddRange(later, Import(_otherId, Now.AddHours(1)), earlier));
+
+        // Act
+        TranslatorDataExportResponse export = await ExportAsync();
+
+        // Assert
+        export.Contributions.CatalogImports.ShouldBe(
+        [
+            new ContributionCatalogImportDto(earlier.Id, Now),
+            new ContributionCatalogImportDto(later.Id, Now.AddDays(1))
+        ]);
+
+        static CompanionDataset Import(TranslatorId importedById, DateTimeOffset importedAt) =>
+            CompanionDataset.Create(
+                CompanionDatasetLabel.Create("Update 50.4").Value,
+                [CompanionKindCounts.Create(CatalogKind.Quest, entries: 1, slots: 1, matchedSlots: 0)],
+                importedById,
+                importedAt).Value;
     }
 
     [Fact]

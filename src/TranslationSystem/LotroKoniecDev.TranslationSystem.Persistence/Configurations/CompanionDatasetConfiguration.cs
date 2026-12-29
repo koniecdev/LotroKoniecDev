@@ -8,11 +8,13 @@ namespace LotroKoniecDev.TranslationSystem.Persistence.Configurations;
 
 internal sealed class CompanionDatasetConfiguration : IEntityTypeConfiguration<CompanionDataset>
 {
+    public const string TableName = "CompanionDatasets";
+
     private const string PerKindField = "_perKind";
 
     public void Configure(EntityTypeBuilder<CompanionDataset> builder)
     {
-        builder.ToTable("CompanionDatasets");
+        builder.ToTable(TableName);
 
         builder.Property(companionDataset => companionDataset.Id)
             .ValueGeneratedNever();

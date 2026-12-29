@@ -1,6 +1,6 @@
 # ADR-0086: A catalog entry is an aggregate with its texts
 
-**Status:** Accepted (amended 2026-12-29, #1895)
+**Status:** Accepted (amended 2026-12-29, #1895 and #366)
 **Date:** 2026-12-24
 **Decision-makers:** Solo maintainer (owner decisions of 2026-11-16 and 2026-12-24 on #363, of
 2026-12-24 on #368 and #375, and of 2026-12-26 and 2026-12-29 on #1895)
@@ -48,6 +48,94 @@ that only the new version names. Nothing stores the answer.
 - **Both lists in one statement.** The database repeats every named text for every other text: 101 ms against
   3 ms for the biggest quest.
 
+## Amendment (2026-12-29, #366): how an import writes
+
+Three points were left to #366. This settles them.
+
+**The write (§2).** An import runs in one transaction, in this order:
+
+1. It locks the table of the import records with `LOCK TABLE … IN SHARE ROW EXCLUSIVE MODE`. Only the import
+   writes that table, so nothing but another import waits. One lock covers all kinds, so two imports can
+   never each wait for the other. A wait ends after 5 minutes, and the retrying strategy waits up to four times, so
+   an import behind a lock that never opens fails after about 20 minutes.
+2. On a second attempt after a lost connection, it asks whether its own import record is there. If it is, the
+   first commit landed, and nothing is written again. The question comes after the lock, because only then has
+   the first transaction surely ended.
+3. It takes the time of the import. After the lock too: otherwise an import that waited would get an older time
+   than the one it replaced, and the newest record is the current one.
+4. For each kind of the upload it deletes the whole kind with one statement, inserts whole `CatalogEntry`
+   aggregates through EF, at most 2,000 rows per save, and counts the texts that match a live row.
+5. It inserts the import record.
+
+**EF inserts the entries. There is no `COPY`.** The measurement that #1600 asks for, on the real files (15,489
+quests and 5,535 deeds with 218,179 texts, one run each, both kinds replaced):
+
+| Replace both kinds | Local database | Database held to a quarter of a CPU |
+|---|---|---|
+| delete + EF insert, 1,000 entries per save | 11.3 s | 32.5 s |
+| delete + `COPY` | 3.5 s | 14.8 s |
+| the import as built, 2,000 rows per save, 798,155 translation rows in the database | 12.7 s | 47.1 s |
+
+`COPY` is two to three times faster, but it saves seconds once per game update, and the website's upload may take
+5 minutes. For that it needs a writer and two column lists that follow the mapping by hand. ADR-0011 chose `COPY`
+for about 790,000 rows, which is another size. A bigger group is not faster: 100, 250 and 1,000 entries per save
+take the same time, and a bigger one takes more memory.
+
+Memory, with the garbage collector and the two CPUs of the server: the process grew by at most 260 MB in one
+import.
+
+**Limits on an upload.** Only an admin sends one, but the files come from another project, and a very small zip can
+hold a very big file. Before there was a limit, one record with 200,000 texts, in a zip of 40 KB, made the process
+grow by 844 MB. So:
+
+- a record has at most 1,000 texts (the largest real one has 163). `GET /catalog-entries/{kind}/{did}` shows all
+  texts of an entry to everybody, so this limit protects that read too;
+- a file has at most 500,000 rows, where an entry is one row and so is each of its texts (`quests.xml` has 196,897).
+  All of them stay in memory until the import ends;
+- a save has at most 2,000 rows. A number of entries is no limit, because an entry can have 1 or 1,000 texts;
+- the files that are read have at most 128 MB together when they are unpacked (41 MB today).
+
+Two files at the limit of rows made the process grow by 214 to 450 MB. That depends on the size of the records and on
+how much memory the process already held. A file with 4.4 million texts is refused in half a second.
+An import that waits for another one already holds its files, so several uploads at once add up.
+
+**These limits are for records and texts, not for every possible file.** A file that looks like nothing Companion
+writes can still take more. We measured one element with 5 million attributes (1.4 GB, in a zip of 11 MB), one value
+of 125 MB (768 MB, in a zip of 124 KB) and a huge category list (661 MB, in a zip of 18 MB). The list of files in the
+zip has no limit either. We accept that: a check for each shape is code to keep, and there is always one shape more.
+At worst the server runs out of memory while an admin imports, stops the API, and Docker starts it again. Simplicity
+ranks above uptime (`docs/quality-attributes.md`).
+
+**The saves of the entries leave no traces.** Npgsql writes the whole SQL text of a command into its trace, and one
+import has 44 million characters of it. The collector takes a message of at most 4 MB, so it refused those messages,
+together with the traces of every other request in them, and the process grew by up to 366 MB. So the import records
+no trace for these saves. Its log line has the times, and its other commands are traced as before.
+
+**The delete stays one statement.** Deleting through EF would load every entry first, and such a load fails on a
+row that this release does not accept (see "Negative" below). The import is the only way to replace such a row, so
+it must not have to load it. It is also faster (0.3 s, against 12 to 15 s and about 240 MB).
+
+**The repositories (§1).** `ICatalogEntryRepository` and `ICompanionDatasetRepository` offer only what the import
+needs. They do not extend `IRepository`, because that base offers two loads that this ADR forbids. The
+architecture test for query handlers counts them as the write side all the same.
+
+**The export of a person's data (§6)** lists the imports the person made, each with its id and time (ADR-0032). The
+label stays out, like the glossary terms.
+
+Not taken:
+
+- **Catch the refused pair and try once more,** as the glossary's file upload does: it writes everything twice, and a
+  third import can break the second try.
+- **A lock on `CatalogEntries`:** it would also wait for the cleanup that PostgreSQL runs on that large table, or
+  block it.
+- **An advisory lock:** the same effect, but its number says nothing to a reader.
+- **Refuse a second import while one runs:** spec 0008 says the last commit wins.
+- **A limit on the length of every trace attribute** (`OTEL_ATTRIBUTE_VALUE_LENGTH_LIMIT`): the collector then takes
+  the messages, but the full texts stay in memory until they are sent (307 MB), and it cuts the SQL of every other
+  query too.
+- **`MaxCharactersInDocument` of the XML reader for the unpacked size:** it needs no setting, but it stops only after
+  it read up to the limit, it limits each file and not the whole upload, and its message is not ours.
+
 ## Context
 
 Spec 0008 adds a catalog over the flat translation rows: quests, deeds, items and more, each with the
@@ -87,7 +175,8 @@ Both live in `TranslationSystem.Domain/Aggregates/` (owner decision, 2026-12-24)
 - **The mapping.** The DID, the name and the category map through a value converter, because their
   columns share an index with other columns (ADR-0079, amendment of 2026-12-24). A read goes through
   `Create` too, because the constructors are private.
-- **No repository yet.** Nothing loads an entry to change it. #366 adds one if it needs one.
+- **No repository that loads.** Nothing loads an entry to change it. The amendment of 2026-12-29 adds two that
+  only write.
 
 ### 2. An import replaces a whole kind
 
@@ -99,8 +188,8 @@ Two imports of one kind must not run at the same time: the second would insert t
 one just committed, and the unique index of §3 refuses that. Spec 0008 says the last commit wins, so
 #366 makes the second import wait for the first.
 
-How the import writes and deletes is #366's choice. A bulk write and a delete by kind go around the
-aggregate, so the house rule of #1600 asks for a measurement first.
+How the import writes and deletes was left to #366, and the amendment of 2026-12-29 settles it. A bulk write and a
+delete by kind go around the aggregate, so the house rule of #1600 asks for a measurement first.
 
 ### 3. Our own key. The DID is a column, unique together with the kind
 
@@ -143,8 +232,8 @@ share one text (spec 0008; ADR-0079 §2).
 `CompanionDatasets.ImportedById` is a foreign key to the translator profile, with no navigation. The import
 creates the profile itself before it writes this row, as every save does (INV-8.4), because the middleware
 gives no guarantee. The key refuses to delete the profile, because an audit row keeps its author. An erased
-account keeps its profile row (ADR-0065). #366 decides whether the export of a person's data (ADR-0032)
-shows these rows.
+account keeps its profile row (ADR-0065). The export of a person's data (ADR-0032) shows these rows, without the
+label (amendment of 2026-12-29).
 
 ### 7. A role is text. A kind is an enum to write and text to read
 

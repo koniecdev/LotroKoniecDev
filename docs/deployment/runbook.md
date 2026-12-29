@@ -4984,15 +4984,16 @@ works for `up` too. It does not.
   Right after a clean-up the count should read fewer than 2,000 pages (measured on a local test table of the
   same size). Changes spread over the whole table, or an import that ends while a clean-up runs, can bring the
   slow read back until the next one.
-- **The home page numbers come from memory** (#1954, ADR-0021). The API counts them after each background
-  rebuild of the players' file: after an approval, a bulk approval, an import, a corrected version number and
-  a start. Nothing else changes them. A save alone does not, and neither does a write from outside the API's
-  process, such as SQL by hand or the step of #1822.
+- **The home page numbers come from memory** (#1954, ADR-0021). The API counts them again in the background
+  after every write of its own that changes one: a save, a copy into identical rows, an approval, an import, a
+  corrected version number, and after a start. A write from outside the API's process, such as SQL by hand or
+  the step of #1822, does not count again.
 
-  `Could not count the home page numbers after a rebuild` (a Warning, event 1405) means that the players' file
-  is new and the home page still shows the old numbers, or the old game version after an import. The next
-  approval, import or restart repairs it. To repair it at once, open „Wersje gry” as the admin, click
-  „Popraw numer” on any version and then „Zapisz numer”, with the number left as it is.
+  `Could not count the home page numbers` (a Warning, event 1405) means that the home page shows the last good
+  count, so after an import it can still name the old game version. With no good count since the start, the
+  next visitor counts. The next save, approval, import or restart repairs it. To repair it at once, open
+  „Wersje gry” as the admin, click „Popraw numer” on any version and then „Zapisz numer”, with the number left
+  as it is.
 - **4 GB box + ~9 containers → swap is mandatory, and `bootstrap.sh` provisions it** (#708).
   Hetzner images ship with none, and a box with no swap does not slow down under a memory spike: the
   kernel OOM-kills a container and picks the victim by score, not by importance. The bootstrap's first

@@ -29,8 +29,8 @@ one, the gap is in the system, not on this page.
   answer is sent, so the visitor's own connection is not in it. Redirects are not counted either, so
   a returning visitor whom the website signs in silently can wait longer than the number shows.
 - **The home page.** The database still sleeps after 5 quiet minutes, and the API keeps the progress
-  numbers in memory, so a visitor does not wake it (#1954). **(owner)** They are counted again after an
-  approval, an import, a corrected version number and a start. That list is our choice.
+  numbers in memory, so a visitor does not wake it (#1954). **(owner)** They are counted again after every
+  write that changes one of them, while the database is awake, and after a start.
 - **Cost.** The limit counts the servers and databases of everything the maintainer runs
   **(owner)**. Domains, mail, storage for copies and tax are not in it, and nobody has asked him
   about them. Only he sees the bill, so ask him before a plan adds a paid service, adds a new or

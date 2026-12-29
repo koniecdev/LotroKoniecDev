@@ -3,8 +3,8 @@ using LotroKoniecDev.TranslationSystem.Domain.Aggregates.CatalogEntryAggregate.V
 namespace LotroKoniecDev.TranslationSystem.API.Parsing.Companion;
 
 /// <summary>
-/// The fixed list of roles for quests (spec 0008). #365 adds the one that only deeds have. The catalog
-/// stores these words, so a rename needs a new import of the kind.
+/// The fixed list of roles for quests and deeds (spec 0008). The catalog stores these words, so a rename needs
+/// a new import of the kind.
 /// </summary>
 internal static class CompanionTextRoles
 {
@@ -25,4 +25,9 @@ internal static class CompanionTextRoles
     /// What an NPC says about the quest after the player finished it.
     /// </summary>
     public static readonly CatalogTextRole CompletionComment = CatalogTextRole.Create("CompletionComment").Value;
+
+    /// <summary>
+    /// The story text of an objective, such as one page of a book. Only deeds have it.
+    /// </summary>
+    public static readonly CatalogTextRole LoreInfo = CatalogTextRole.Create("LoreInfo").Value;
 }

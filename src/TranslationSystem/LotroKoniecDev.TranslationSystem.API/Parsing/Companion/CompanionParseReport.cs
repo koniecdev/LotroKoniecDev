@@ -3,7 +3,7 @@ using LotroKoniecDev.TranslationSystem.Domain.Aggregates.CatalogEntryAggregate.E
 namespace LotroKoniecDev.TranslationSystem.API.Parsing.Companion;
 
 /// <summary>
-/// Collects what one read of a file finds wrong.
+/// Collects what one read finds wrong: of one file with records, or of the two files of a category list.
 /// </summary>
 internal sealed class CompanionParseReport
 {
@@ -17,7 +17,10 @@ internal sealed class CompanionParseReport
 
     private readonly List<CompanionParseError> _errors = [];
     private readonly OrderedDictionary<string, CompanionParseWarning> _leftOutRecords = [];
+    private readonly OrderedDictionary<string, CompanionParseWarning> _categoriesWithoutName = [];
     private readonly OrderedDictionary<string, CompanionParseWarning> _unknownPlaces = [];
+
+    public IReadOnlyList<CompanionParseError> Errors => _errors;
 
     public bool IsFull => _errors.Count >= MaxCollectedErrors;
 
@@ -30,6 +33,9 @@ internal sealed class CompanionParseReport
     }
 
     public void CountLeftOutRecord(string reason, int did) => Count(_leftOutRecords, reason, did);
+
+    public void CountCategoryWithoutName(int did) =>
+        Count(_categoriesWithoutName, "A category kept its number, because its list gives no English name for it.", did);
 
     public void CountTextInUnknownPlace(string place, int did)
     {
@@ -46,7 +52,7 @@ internal sealed class CompanionParseReport
         _errors.Count > 0
             ? CompanionParseResult.Rejected(_errors)
             : CompanionParseResult.Parsed(
-                entries, [.. _leftOutRecords.Values, .. _unknownPlaces.Values]);
+                entries, [.. _leftOutRecords.Values, .. _categoriesWithoutName.Values, .. _unknownPlaces.Values]);
 
     private static void Count(OrderedDictionary<string, CompanionParseWarning> warnings, string message, int did)
     {

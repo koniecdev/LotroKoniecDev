@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="UTF-8"?><deeds>
+<deed id="1879048666" key="Lore_of_the_Blade" name="Lore of the Blade" rawName="key:620767446:228870261" type="CLASS" minLevel="39" requiredClass="Lore-master" category="9" uiFilter="3" level="44" description="key:620767446:54354734">
+<objectives>
+<objective index="1">
+<inventoryItem itemId="1879054879" itemName="Lore of the Blade"/>
+</objective>
+<objective index="2">
+<npcTalk progressOverride="key:620767446:22075073" showBillboardText="false" npcId="1879048665" npcName="Gandalf">
+<point did="1879048665" longitude="50.826073" latitude="66.79217"/>
+</npcTalk>
+</objective>
+<objective index="3">
+<inventoryItem loreInfo="key:620767446:118018273" progressOverride="key:620767446:22075074" itemId="1879062498" itemName="Lore of the Blade, Page 5"/>
+<inventoryItem loreInfo="key:620767446:118018274" progressOverride="key:620767446:22075075" itemId="1879062499" itemName="Lore of the Blade, Page 11"/>
+<inventoryItem loreInfo="key:620767446:118018275" progressOverride="key:620767446:22075076" itemId="1879062500" itemName="Lore of the Blade, Page 18"/>
+<inventoryItem loreInfo="key:620767446:118018276" progressOverride="key:620767446:22075077" itemId="1879062501" itemName="Lore of the Blade, Page 26"/>
+<inventoryItem loreInfo="key:620767446:118018277" progressOverride="key:620767446:22075078" itemId="1879062502" itemName="Lore of the Blade, Page 35"/>
+<inventoryItem loreInfo="key:620767446:118018278" progressOverride="key:620767446:22075079" itemId="1879062503" itemName="Lore of the Blade, Page 45"/>
+<inventoryItem loreInfo="key:620767446:118018279" progressOverride="key:620767446:22075080" itemId="1879062504" itemName="Lore of the Blade, Page 56"/>
+<inventoryItem loreInfo="key:620767446:118018280" progressOverride="key:620767446:22075081" itemId="1879062505" itemName="Lore of the Blade, Page 68"/>
+</objective>
+</objectives>
+<map mapId="1879112076"/>
+<rewards>
+<lotroPoints quantity="10"/>
+</rewards>
+<loot id="1879062498" name="Lore of the Blade, Page 5" probabilities="1">
+<mobSpec landId="1879063884" landName="Angmar" genus="3"/>
+<mobSpec landId="1879063884" landName="Angmar" genus="15"/>
+<mobSpec mobDivision="490"/>
+</loot>
+</deed>
+<deed id="1879071651" key="The_High_Passes" name="The High Passes" rawName="key:620774254:228870261" type="EXPLORER" minLevel="30" category="4" uiFilter="1" level="40" description="key:620774254:54354734">
+<objectives>
+<objective index="1" text="key:620774254:94621393">
+<landmarkDetection loreInfo="key:620774254:118018273" showBillboardText="false" landmarkId="1879063825" landmarkName="Cirith Imladris">
+<point did="1879063825" longitude="-3.482461" latitude="-25.410488"/>
+</landmarkDetection>
+<landmarkDetection loreInfo="key:620774254:118018274" showBillboardText="false" landmarkId="1879063829" landmarkName="Whitcleft">
+<point did="1879063829" longitude="0.15393554" latitude="-23.34995"/>
+<point did="1879063829" longitude="0.16575195" latitude="-23.101152"/>
+</landmarkDetection>
+<landmarkDetection loreInfo="key:620774254:118018275" showBillboardText="false" landmarkId="1879063836" landmarkName="Rakhâs-bizar">
+<point did="1879063836" longitude="2.5212696" latitude="-28.124052"/>
+<point did="1879063836" longitude="2.5795312" latitude="-27.665771"/>
+<point did="1879063836" longitude="2.6717088" latitude="-27.125479"/>
+<point did="1879063836" longitude="2.638994" latitude="-26.625116"/>
+</landmarkDetection>
+</objective>
+</objectives>
+<map mapId="268437691" region="1"/>
+<rewards>
+<reputationItem factionId="1879091346" faction="Elves of Rivendell" amount="500"/>
+<lotroPoints quantity="5"/>
+<virtueXP quantity="2000"/>
+<virtue id="WISDOM"/>
+<object id="1879224343" name="Mark" quantity="30"/>
+</rewards>
+</deed>
+<deed id="1879115180" key="Warden_of_Ann%C3%BAminas_(Deed)" name="Warden of Annúminas" rawName="key:620809100:228870261" type="LORE" minLevel="30" category="12" uiFilter="3" level="40" description="key:620809100:54354734">
+<objectives>
+<objective index="1">
+<monsterDied showBillboardText="false">
+<monsterSelection landId="1879086545" landName="Evendim" species="39"/>
+</monsterDied>
+</objective>
+<objective index="2" loreOverride="key:620809100:22075075" progressOverride="key:620809100:22075073" billboardOverride="key:620809100:22075074">
+<questComplete showBillboardText="false" achievableId="1879115175"/>
+<questComplete showBillboardText="false" achievableId="1879115173"/>
+<questComplete showBillboardText="false" achievableId="1879115195"/>
+<questComplete showBillboardText="false" achievableId="1879115178"/>
+<questComplete showBillboardText="false" achievableId="1879115179"/>
+<questComplete showBillboardText="false" achievableId="1879115181"/>
+</objective>
+</objectives>
+<rewards>
+<reputationItem factionId="1879091343" faction="The Wardens of Annúminas" amount="500"/>
+<lotroPoints quantity="10"/>
+<title id="1879115197" name="Warden of Annúminas"/>
+<object id="1879224343" name="Mark" quantity="30"/>
+</rewards>
+</deed>
+<deed id="1879302974" name="Promotion Points 1" rawName="key:620946563:228870261" type="LORE" minLevel="1" category="9" uiFilter="3" level="1">
+<objectives>
+<objective index="1">
+<condition type="SCRIPT_CALLBACK" loreInfo="key:620946563:218639266" progressOverride="key:620946563:225071137" showBillboardText="false" count="100"/>
+</objective>
+</objectives>
+<rewards/>
+</deed>
+</deeds>

@@ -5,7 +5,8 @@
   Amended 2026-12-24: the catalog is a part of the domain model, ADR-0086. Amended 2026-12-25: two more
   quest roles, and when an import warns, #364, and a slot
   carries the whole item of the translation list, because a bulk approve needs the proposal and the time of
-  the last change (ADR-0078), and memberships need a translator's login, #368)
+  the last change (ADR-0078), and memberships need a translator's login, #368. Amended 2026-12-28: where the
+  lore texts of a deed stand, and how a category gets its name, #365)
 - **Date:** 2026-07-06
 - **Author:** Artur Koniec (vision) — researched & structured by Claude
 - **Ticket:** epic **#362** (M7-00) + #363–#375 (M7-01…M7-13), milestone "M7: Game-content
@@ -46,7 +47,7 @@ catalog entry covers.
 | **CatalogEntry** | One game object a player recognizes: a quest, deed, item, NPC, skill, trait, title, emote, faction, … Its row has our own key. The game's **DID** (`1879xxxxxx`, an int) is an ordinary column, unique together with the kind (ADR-0086). An aggregate that owns its text slots: it has at least one, and their order never repeats. It comes from an import, and nobody edits it. **Named deliberately: not "entity"** (collides with DDD's Entity). |
 | **Kind** | The entry's type. The domain uses the enum `CatalogKind`, the database keeps the name as text, and every page and API read keeps the text (ADR-0086 §7). **Every Companion lore file that carries `key:` tokens is a kind** (decided Q1), except the four files whose records have no id of their own (decided 2026-12-24); quests + deeds ship first, the rest follow via the harvester registry within the same epic. |
 | **TextSlot** | One translatable position within an entry: `(Role, ObjectiveIndex?, SortOrder)` → `(FileId, GossipId)`. The join to the Translation row is **logical by key**, never an FK — the row may not exist (dangling). |
-| **Role** | The slot's semantic function. **Curated taxonomy for quests/deeds** (derived from XML structure): `Name`, `Description`, `Bestowal`, `Objective`, `ObjectiveDialog`, `ObjectiveProgress`, `Billboard`, `EndDialog` (the line said when the player leaves the instance), `CompletionComment` (what an NPC says about the finished quest), `LoreInfo`; **attribute-derived for registry kinds** (e.g. `description`, `pluralName`, `title`). Stored as a bounded string. A text inside an objective carries the number of that objective. A progress text can stand outside all of them, for a condition that fails the whole quest, and then it has no number. |
+| **Role** | The slot's semantic function. **Curated taxonomy for quests/deeds** (derived from XML structure): `Name`, `Description`, `Bestowal`, `Objective`, `ObjectiveDialog`, `ObjectiveProgress`, `Billboard`, `EndDialog` (the line said when the player leaves the instance), `CompletionComment` (what an NPC says about the finished quest), `LoreInfo` (only in deeds: the story text of an objective, on the objective itself or on an element inside it, such as one page of a book); **attribute-derived for registry kinds** (e.g. `description`, `pluralName`, `title`). Stored as a bounded string. A text inside an objective carries the number of that objective. A progress text can stand outside all of them, for a condition that fails the whole quest, and then it has no number. A lore text there is read the same way, but no deed has one today. |
 | **Harvester registry** | Code-side (static) per-file config for the long-tail kinds: file name → kind, record element, id/name/category attributes. One registry row, one line in the `CatalogKind` enum and one fixture per kind — no per-kind parser code. |
 | **Companion dataset** | One uploaded snapshot of LOTRO Companion's `lore/*.xml` files (e.g. "Update 48.5"). Replace-per-kind on import; carries a freeform label + import stats. |
 | **Dangling slot** | A slot whose `(FileId, GossipId)` matches no live Translation row (version skew or our soft-removal). Kept, counted, hidden from progress denominators. |
@@ -133,7 +134,9 @@ catalog entry covers.
     digits only). A blank value means that the game has no text there;
   - an objective with no readable number, or a level that is not a number;
   - a DID that is missing or outside 1879048192 to 2147483647 (ADR-0086);
-  - a name longer than 256 characters or a category longer than 100;
+  - a name longer than 256 characters or a category longer than 100. The English name of a category counts
+    too, when a code of its list uses it. An error in a category file names that file, because a category
+    needs two files;
   - an element whose path inside its record is longer than 200 characters (the longest real one has 75).
 - Re-upload of the same zip gives the same data with new row ids, so nothing outside the catalog
   stores a `CatalogEntryId` (ADR-0086). Concurrent import requests: the last commit wins; imports are
@@ -145,14 +148,21 @@ catalog entry covers.
   warning, one per place with a count (at most 100 places), because it is a text that the catalog would
   lose without a trace.
   `questArc` gives none: it names a story line, not a text of the quest, and arcs are out of scope (#386).
-  A file yielding **zero** entries is treated as malformed (422), not as "delete all".
+  A file yielding **zero** entries is treated as malformed (422), not as "delete all". This is about files
+  with records, such as quests and deeds. A category file is not one of them: when both files of a category
+  list are there but give no names, the codes stay and the import warns.
 - Only a record with texts becomes an entry. A record with none is skipped, and so is a quest or a deed
   with no name. Each of the two reasons gives one warning with a count. The order of the texts in the
   file is the order of the slots.
 - Entry fields: `Name` = inline English `name=` attribute (display convenience; its *translation*
   lives in the `Name` slot via `rawName`'s token). `Name` is never blank; ADR-0086 says what a mapper
   does with a record that has no name. `Category` = resolved English enum label when
-  the enum files are present in the zip, else the raw code as string. `Level` = `level=` when
+  the enum files are present in the zip, else the raw code as string. Quests and deeds have a list each
+  (`QuestCategory`, `DeedCategory`), and the same number means different things in them: 9 is "Hoarhallow"
+  for quests and "Class" for deeds. So each kind names its list (owner decision on #365, 2026-12-28), and a
+  category name comes only from that list. A list needs both of its files, `enums/<list>.xml` and
+  `labels/en/enum-<list>.xml`. A code that the list gives no name keeps its number, and the import gives one
+  warning with a count. `Level` = `level=` when
   present. Two values are codes, not levels: `-1` means the level of the character and `-2` the level of the
   skirmish (`ChallengeLevel` in LOTRO Companion). 2,280 of 15,489 quests carry one (Update 50.3), so a sort
   and a page must not treat them as low levels.
@@ -282,8 +292,8 @@ catalog entry covers.
   probe). Roles derive from XML structure. The XML does not name every text of a quest: almost a third of
   the texts in the quests' own text files are missing from it (counted 2026-12-25; #1895 decides what the
   catalog does with them).
-- *Do we need their label files / their DAT parser?* **No.** English source comes from our own
-  export; structure comes from the lore XML alone; their `lotro-dat-utils` is closed-source and
+- *Do we need their label files / their DAT parser?* **Only the labels of the category names.** English source
+  comes from our own export; structure comes from the lore XML alone; their `lotro-dat-utils` is closed-source and
   irrelevant to us.
 - *How fresh is their data and how do we get it?* The `lotro-data` GitHub repo is the live
   dataset, updated within days of each LOTRO patch (48.8 on 2026-07-01); raw-file fetch or repo

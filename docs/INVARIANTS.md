@@ -309,9 +309,9 @@ Krótka lista miejsc oznaczonych ⚠️; szczegóły są w podanym wierszu.
 ## 13. Katalog treści gry
 
 Dwa agregaty (ADR-0086, spec 0008): `CatalogEntry` ze swoimi tekstami i `CompanionDataset`, czyli zapis jednego
-importu. Dziś są one, tabele i parser pliku `quests.xml` (`API/Parsing/Companion/`), którego jeszcze nic nie
-używa, oraz odczyt jednego wpisu (#368); import i pozostałe odczyty dojdą w kolejnych ticketach
-epika #362.
+importu. Dziś są one, tabele i parser plików `quests.xml` i `deeds.xml` razem z listami kategorii
+(`API/Parsing/Companion/`), którego jeszcze nic nie używa, oraz odczyt jednego wpisu (#368); import i pozostałe
+odczyty dojdą w kolejnych ticketach epika #362.
 
 | Value Object | Reguła | Dokładna wartość | Błąd |
 |--------------|--------|------------------|------|
@@ -337,6 +337,7 @@ API zostają przy tekście (ADR-0086 §7). `Unset` i wartość spoza listy rzuca
 | INV-13.8 | 🔵 Wpis, jego teksty i ich wiersze to **jedno** zapytanie | Nasze id wpisów zmieniają się przy każdym imporcie, więc import między dwoma zapytaniami dałby wpis bez tekstów. | `GetCatalogEntry.cs` |
 | INV-13.9 | 🔵 ⚠️ Postęp wpisu liczy **teksty wpisu**, nie wiersze | Wiersz użyty w dwóch miejscach liczy się dwa razy. Tekst bez żywego wiersza jest tylko w `missingSlots`, a wiersz „Nie do tłumaczenia” (#1421) w żadnym liczniku, więc `totalSlots` może być 0. | `CatalogEntryProgress.cs` |
 | INV-13.10 | 🔵 Każda odpowiedź ze szczegółami tłumaczenia ma prawdziwą listę `memberships` | Pusta lista znaczy, że żaden wpis nie używa tekstu. Odczyt, zapis i kopia do identycznych wierszy czytają szczegóły jednym kodem, bo jego projekcja jest prywatna. | `TranslationDetailReader.cs` |
+| INV-13.11 | 🔵 Nazwa kategorii pochodzi tylko z listy **swojego** rodzaju | Questy i deedy używają tych samych numerów do różnych kategorii: 9 to „Hoarhallow” albo „Class”. Lista niesie swoją nazwę, a parser bierze tę, którą podaje rodzaj. Bez niej kategoria zostaje numerem. | `CompanionFileParser.cs`, `ICompanionRecordMap.cs` |
 
 ---
 

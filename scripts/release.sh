@@ -134,6 +134,18 @@ gh_get() {
     ghx api "$@"
 }
 
+# The same for git.
+fetch_origin() {
+    local _
+    for _ in 1 2; do
+        if git fetch --quiet --tags origin 2>/dev/null; then
+            return 0
+        fi
+        nap
+    done
+    git fetch --quiet --tags origin
+}
+
 # True while the notes call is still one of this script's running jobs. Asking the job table, not
 # `kill -0` on the saved id, so an id the system gave to another process later is never signalled.
 notes_running() {
@@ -299,12 +311,14 @@ prod_text() {
 # the version, so production can run a commit that came after the release commit, or be on its way to it.
 # A new start takes the newest commit, so it always goes forward. Looked at twice: before the request, and
 # before the owner is asked to approve it, because a request that waited in front of it may have gone out.
+# This is the early answer. The guard is in the deploy itself: after the approval it asks the server, and
+# it refuses an older commit (scripts/ci/resolve-prod-baseline.sh).
 # $1 = what the owner has to do first, or nothing.
 stop_if_production_is_newer() {
     local short running
     [[ "$PROD_NAME" =~ \ sha-([0-9a-f]{7,40})\ to\  ]] || return 0
     short="${BASH_REMATCH[1]}"
-    git fetch --quiet origin || die "git fetch failed."
+    fetch_origin || die "git fetch failed."
     running="$(git rev-parse --verify --quiet "${short}^{commit}")" || return 0
     if [ "$running" != "$R" ] && git merge-base --is-ancestor "$R" "$running"; then
         die "the newest production deploy is of ${running}, which is newer than the release commit ${R}: ${PROD_URL}. Nothing is tagged. ${1:-}Start this script again to release the newest commit."
@@ -405,7 +419,7 @@ follow_request() {
             waiting:*)
                 if [ "$asked" = no ]; then
                     read_prod
-                    stop_if_production_is_newer "First reject the run that this script asked for, because it would take production back: ${url} → Review deployments → Reject. "
+                    stop_if_production_is_newer "First reject the run that this script follows, because it could take production back: ${url} → Review deployments → Reject. "
                     asked=yes
                     say ""
                     say "Staging runs ${R}. Now approve production in the browser:"
@@ -623,7 +637,7 @@ edit_notes() {
 check_before_publish() {
     local newest
     STOP_NOTE="Nothing is published. The notes are kept in ${PUBLISH_KEEP}."
-    git fetch --quiet --tags origin || die "git fetch failed."
+    fetch_origin || die "git fetch failed."
     newest="$(newest_version_tag)"
     if [ "$newest" != "$NEWEST_TAG" ]; then
         die "the newest release was ${NEWEST_TAG:-none} when this script started, and now it is ${newest:-none}. Start this script again."
@@ -696,7 +710,7 @@ fi
 if [ "$LIST_ONLY" = no ]; then
     say "Releasing ${REPO} as ${LOGIN}."
 fi
-git fetch --quiet --tags origin || die "git fetch failed."
+fetch_origin || die "git fetch failed."
 
 NEWEST_TAG="$(newest_version_tag)"
 if [ -n "$NEWEST_TAG" ]; then
@@ -807,10 +821,10 @@ if prod_runs_release; then
     say "GitHub's newest good production deploy is of ${R}, so no new deploy is asked for: ${PROD_URL}"
     say "A deploy by hand on the server leaves no record on GitHub. After one, choose q and deploy with Run workflow first."
 else
-    say "GitHub does not say that production runs it. The newest production deploy: $(prod_text)."
     stop_if_production_is_newer
     find_request
     if [ -z "$REQUEST" ]; then
+        say "GitHub does not say that production runs it. The newest production deploy: $(prod_text)."
         request_production
     fi
     follow_request

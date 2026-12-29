@@ -382,6 +382,48 @@ for box_tag in latest sha-deadbee v0.17.1 'sha-abc; rm x'; do
     pass 'a tag that names no commit stops the deploy and says what to fix'
 done
 
+# --- Only forward (ADR-0091 §3) -----------------------------------------------------------------
+
+# A refusal: exit 1, no verdict, and the run page names both commits and the way to roll back.
+refused() {
+    [ "$LAST_STATUS" -eq 1 ] || fail 'a commit older than production must be refused' "got $LAST_STATUS"
+    if grep -q '^mode=' <<<"$LAST_OUTPUT"; then fail 'a refusal must give no verdict'; fi
+    grep -qF "REFUSED — production already runs $1, which is newer than the requested commit $2." "$TMP_ROOT/step_summary" || fail 'the run page must name both commits'
+    grep -qF 'start CD with image_tag' "$TMP_ROOT/step_summary" || fail 'the run page must say how to roll back'
+    grep -q '^::error::N-1 promotion gate: REFUSED' <<<"$LAST_OUTPUT" || fail 'the run must show the refusal as an error'
+    if grep -qF 'COULD NOT RUN' "$TMP_ROOT/step_summary"; then fail 'a refusal is no failed check'; fi
+}
+
+CASE='only forward: the box runs a newer commit'
+# The record names the newer commit too: the usual case, a newer request went out first.
+deployments_json "[{\"id\": 130, \"sha\": \"$C4\"}]"
+statuses_json 130 '[{"state": "success"}]'
+run_resolve CANDIDATE_SHA="$C2" STUB_BOX_TAG="sha-$short_c4"
+refused "$C4" "$C2"
+pass 'a request for a commit older than production is refused'
+
+CASE='only forward: the box is newer, the record is not'
+# A deploy whose monitoring step was red leaves the new release on the box and no success on record.
+deployments_json "[{\"id\": 131, \"sha\": \"$C1\"}]"
+statuses_json 131 '[{"state": "success"}]'
+run_resolve CANDIDATE_SHA="$C2" STUB_BOX_TAG="sha-$short_c3"
+refused "$C3" "$C2"
+pass 'the box decides, not the record'
+
+CASE='only forward: the record is newer, the box is not'
+# The record names the tip of main when its run started. The box still runs an older commit.
+deployments_json "[{\"id\": 132, \"sha\": \"$C4\"}]"
+statuses_json 132 '[{"state": "success"}]'
+run_resolve CANDIDATE_SHA="$C2" STUB_BOX_TAG="sha-$short_c1"
+[ "$LAST_STATUS" -eq 0 ] || fail 'a commit newer than the box goes forward' "status $LAST_STATUS"
+verdict "baseline=$C1" || fail 'the box commit is the baseline'
+pass 'a record that names a newer commit refuses nothing'
+
+CASE='only forward: the API is down'
+run_resolve CANDIDATE_SHA="$C2" STUB_GH_FAIL=1 STUB_BOX_TAG="sha-$short_c4"
+refused "$C4" "$C2"
+pass 'the box alone is enough to refuse'
+
 CASE='recorded sha outside history'
 deployments_json '[{"id": 70, "sha": "1111111111111111111111111111111111111111"}]'
 statuses_json 70 '[{"state": "success"}]'

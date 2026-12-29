@@ -854,6 +854,7 @@ cd_run 300 "Production: ${C2}" workflow_dispatch "$C2" "$DEPLOYING"
 printf '8500\trunning\n%s\n' "$(cat "$STUB/deployments")" > "$STUB/deployments.new"
 mv "$STUB/deployments.new" "$STUB/deployments"
 run_release 'y\n'
+stopped "the newest production deploy is of ${C2}, which is newer than the release commit ${C1}"
 if logged request; then fail 'a release must never take production back'; fi
 pass 'a newer commit that is going out is not replaced by an older one'
 
@@ -868,10 +869,58 @@ cd_run 471 "Production: ${C2}" workflow_dispatch "$C2" "$WAITING"
 on_request "$STAGING" "$PENDING" "$PENDING deploy_run=471" "$WAITING" "$DEPLOYING" "$DONE"
 run_release '0.2.2\ny\n'
 stopped "the newest production deploy is of ${C2}, which is newer than the release commit ${C1}"
-out_has 'First reject the run that this script asked for, because it would take production back: https://github.com/koniecdev/LotroKoniecDev/actions/runs/500 → Review deployments → Reject.' \
+out_has 'First reject the run that this script follows, because it could take production back: https://github.com/koniecdev/LotroKoniecDev/actions/runs/500 → Review deployments → Reject.' \
     || fail 'the request that still waits must be rejected, and the owner must be told'
 if out_has 'Now approve production in the browser'; then fail 'the owner must never be asked to take production back'; fi
 pass 'a newer commit that went out in front stops the script before the approval'
+
+new_case 'the approval came before the script looked again'
+base type-refactor
+C2="$(commit 'C2: merged while the version question was open')"
+git -C "$CLONE" push --quiet origin main:refs/heads/later 2>/dev/null
+git -C "$CLONE" reset --quiet --hard "$C1"
+push
+cd_run 471 "Production: ${C2}" workflow_dispatch "$C2" "$WAITING"
+# No read of the run ever sees it wait. The deploy itself then refuses the older commit, after the approval.
+on_request "$STAGING" "$PENDING" "$PENDING deploy_run=471" "$DEPLOYING" \
+    'status=completed conclusion=failure staging=success prod=failure steps=4 step=Resolve_the_serving_release'
+run_release '0.2.2\ny\n'
+stopped "the production deploy ended 'failure' at the step 'Resolve the serving release'"
+pass 'an approval that is faster than the script cannot publish the older commit'
+
+new_case 'a request that is followed while production deploys it'
+base
+cd_run 470 "Production: ${C1}" workflow_dispatch "$C1" "$DEPLOYING" "$DEPLOYING" "$DONE"
+printf '8500\tstarted\n%s\n' "$(cat "$STUB/deployments")" > "$STUB/deployments.new"
+mv "$STUB/deployments.new" "$STUB/deployments"
+cd_run 300 "Production: ${C1}" workflow_dispatch "$C1" "$DEPLOYING"
+push
+run_release 'y\n'
+released v0.3.0 "$C1"
+if logged request; then fail 'the deploy that runs must be followed'; fi
+if out_has 'nobody can say what production runs'; then fail 'a deploy that this script follows is no alarm'; fi
+pass 'a new start during the deploy follows it without an alarm'
+
+new_case 'one lost git fetch'
+base
+push
+mkdir -p "$T/bin"
+cat > "$T/bin/git" <<'STUB'
+#!/usr/bin/env bash
+if [ "$1" = fetch ]; then
+    echo fetch >> "$STUB/fetches"
+    if [ "$(($(grep -c . "$STUB/fetches") % 3))" -ne 0 ]; then
+        echo 'fatal: the test lost this answer' >&2
+        exit 1
+    fi
+fi
+exec "$REAL_GIT" "$@"
+STUB
+chmod +x "$T/bin/git"
+run_release 'y\n' PATH="$T/bin:$PATH" REAL_GIT="$(command -v git)"
+released v0.3.0 "$C1"
+if out_has 'the test lost this answer'; then fail 'a lost answer that a retry fixes is no news'; fi
+pass 'two lost git fetches in a row do not stop the release'
 
 new_case 'production cannot be read before the approval'
 base

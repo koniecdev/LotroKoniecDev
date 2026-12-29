@@ -47,7 +47,11 @@
 #   mode=proof  baseline=<sha>   — Migrations/ files inside <baseline>..<candidate>: run the proof.
 #   mode=skip   baseline=<sha|''> — no migrations in the span, or bootstrap (nothing serving).
 #
-# Exit codes: 0 = verdict emitted, 2 = cannot resolve. Fail CLOSED: an unresolvable baseline
+# A deploy by commit only goes forward (ADR-0091 §3), so a candidate older than the commit the box runs is
+# refused. This is the place where no race can get past that rule: the approval is given, production's
+# lock is held, and the box itself says what it runs.
+#
+# Exit codes: 0 = verdict emitted, 1 = refused, production runs a newer commit, 2 = cannot resolve. Fail CLOSED: an unresolvable baseline
 # blocks the promotion — a gate that cannot compute its input must not wave a batch through.
 #
 # Env: CANDIDATE_SHA (required — the pinned deploy sha, checked out as HEAD with full history),
@@ -114,7 +118,8 @@ resolve_via_api() {
     return 5
 }
 
-# rc 0 = baseline echoed; 3 = no IMAGE_TAG pinned yet (bootstrap candidate); 2 = hard failure.
+# rc 0 = baseline echoed; 2 = the pinned tag names no commit; 3 = no IMAGE_TAG pinned yet (bootstrap
+# candidate); 4 = the box did not answer.
 resolve_via_box() {
     local tag ref sha
     # `cat … 2>/dev/null | sed` (not `sed … file`): a box without the .env yet — the first-ever
@@ -162,7 +167,10 @@ use_box_leg() {
     local box_rc=0
     baseline="$(resolve_via_box)" || box_rc=$?
     case "$box_rc" in
-        0) baseline_source="IMAGE_TAG pinned in the box .env" ;;
+        0)
+            baseline_source="IMAGE_TAG pinned in the box .env"
+            box_commit="$baseline"
+            ;;
         3)
             if [ "$2" = 'corroborated' ]; then
                 bootstrap_skip "${1}, and the box pins no IMAGE_TAG either."
@@ -180,7 +188,7 @@ cross_check_with_box() {
     local box_baseline box_rc=0
     box_baseline="$(resolve_via_box)" || box_rc=$?
     case "$box_rc" in
-        0) ;;
+        0) box_commit="$box_baseline" ;;
         3)
             log "ERROR: the box pins no IMAGE_TAG, so nothing confirms the recorded baseline ${baseline}: the record names the tip of main when its run started, which can be newer than the commit that was deployed (fail closed)."
             log "Put the IMAGE_TAG line of the running release back into ${STACK_DIR}/.env (docker compose ps shows the tag), then run this job again."
@@ -226,7 +234,7 @@ fi
 # batch that is proven bad from one that nobody judged.
 say_unjudged() {
     [ "$?" -eq 2 ] || return 0
-    msg="N-1 promotion gate: the proof COULD NOT RUN, because the gate could not find out which release production runs. This batch is UNJUDGED — not proven bad, and nothing was deployed. The log of this step says what to fix. Then run this job again."
+    msg="N-1 promotion gate: the proof COULD NOT RUN, because the gate could not find out which release production runs. This batch is UNJUDGED — not proven bad, and nothing was deployed to production. The log of this step says what to fix. Then run this job again."
     log "::error::${msg}"
     summary "$msg"
 }
@@ -237,6 +245,7 @@ STACK_DIR="${STACK_DIR:-/opt/lotro}"
 
 baseline=""
 baseline_source=""
+box_commit=""
 api_rc=0
 if [ -n "${GITHUB_REPOSITORY:-}" ]; then
     baseline="$(resolve_via_api)" || api_rc=$?
@@ -274,6 +283,13 @@ fi
 
 if [ "$api_rc" -eq 0 ]; then
     cross_check_with_box
+fi
+
+if [ "$CANDIDATE_SHA" != "$box_commit" ] && git merge-base --is-ancestor "$CANDIDATE_SHA" "$box_commit"; then
+    msg="N-1 promotion gate: REFUSED — production already runs ${box_commit}, which is newer than the requested commit ${CANDIDATE_SHA}. A request by commit only goes forward. Nothing was deployed to production. To roll back, start CD with image_tag (runbook, \"Deploy or roll back by hand\")."
+    log "::error::${msg}"
+    summary "$msg"
+    exit 1
 fi
 
 log "Serving baseline: ${baseline} — ${baseline_source}"

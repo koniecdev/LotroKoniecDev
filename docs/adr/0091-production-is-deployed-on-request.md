@@ -58,7 +58,11 @@ has no CI run and no images, or one whose CI still runs.
 
 ### 3. `commit` goes forward, `image_tag` goes back
 
-`commit` is not a way to roll back:
+`commit` is not a way to roll back, and the production deploy refuses it. After the approval, and before it
+touches anything, it asks the server which commit runs, and it ends red when that one is newer
+(`scripts/ci/resolve-prod-baseline.sh`). At that moment the run holds production's lock, so no other deploy
+can get in between, however fast the approval came. A commit from before this ADR does not have the check,
+because a run uses the scripts of the commit it deploys. The reasons for the rule:
 
 - The run uses today's workflow with the scripts of that commit. A commit from before 46353222c
   (2026-12-28) lacks a script that today's workflow calls, so its deploy ends red, after staging already

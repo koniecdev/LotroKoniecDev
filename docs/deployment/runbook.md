@@ -1158,9 +1158,11 @@ deployments* → tick `production` → *Approve and deploy*. The name of the run
 what it deploys. A red run with the job "CI gate" red was refused: its summary says why. A green run named
 "Nothing to deploy" belongs to a merge whose CI was red or cancelled.
 
-- **Never use `commit` to go back.** The run uses today's workflow with the scripts of that commit, so a
-  commit from before 46353222c (2026-12-28) ends red, after staging already took it. The N-1 gate
-  would also test the newer code on production against the older schema, and can be red for no reason.
+- **`commit` never goes back.** The production deploy refuses a commit that is older than the one the server
+  runs, and the run page says so. Do not count on it, for two reasons. Staging has taken the older commit
+  by then. And the run uses the scripts of the requested commit, so a commit from before this check
+  (#1440) does not have it; one from before 46353222c (2026-12-28) ends red anyway, because today's
+  workflow calls a script that it lacks.
 - **Staging goes to the requested commit too, and stays there** until the next merge. When that is an older
   commit than staging runs, the same limits as for any rollback hold, first of all the ones for an older
   RabbitMQ and for a release without #1421

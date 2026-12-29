@@ -47,7 +47,8 @@ run; a false premise caught here costs a few tool calls instead of a whole imple
    receives; input from outside our trust boundary. An acceptance criterion that sets visible
    behaviour is checked against the owner's rulings on the same flow
    (`gh issue list --state all --search "\"Owner decision\" <flow words>"`); a conflict,
-   or a "the owner decides" with no answer yet, is CLARIFY.
+   or a "the owner decides" with no answer yet, is CLARIFY. So is a ticket that breaks a limit in
+   `docs/quality-attributes.md`, as that page defines it.
 3. Verdict:
    - **READY** — premise holds, scope is unambiguous. Note the lane (`S` < ~150 lines one concern /
      `M` standard slice / `L` spec-worthy) and the 2–3 line plan sketch.

@@ -26,7 +26,8 @@ one, the gap is in the system, not on this page.
 - **Speed.** A page view is a GET that answered 200, robots included. The answer to a form, such as
   a sign-in or a save, is not one, and neither are the import and downloads. Each page counts on its
   own, over the last 14 days, when it has 100 views or more. We measure on the server until the whole
-  answer is sent, so the visitor's own connection is not in it.
+  answer is sent, so the visitor's own connection is not in it. Redirects are not counted either, so
+  a returning visitor whom the website signs in silently can wait longer than the number shows.
 - **The home page.** The database still sleeps after 5 quiet minutes. If the home page is still too
   slow after #1924, the API keeps the progress numbers in memory. That gets its own ticket then.
   **(owner)**
@@ -36,7 +37,8 @@ one, the gap is in the system, not on this page.
   bigger server, or keeps the database awake for much longer, unless he has already chosen it.
 - **Capacity against cost.** With 2,000 players a day the database hardly sleeps, and the bill goes
   over the limit. Nothing is built for that now. Ask the owner when the bill comes close to the
-  limit. **(owner)**
+  limit. **(owner)** No session sees the bill. The servers cost the same every month, so the sign is
+  the warning mail about the database bill, once the owner sets it to a lower number.
 
 ## When a plan breaks a limit
 
@@ -52,7 +54,8 @@ Work near a missed or untested limit is not a break by itself, and neither is a 
 does not reach the limit yet. A doubt with no number and no clear reason is an assumption in the
 plan, not a question.
 
-A ticket that changes one of today's values updates its row.
+A ticket that changes one of today's values updates its row after the deploy, once the new value is
+measured.
 
 ## When two qualities conflict
 

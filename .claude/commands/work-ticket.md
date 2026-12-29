@@ -288,8 +288,8 @@ nothing).
    a file. It starts with `Closes #$ARGUMENTS`, then the problem in plain words
    (`/ticket` step 8, with its Windows check rule when the diff changes Windows-only code), and
    ends with a **`## Ticket report`** section — `**Shipped:**` / `**Proof:**` /
-   `**Assumptions:**` / `**Doubts:**` / `**Follow-ups:**`, where "none" is a valid entry and
-   silence is not: the run is unattended, so every judgment call and every unverified
+   `**Assumptions:**` (with the plan's `Quality limits:` line) / `**Doubts:**` / `**Follow-ups:**`,
+   where "none" is a valid entry and silence is not: the run is unattended, so every judgment call and every unverified
    area must land where the user reads it (same contract as `/ticket` step 9, CodeQL entry
    included). Check the file's ticket numbers as `/ticket` step 8 says, run step 9 on it, then
    `gh pr create --fill --body-file <body file>`, plus

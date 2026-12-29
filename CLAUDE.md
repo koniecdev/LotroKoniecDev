@@ -3,8 +3,9 @@
 > Project memory, **self-contained**: a fresh clone has everything the AI needs, with no
 > machine-local config. When a doc in this repo and the code disagree, **the code wins**: read the
 > file, use what's there, and fix or flag the stale doc. The **wiki** is the one exception and
-> outranks both (see "Source of truth"). The area rule files in `.claude/rules/` and
-> `tests/CLAUDE.md` have the same standing as this file (see "Area rule files").
+> outranks both (see "Source of truth"). A limit in `docs/quality-attributes.md` is a target, not a
+> description: when the code misses it, the gap is in the code. The area rule files in
+> `.claude/rules/` and `tests/CLAUDE.md` have the same standing as this file (see "Area rule files").
 
 ## What this is
 
@@ -120,7 +121,7 @@ The order is fixed (precedent #726 → #728):
 | Touch DAT binary parsing / writing / native interop | delegate to the **`dat-format-expert`** agent |
 | Re-investigate update behaviour, vnum, translation survival, launch flow | **don't**: empirically settled in `docs/knowledge-base/` (start at its README) |
 | Make a non-trivial architectural/modeling decision | skim `docs/adr/`, then **write a new ADR** (`/adr`); anchors: 0001 (no mediator), 0002 (TMS pivot + freeze/unfreeze amendments), 0008 (cloud-agnostic deployment + env strategy), 0009 (browser E2E via Testcontainers + Playwright) |
-| Plan a change that touches outages, deploys, lost work, speed, capacity or hosting cost, or that trades one quality for another | `docs/quality-attributes.md`: the limits, and when to ask the owner. When two qualities conflict, the first one wins: security of accounts and personal data; the translators' work and the player's game file; simplicity for one maintainer; speed; uptime; cost. Cost is last, but its limit stays hard. This order is for new choices and reopens no older decision (owner decision 2026-12-29, #1927). A limit that the code misses is a gap in the code, not in the page |
+| Plan a change that touches outages, deploys, lost work, speed, capacity or hosting cost, or that trades one quality for another | `docs/quality-attributes.md`: the limits, and when to ask the owner. When two qualities conflict, the first one wins: security of accounts and personal data; the translators' work and the player's game file; simplicity for one maintainer; speed; uptime; cost. Cost is last, but its limit stays hard. This order is for new choices and reopens no older decision (owner decision 2026-12-29, #1927) |
 | Deploy/operate the stack, or set env vars per environment | `docs/deployment/runbook.md`: env-var matrix, secret generation, the issuer/redirect/authority/CORS gotchas, bring-up sequence, DB migrations. Ingress: ADR-0034 (Caddy) + **ADR-0041** (no gateway behind it) |
 | Add a proxy/gateway, expose a new service, or wire a client to an API path | **ADR-0041**: no API gateway. Clients resolve endpoints by **rel name** (ADR-0040's vocabulary), never by hardcoded path |
 | Touch the update lifecycle (GameVersion, import diff, invalidation, distribution, CLI sync) | `docs/specs/0001-game-update-lifecycle-and-translation-invalidation.md` + **ADR-0089**: the version number is the order, never `DetectedAt`; a new version must move forward, and a wrong number is corrected, not re-registered |

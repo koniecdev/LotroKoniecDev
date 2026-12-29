@@ -158,6 +158,7 @@ statuses_json() {
 run_resolve() {
     GH_OUT="$TMP_ROOT/github_output"
     : > "$GH_OUT"
+    : > "$TMP_ROOT/step_summary"
     LAST_STATUS=0
     LAST_OUTPUT="$( (cd "$FIXTURE" && env \
         GITHUB_REPOSITORY='koniecdev/LotroKoniecDev' \
@@ -169,6 +170,16 @@ run_resolve() {
 }
 
 verdict() { grep -qx "$1" <<<"$LAST_OUTPUT"; }
+
+# A stop that judged nothing: exit 2, no verdict, and the run page says so.
+unjudged() {
+    [ "$LAST_STATUS" -eq 2 ] || fail 'a baseline that nothing confirms must fail CLOSED' "got $LAST_STATUS"
+    if grep -q '^mode=' <<<"$LAST_OUTPUT"; then fail 'a stop must give no verdict'; fi
+    [ ! -s "$GH_OUT" ] || fail 'a stop must write no output'
+    grep -qF 'the proof COULD NOT RUN' "$TMP_ROOT/step_summary" || fail 'the run page must say that the check could not run'
+    grep -qF 'run this job again' "$TMP_ROOT/step_summary" || fail 'the run page must say what to do'
+    grep -q '^::error::N-1 promotion gate: the proof COULD NOT RUN' <<<"$LAST_OUTPUT" || fail 'the run must show the stop as an error'
+}
 
 # --- Usage errors fail closed ------------------------------------------------------------------
 
@@ -190,6 +201,7 @@ statuses_json 11 '[{"state": "in_progress"}]'
 statuses_json 10 '[{"state": "success"}, {"state": "in_progress"}]'
 run_resolve CANDIDATE_SHA="$C3" STUB_BOX_TAG="sha-$short_c2"
 [ "$LAST_STATUS" -eq 0 ] || fail 'expected a clean resolution' "status $LAST_STATUS"
+if grep -qF 'COULD NOT RUN' "$TMP_ROOT/step_summary"; then fail 'a gate that judged must not say that it could not'; fi
 verdict 'mode=proof' || fail 'a span with a migration must demand the proof'
 verdict "baseline=$C2" || fail "expected baseline=$C2 (the last SUCCESSFUL deployment, not the in-flight one)"
 grep -qx 'mode=proof' "$GH_OUT" || fail 'mode was not written to GITHUB_OUTPUT'
@@ -287,7 +299,7 @@ pass 'a window listing only unsuccessful deployments resolves from the box (no f
 
 CASE='window without a success and no box either'
 run_resolve CANDIDATE_SHA="$C3" STUB_SSH_FAIL=1
-[ "$LAST_STATUS" -eq 2 ] || fail 'no success on record + unreadable box must fail CLOSED' "got $LAST_STATUS"
+unjudged
 pass 'a window without a success and a dead box fails closed (exit 2)'
 
 CASE='malformed API body'
@@ -331,8 +343,7 @@ CASE='cross-check: the record alone, the box pins nothing'
 # Same inputs, box silent. The record names C3, the tip of main when its run started, and the span
 # C3..C4 is migration-free. Trusting it would skip the proof of C3's migration (#1930).
 run_resolve CANDIDATE_SHA="$C4"
-[ "$LAST_STATUS" -eq 2 ] || fail 'a record that nothing confirms must fail CLOSED' "got $LAST_STATUS"
-if verdict 'mode=skip'; then fail 'no verdict may come from the record alone'; fi
+unjudged
 grep -qF 'the box pins no IMAGE_TAG, so nothing confirms the recorded baseline' <<<"$LAST_OUTPUT" || fail 'the stop must say why'
 grep -qF '/opt/lotro/.env' <<<"$LAST_OUTPUT" || fail 'the stop must say where to put the line back'
 pass 'a box that pins no tag stops the deploy instead of trusting the record'
@@ -356,10 +367,20 @@ CASE='cross-check: an unreadable box'
 deployments_json "[{\"id\": 120, \"sha\": \"$C3\"}]"
 statuses_json 120 '[{"state": "success"}]'
 run_resolve CANDIDATE_SHA="$C4" STUB_SSH_FAIL=1
-[ "$LAST_STATUS" -eq 2 ] || fail 'a record that nothing confirms must fail CLOSED' "got $LAST_STATUS"
-if verdict 'mode=skip'; then fail 'no verdict may come from the record alone'; fi
+unjudged
 grep -qF 'Run this job again when the box answers.' <<<"$LAST_OUTPUT" || fail 'the stop must say what to do'
 pass 'a box that does not answer stops the deploy instead of trusting the record'
+
+for box_tag in latest sha-deadbee v0.17.1 'sha-abc; rm x'; do
+    CASE="cross-check: the box pins '${box_tag}'"
+    deployments_json "[{\"id\": 121, \"sha\": \"$C3\"}]"
+    statuses_json 121 '[{"state": "success"}]'
+    run_resolve CANDIDATE_SHA="$C4" STUB_BOX_TAG="$box_tag"
+    unjudged
+    grep -qF 'the tag that the box pins names no commit' <<<"$LAST_OUTPUT" || fail 'the stop must say what is wrong'
+    if grep -qF 'when the box answers' <<<"$LAST_OUTPUT"; then fail 'the box did answer, so a new run alone would not help'; fi
+    pass 'a tag that names no commit stops the deploy and says what to fix'
+done
 
 CASE='recorded sha outside history'
 deployments_json '[{"id": 70, "sha": "1111111111111111111111111111111111111111"}]'

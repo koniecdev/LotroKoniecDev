@@ -125,7 +125,7 @@ resolve_via_box() {
     # shellcheck disable=SC2029
     tag="$(ssh box "cat ${STACK_DIR}/.env 2>/dev/null | sed -n 's/^IMAGE_TAG=//p'" </dev/null | tail -1 | tr -d '\r')" || {
         log "ERROR: could not read IMAGE_TAG from the box over ssh."
-        return 2
+        return 4
     }
     [ -n "$tag" ] || return 3
     case "$tag" in
@@ -186,6 +186,10 @@ cross_check_with_box() {
             log "Put the IMAGE_TAG line of the running release back into ${STACK_DIR}/.env (docker compose ps shows the tag), then run this job again."
             exit 2
             ;;
+        2)
+            log "ERROR: the tag that the box pins names no commit (the lines above), so nothing confirms the recorded baseline ${baseline} (fail closed). A new run ends the same way until ${STACK_DIR}/.env names the sha-<short> tag of the running release."
+            exit 2
+            ;;
         *)
             log "ERROR: could not read the box IMAGE_TAG, so nothing confirms the recorded baseline ${baseline}: the record names the tip of main when its run started, which can be newer than the commit that was deployed (fail closed). Run this job again when the box answers."
             exit 2
@@ -217,6 +221,16 @@ if ! git cat-file -e "${CANDIDATE_SHA}^{commit}" 2>/dev/null; then
     log "ERROR: candidate ${CANDIDATE_SHA} is not in this checkout's history."
     exit 2
 fi
+
+# Every stop from here on also stands on the run page. A person who sees only a red job cannot tell a
+# batch that is proven bad from one that nobody judged.
+say_unjudged() {
+    [ "$?" -eq 2 ] || return 0
+    msg="N-1 promotion gate: the proof COULD NOT RUN, because the gate could not find out which release production runs. This batch is UNJUDGED — not proven bad, and nothing was deployed. The log of this step says what to fix. Then run this job again."
+    log "::error::${msg}"
+    summary "$msg"
+}
+trap say_unjudged EXIT
 
 DEPLOY_ENVIRONMENT="${DEPLOY_ENVIRONMENT:-production}"
 STACK_DIR="${STACK_DIR:-/opt/lotro}"

@@ -195,7 +195,7 @@ cross_check_with_box() {
         return 0
     fi
     log "WARNING: the deployments API and the box disagree about what is serving — API ${baseline}, box ${box_baseline}."
-    log "A deployment record names the sha of the workflow RUN, so a manual image_tag deploy leaves it pointing at a commit the box never served. Taking the OLDER commit (the wider span)."
+    log "A deployment record names the sha of the workflow RUN, the tip of main when it started, so it can point at a commit the box never served. Taking the OLDER commit (the wider span)."
     if git merge-base --is-ancestor "$box_baseline" "$baseline"; then
         baseline="$box_baseline"
         baseline_source="IMAGE_TAG pinned in the box .env (older than the recorded deployment — widened)"

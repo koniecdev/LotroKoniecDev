@@ -193,8 +193,9 @@ cleanup() {
     fi
 }
 
-# Throws away what was typed while the script was waiting. A terminal keeps it, so without this a "y"
-# typed during the wait for the approval would publish notes that nobody has read. `read -n` takes the
+# Throws away what was typed while the script was waiting; every question calls it first. A terminal keeps
+# such input, so without this a "y" typed during the wait for the approval would publish notes that nobody
+# has read, and an Enter typed during the wait for CI would end the release. `read -n` takes the
 # terminal out of line mode, so it also gets a line with no Enter yet and what stands behind a Ctrl-D.
 drop_typed_ahead() {
     [ -t 0 ] || return 0
@@ -225,8 +226,8 @@ run_jobs() {
         --jq '.jobs[] | [.name, .status, (.conclusion // ""), (.steps // [] | length | tostring), ([.steps // [] | .[] | select(.conclusion == "failure" or .conclusion == "cancelled") | .name] | first // "")] | join("\u001f")'
 }
 
-# A deploy job is named `<job in cd.yml>` until its turn comes, and then
-# `<job in cd.yml> / Deploy sha-<short> to <environment> (Hetzner)` (deploy.yml).
+# A deploy job is named `<job in cd.yml> / Deploy sha-<short> to <environment> (Hetzner)` (deploy.yml), also
+# while it waits. A skipped one is only `<job in cd.yml>`, and one whose turn has not come is not listed.
 deploys_release() {
     [[ "$1" == *" / Deploy sha-${R:0:7} to "* ]]
 }
@@ -493,6 +494,7 @@ collect_notes() {
         waited=$((waited + 1))
     done
     if notes_running; then
+        drop_typed_ahead
         say "The AI notes are still being written. Type r and Enter for the raw list, or wait."
         while notes_running; do
             if IFS= read -r -t 1 answer; then
@@ -711,6 +713,7 @@ build_changes "$R"
 if [ "$BUMP" = none ]; then
     IFS=. read -r major minor patch <<< "${NEWEST_TAG#v}"
     say "To deploy without a release, use Run workflow: https://github.com/${REPO}/actions/workflows/cd.yml"
+    drop_typed_ahead
     while true; do
         printf 'Type a version to release anyway (the next patch is %s, the next minor %s), or press Enter to stop: ' \
             "${major:-0}.${minor:-0}.$((${patch:-0} + 1))" "${major:-0}.$((${minor:-0} + 1)).0"
@@ -728,7 +731,8 @@ start_notes
 
 # --- 4. Production --------------------------------------------------------------------------------
 if prod_runs_release; then
-    say "Production already runs ${R}: no deploy needed."
+    say "GitHub's newest good production deploy is of ${R}, so no new deploy is asked for: ${PROD_URL}"
+    say "A deploy by hand on the server leaves no record on GitHub. After one, choose q and deploy with Run workflow first."
 else
     say "Production does not run it yet. The newest production deploy: ${PROD_NAME}${PROD_URL:+ (${PROD_URL})}."
     find_request

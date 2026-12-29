@@ -85,7 +85,10 @@ gets the version it has already.
 
 A deployment record names the commit at the tip of `main` when the run started, not the deployed one. So
 the run and its deploy jobs carry it in their names: `Production: <sha>`, and
-`Deploy sha-<short> to production (Hetzner)` or `Deploy image <tag> to production (Hetzner)`.
+`Deploy sha-<short> to production (Hetzner)` or `Deploy image <tag> to production (Hetzner)`. A merge's run is
+`Staging: <sha>`. Two kinds of run have their own names, because they deploy nothing or not from `main`:
+`Nothing to deploy: CI of <sha> is not green` (a red or cancelled CI starts a run too, and it ends green) and
+`Not from main: <branch> (<sha>)`.
 `scripts/release.sh` reads these names, and `scripts/tests/release.tests.sh` pins them.
 
 ### 6. The nightly clean-up job is gone
@@ -108,13 +111,18 @@ the release script names it. GitHub ends it after 30 days.
 - Staging rolls once more at every request. That takes about two minutes, and the website on staging is
   away for some seconds.
 - The deployment record of production now always names the tip of `main`. The daily image scan reads
-  that record, so it can scan the wrong images until #1521 reads the job name instead. The N-1 gate is
+  that record. When that tip has images, the scan checks those and not the deployed ones. When it has none,
+  because it changed only docs, the scan of production is red every day until the next production deploy.
+  #1521 fixes this: the scan has to read the name of the deploy job. The N-1 gate is
   safe: it compares the record with the tag on the box and takes the older commit. Only when the box
   cannot be read does it trust the record alone.
 
 ### Neutral
 
-- A run that waited when this was merged keeps its old workflow. The owner rejects it once.
+- A run that waited when this was merged keeps its old workflow. The owner rejects each run that still
+  waits, one after the other: when the first is gone, the one behind it starts to wait.
+- `scripts/release.sh` learns what production runs from GitHub's records only. A deploy by hand on the server
+  leaves none, and the script says so when it skips the deploy.
 - Re-running a CD run from before this change still asks for production, for 30 days.
 
 ## Alternatives considered
@@ -140,7 +148,7 @@ the release script names it. GitHub ends it after 30 days.
   would leave a release that never ran.
 - **CD tags and publishes after a green production deploy**, with the version and the notes given as inputs,
   the way the desktop release works. It would remove the wait and the half-published state from the script.
-  Not adopted: the owner ruled that the script waits and publishes after his yes (2026-12-02, 2026-12-22),
+  Not adopted: the owner ruled that the script waits and publishes after his yes (2026-11-22, 2026-12-02),
   it would put `contents: write` into the deploy workflow, and the notes would have to be ready before the
   deploy.
 

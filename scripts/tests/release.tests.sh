@@ -708,7 +708,9 @@ base_on_prod
 push
 run_release 'y\n'
 released v0.3.0 "$C1"
-out_has "Production already runs ${C1}: no deploy needed." || fail 'the skip must be said'
+out_has "GitHub's newest good production deploy is of ${C1}, so no new deploy is asked for: https://github.com/koniecdev/LotroKoniecDev/actions/runs/490/job/490" \
+    || fail 'the skip must be said, with what the script knows it from'
+out_has 'A deploy by hand on the server leaves no record on GitHub.' || fail 'the limit of that knowledge must be said'
 if logged request; then fail 'production must not be asked for'; fi
 pass 'production already on the release commit: straight to the release'
 
@@ -1311,6 +1313,25 @@ if logged request; then fail 'nothing must be deployed'; fi
 no_release
 pass 'a closed input at the version question stops with no deploy and no tag'
 
+new_case 'an Enter typed while CI runs, before the version question'
+base type-refactor
+for i in 1 2 3 4; do
+    runs_of "$C1" ".$i" "$(ci_row 7001 in_progress '')" "$(gitleaks_row 7002)"
+done
+runs_of "$C1" .5 "$(ci_row 7001 completed success)" "$(gitleaks_row 7002)"
+push
+pty_start "env PATH='$PATH' HOME='$HOME' RELEASE_POLL_SECONDS=1 RELEASE_NOTES_GRACE_SECONDS=5 '$RELEASE_SH'"
+pty_wait_for ': in_progress (https://ci/7001).' || fail 'the wait for CI must start'
+pty_send '\n'
+pty_wait_for 'or press Enter to stop:' || fail 'the version question must be reached'
+pty_send '0.2.2\n'
+pty_wait_for 'y = publish' || { pty_end; fail 'an Enter typed before the question must not answer it'; }
+pty_send 'q\n'
+pty_end
+logged "request ${C1}" || fail 'the version typed at the question must be taken'
+no_release
+pass 'an Enter typed before the version question does not stop the release'
+
 new_case 'change the version'
 base_on_prod
 push
@@ -1515,6 +1536,24 @@ out_has '**AI NOTES**' || fail 'only r gives the raw list; any other answer goes
 [ -f "$STUB/notes-go" ] || fail 'with no more input the script must pause between two looks at the notes'
 stopped 'No answer: stopping. Nothing was tagged or published.'
 pass 'an answer that is not r is ignored, and a closed input waits for the notes with a pause'
+
+new_case 'an r typed before the raw list is offered'
+base
+on_request "$WAITING" "after=typed ${DEPLOYING}" "$DONE"
+echo waitfile > "$STUB/claude-mode"
+push
+pty_start "env PATH='$PATH' HOME='$HOME' RELEASE_POLL_SECONDS=1 RELEASE_NOTES_GRACE_SECONDS=1 '$RELEASE_SH'"
+pty_wait_for 'Waiting for your approval.' || fail 'the wait for the approval must start'
+pty_send 'r\n'
+touch "$STUB/typed"
+pty_wait_for 'The AI notes are still being written.' || fail 'the raw list must be offered'
+touch "$STUB/notes-go"
+pty_wait_for 'y = publish' || fail 'the last prompt must be reached'
+pty_send 'y\n'
+pty_end
+released v0.3.0 "$C1"
+grep -qF '**AI NOTES**' "$STUB/release-notes.md" || fail 'an r typed before the offer must not throw the AI notes away'
+pass 'an r typed before the raw list is offered does not choose it'
 
 new_case 'edit the notes with GIT_EDITOR'
 base_on_prod
@@ -1732,7 +1771,7 @@ LAST_OUTPUT="$(cat "$T/out")"
 no_release
 out_has 'did not reach GitHub, so nothing is published and the local tag is removed' || fail 'the stop must say what happened'
 [ -f "$CLONE/.git/release-notes-v0.3.0.md" ] || fail 'the notes must be kept'
-pass 'a stop (Ctrl-C or a kill) during the push removes the local tag'
+pass 'a stop during the push removes the local tag'
 
 new_case 'stopped after the tag reached GitHub'
 base_on_prod
@@ -1841,11 +1880,16 @@ CD_YML="$REPO_ROOT/.github/workflows/cd.yml"
 DEPLOY_YML="$REPO_ROOT/.github/workflows/deploy.yml"
 GITLEAKS_YML="$REPO_ROOT/$GITLEAKS"
 run_name="$(awk '/^run-name:/ { inside = 1; next } inside && /^[^ ]/ { exit } inside { print }' "$CD_YML")"
-for needed in "github.event_name == 'workflow_run' && format('Staging: {0}', github.event.workflow_run.head_sha)" \
+# In this order: the first true clause names the run.
+for needed in "github.event_name == 'workflow_run' && github.event.workflow_run.conclusion != 'success'" \
+    "&& format('Nothing to deploy: CI of {0} is not green', github.event.workflow_run.head_sha)" \
+    "|| github.event_name == 'workflow_run' && format('Staging: {0}', github.event.workflow_run.head_sha)" \
+    "|| github.ref != 'refs/heads/main' && format('Not from main: {0} ({1})', github.ref_name, github.sha)" \
     "inputs.image_tag != '' && format('Production: image {0}', inputs.image_tag)" \
     "inputs.commit != '' && format('Production: {0}', inputs.commit)" \
     "|| 'Production: the newest green commit on main' }}"; do
-    grep -qF -- "$needed" <<< "$run_name" || fail "cd.yml run-name must contain: $needed"
+    grep -qF -- "$needed" <<< "$run_name" || fail "cd.yml run-name must contain, in this order: $needed"
+    run_name="$(awk -v needed="$needed" 'found { print; next } index($0, needed) { found = 1 }' <<< "$run_name")"
 done
 job_name() { awk -v job="  $2:" '$0 == job { inside = 1; next } inside && /^  [^ ]/ { exit } inside && /^    name: / { sub(/^    name: /, ""); print; exit }' "$1"; }
 [ "$(job_name "$CD_YML" deploy-staging)" = 'Deploy to staging' ] || fail 'cd.yml deploy-staging must be named "Deploy to staging"'

@@ -2,8 +2,12 @@ name: CD
 
 # What the run deploys, so that a person and scripts/release.sh can read it. The run's own commit does
 # not say it: under workflow_run, and in a request, that is the tip of main at the start of the run.
+# A red or cancelled CI starts a run too, and that one deploys nothing and ends green.
 run-name: >-
-  ${{ github.event_name == 'workflow_run' && format('Staging: {0}', github.event.workflow_run.head_sha)
+  ${{ github.event_name == 'workflow_run' && github.event.workflow_run.conclusion != 'success'
+  && format('Nothing to deploy: CI of {0} is not green', github.event.workflow_run.head_sha)
+  || github.event_name == 'workflow_run' && format('Staging: {0}', github.event.workflow_run.head_sha)
+  || github.ref != 'refs/heads/main' && format('Not from main: {0} ({1})', github.ref_name, github.sha)
   || inputs.image_tag != '' && format('Production: image {0}', inputs.image_tag)
   || inputs.commit != '' && format('Production: {0}', inputs.commit)
   || 'Production: the newest green commit on main' }}

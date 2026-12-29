@@ -1155,7 +1155,8 @@ moved fails the check. What this does not cover:
 
 The run deploys staging first and then waits. Approve it in the browser: the run → *Review
 deployments* → tick `production` → *Approve and deploy*. The name of the run and of its deploy jobs says
-what it deploys. A red run with the job "CI gate" red was refused: its summary says why.
+what it deploys. A red run with the job "CI gate" red was refused: its summary says why. A green run named
+"Nothing to deploy" belongs to a merge whose CI was red or cancelled.
 
 - **Never use `commit` to go back.** The run uses today's workflow with the scripts of that commit, so a
   commit from before 46353222c (2026-12-28) ends red, after staging already took it. The N-1 gate
@@ -1651,6 +1652,11 @@ is not finished, and it skips the deploy when production already runs the commit
 rejection it makes no tag, and a new start asks for a new deploy. When it stops between the tag and the
 release, it prints the commands that finish the release.
 
+**After a deploy or a rollback by hand on the box**, check the box first (step 2 of
+[Cutting a release by hand](#cutting-a-release-by-hand)). The script knows only the deploys that GitHub
+recorded, so it can think that production already runs the commit. Then ask for the commit with *Run
+workflow* before you start the script.
+
 It needs `git` and `gh` 2.87 or newer. With `jq` and the `claude` CLI it can write the notes.
 
 **The rights of the `gh` login.** With a fine-grained token for this repository, give *Actions: write* (it
@@ -1676,7 +1682,8 @@ For a release the script cannot make: a commit that is not the newest one, or a 
 
    Then turn the short sha into the full one: `git fetch origin && git rev-parse '1a2b3c4^{commit}'`.
    The deployment record is not enough: it names the tip of `main` when the run started, not the commit
-   that was deployed. The name of the run's production job says it too.
+   that was deployed. The name of the run's production job says the commit, but a deploy by hand on the box
+   leaves no run at all.
 3. **Check that the commit has ADR-0070.** A tag push runs the `cd.yml` of the tagged commit, and an
    older `cd.yml` builds the images again on a tag. This must print `has ADR-0070`:
 

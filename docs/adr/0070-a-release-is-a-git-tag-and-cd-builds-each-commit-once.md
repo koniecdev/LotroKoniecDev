@@ -2,7 +2,9 @@
 
 **Status:** Accepted (amended 2026-11-16 for desktop releases, #45, 2026-11-25 for the website,
 #1575, 2026-12-07 for the owner's approval of a desktop release, #1637, 2026-12-13 for the code
-signing, #1443, and 2026-12-14 for signing on the owner's computer, #1731: see the amendments below)
+signing, #1443, 2026-12-14 for signing on the owner's computer, #1731, 2026-12-21 for re-runs and the
+`desktop-v` tags, #1709, and 2026-12-29 for the script that cuts a server release, #1440: see the
+amendments below)
 **Date:** 2026-11-12
 **Decision-makers:** Solo maintainer (owner decisions recorded in #1344, 2026-11-12)
 **Amends:** [ADR-0012](0012-continuous-deployment-pipeline.md) §1 and Alternative D (semver images
@@ -47,8 +49,9 @@ This section covers the server's releases. Desktop releases (`desktop-vX.Y.Z`) f
   with notes for translators and players. The numbers follow the wiki page `Wersje-systemu`. They are
   not strict SemVer: X changes once, from 0 to 1, at the release to players.
 - No workflow listens to the tag or the release. A release builds nothing and deploys nothing.
-- The images of a release are the `sha-<short>` images of its commit. To deploy or roll back to a
-  release, dispatch CD from `main` with that `sha-<short>` as `image_tag`.
+- The images of a release are the `sha-<short>` images of its commit. To roll back to a release,
+  dispatch CD from `main` with that `sha-<short>` as `image_tag`. (Since ADR-0091 a deploy that goes
+  forward names the commit instead, in the input `commit`.)
 - Images get no version names (owner decision 1 in #1344). When something needs them (a retention
   policy, a pull by version), they are added by retagging the existing digest, never by a build.
 

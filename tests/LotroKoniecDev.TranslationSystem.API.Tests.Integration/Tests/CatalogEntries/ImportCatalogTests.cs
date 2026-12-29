@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Globalization;
 using System.Net.Http.Headers;
 using System.Text;
@@ -20,6 +21,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
@@ -379,7 +381,7 @@ public sealed class ImportCatalogTests : IAsyncLifetime
     {
         // Arrange: the other import holds the lock and has written a quest that this zip brings too. Without the
         // wait, the unique index refuses that quest here.
-        await using NpgsqlConnection other = new(ConnectionString);
+        await using NpgsqlConnection other = new(GetConnectionString());
         await other.OpenAsync();
         await using NpgsqlTransaction otherImport = await other.BeginTransactionAsync();
         await using NpgsqlCommand write = new(
@@ -407,6 +409,21 @@ public sealed class ImportCatalogTests : IAsyncLifetime
         ApplicationWriteDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
         (await dbContext.CompanionDatasets.Select(dataset => dataset.ImportedAt).SingleAsync())
             .ShouldBeGreaterThanOrEqualTo(otherImportDoneAt);
+    }
+
+    [Fact]
+    public async Task Import_ShouldGiveTheWaitForAnotherImportFiveMinutes()
+    {
+        // Arrange: the import before this one may take minutes, and a command ends after 30 seconds by default.
+        LockTimeoutRecorder recorder = new();
+        await using WebApplicationFactory<Program> host = _factory.WithWriteContextInterceptor(recorder);
+        using HttpClient client = AdminClient(host);
+
+        // Act
+        await ImportAsync(client, CompanionZip.OfFixtures(CompanionZip.Deeds));
+
+        // Assert
+        recorder.Seconds.ShouldBe(300);
     }
 
     [Fact]
@@ -461,13 +478,10 @@ public sealed class ImportCatalogTests : IAsyncLifetime
         _factory = factory;
     }
 
-    private string ConnectionString
+    private string GetConnectionString()
     {
-        get
-        {
-            using IServiceScope scope = _factory.Services.CreateScope();
-            return scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>().Database.GetConnectionString()!;
-        }
+        using IServiceScope scope = _factory.Services.CreateScope();
+        return scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>().Database.GetConnectionString()!;
     }
 
     private HttpClient AdminClient(WebApplicationFactory<Program>? host = null)
@@ -588,6 +602,26 @@ public sealed class ImportCatalogTests : IAsyncLifetime
     // Only the last save and the commit see the record of the import: every group of entries clears the tracker.
     private static bool SavesTheDataset(DbContext context) =>
         context.ChangeTracker.Entries<CompanionDataset>().Any(entry => entry.State == EntityState.Added);
+
+    /// <summary>How long the database may take over the lock, which is where one import waits for another.</summary>
+    private sealed class LockTimeoutRecorder : DbCommandInterceptor
+    {
+        public int? Seconds { get; private set; }
+
+        public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
+            DbCommand command,
+            CommandEventData eventData,
+            InterceptionResult<int> result,
+            CancellationToken cancellationToken = default)
+        {
+            if (command.CommandText.Contains("LOCK TABLE", StringComparison.Ordinal))
+            {
+                Seconds = command.CommandTimeout;
+            }
+
+            return base.NonQueryExecutingAsync(command, eventData, result, cancellationToken);
+        }
+    }
 
     private sealed class RecordingScheduler : ITranslationFileRebuildScheduler
     {

@@ -115,6 +115,37 @@ public sealed class CompanionZipReaderTests
         error.Message.ShouldBe($"The zip has {expectedFile} more than once, so it is not clear which one to read.");
     }
 
+    [Theory]
+    [InlineData("enums/QuestCategory.xml", "labels/en/enum-QuestCategory.xml")]
+    [InlineData(@"lore\enums\QuestCategory.xml", @"lore\labels\en\enum-QuestCategory.xml")]
+    [InlineData("Lore/Enums/questcategory.XML", "Lore/Labels/EN/Enum-questcategory.XML")]
+    public async Task ReadAsync_WithTheCategoryListInAnyFolder_ShouldNameTheCategory(string listPath, string labelsPath)
+    {
+        // Act
+        CompanionUpload upload = await ReadGoodAsync(CompanionZip.Of(
+            (CompanionZip.Quests, OneQuestInTheShire), (listPath, List), (labelsPath, Labels)));
+
+        // Assert
+        upload.Kinds[0].Entries[0].Category.ShouldNotBeNull().Value.ShouldBe("Shire");
+        upload.Warnings.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task ReadAsync_WithACategoryListInAFolderOfAnotherName_ShouldNotTakeItForASecondOne()
+    {
+        // Act: these folder names only end like the ones we look for.
+        CompanionUpload upload = await ReadGoodAsync(CompanionZip.Of(
+            (CompanionZip.Quests, OneQuestInTheShire),
+            (CompanionZip.QuestCategories, List),
+            (CompanionZip.QuestCategoryLabels, Labels),
+            ("lore/old-enums/QuestCategory.xml", "<enum>"),
+            ("lore/old-labels/en/enum-QuestCategory.xml", "<labels>")));
+
+        // Assert
+        upload.Kinds[0].Entries[0].Category.ShouldNotBeNull().Value.ShouldBe("Shire");
+        upload.Warnings.ShouldBeEmpty();
+    }
+
     [Fact]
     public async Task ReadAsync_WithACategoryListThatNoKindInTheZipNeeds_ShouldNotReadIt()
     {
@@ -375,6 +406,17 @@ public sealed class CompanionZipReaderTests
 
         // Assert
         await act.ShouldThrowAsync<OperationCanceledException>();
+    }
+
+    [Fact]
+    public async Task ReadAsync_WithNullZip_ShouldThrow()
+    {
+        // Act
+        ArgumentNullException exception = await Should.ThrowAsync<ArgumentNullException>(
+            () => CompanionZipReader.ReadAsync(null!, NoLimit, CancellationToken.None));
+
+        // Assert
+        exception.ParamName.ShouldBe("zip");
     }
 
     private static async Task<Result<CompanionUpload>> ReadAsync(byte[] zip, long maxUnpackedBytes)

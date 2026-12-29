@@ -1,13 +1,51 @@
 # ADR-0086: A catalog entry is an aggregate with its texts
 
-**Status:** Accepted
+**Status:** Accepted (amended 2026-12-29, #1895)
 **Date:** 2026-12-24
-**Decision-makers:** Solo maintainer (owner decisions of 2026-11-16 and 2026-12-24 on #363, and of
-2026-12-24 on #368 and #375)
+**Decision-makers:** Solo maintainer (owner decisions of 2026-11-16 and 2026-12-24 on #363, of
+2026-12-24 on #368 and #375, and of 2026-12-26 and 2026-12-29 on #1895)
 **Related:** spec 0008 (the catalog; this ADR amends its model, its key, its DID range, its re-import
 rule and the type of a kind); ADR-0079 (how an aggregate loads its parts, amended for this ADR);
 ADR-0007 (what is not an aggregate); ADR-0011 (COPY); ADR-0023; ADR-0043; tickets #362 (epic),
 #363–#375, #1425, #1600
+
+## Amendment (2026-12-29, #1895): the texts that an entry does not name are read, not stored
+
+The Companion files do not name every text of a quest. The game keeps all texts of one quest in one file, and
+almost a third of the texts in those files are not in the catalog. The owner decided that a quest or a deed
+shows them too, after its named texts, and that they count in its progress (2026-12-26).
+
+**One query holds the rule.** `CatalogEntryTexts.OthersIn` gives the live rows of an entry's own file that the
+entry does not name. The own file is the file of the entry's `Name` text. "Does not name" compares both
+numbers of the key, because four deeds name a text of another file. The read of an entry and the memberships of
+a translation both use this query, and so does every later read that shows or counts the texts of an entry. In
+an answer such a text has the role `Other`. The catalog never stores that word.
+
+**Two statements for one entry.** §3 says that our ids change on every import. So the entry, its named texts
+and their rows stay one statement. The other texts are a second one, and it looks up by the kind and the DID, so
+an import in between cannot empty the group. That one answer can still miss or repeat a text when the import
+changed what the entry names. Nothing stores the answer.
+
+**What it costs**
+
+- A reader can forget the shared query, and nothing in the compiler stops it. So each new read of an entry's
+  texts needs a test that compares its answer with the read of the entry.
+- The group depends on the stored word `Name`. After a rename of that role the group is empty until the next
+  import. A test pins the word.
+
+**Rejected**
+
+- **Store these texts as slots at the import.** No reader could forget them then. But the Companion files can be
+  newer than our `exported.txt` (spec 0008). A new quest would have no other texts until the next upload, and it
+  could show 100% by mistake.
+- **A second shared query for all texts of an entry.** It would have one user today, and it does not carry the
+  category that the stats need (owner decision of 2026-12-29).
+- **The rule in each read.** The first plan had it twice, and the two copies already differed.
+- **A column with the number of the own file.** It gives no new answer today. It can come later, filled from the
+  `Name` slots, and then only this one query changes. It is cheapest to add while the tables are empty.
+- **A view or raw SQL.** Fast and correct, but the rule would sit in SQL text, and the repo maps no view.
+- **Both lists in one statement.** The database repeats every named text for every other text: 101 ms against
+  3 ms for the biggest quest.
 
 ## Context
 

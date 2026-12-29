@@ -605,7 +605,8 @@ rows answer with them too. The API never refuses a text for a missing term.
 
 `memberships` are the places where a catalog entry uses this text (spec 0008), ordered by kind, name, DID and
 the place in the entry. An empty list means that no entry uses it. An entry that uses the text in two places is there
-twice. Each one has a `catalog-entry` link to the entry (§8.8). The answers of a save and of a fill carry the
+twice. A quest or a deed that does not name the text but has it in its own file is there once, with the role `Other`
+(#1895). Each one has a `catalog-entry` link to the entry (§8.8). The answers of a save and of a fill carry the
 same list without links, as they carry no links at all.
 
 `translatedText` is the live text, or the waiting text on a row with nothing live (spec 0014).
@@ -619,7 +620,7 @@ author, outcome }` of the waiting proposal, or of the live one on a "Do ponowneg
 the `approve` link for an admin. When `proposalToApprove` is set, the website shows its text and its
 `author`, never `submitter`: `submitter` is the author of `translatedText`, and on a row with a live text
 that is the live text, which a waiting change does not replace (#1544). `submitter` is `null` for an untranslated row, and `submitter` and
-`proposalToApprove.author` are `null` on every row for a caller with no user (#1543). Each item's `place` is the opaque value for `after` (ADR-0077); it is `null` on a text of a catalog entry (§8.7). `previousSourceText` is the **old English** kept for review after a
+`proposalToApprove.author` are `null` on every row for a caller with no user (#1543). Each item's `place` is the opaque value for `after` (ADR-0077); it is `null` on a text of a catalog entry (§8.8). `previousSourceText` is the **old English** kept for review after a
 game update invalidated the row; it is set from the invalidation until the row is approved again.
 
 **`GET /translations/{id}/same-source-text`** (#1347) — the editor's "other rows with the same text"
@@ -865,31 +866,37 @@ as every unknown address does.
 ```json
 {
   "did": 1879048439, "kind": "Quest", "name": "The Bird and Baby", "category": "Shire", "level": 12,
-  "progress": { "totalSlots": 1, "approved": 0, "draft": 1, "needsReview": 0, "untranslated": 0, "missingSlots": 1 },
+  "progress": { "totalSlots": 2, "approved": 0, "draft": 1, "needsReview": 0, "untranslated": 1, "missingSlots": 1 },
   "slots": [
     { "sortOrder": 0, "role": "Name", "objectiveIndex": null, "fileId": 620756992, "gossipId": 1,
       "translation": { "id": "0190...", "fileId": 620756992, "gossipId": 1, "sourceText": "The Bird and Baby",
         "translatedText": "Ptak i Dziecię", "status": "Draft", "submitter": null,
         "updatedAt": "2026-06-19T08:30:00+00:00", "place": null,
         "proposalToApprove": { "id": "0193...", "text": "Ptak i Dziecię", "author": null, "outcome": "Waiting" } } },
-    { "sortOrder": 1, "role": "Objective", "objectiveIndex": 1, "fileId": 620756992, "gossipId": 2, "translation": null }
+    { "sortOrder": 1, "role": "Objective", "objectiveIndex": 1, "fileId": 620756992, "gossipId": 2, "translation": null },
+    { "sortOrder": 2, "role": "Other", "objectiveIndex": null, "fileId": 620756992, "gossipId": 3,
+      "translation": { "id": "0194...", "fileId": 620756992, "gossipId": 3, "sourceText": "Collected the yellowed recipe",
+        "translatedText": null, "status": "Untranslated", "submitter": null,
+        "updatedAt": "2026-06-19T08:30:00+00:00", "place": null, "proposalToApprove": null } }
   ]
 }
 ```
 
-- **`slots`** are the texts that LOTRO Companion names for the object, in their order. The game can have more texts
-  for it (#1895).
+- **`slots`** are the texts that LOTRO Companion names for the object, in their order. For a quest or a deed the
+  other live texts of its own file follow, in the order of `gossipId`, with the role `Other` and no
+  `objectiveIndex` (#1895). Nobody knows where the game shows those.
 - **`translation`** is the item `GET /translations` returns for the same row to the same caller, with the same
   links, so it has all a bulk approve needs. Only `place` is always `null`. The whole field is `null` when we have
   no live row for the text: it never came in an import, or an import removed it.
-- **`progress`** counts slots, so a row that two slots share counts twice. `totalSlots` is the sum of the four
+- **`progress`** counts slots, the `Other` ones too, so a row that two slots share counts twice. `totalSlots` is the sum of the four
   status counters. A slot with no live row is only in `missingSlots`, and a row with nothing to translate (#1421) is in no
   counter, so `totalSlots` can be 0.
 - **`level`** below zero is a code: `-1` is the level of the character, `-2` the level of the skirmish.
 - **Links:** `self` for every caller, and `bulk-approve` for an admin. No entry point in the service document leads
   here, because the address needs a kind and a DID. Follow the `catalog-entry` link of a membership (§8.2).
 
-All of it is read in one SQL statement, because our own ids of the entries change on every import (ADR-0086 §3).
+The entry and its named texts are read in one SQL statement, because our own ids of the entries change on every
+import (ADR-0086 §3). The `Other` texts are a second one, which looks up by kind and DID.
 
 ---
 

@@ -375,6 +375,30 @@ public sealed class PageLookTests : E2ETestBase, IDisposable
         (await EdgesAsync("font", 390))[1].ShouldContain($" left {expected} ");
     }
 
+    [Fact]
+    public async Task SaveLookAsync_LazyImageFarBelowTheScreen_SavesThePageWithThatImage()
+    {
+        // Arrange
+        await Page.RouteAsync("https://images.test/**", route => route.FulfillAsync(new RouteFulfillOptions
+        {
+            ContentType = "image/svg+xml",
+            Body = """<svg xmlns="http://www.w3.org/2000/svg" width="300" height="100"/>"""
+        }));
+        await Page.SetContentAsync(
+            """
+            <body style="margin:0">
+            <div style="height:6000px"></div>
+            <img src="https://images.test/far.svg" loading="lazy" alt="" style="display:block">
+            </body>
+            """);
+
+        // Act
+        await Page.SaveLookAsync("far", folder: _folder.FullName);
+
+        // Assert
+        _folder.GetFiles("far-390-*.png").Length.ShouldBe(3);
+    }
+
     public void Dispose()
     {
         _folder.Delete(recursive: true);

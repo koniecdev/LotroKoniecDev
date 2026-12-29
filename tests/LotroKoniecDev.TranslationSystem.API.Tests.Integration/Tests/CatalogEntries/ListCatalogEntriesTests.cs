@@ -366,6 +366,23 @@ public sealed class ListCatalogEntriesTests : IAsyncLifetime
         statements.Select(CountsTexts).ShouldBe([false, false, false, true]);
     }
 
+    [Fact]
+    public async Task List_OnePageOfALongerList_ShouldCountTheTextsOfItsOwnEntriesOnly()
+    {
+        // Arrange: only the SQL shows it. The answer stays the same when every page counts all texts of the kind.
+        await SeedEntriesInTheShireAsync(4);
+        _factory.ReadContextSqlRecorder.Clear();
+
+        // Act
+        PaginationResponse<CatalogEntryListItemResponse> list = await ListAsync("?pageSize=1");
+
+        // Assert: the named texts and the other texts are two parts of one count, and each needs its own limit.
+        DidsOf(list).ShouldBe([1]);
+        string counters = _factory.ReadContextSqlRecorder.Commands.Single(CountsTexts);
+        string[] parts = counters[..counters.IndexOf("GROUP BY", StringComparison.Ordinal)].Split("UNION ALL");
+        parts.Select(part => part.Contains("\"Did\" = ANY (")).ShouldBe([true, true]);
+    }
+
     [Theory]
     [InlineData("?progress=Untouched", 1)]
     [InlineData("?progress=Untouched", 4)]

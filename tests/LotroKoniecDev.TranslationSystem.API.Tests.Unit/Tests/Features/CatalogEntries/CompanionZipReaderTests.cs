@@ -23,7 +23,9 @@ public sealed class CompanionZipReaderTests
     private const string Labels = """<labels><label key="key:9:9" value="Shire"/></labels>""";
 
     // Offsets in the header of one file in the zip's list of files (APPNOTE.TXT, 4.3.12).
+    private const int FlagsOffset = 8;
     private const int CompressionMethodOffset = 10;
+    private const int ChecksumOffset = 16;
     private const int UnpackedSizeOffset = 24;
     private const int LocalHeaderPositionOffset = 42;
     private const int NameOffset = 46;
@@ -272,7 +274,7 @@ public sealed class CompanionZipReaderTests
     }
 
     [Fact]
-    public async Task ReadAsync_WithAPackedFileThatHidesItsSize_ShouldRefuseTheCutXml()
+    public async Task ReadAsync_WithAPackedFileThatHidesItsSize_ShouldRefuseTheCutFile()
     {
         // Arrange
         byte[] zip = CompanionZip.Of((CompanionZip.Quests, OneQuest));
@@ -282,7 +284,7 @@ public sealed class CompanionZipReaderTests
         Error error = await ReadRefusedAsync(zip);
 
         // Assert
-        error.Code.ShouldBe("CatalogImport.ParseFailed");
+        error.Code.ShouldBe("CatalogImport.DamagedFile");
     }
 
     [Theory]
@@ -336,6 +338,40 @@ public sealed class CompanionZipReaderTests
     }
 
     [Theory]
+    [InlineData(CompanionZip.Quests, "quests.xml")]
+    [InlineData(CompanionZip.QuestCategories, "enums/QuestCategory.xml or labels/en/enum-QuestCategory.xml")]
+    [InlineData(CompanionZip.QuestCategoryLabels, "enums/QuestCategory.xml or labels/en/enum-QuestCategory.xml")]
+    public async Task ReadAsync_WithAFileThatDoesNotMatchItsChecksum_ShouldRefuseAndNameIt(string path, string expectedFile)
+    {
+        // Arrange: a changed digit in a text key leaves good XML, and only the checksum shows it.
+        byte[] zip = CompanionZip.Of(
+            (CompanionZip.Quests, OneQuest), (CompanionZip.QuestCategories, List), (CompanionZip.QuestCategoryLabels, Labels));
+        WriteInt32(zip, path, ChecksumOffset, 1);
+
+        // Act
+        Error error = await ReadRefusedAsync(zip);
+
+        // Assert
+        error.Code.ShouldBe("CatalogImport.DamagedFile");
+        error.Message.ShouldContain($": {expectedFile} cannot be unpacked.");
+    }
+
+    [Fact]
+    public async Task ReadAsync_WithAStoredFileThatHasAPassword_ShouldNotSayThatItsXmlIsBroken()
+    {
+        // Arrange: the first flag says that the file is encrypted.
+        byte[] zip = Stored(CompanionZip.Quests, OneQuest);
+        zip[HeaderOf(zip, CompanionZip.Quests) + FlagsOffset] |= 1;
+
+        // Act
+        Error error = await ReadRefusedAsync(zip);
+
+        // Assert
+        error.Code.ShouldBe("CatalogImport.DamagedFile");
+        error.Message.ShouldContain("or it uses a password");
+    }
+
+    [Theory]
     [InlineData("<deeds/>")]
     [InlineData("<quests><quest id=\"1879048195\" name=\"No deed\" rawName=\"key:1:2\"/></quests>")]
     [InlineData("<deeds><deed id=\"1879048666\" name=\"No text\"/></deeds>")]
@@ -348,6 +384,26 @@ public sealed class CompanionZipReaderTests
         // Assert
         error.Code.ShouldBe("CatalogImport.NoEntries");
         error.Message.ShouldStartWith("deeds.xml gives no entries");
+    }
+
+    [Theory]
+    [InlineData(1, 2)]
+    [InlineData(10, 11)]
+    [InlineData(11, 11)]
+    public async Task ReadAsync_WithOnlyRecordsThatAreLeftOut_ShouldSayWhyInAtMostTenLines(int reasons, int expectedLines)
+    {
+        // Arrange: a record with texts only in places we do not know. The first reason is that it has no texts.
+        string places = string.Concat(Enumerable.Range(1, reasons - 1).Select(number => $"<place{number} note=\"key:1:2\"/>"));
+
+        // Act
+        Error error = await ReadRefusedAsync(CompanionZip.Of(
+            (CompanionZip.Deeds, $"<deeds><deed id=\"{Did}\" name=\"A\">{places}</deed></deeds>")));
+
+        // Assert
+        error.Code.ShouldBe("CatalogImport.NoEntries");
+        string[] lines = error.Message.Split('\n');
+        lines.Length.ShouldBe(expectedLines);
+        lines[1].ShouldBe($"deeds.xml: A record with no texts was left out. Count: 1, first id: {Did}.");
     }
 
     [Fact]

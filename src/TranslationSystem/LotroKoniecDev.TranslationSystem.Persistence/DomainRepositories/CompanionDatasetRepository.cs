@@ -21,6 +21,7 @@ internal sealed class CompanionDatasetRepository
 
     /// <summary>
     /// The import before this one may take minutes on a slow database, and the default of 30 s would end the wait.
+    /// The retrying strategy takes the end of a wait for a short fault, so it waits up to four times in all.
     /// </summary>
     private static readonly TimeSpan CommandTimeout = TimeSpan.FromMinutes(5);
 

@@ -56,7 +56,8 @@ Three points were left to #366. This settles them.
 
 1. It locks the table of the import records with `LOCK TABLE … IN SHARE ROW EXCLUSIVE MODE`. Only the import
    writes that table, so nothing but another import waits. One lock covers all kinds, so two imports can
-   never each wait for the other.
+   never each wait for the other. A wait ends after 5 minutes, and the retrying strategy waits up to four times, so
+   an import behind a lock that never opens fails after about 20 minutes.
 2. On a second attempt after a lost connection, it asks whether its own import record is there. If it is, the
    first commit landed, and nothing is written again. The question comes after the lock, because only then has
    the first transaction surely ended.
@@ -96,6 +97,7 @@ grow by 844 MB. So:
 
 Two files at the limit of rows made the process grow by 214 to 450 MB. That depends on the size of the records and on
 how much memory the process already held. A file with 4.4 million texts is refused in half a second.
+An import that waits for another one already holds its files, so several uploads at once add up.
 
 **These limits are for records and texts, not for every possible file.** A file that looks like nothing Companion
 writes can still take more. We measured one element with 5 million attributes (1.4 GB, in a zip of 11 MB), one value

@@ -41,8 +41,10 @@ internal static class CatalogImportErrors
             + string.Join('\n', firstErrors),
             TypeOfError.DataConflict);
 
-    public static Error NoEntries(string file)
+    /// <param name="reasons">Why the records were left out. None when the file has no records.</param>
+    public static Error NoEntries(string file, IEnumerable<string> reasons)
         => new("CatalogImport.NoEntries",
-            $"{file} gives no entries, so the import would only delete the ones we have.",
+            string.Join(
+                '\n', reasons.Prepend($"{file} gives no entries, so the import would only delete the ones we have.")),
             TypeOfError.DataConflict);
 }

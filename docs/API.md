@@ -947,9 +947,9 @@ No file, or a missing, blank or too long label (`CompanionDataset.Label.NullOrEm
 | `CatalogImport.NoKnownFile` | the zip has neither `quests.xml` nor `deeds.xml` |
 | `CatalogImport.SameFileTwice` | the zip has a file the import reads more than once |
 | `CatalogImport.UnpackedTooLarge` | the files the import reads are over the unpacked limit |
-| `CatalogImport.DamagedFile` | a file cannot be unpacked: it is damaged, or it uses a password or an unknown compression |
+| `CatalogImport.DamagedFile` | a file cannot be unpacked, does not match its checksum in the zip, or uses a password or an unknown compression |
 | `CatalogImport.ParseFailed` | errors inside the files. The answer has their number and the first 10, each with its file, line and id |
-| `CatalogImport.NoEntries` | a data file gives no entries, so the import would only delete |
+| `CatalogImport.NoEntries` | a data file gives no entries, so the import would only delete. The answer says why its records were left out |
 
 ---
 

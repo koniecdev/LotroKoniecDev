@@ -1,4 +1,5 @@
 using System.IO.Compression;
+using System.IO.Hashing;
 using LotroKoniecDev.SharedKernel.BuildingBlocks;
 using LotroKoniecDev.SharedKernel.Monads;
 using LotroKoniecDev.TranslationSystem.API.Parsing.Companion;
@@ -102,6 +103,7 @@ internal static class CompanionZipReader
         List<CompanionKindUpload> uploads = [];
         List<string> errors = [];
         List<string> warnings = [];
+        Error? noEntries = null;
 
         // First, because an entry gets its category when it is built. An error here does not stop the data files,
         // so one answer names the errors of every file.
@@ -117,8 +119,8 @@ internal static class CompanionZipReader
             CompanionCategoryListResult listResult;
             try
             {
-                await using Stream list = await kind.List.OpenAsync(cancellationToken);
-                await using Stream labels = await kind.Labels.OpenAsync(cancellationToken);
+                await using Stream list = await OpenCheckedAsync(kind.List, cancellationToken);
+                await using Stream labels = await OpenCheckedAsync(kind.Labels, cancellationToken);
                 listResult = await CompanionCategoryListReader.ReadAsync(listName, list, labels, cancellationToken);
             }
             catch (InvalidDataException)
@@ -143,7 +145,7 @@ internal static class CompanionZipReader
             CompanionParseResult parseResult;
             try
             {
-                await using Stream data = await kind.Data.OpenAsync(cancellationToken);
+                await using Stream data = await OpenCheckedAsync(kind.Data, cancellationToken);
                 parseResult = await CompanionFileParser.ParseAsync(data, kind.RecordMap, categoryLists, cancellationToken);
             }
             catch (InvalidDataException)
@@ -152,8 +154,16 @@ internal static class CompanionZipReader
             }
 
             errors.AddRange(parseResult.Errors.Select(error => Describe(error, $"{file}: {error.Message}")));
-            warnings.AddRange(parseResult.Warnings.Select(warning =>
-                $"{file}: {warning.Message} Count: {warning.Count}, first id: {warning.FirstDid}."));
+            string[] fileWarnings = [.. parseResult.Warnings.Select(warning =>
+                $"{file}: {warning.Message} Count: {warning.Count}, first id: {warning.FirstDid}.")];
+            warnings.AddRange(fileWarnings);
+
+            // The domain refuses a kind with no entries too, but with an exception (ADR-0086 §5).
+            if (parseResult.Entries.Count is 0)
+            {
+                noEntries ??= CatalogImportErrors.NoEntries(file, fileWarnings.Take(MaxShownErrors));
+            }
+
             uploads.Add(new CompanionKindUpload(
                 kind.RecordMap.Kind, parseResult.Entries, parseResult.Entries.Sum(entry => entry.TextSlots.Count)));
         }
@@ -164,14 +174,32 @@ internal static class CompanionZipReader
                 CatalogImportErrors.ParseFailed(errors.Count, errors.Take(MaxShownErrors)));
         }
 
-        // The domain refuses a kind with no entries too, but with an exception (ADR-0086 §5).
-        if (uploads.FirstOrDefault(upload => upload.Entries.Count is 0) is { } empty)
+        return noEntries is null
+            ? Result.Success(new CompanionUpload(uploads, warnings))
+            : Result.Failure<CompanionUpload>(noEntries);
+    }
+
+    /// <summary>
+    /// .NET opens a stored file with a password as if it had none, and it does not compare the checksum. So a
+    /// damaged file could pass as a good one with wrong text keys. This unpacks the file once more, for 41 MB in a
+    /// fraction of a second.
+    /// </summary>
+    private static async Task<Stream> OpenCheckedAsync(ZipArchiveEntry file, CancellationToken cancellationToken)
+    {
+        if (file.IsEncrypted)
         {
-            string file = kinds.Single(kind => kind.RecordMap.Kind == empty.Kind).RecordMap.FileName;
-            return Result.Failure<CompanionUpload>(CatalogImportErrors.NoEntries(file));
+            throw new InvalidDataException("The file has a password.");
         }
 
-        return Result.Success(new CompanionUpload(uploads, warnings));
+        Crc32 checksum = new();
+        await using (Stream content = await file.OpenAsync(cancellationToken))
+        {
+            await checksum.AppendAsync(content, cancellationToken);
+        }
+
+        return checksum.GetCurrentHashAsUInt32() == file.Crc32
+            ? await file.OpenAsync(cancellationToken)
+            : throw new InvalidDataException("The checksum of the file is wrong.");
     }
 
     /// <summary>

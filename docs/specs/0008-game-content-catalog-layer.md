@@ -188,8 +188,8 @@ catalog entry covers.
   `GossipId`, with no objective number: we do not know where the game shows them. The entry names a row only
   when both numbers match, because four deeds name a text of another file. A row that an import removed is
   not an other text, and it is not dangling either, because nobody names it. Two entries can share one file
-  (three pairs today), and then each one shows here the texts that only the other one names. An entry's own `Name` text says which file is its own,
-  also when that text has no live row.
+  (three pairs today), and then each one shows here the texts that only the other one names. An entry's own
+  `Name` text says which file is its own, also when that text has no live row.
 - One row may appear in many entries (shared strings) — memberships are a list. Rows with no
   membership remain exactly where they are today: the flat list. **Nothing about the flat
   workflow regresses.**

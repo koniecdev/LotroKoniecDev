@@ -13,7 +13,7 @@ namespace LotroKoniecDev.TranslationSystem.API.Features.Translations;
 /// <summary>
 /// The one way to read a translation's detail. The projection is private, so no slice can answer with a detail
 /// whose glossary terms or memberships were never read: an empty list means that the English holds no term
-/// (spec 0024), or that no catalog entry names the text or has it in its own file (spec 0008).
+/// (spec 0024), or that no catalog entry names the text or has it, still live, in its own file (spec 0008).
 /// </summary>
 internal static class TranslationDetailReader
 {

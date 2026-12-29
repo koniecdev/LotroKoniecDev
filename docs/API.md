@@ -606,7 +606,7 @@ rows answer with them too. The API never refuses a text for a missing term.
 `memberships` are the places where a catalog entry uses this text (spec 0008), ordered by kind, name, DID and
 the place in the entry. An empty list means that no entry uses it. An entry that uses the text in two places is there
 twice. A quest or a deed that does not name the text but has it in its own file is there once, with the role `Other`
-(#1895). Each one has a `catalog-entry` link to the entry (§8.8). The answers of a save and of a fill carry the
+(#1895). A text that an import removed keeps only the entries that name it. Each one has a `catalog-entry` link to the entry (§8.8). The answers of a save and of a fill carry the
 same list without links, as they carry no links at all.
 
 `translatedText` is the live text, or the waiting text on a row with nothing live (spec 0014).

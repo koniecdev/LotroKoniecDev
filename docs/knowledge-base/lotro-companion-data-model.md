@@ -268,9 +268,11 @@ Compared by those files, Companion does not name every text:
 
 **Texts per record, counting only what Companion names** (counted 2026-12-25 for #368, in the same files). One
 quest names at most 112 texts and one deed 163. Three quests and one deed name more than 100, which is the most
-one bulk approve takes. One text is in at most 29 quests, or 171 items. With the
-other texts of its own file, a quest has at most 243 texts, and 82 quests and 3 deeds have more than 100
-(counted 2026-12-29 for #1895).
+one bulk approve takes. One text is in at most 29 quests, or 171 items.
+
+**Texts per record with the other texts of its own file** (counted 2026-12-29 for #1895, `lotro-data` at
+`cc65135` against our rows of Update 50.3). One quest has at most 243 texts. 82 quests and 3 deeds have more
+than 100.
 
 ## Where `deeds.xml` holds texts (counted 2026-12-28, for #365)
 

@@ -255,17 +255,7 @@ internal sealed class CompanionRecordMapper
 
     private static string Join(string path, string name) => path.Length is 0 ? name : $"{path}/{name}";
 
-    private static string Shorten(string value)
-    {
-        if (value.Length <= MaxShownValueLength)
-        {
-            return value;
-        }
-
-        // A cut between the two halves of one character would leave half of it in the message.
-        int kept = char.IsHighSurrogate(value[MaxShownValueLength - 1]) ? MaxShownValueLength - 1 : MaxShownValueLength;
-        return $"{value[..kept]}…";
-    }
+    private static string Shorten(string value) => CompanionMessageText.Shorten(value, MaxShownValueLength);
 
     private readonly record struct RecordPosition(int LineNumber, int Did);
 }

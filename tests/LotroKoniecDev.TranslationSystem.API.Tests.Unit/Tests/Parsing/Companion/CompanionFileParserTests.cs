@@ -16,6 +16,7 @@ public sealed class CompanionFileParserTests
 {
     private const int Did = 1879048195;
     private const int OtherDid = 1879048196;
+    private const int ThirdDid = 1879048197;
     private const string NameToken = "key:620767095:228870261";
 
     public static TheoryData<string> RecordsThatStopEarly => new()
@@ -534,14 +535,14 @@ public sealed class CompanionFileParserTests
              <quest id="none"/>
              {Quest(Did, "<bestower text=\"a\"/><endDialog text=\"b\"/>", "level=\"x\"")}
              {Quest(OtherDid)}
-             {Quest(OtherDid, "<endDialog text=\"c\"/>")}
+             {Quest(ThirdDid, "<endDialog text=\"c\"/>")}
              </quests>
              """);
 
         // Assert
         result.Entries.ShouldBeEmpty();
         result.Errors.Select(error => (error.LineNumber, error.Did)).ShouldBe(
-            [(2, null), (3, Did), (3, Did), (3, Did), (5, OtherDid)]);
+            [(2, null), (3, Did), (3, Did), (3, Did), (5, ThirdDid)]);
     }
 
     [Fact]
@@ -736,13 +737,52 @@ public sealed class CompanionFileParserTests
     }
 
     [Fact]
-    public async Task ParseAsync_WithThousandsOfNestedElements_ShouldRejectTheFileOnce()
+    public async Task ParseAsync_WithThousandsOfNestedElementsInARecord_ShouldNameThePathAndThenTheDepth()
     {
         // Act
         CompanionParseResult result = await ParseAsync($"<quests>{Quest(Did, Nested(50_000, string.Empty))}</quests>");
 
         // Assert
-        result.Errors.ShouldHaveSingleItem().Message.ShouldStartWith("The path of an element is longer than 200 characters: 'a/a/a/");
+        result.Errors.Count.ShouldBe(2);
+        result.Errors[0].Message.ShouldStartWith("The path of an element is longer than 200 characters: 'a/a/a/");
+        result.Errors[1].Message.ShouldStartWith("The XML is broken: An element is nested deeper than 128 levels.");
+    }
+
+    [Theory]
+    [InlineData(127, false)]
+    [InlineData(128, true)]
+    public async Task ParseAsync_WithElementsNestedOutsideARecord_ShouldStopBelowTheDepthLimit(int levels, bool isRejected)
+    {
+        // Act: the root is on level 0, so an element in this many others is on one level more.
+        CompanionParseResult result = await ParseAsync($"<quests>\n{Nested(levels, "<b/>")}{Quest(Did)}</quests>");
+
+        // Assert
+        result.IsRejected.ShouldBe(isRejected);
+        result.Errors.Select(error => (error.LineNumber, error.Did)).ShouldBe(isRejected ? [(2, null)] : []);
+    }
+
+    [Fact]
+    public async Task ParseAsync_WithTheSameIdInTwoRecords_ShouldRejectTheFileAndNameTheSecondOne()
+    {
+        // Act
+        CompanionParseResult result = await ParseAsync(
+            $"<quests>\n{Quest(Did)}\n{Quest(OtherDid)}\n{Quest(Did)}\n</quests>");
+
+        // Assert
+        CompanionParseError error = result.Errors.ShouldHaveSingleItem();
+        (error.LineNumber, error.Did).ShouldBe((4, Did));
+        error.Message.ShouldBe("An earlier record of this file has the same id.");
+    }
+
+    [Fact]
+    public async Task ParseAsync_WithTheIdOfARecordThatIsLeftOut_ShouldTakeTheOneThatStays()
+    {
+        // Act: the first record has no texts, so it is no entry.
+        CompanionParseResult result = await ParseAsync($"<quests><quest id=\"{Did}\" name=\"No texts\"/>{Quest(Did)}</quests>");
+
+        // Assert
+        result.IsRejected.ShouldBeFalse();
+        result.Entries.ShouldHaveSingleItem().Did.Value.ShouldBe(Did);
     }
 
     [Theory]

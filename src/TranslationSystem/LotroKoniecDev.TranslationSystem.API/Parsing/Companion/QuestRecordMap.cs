@@ -17,6 +17,8 @@ internal sealed class QuestRecordMap : ICompanionRecordMap
     /// </summary>
     private const string QuestArc = "@questArc";
 
+    public string FileName => "quests.xml";
+
     public string RecordName => "quest";
 
     public CatalogKind Kind => CatalogKind.Quest;

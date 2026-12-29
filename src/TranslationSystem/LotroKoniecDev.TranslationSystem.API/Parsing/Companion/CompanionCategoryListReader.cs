@@ -121,7 +121,7 @@ internal static class CompanionCategoryListReader
         {
             using XmlReader reader = CompanionXml.CreateReader(stream);
 
-            while (!report.IsFull && await reader.ReadAsync())
+            while (!report.IsFull && await CompanionXml.ReadAsync(reader))
             {
                 cancellationToken.ThrowIfCancellationRequested();
 

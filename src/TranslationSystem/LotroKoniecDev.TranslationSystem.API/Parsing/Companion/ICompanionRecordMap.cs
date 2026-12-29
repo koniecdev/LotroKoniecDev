@@ -10,6 +10,11 @@ namespace LotroKoniecDev.TranslationSystem.API.Parsing.Companion;
 /// </summary>
 internal interface ICompanionRecordMap
 {
+    /// <summary>
+    /// The name of the file in LOTRO Companion's <c>lore</c> folder.
+    /// </summary>
+    string FileName { get; }
+
     string RecordName { get; }
 
     CatalogKind Kind { get; }

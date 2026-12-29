@@ -27,6 +27,7 @@ internal static class CompanionFileParser
             categoryLists.SingleOrDefault(list => list.Name == recordMap.CategoryListName);
 
         List<CatalogEntry> entries = [];
+        HashSet<int> usedDids = [];
         CompanionParseReport report = new();
         CompanionRecordMapper mapper = new(recordMap, categoryList, report);
 
@@ -34,7 +35,7 @@ internal static class CompanionFileParser
         {
             using XmlReader reader = CompanionXml.CreateReader(stream);
 
-            while (!report.IsFull && await reader.ReadAsync())
+            while (!report.IsFull && await CompanionXml.ReadAsync(reader))
             {
                 cancellationToken.ThrowIfCancellationRequested();
 
@@ -51,10 +52,17 @@ internal static class CompanionFileParser
                 if (await mapper.MapAsync(recordReader, lineNumber, cancellationToken) is { } entry)
                 {
                     entries.Add(entry);
+
+                    // The unique index on the DID and the kind would refuse the second one (ADR-0086).
+                    if (!usedDids.Add(entry.Did.Value))
+                    {
+                        report.AddError(new CompanionParseError(
+                            lineNumber, entry.Did.Value, "An earlier record of this file has the same id."));
+                    }
                 }
 
                 // The mapper can stop early on an error. The rest of that record must not count as a new one.
-                while (await recordReader.ReadAsync())
+                while (await CompanionXml.ReadAsync(recordReader))
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                 }

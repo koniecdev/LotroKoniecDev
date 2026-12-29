@@ -249,6 +249,23 @@ public sealed class CompanionCategoryListReaderTests
         labels.Position.ShouldBeLessThan(labels.Length);
     }
 
+    [Theory]
+    [InlineData(127, false)]
+    [InlineData(128, true)]
+    public async Task ReadAsync_WithNestedElements_ShouldStopBelowTheDepthLimit(int levels, bool isRejected)
+    {
+        // Arrange: the root is on level 0, so an element in this many others is on one level more.
+        string nested = $"{string.Concat(Enumerable.Repeat("<a>", levels))}<b/>{string.Concat(Enumerable.Repeat("</a>", levels))}";
+
+        // Act
+        CompanionCategoryListResult result = await ReadAsync($"<enum>{nested}</enum>", $"<labels>{nested}</labels>");
+
+        // Assert
+        result.IsRejected.ShouldBe(isRejected);
+        result.Errors.Count.ShouldBe(isRejected ? 2 : 0);
+        result.Errors.ShouldAllBe(error => error.Message.Contains("An element is nested deeper than 128 levels."));
+    }
+
     [Fact]
     public async Task ReadAsync_WithFilesThatGiveNoNames_ShouldNotRejectThem()
     {

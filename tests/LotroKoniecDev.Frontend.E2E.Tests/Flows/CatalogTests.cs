@@ -83,6 +83,29 @@ public sealed class CatalogTests : E2ETestBase
         scrollsSideways.ShouldBeFalse();
     }
 
+    [Theory]
+    [InlineData(390)]
+    [InlineData(1280)]
+    public async Task A_very_long_kind_from_the_address_stays_inside_the_page(int width)
+    {
+        // Arrange
+        string kind = new('x', 400);
+        await AuthActions.LoginAsync(Page, Fixture, Fixture.Admin);
+        await Page.SetViewportSizeAsync(width, 844);
+
+        // Act
+        await Page.GotoAsync($"{Fixture.FrontendBaseUrl}/catalog?kind={kind}");
+        string message = await Page.Locator(".empty p").InnerTextAsync();
+        await Page.WaitForFontsAsync();
+        bool formScrollsSideways = await Page.Locator("form.filter").EvaluateAsync<bool>("form => form.scrollWidth > form.clientWidth");
+        bool messageScrollsSideways = await Page.Locator(".empty").EvaluateAsync<bool>("box => box.scrollWidth > box.clientWidth");
+
+        // Assert: the kind is shown whole in the message, and neither place grows wider than the page
+        message.ShouldContain(kind);
+        formScrollsSideways.ShouldBeFalse();
+        messageScrollsSideways.ShouldBeFalse();
+    }
+
     public CatalogTests(PlaywrightStackFixture fixture) : base(fixture)
     {
     }

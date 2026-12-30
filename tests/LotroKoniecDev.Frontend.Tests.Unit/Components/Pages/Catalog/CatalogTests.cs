@@ -25,6 +25,7 @@ public sealed class CatalogTests : BunitContext
     private static readonly string CategoriesHref = StubDiscoveryCache.HrefFor(Rels.CatalogCategories);
 
     private readonly ITranslationSystemClient _client = Substitute.For<ITranslationSystemClient>();
+    private readonly List<string> _askedForCategories = [];
     private readonly List<string> _askedForEntries = [];
 
     [Fact]
@@ -403,6 +404,60 @@ public sealed class CatalogTests : BunitContext
         component.Find(".pager a[rel=prev]").GetAttribute("href").ShouldBe("/catalog?page=3");
     }
 
+    [Theory]
+    [InlineData("", "?kind=Quest")]
+    [InlineData("?kind=deed", "?kind=Deed")]
+    [InlineData("?kind=Item", "?kind=Item")]
+    public void Render_TheCategories_AreOfTheChosenKind(string query, string expectedOptions)
+    {
+        // Arrange
+        StubEntries(Entry());
+
+        // Act
+        Open(query);
+
+        // Assert
+        _askedForCategories.ShouldBe([$"{CategoriesHref}{expectedOptions}"]);
+    }
+
+    [Fact]
+    public void Render_WithEveryOption_AsksTheApiForEachOne()
+    {
+        // Arrange
+        StubCategories("Lore");
+        StubEntries(Entry());
+
+        // Act
+        Open("?kind=Deed&category=Lore&search=axe&progress=InProgress&sort=name:desc&page=3&pageSize=25");
+
+        // Assert
+        _askedForEntries.ShouldBe(
+            [$"{EntriesHref}?kind=Deed&category=Lore&search=axe&progress=InProgress&sort=name%3Adesc&page=3&pageSize=25"]);
+    }
+
+    /// <summary>
+    /// The query itself is tested apart. Here the values pass through Blazor's own binding, which fails the page
+    /// on a number it cannot read (#1356).
+    /// </summary>
+    [Theory]
+    [InlineData("?page=abc")]
+    [InlineData("?page=1.5")]
+    [InlineData("?page=99999999999")]
+    [InlineData("?pageSize=abc")]
+    [InlineData("?progress=7&sort=did:desc&page=-3&pageSize=1000")]
+    public void Render_WithValuesThePageCannotRead_ShowsTheDefaultList(string query)
+    {
+        // Arrange
+        StubEntries(Entry());
+
+        // Act
+        IRenderedComponent<CatalogComponent> component = Open(query);
+
+        // Assert
+        _askedForEntries.ShouldBe([$"{EntriesHref}?kind=Quest&page=1&pageSize=50"]);
+        component.FindAll("tbody tr").ShouldHaveSingleItem();
+    }
+
     public CatalogTests()
     {
         StubCategories();
@@ -442,7 +497,7 @@ public sealed class CatalogTests : BunitContext
     private void StubCategories(params string[] categories) =>
         _client
             .GetApiResultAsync<CollectionResponse<string>>(
-                Arg.Is<string>(address => address.StartsWith(CategoriesHref, StringComparison.Ordinal)), Arg.Any<CancellationToken>())
+                Arg.Do<string>(_askedForCategories.Add), Arg.Any<CancellationToken>())
             .Returns(ApiResult.Success(new CollectionResponse<string> { Items = categories }));
 
     private void FailTheCategories() =>

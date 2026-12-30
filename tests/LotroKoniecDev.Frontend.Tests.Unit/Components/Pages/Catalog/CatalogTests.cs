@@ -240,6 +240,25 @@ public sealed class CatalogTests : BunitContext
     }
 
     [Fact]
+    public void Render_WhenTheCategoriesFailAfterTheListCame_WarnsAndKeepsTheList()
+    {
+        // Arrange: with no category in the address the list does not wait, so the warning comes later than the list.
+        TaskCompletionSource<ApiResult<CollectionResponse<string>>> pendingCategories = LeaveTheCategoriesPending();
+        StubEntries(Entry("The Bird and Baby"));
+
+        // Act
+        IRenderedComponent<CatalogComponent> component = Open();
+        string firstCell = component.Find("tbody td").TextContent;
+        pendingCategories.SetResult(ApiResult.Failure<CollectionResponse<string>>(new ProblemDetails()));
+
+        // Assert
+        component.WaitForAssertion(() =>
+            component.Find(".status-warning").TextContent.Trim().ShouldBe("Nie udało się wczytać kategorii."));
+        firstCell.ShouldBe("The Bird and Baby");
+        component.Find("tbody td").TextContent.ShouldBe("The Bird and Baby");
+    }
+
+    [Fact]
     public void Render_WithACategoryWhileTheCategoriesDoNotAnswer_WaitsWithTheList()
     {
         // Arrange: nobody knows yet whether the chosen kind has this category.

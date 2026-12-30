@@ -540,8 +540,10 @@ public sealed class ImportCatalogTests : IAsyncLifetime
         await Should.ThrowAsync<OperationCanceledException>(() => client.PostAsync(
             ImportRoute, Form(CompanionZip.Of((CompanionZip.Quests, QuestsXml(count: 1)))), caller.Token));
 
-        // Assert: the caller is gone before the server is done.
-        await WaitUntilTheEstimatedRowsAreAsync(entries: 12, slots: 104);
+        // Assert: the in-memory server ends the call only after the request is done. No wait here, because PostgreSQL's
+        // own clean-up can repair the numbers in the meantime.
+        (await ReadEstimatedRowsAsync("CatalogEntries"), await ReadEstimatedRowsAsync("CatalogTextSlots"))
+            .ShouldBe((12, 104));
     }
 
     [Theory]
@@ -780,21 +782,6 @@ public sealed class ImportCatalogTests : IAsyncLifetime
             if (DateTimeOffset.UtcNow >= deadline)
             {
                 throw new TimeoutException($"Nobody waited for a {mode} within {WaitLimit}.");
-            }
-
-            await Task.Delay(50);
-        }
-    }
-
-    private async Task WaitUntilTheEstimatedRowsAreAsync(int entries, int slots)
-    {
-        DateTimeOffset deadline = DateTimeOffset.UtcNow + WaitLimit;
-        while (await ReadEstimatedRowsAsync("CatalogEntries") != entries
-               || await ReadEstimatedRowsAsync("CatalogTextSlots") != slots)
-        {
-            if (DateTimeOffset.UtcNow >= deadline)
-            {
-                throw new TimeoutException($"The estimates were not {entries} and {slots} within {WaitLimit}.");
             }
 
             await Task.Delay(50);

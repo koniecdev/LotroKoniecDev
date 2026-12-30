@@ -12,6 +12,7 @@
             {
                 <li>
                     <a href="@AddressOf(entry.First()).ToPageRelativeUri()">@CatalogKindDisplay.EntryTitle(entry.Key.Kind, entry.First().Name)</a>
+                    <span aria-hidden="true">→</span>
                     <span class="text-dim">@string.Join(", ", entry.Select(place => CatalogTextRoleDisplay.PlaceLabel(place.Role, place.ObjectiveIndex)))</span>
                 </li>
             }

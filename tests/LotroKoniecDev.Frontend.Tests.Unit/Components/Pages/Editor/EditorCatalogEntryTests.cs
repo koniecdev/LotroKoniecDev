@@ -262,7 +262,7 @@ public sealed class EditorCatalogEntryTests : BunitContext
         IRenderedComponent<EditorComponent> component = Open("page=2&place=azoxOjI");
 
         // Assert
-        PlacesOf(component).ShouldBe(["Zadanie: The Bird and Baby Krok 1: Dialog"]);
+        PlacesOf(component).ShouldBe(["Zadanie: The Bird and Baby → Krok 1: Dialog"]);
         component.Find(".catalog-places a").GetAttribute("href").ShouldBe("/catalog/Quest/1879048439");
         component.FindAll(".catalog-trail, .catalog-steps-unavailable").ShouldBeEmpty();
         _client.ReceivedCalls().ShouldNotContain(call => call.GetArguments()[0]!.ToString()!.Contains("catalog-entries"));
@@ -307,8 +307,8 @@ public sealed class EditorCatalogEntryTests : BunitContext
         // Assert
         PlacesOf(component).ShouldBe(
         [
-            "Czyn: Stout-axe Lore Tekst fabularny",
-            "Zadanie: The Bird and Baby Krok 1: Dialog, Krok 3: Dialog"
+            "Czyn: Stout-axe Lore → Tekst fabularny",
+            "Zadanie: The Bird and Baby → Krok 1: Dialog, Krok 3: Dialog"
         ]);
         component.FindAll(".catalog-places a").Select(link => link.GetAttribute("href"))
             .ShouldBe(["/catalog/Deed/5", $"/catalog/Quest/1879048439?{CatalogState}"]);

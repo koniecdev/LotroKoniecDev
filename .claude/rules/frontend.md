@@ -31,6 +31,13 @@ detail a session needs when it changes the website.
     does not survive a page change, and an error in an `enhancedload` listener stops Blazor's update.
   - The control's class sets no `display`: any value would show it without the script.
   - A visible control keeps its `hidden` attribute, so a browser test looks for it by its role.
+- **On a streamed page, a component that draws a form before its data came awaits nothing (#369).** A streamed
+  update replaces the whole component that changed, and every field in it goes back to the server's value. So
+  what the reader typed or chose while the page loaded is lost, and the next press sends the old values. Start
+  the load, hand its task to small components that wait for it, and let a field that is drawn again offer no
+  change before that. `Components/Pages/Catalog/Catalog.razor` is the template. A page that draws its form only
+  after its one load, such as the account pages, cannot lose anything. `/translations` still has the defect
+  (#1949).
 - `scripts/check-ssr-purity.sh` (+ `.ps1` twin) gates all of it in **both** `pr-verify` and `ci`,
   and its self-test proves the guard still fires. Smoke leg 2 fails if a deployed page serves an
   inline script its own CSP blocks.

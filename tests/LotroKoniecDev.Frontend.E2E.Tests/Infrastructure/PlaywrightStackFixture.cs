@@ -96,7 +96,9 @@ public sealed class PlaywrightStackFixture : IAsyncLifetime
     /// <summary>The admin the auth host seeds in its Testing profile. A flow that needs data seeds it as this user.</summary>
     internal TestUser Admin => TestUser.Create(AdminUsername, AdminEmail, AdminPassword);
 
-    internal TranslationRowsSeed TranslationRows { get; } = new();
+    internal CatalogSeed Catalog { get; } = new();
+
+    internal TranslationRowsSeed TranslationRows { get; }
 
     public string FrontendBaseUrl => FrontendHttpsOrigin;
 
@@ -105,8 +107,43 @@ public sealed class PlaywrightStackFixture : IAsyncLifetime
     /// <summary>Reached from the host test process over the mapped port.</summary>
     public string MailpitBaseUrl => $"http://localhost:{_mailpit.GetMappedPublicPort(MailpitHttpPort)}";
 
+    private string AuthApiHostUrl => $"http://localhost:{_authApi.GetMappedPublicPort(HttpPort)}";
+
+    private string TmsApiHostUrl => $"http://localhost:{_tmsApi.GetMappedPublicPort(HttpPort)}";
+
     private static string TranslationConnectionString => BuildConnectionString(TranslationDatabaseName);
     private static string AuthConnectionString => BuildConnectionString(AuthDatabaseName);
+
+    /// <summary>From the test process over the mapped ports, because no page of the website uploads a catalog yet (#1952).</summary>
+    internal Task EnsureCatalogSeededAsync() => Catalog.EnsureSeededAsync(AuthApiHostUrl, TmsApiHostUrl, Admin);
+
+    /// <summary>
+    /// Locks a table of the translation database for this long, so a page that reads it keeps loading. Returns when
+    /// the lock is held, and the inner task ends with it.
+    /// </summary>
+    internal async Task<Task> HoldTranslationTableAsync(string tableName, TimeSpan duration)
+    {
+        string table = $"translation.\"{tableName}\"";
+        Task held = RunSqlAsync(string.Create(
+            CultureInfo.InvariantCulture,
+            $"BEGIN; LOCK TABLE {table} IN ACCESS EXCLUSIVE MODE; SELECT pg_sleep({duration.TotalSeconds}); COMMIT;"));
+
+        while (!(await RunSqlAsync(
+            $"SELECT 'held' FROM pg_locks WHERE granted AND mode = 'AccessExclusiveLock' AND relation = '{table}'::regclass;"))
+            .Contains("held", StringComparison.Ordinal))
+        {
+            if (held.IsCompleted)
+            {
+                // Its own error first, when the SQL failed.
+                await held;
+                throw new InvalidOperationException($"The lock on {table} ended before anybody saw it.");
+            }
+
+            await Task.Delay(TimeSpan.FromMilliseconds(50));
+        }
+
+        return held;
+    }
 
     public async Task InitializeAsync()
     {
@@ -127,6 +164,21 @@ public sealed class PlaywrightStackFixture : IAsyncLifetime
         await StartTmsApiAsync();
         await StartFrontendAsync();
         await StartBrowserAsync();
+    }
+
+    public PlaywrightStackFixture()
+    {
+        TranslationRows = new TranslationRowsSeed(Catalog);
+    }
+
+    private async Task<string> RunSqlAsync(string sql)
+    {
+        ExecResult result = await _postgres.ExecAsync(
+            ["psql", "--username", PostgresUser, "--dbname", TranslationDatabaseName, "--tuples-only", "--command", sql]);
+
+        return result.ExitCode == 0
+            ? result.Stdout
+            : throw new InvalidOperationException($"The SQL failed with exit code {result.ExitCode}: {result.Stderr}");
     }
 
     private async Task StartPostgresAsync()

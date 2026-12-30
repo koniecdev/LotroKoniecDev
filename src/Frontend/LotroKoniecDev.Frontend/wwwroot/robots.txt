@@ -2,10 +2,12 @@
 # authenticated areas crawl-blocked. Staging's noindex comes from the Caddy-level X-Robots-Tag
 # (#531), which crawlers only see when the pages stay crawlable — so no Disallow: / here.
 # Deliberately NO Sitemap: line — staging must not advertise one, and nothing public is worth
-# a sitemap yet (revisit when the M7 catalog browser goes public).
+# a sitemap yet. The catalog is only for signed-in people, and #1955 puts the list of the game's texts
+# behind the sign-in too.
 User-agent: *
 Disallow: /dashboard
 Disallow: /translations
+Disallow: /catalog
 Disallow: /editor/
 Disallow: /import-export
 Disallow: /game-versions

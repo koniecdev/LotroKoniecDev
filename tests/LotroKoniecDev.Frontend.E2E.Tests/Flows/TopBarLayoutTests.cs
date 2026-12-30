@@ -89,11 +89,14 @@ public sealed class TopBarLayoutTests : E2ETestBase
         scrollsSideways.ShouldBeFalse();
     }
 
-    [Fact]
-    public async Task Signed_in_links_that_do_not_fit_take_a_second_row_at_its_start()
+    [Theory]
+    [InlineData(900)]
+    [InlineData(960)]
+    [InlineData(1024)]
+    public async Task Signed_in_links_that_do_not_fit_take_a_second_row_at_its_start(int width)
     {
-        // Arrange: with the test admin's name the links do not fit next to the logo and the pill at this width
-        await OpenHomeAsync(1024, 900, signedIn: true);
+        // Arrange: with the test admin's name the links do not fit next to the logo and the pill at these widths
+        await OpenHomeAsync(width, 900, signedIn: true);
         LocatorBoundingBoxResult brand = await Brand.RequireBoundingBoxAsync();
         LocatorBoundingBoxResult pill = await Pill.RequireBoundingBoxAsync();
 

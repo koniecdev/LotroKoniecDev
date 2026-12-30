@@ -114,6 +114,21 @@ public sealed class MainLayoutTests : BunitContext
     }
 
     [Fact]
+    public void Render_Footer_CreditsLotroCompanionForTheCatalogDataUnderTheRiskNote()
+    {
+        IRenderedComponent<MainLayout> component = RenderMainLayout();
+
+        IElement credit = component.Find("footer .foot-data-credit");
+        credit.TextContent.ShouldBe("Dane o strukturze katalogu: LOTRO Companion");
+        credit.PreviousElementSibling.ShouldNotBeNull().ClassList.ShouldContain("risk-note");
+        IElement link = credit.QuerySelectorAll("a").ShouldHaveSingleItem();
+        link.TextContent.ShouldBe("LOTRO Companion");
+        link.GetAttribute("href").ShouldBe("https://github.com/LotroCompanion/lotro-companion");
+        link.GetAttribute("target").ShouldBe("_blank");
+        link.GetAttribute("rel").ShouldBe("noopener");
+    }
+
+    [Fact]
     public void Render_Footer_LinksTheRepositoryInANewTab()
     {
         IRenderedComponent<MainLayout> component = RenderMainLayout();

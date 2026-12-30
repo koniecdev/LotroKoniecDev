@@ -8,11 +8,13 @@
   the last change (ADR-0078), and memberships need a translator's login, #368. Amended 2026-12-28: where the
   lore texts of a deed stand, and how a category gets its name, #365. Amended 2026-12-29: an entry also shows
   and counts the texts of its own file that Companion does not name, #1895, and the list and its categories
-  are for signed-in people only, with their order and their progress filter written out, #367)
+  are for signed-in people only, with their order and their progress filter written out, #367. Amended
+  2026-12-30: the progress filter and sort are made fast in #1968, before the first import on production, and the
+  catalog page does not wait for the upload page, #369)
 - **Date:** 2026-07-06
 - **Author:** Artur Koniec (vision) — researched & structured by Claude
-- **Ticket:** epic **#362** (M7-00) + #363–#375 (M7-01…M7-13) and #1895 (M7-14), milestone "M7: Game-content
-  catalog (LOTRO Companion)"; supersedes #30 (M2-08 — closed) and the quest-browser half of #38
+- **Ticket:** epic **#362** (M7-00) + #363–#375 (M7-01…M7-13), #1895 (M7-14), #1952 (M7-16) and #1968
+  (M7-18), milestone "M7: Game-content catalog (LOTRO Companion)"; supersedes #30 (M2-08 — closed) and the quest-browser half of #38
   (M3-07 — re-scoped to glossary)
 - **Related:** `docs/knowledge-base/lotro-companion-data-model.md` (the empirical foundation —
   read it first), spec 0001 (update lifecycle — untouched by this spec), ADR-0002 (bounded
@@ -324,7 +326,7 @@ catalog entry covers.
 - [ ] A registry-kind fixture (items) harvests exactly its token-bearing attributes as slots
       (description/pluralName), invents **no** Name slot, and lands under its own kind without
       touching quest/deed data (replace-per-kind proof across tiers).
-- [ ] The frontend shows the LOTRO Companion credit (footer/about) once catalog pages ship.
+- [x] The frontend shows the LOTRO Companion credit (footer/about) once catalog pages ship.
 - [ ] Authorization: import is Admin-only (403 for translator — the wrong-role matrix extends per
       AUDIT-TEST-02); reads need a signed-in user (#1955); SSR purity gate stays green with the new pages.
 - [ ] E2E: upload fixture → browse `/catalog` → open the quest → translate two slots via the
@@ -361,6 +363,15 @@ catalog entry covers.
   `travelsMap.xml`, `pvp.xml` and `non_imbued_legacies.xml` the records with texts have no id of their
   own, so they are not kinds (decided 2026-12-24). 1,036 records with an id and texts have no name,
   none of them a quest or a deed.
+
+### Business decisions — resolved by the user, 2026-12-30
+
+- **The progress filter and sort are made fast in a ticket of their own** (#1968, asked in #369). The server will
+  hold the finished counts in memory and count them again in the background after an approval and after an
+  import, so the filter can be a few seconds behind an approval. That ticket is done before the first import on
+  production.
+- **The catalog page does not wait for the upload page** (#369, #1952). Until the first import on production, the
+  page says that the catalog has no data yet.
 
 ### Business decisions — resolved by the user, 2026-12-26
 
@@ -429,7 +440,7 @@ catalog entry covers.
   decision and the no-"entity" naming rule.
 - **Knowledge base:** `lotro-companion-data-model.md` committed (2026-07-06).
 
-## Epic cut (M7 — GitHub issues #362–#375, #1895 and #1952)
+## Epic cut (M7 — GitHub issues #362–#375, #1895, #1952 and #1968)
 
 | # | Issue | Ticket | Depends on | Scope |
 |---|---|---|---|---|
@@ -441,11 +452,12 @@ catalog entry covers.
 | M7-05 | #367 | Catalog list + categories endpoints (filters, paging, progress) | #363, #1895 | read models, aggregation, HATEOAS, integration tests |
 | M7-06 | #368 | Catalog entry detail + translation memberships | #363 | ordered slots, dangling flags, `GetTranslation.Memberships`, tests |
 | M7-07 | #369 | FE: catalog browser `/catalog` + Companion credit | #367 | SSR list, filters, progress bars |
-| M7-08 | #370 | FE: catalog entry `/catalog/{kind}/{did}` + entry bulk approve | #367, #368, #1895 | slots by role, status badges, editor links, bulk-approve form |
+| M7-08 | #370 | FE: catalog entry `/catalog/{kind}/{did}` + entry bulk approve | #367, #368, #369, #1895 | slots by role, status badges, editor links, bulk-approve form |
 | M7-09 | #371 | FE: editor catalog context | #368, #1895 | breadcrumb, prev/next, next-untranslated |
 | M7-10 | #372 | Coverage stats endpoint + dashboard widget | #367 | by kind+category |
 | M7-11 | #373 | E2E: atomic quest translation loop | #366, #369–#371, #1952 | Playwright scenario per the E2E acceptance criterion |
 | M7-12 | #374 | Harvester registry + items kind | #366 | generic token harvester over registry config; `items.xml` (152,275 records, 65,948 with texts — descriptions/pluralName, **no Name slot**); fixture + integration tests |
 | M7-13 | #375 | Long-tail kinds via registry | #374 | NPCs, skills, traits, titles, emotes, factions, effects, sets, … — one registry row + one `CatalogKind` line + one fixture each; kind dropdown fed from data |
 | M7-14 | #1895 | The texts of a quest's own file that Companion does not name | #368 | role `Other` in the detail and in the memberships, counted in the progress; one shared query for #367 and #372 |
-| M7-16 | #1952 | FE: the upload page for the catalog zip | #366 | a form on `/import-export`, admin only; on production before #369 |
+| M7-16 | #1952 | FE: the upload page for the catalog zip | #366 | a form on `/import-export`, admin only |
+| M7-18 | #1968 | Fast progress filter and sort of the list: the counts held in memory | #366, #367, #1954 | under 1 second on a quarter of a CPU, the same answers as before; done before the first import on production |

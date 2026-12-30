@@ -23,4 +23,9 @@ internal static class ExternalLinks
     internal const string Discord = "https://discord.gg/sncXwa64Ex";
 
     internal const string SrodziemieWiki = "https://lotr.fandom.com/pl";
+
+    /// <summary>
+    /// The project whose files the catalog is built from. The footer names it on every page (spec 0008).
+    /// </summary>
+    internal const string LotroCompanion = "https://github.com/LotroCompanion/lotro-companion";
 }

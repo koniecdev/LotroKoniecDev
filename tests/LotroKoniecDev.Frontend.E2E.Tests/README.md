@@ -151,7 +151,8 @@ One test class per flow, in `Flows/`:
   bar (#1590).
 - `TopBarLayoutTests`: the Discord pill sits at the right end of the logo's row on a 360 px phone and on
   a row of its own at 320 px, the bar never scrolls sideways, and the links take a second row only when
-  they do not fit, with "Wyloguj" as tall as the other links (#1590).
+  they do not fit, with "Wyloguj" as tall as the other links (#1590); signed in, that second row still
+  holds all of them at 900 px (#369).
 - `PageWidthTests`: the page is as wide as the window up to 1920 px and centred on a wider one; the
   terms document stops at its width on a 1400 px page (#1572).
 - `FooterLayoutTests`: the footer's columns sit side by side and stack on a phone, the risk note
@@ -203,7 +204,13 @@ One test class per flow, in `Flows/`:
   Polish stops the save once and „Zapisz mimo to” saves it, and a text with the Polish saves at once; on a
   phone the glossary page never scrolls sideways; and Back never puts an old text into the form that changes
   a term, next to a newer version (#1369).
-- Both list flows, `EditorLayoutTests`, `EditorSaveAndNextTests`, `EditorHistoryTests`, `EditorStaleSaveTests` and `GlossaryTests` get their rows from `TranslationRowsSeed`
+- `CatalogTests`: a search, a sort by „Nazwa” in both directions and the second page of `/catalog` work
+  together through the address, and the page never scrolls sideways, also with a very long kind typed into the
+  address; what is typed into the filter form while the list or the categories load stays there (#369). Its quests come from
+  `CatalogSeed` (`PlaywrightStackFixture.EnsureCatalogSeededAsync`), which sends a small zip straight to the
+  API, because the website has no page for it yet (#1952). An import replaces every quest, so another flow
+  that imports a zip must carry these quests too.
+- Both list flows, `CatalogTests`, `EditorLayoutTests`, `EditorSaveAndNextTests`, `EditorHistoryTests`, `EditorStaleSaveTests` and `GlossaryTests` get their rows from `TranslationRowsSeed`
   (`PlaywrightStackFixture.TranslationRows`):
   the first flow that needs them signs in as the admin the auth host seeds
   (`PlaywrightStackFixture.Admin`), registers a game version and uploads one `exported.txt` built in

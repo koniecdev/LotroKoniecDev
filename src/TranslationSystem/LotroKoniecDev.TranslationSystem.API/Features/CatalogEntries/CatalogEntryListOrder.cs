@@ -1,5 +1,6 @@
 using LotroKoniecDev.TranslationSystem.API.Extensions;
 using LotroKoniecDev.TranslationSystem.API.QueriesSorting;
+using LotroKoniecDev.TranslationSystem.Contracts.CatalogEntries;
 
 namespace LotroKoniecDev.TranslationSystem.API.Features.CatalogEntries;
 
@@ -10,8 +11,6 @@ namespace LotroKoniecDev.TranslationSystem.API.Features.CatalogEntries;
 /// </summary>
 internal static class CatalogEntryListOrder
 {
-    private const string ProgressKey = "progress";
-
     private static readonly SortKey<CatalogEntrySortRow> Category = new(
         row => row.Entry.Category!,
         HasNoValue: row => row.Entry.Category == null);
@@ -31,7 +30,7 @@ internal static class CatalogEntryListOrder
     /// True when the order needs <see cref="CatalogEntrySortRow.ApprovedShare"/> of every entry.
     /// </summary>
     public static bool NeedsProgress(string? sort) =>
-        SortParser.Parse(sort).Any(item => item.PropertyName.Equals(ProgressKey, StringComparison.OrdinalIgnoreCase));
+        SortParser.Parse(sort).Any(item => item.PropertyName.Equals(CatalogEntrySortKeys.Progress, StringComparison.OrdinalIgnoreCase));
 
     public static IQueryable<CatalogEntrySortRow> Sort(IQueryable<CatalogEntrySortRow> rows, string? sort) =>
         rows.ApplyMultipleSorting(sort, KeyOf, Category, Level, Name, Did);
@@ -40,9 +39,9 @@ internal static class CatalogEntryListOrder
     private static SortKey<CatalogEntrySortRow> KeyOf(string propertyName) =>
         propertyName.ToLowerInvariant() switch
         {
-            "name" => Name,
-            "level" => Level,
-            ProgressKey => Progress,
+            CatalogEntrySortKeys.Name => Name,
+            CatalogEntrySortKeys.Level => Level,
+            CatalogEntrySortKeys.Progress => Progress,
             _ => Category
         };
 }

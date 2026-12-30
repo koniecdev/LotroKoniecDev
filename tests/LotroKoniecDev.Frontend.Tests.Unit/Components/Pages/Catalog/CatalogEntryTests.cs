@@ -88,6 +88,19 @@ public sealed class CatalogEntryTests : BunitContext
     }
 
     [Fact]
+    public void Render_TheWayBackToTheList_CarriesTheStoredKindWhateverTheAddressSays()
+    {
+        // Arrange: a kind this website does not know, because for one it knows the list has its own spelling.
+        StubEntry(Entry(Text("Name", Row("Pipe-weed"))) with { Kind = "Item" });
+
+        // Act
+        IRenderedComponent<CatalogEntryComponent> component = Open("item");
+
+        // Assert
+        component.Find(".head-actions a").GetAttribute("href").ShouldBe("/catalog?kind=Item");
+    }
+
+    [Fact]
     public void Render_TheTexts_StandUnderAHeadingPerStepWithTheirTypeEnglishPolishStatusAndAuthor()
     {
         // Arrange
@@ -177,6 +190,19 @@ public sealed class CatalogEntryTests : BunitContext
         IRenderedComponent<CatalogEntryComponent> component = Open();
 
         ColumnsOf(component.Find("tr.row-missing")).ShouldBe(component.FindAll("thead th").Count);
+        ColumnsOf(component.Find("tr.section-row")).ShouldBe(component.FindAll("thead th").Count);
+    }
+
+    [Fact]
+    public void Render_ASectionHeadingForTheAdmin_FillsTheRow()
+    {
+        // Arrange: the admin's table has one more column, the one with the boxes.
+        StubEntry(ForAdmin(Entry(Text("Name", Row("One", "Jeden", TranslationStatus.Draft, canApprove: true)))));
+
+        // Act
+        IRenderedComponent<CatalogEntryComponent> component = Open();
+
+        // Assert
         ColumnsOf(component.Find("tr.section-row")).ShouldBe(component.FindAll("thead th").Count);
     }
 
@@ -317,6 +343,23 @@ public sealed class CatalogEntryTests : BunitContext
 
         // Assert
         component.FindAll("form[method=post]").ShouldHaveSingleItem().HasAttribute("hidden").ShouldBeFalse();
+        component.FindAll("form button, form input[type=checkbox]").ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Render_AProposalWithNoApproveLink_HasNoBoxAndNoButton()
+    {
+        // Arrange: the link of the proposal decides, not that there is a proposal (ADR-0040).
+        TranslationListItemResponse row = Row("One", "Jeden", TranslationStatus.Draft) with
+        {
+            ProposalToApprove = Proposal("Jeden", "Frodo") with { Links = [] }
+        };
+        StubEntry(ForAdmin(Entry(Text("Name", row))));
+
+        // Act
+        IRenderedComponent<CatalogEntryComponent> component = Open();
+
+        // Assert
         component.FindAll("form button, form input[type=checkbox]").ShouldBeEmpty();
     }
 

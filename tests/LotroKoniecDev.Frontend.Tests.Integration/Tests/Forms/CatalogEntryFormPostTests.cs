@@ -77,6 +77,24 @@ public sealed partial class CatalogEntryFormPostTests : IClassFixture<Production
     }
 
     [Fact]
+    public async Task Post_TickReady_WithNoHandTick_LeavesATextToCheckAgainUnticked()
+    {
+        // Arrange: a browser sends no box at all when none is ticked.
+        TranslationListItemResponse draft = Row();
+        TranslationListItemResponse recheck = Row(status: TranslationStatus.NeedsReview);
+        using OneCatalogEntryTranslationSystem translationSystem = new() { Rows = [draft, recheck] };
+        using WebApplicationFactory<Program> host = translationSystem.CreateHost(_factory);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        EntryForm form = await OpenFormAsync(browser);
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(form.TickReady());
+
+        // Assert
+        TickedRowsIn(await ReadPageAsync(posted)).ShouldBe([draft.Id.Value]);
+    }
+
+    [Fact]
     public async Task Post_TickReady_LeavesATextThatChangedAfterThePageWasDrawnUnticked()
     {
         // Arrange: another person saves two texts while the admin reads the page. One of them has a hand tick.
@@ -178,6 +196,28 @@ public sealed partial class CatalogEntryFormPostTests : IClassFixture<Production
     }
 
     [Fact]
+    public async Task Post_WhenTheApproveFails_LeavesATextTheReaderDidNotTickUnticked()
+    {
+        // Arrange
+        TranslationListItemResponse ticked = Row();
+        TranslationListItemResponse notTicked = Row();
+        using OneCatalogEntryTranslationSystem translationSystem = new()
+        {
+            Rows = [ticked, notTicked],
+            ApproveAnswer = _ => new HttpResponseMessage(HttpStatusCode.BadRequest)
+        };
+        using WebApplicationFactory<Program> host = translationSystem.CreateHost(_factory);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        EntryForm form = await OpenFormAsync(browser);
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(form.Approve([ticked]));
+
+        // Assert: a second press must send only what the reader chose.
+        TickedRowsIn(await ReadPageAsync(posted)).ShouldBe([ticked.Id.Value]);
+    }
+
+    [Fact]
     public async Task Post_WhenThePartAndTheReloadFail_ShowsBothErrorsAndTheCounts()
     {
         // Arrange
@@ -258,6 +298,30 @@ public sealed partial class CatalogEntryFormPostTests : IClassFixture<Production
         translationSystem.Approves.ShouldBeEmpty();
     }
 
+    [Fact]
+    public async Task Post_NamingAFormThePageNeverHas_WhenTheAccountMayNotApprove_StillGetsTheBadRequest()
+    {
+        // Arrange: the entry loads with no approve form, so only the stand-in for our own form is there.
+        using OneCatalogEntryTranslationSystem translationSystem = new() { Rows = [Row()], OffersTheApprove = false };
+        using WebApplicationFactory<Program> host = translationSystem.CreateHost(_factory);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+        using HttpRequestMessage post = new(HttpMethod.Post, PagePath)
+        {
+            Content = new FormUrlEncodedContent(
+            [
+                KeyValuePair.Create("_handler", "approve-entryx"),
+                KeyValuePair.Create("__RequestVerificationToken", antiforgeryToken)
+            ])
+        };
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(post);
+
+        // Assert
+        posted.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+    }
+
     [Theory]
     [InlineData(HttpStatusCode.NotFound, "Tego wpisu nie ma już w katalogu.")]
     [InlineData(HttpStatusCode.ServiceUnavailable, ServiceUnavailableMessage)]
@@ -285,6 +349,27 @@ public sealed partial class CatalogEntryFormPostTests : IClassFixture<Production
         tickReadyPage.ShouldContain(reason);
         tickReadyPage.ShouldNotContain(NothingApproved);
         translationSystem.Approves.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Post_ToAnAddressWithTheCountsOfAnOlderApprove_DoesNotShowThemAgain()
+    {
+        // Arrange: „Zaznacz gotowe” has no note of its own while the entry does not load, so an old one would show.
+        using OneCatalogEntryTranslationSystem translationSystem = new() { Rows = [Row()] };
+        using WebApplicationFactory<Program> host = translationSystem.CreateHost(_factory);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        EntryForm form = await OpenFormAsync(browser);
+        translationSystem.EntryRefusal = HttpStatusCode.ServiceUnavailable;
+        using HttpRequestMessage post = form.TickReady();
+        post.RequestUri = new Uri($"{PagePath}?approved=3&skipped=0", UriKind.Relative);
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(post);
+
+        // Assert
+        string page = await ReadPageAsync(posted);
+        page.ShouldContain(ServiceUnavailableMessage);
+        page.ShouldNotContain("Zatwierdzono 3 tłumaczenia.");
     }
 
     public CatalogEntryFormPostTests(ProductionFrontendFactory factory)

@@ -94,6 +94,12 @@ public sealed class CatalogEntrySectionsTests
         sections.NothingToTranslate.ShouldBeEmpty();
     }
 
+    [Fact]
+    public void From_WithNoSlots_Throws()
+    {
+        Should.Throw<ArgumentNullException>(() => CatalogEntrySections.From(null!)).ParamName.ShouldBe("slots");
+    }
+
     private static CatalogTextSlotResponse Slot(
         int sortOrder,
         string role,

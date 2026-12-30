@@ -196,6 +196,24 @@ public sealed class CatalogLoaderTests
     }
 
     [Fact]
+    public async Task ApproveAsync_WhenAPartFailsAfterOneThatOnlySkippedRows_ReportsThatAPartWasAnswered()
+    {
+        // Arrange
+        ProblemDetails outage = new() { Status = 503 };
+        List<BulkApproveTranslationsRequest> sent = [];
+        CatalogLoader loader = CreateApprovingLoader(sent, _ => sent.Count == 1
+            ? ApiResult.Success(new BulkApproveTranslationsResponse(100, 0, 100))
+            : ApiResult.Failure<BulkApproveTranslationsResponse>(outage));
+
+        // Act
+        CatalogApprovalResult result = await loader.ApproveAsync(BulkApproveHref, Items(101));
+
+        // Assert
+        result.ShouldBe(new CatalogApprovalResult(0, 100, outage));
+        result.AnyPartAnswered.ShouldBeTrue();
+    }
+
+    [Fact]
     public async Task ApproveAsync_WhenTheFirstPartFails_ReportsThatNoPartWasAnswered()
     {
         // Arrange
@@ -211,6 +229,33 @@ public sealed class CatalogLoaderTests
         sent.ShouldHaveSingleItem();
         result.ShouldBe(new CatalogApprovalResult(0, 0, outage));
         result.AnyPartAnswered.ShouldBeFalse();
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData(" ")]
+    public async Task ApproveAsync_WithNoHref_Throws(string? bulkApproveHref)
+    {
+        CatalogLoader loader = CreateApprovingLoader([], request => ApiResult.Success(
+            new BulkApproveTranslationsResponse(request.Items.Count, request.Items.Count, 0)));
+
+        ArgumentException exception = await Should.ThrowAsync<ArgumentException>(
+            async () => await loader.ApproveAsync(bulkApproveHref!, Items(1)));
+
+        exception.ParamName.ShouldBe("bulkApproveHref");
+    }
+
+    [Fact]
+    public async Task ApproveAsync_WithNoItems_Throws()
+    {
+        CatalogLoader loader = CreateApprovingLoader([], request => ApiResult.Success(
+            new BulkApproveTranslationsResponse(request.Items.Count, request.Items.Count, 0)));
+
+        ArgumentNullException exception = await Should.ThrowAsync<ArgumentNullException>(
+            async () => await loader.ApproveAsync(BulkApproveHref, null!));
+
+        exception.ParamName.ShouldBe("items");
     }
 
     private static BulkApproveTranslationItem[] Items(int count) =>

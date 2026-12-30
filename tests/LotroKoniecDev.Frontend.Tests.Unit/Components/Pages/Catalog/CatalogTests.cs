@@ -68,6 +68,19 @@ public sealed class CatalogTests : BunitContext
     }
 
     [Fact]
+    public void Render_TheNameOfADeed_LinksToThePageOfADeed()
+    {
+        // Arrange: two kinds can share a DID, so a link with the wrong kind opens another entry (ADR-0086 §3).
+        StubEntries(Entry("Stout-axe Lore") with { Kind = "Deed" });
+
+        // Act
+        IRenderedComponent<CatalogComponent> component = Open("?kind=Deed");
+
+        // Assert
+        component.Find("tbody a").GetAttribute("href").ShouldBe("/catalog/Deed/1879048439");
+    }
+
+    [Fact]
     public void Render_AnEntryWithNothingToTranslate_ShowsASentenceAndNoBar()
     {
         // Arrange

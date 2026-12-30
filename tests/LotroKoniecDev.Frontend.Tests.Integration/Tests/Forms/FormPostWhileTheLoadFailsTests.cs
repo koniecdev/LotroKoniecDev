@@ -271,6 +271,7 @@ public sealed partial class FormPostWhileTheLoadFailsTests : IClassFixture<Produ
     [InlineData($"/editor/{RowId}", "save-translationx")]
     [InlineData("/translations", "inline-save-not-a-guid")]
     [InlineData("/translations", "inline-save-")]
+    [InlineData("/catalog/Quest/1879048439", "approve-entryx")]
     [InlineData("/account/delete", "change-email")]
     [InlineData("/admin/accounts", "grant-reviewer-not-a-guid")]
     public async Task Post_NamingAFormThePageNeverHas_WhileTheLoadFails_StillGetsTheBadRequest(

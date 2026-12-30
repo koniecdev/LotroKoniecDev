@@ -16,9 +16,12 @@ internal sealed record CatalogEntrySections
     /// <summary>The texts in no counter, such as developer notes (#1421). Nobody can save Polish into them.</summary>
     public IReadOnlyList<CatalogTextSlotResponse> NothingToTranslate { get; }
 
-    /// <summary>Every text from the top of the page to its end, for the walk through the entry in the editor (#371).</summary>
-    public IReadOnlyList<CatalogTextSlotResponse> InPageOrder =>
-        [.. ToTranslate.SelectMany(section => section.Slots), .. NothingToTranslate];
+    /// <summary>
+    /// Every text, section after section, for the walk through the entry in the editor (#371). A text the page folds at
+    /// its end stands in its own section here: an import can fold the text a translator has open, and the walk goes on
+    /// from its place in the quest.
+    /// </summary>
+    public IReadOnlyList<CatalogTextSlotResponse> AllInOrder { get; }
 
     public static CatalogEntrySections From(IReadOnlyList<CatalogTextSlotResponse> slots)
     {
@@ -32,22 +35,28 @@ internal sealed record CatalogEntrySections
             placed.Add((HeadingOf(slot, pastAStep), slot));
         }
 
+        List<IGrouping<string, CatalogTextSlotResponse>> sections =
+            [.. placed.GroupBy(text => text.Heading, text => text.Slot)];
+
         return new CatalogEntrySections(
             [
-                .. placed
-                    .Where(text => !HasNothingToTranslate(text.Slot))
-                    .GroupBy(text => text.Heading, text => text.Slot)
-                    .Select(section => new CatalogEntrySection(section.Key, [.. section]))
+                .. sections
+                    .Select(section => new CatalogEntrySection(
+                        section.Key, [.. section.Where(slot => !HasNothingToTranslate(slot))]))
+                    .Where(section => section.Slots.Count > 0)
             ],
-            [.. slots.Where(HasNothingToTranslate)]);
+            [.. slots.Where(HasNothingToTranslate)],
+            [.. sections.SelectMany(section => section)]);
     }
 
     private CatalogEntrySections(
         IReadOnlyList<CatalogEntrySection> toTranslate,
-        IReadOnlyList<CatalogTextSlotResponse> nothingToTranslate)
+        IReadOnlyList<CatalogTextSlotResponse> nothingToTranslate,
+        IReadOnlyList<CatalogTextSlotResponse> allInOrder)
     {
         ToTranslate = toTranslate;
         NothingToTranslate = nothingToTranslate;
+        AllInOrder = allInOrder;
     }
 
     /// <summary>

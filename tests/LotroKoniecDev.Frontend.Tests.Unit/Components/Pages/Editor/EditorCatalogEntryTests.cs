@@ -259,6 +259,27 @@ public sealed class EditorCatalogEntryTests : BunitContext
         SaveButtonsOf(component).ShouldBe(["Zapisz", "Zapisz i następny", "Następny"]);
     }
 
+    /// <summary>The session ended between the two reads, so the entry offers no save and no text to go to.</summary>
+    [Fact]
+    public void Render_WhenTheEntryIsAnsweredAsForAVisitor_SaysThatItWasNotReadInsteadOfGreyingTheSteps()
+    {
+        // Arrange
+        CatalogEntryDetailResponse entry = Entry();
+        StubRow(Row(Membership()));
+        StubEntry(entry with
+        {
+            Slots = [.. entry.Slots.Select(slot => slot with { Translation = slot.Translation! with { Links = [] } })]
+        });
+
+        // Act
+        IRenderedComponent<EditorComponent> component = Open(EntryState);
+
+        // Assert
+        component.FindAll(".catalog-steps").ShouldBeEmpty();
+        component.Find(".catalog-steps-unavailable p").TextContent
+            .ShouldBe("Nie udało się wczytać innych tekstów tego zadania. Odśwież stronę, aby spróbować ponownie.");
+    }
+
     [Fact]
     public void Render_ARowThatIsReadOnly_KeepsThePlaceAndTheStepsAndHasNoButtons()
     {

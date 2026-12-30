@@ -29,7 +29,7 @@ public sealed record CatalogEntryWalk(
 
         List<CatalogTextSlotResponse> texts =
         [
-            .. CatalogEntrySections.From(entry.Slots).InPageOrder.DistinctBy(slot => (slot.FileId, slot.GossipId))
+            .. CatalogEntrySections.From(entry.Slots).AllInOrder.DistinctBy(slot => (slot.FileId, slot.GossipId))
         ];
 
         // By the slot's own numbers: a text that an import removed from the game keeps its slot, but has no translation.

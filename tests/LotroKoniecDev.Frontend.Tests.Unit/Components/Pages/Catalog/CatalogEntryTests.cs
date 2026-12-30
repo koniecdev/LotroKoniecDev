@@ -515,6 +515,38 @@ public sealed class CatalogEntryTests : BunitContext
     }
 
     [Fact]
+    public void Render_AfterASaveOfTheLastTextOfAnEntryThatIsGone_KeepsThePageAndSaysThatItWasSaved()
+    {
+        // Arrange: an import dropped the entry between the save and this page.
+        StubFailure(new ProblemDetails { Status = 404 });
+        bool notFound = false;
+        Services.GetRequiredService<NavigationManager>().OnNotFound += (_, _) => notFound = true;
+
+        // Act
+        IRenderedComponent<CatalogEntryComponent> component = Open(query: "?lastText=saved");
+
+        // Assert
+        notFound.ShouldBeFalse();
+        component.Find(".status-success p").TextContent.ShouldBe("Tłumaczenie zapisano. To był ostatni tekst tego zadania.");
+        component.FindAll(".error-message").Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public void Render_AfterAnUnsavedLastTextOfAnEntryThatIsGone_AsksForTheNotFoundPage()
+    {
+        // Arrange: nothing was saved, so there is nothing to tell.
+        StubFailure(new ProblemDetails { Status = 404 });
+        bool notFound = false;
+        Services.GetRequiredService<NavigationManager>().OnNotFound += (_, _) => notFound = true;
+
+        // Act
+        Open(query: "?lastText=unchanged");
+
+        // Assert
+        notFound.ShouldBeTrue();
+    }
+
+    [Fact]
     public void Render_WhenTheEntryDoesNotLoadAfterTheLastText_StillSaysThatItWasSaved()
     {
         StubFailure(new ProblemDetails { Status = 503 });

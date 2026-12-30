@@ -215,8 +215,10 @@
         ApiResult<CatalogEntryDetailResponse> loaded = await Loader.LoadEntryAsync(Kind, Did, CancellationToken.None);
 
         // On a post Blazor looks for the posted form first, and a page without it is a blank 400. So a post keeps
-        // the page and shows the reason there.
-        if (postedFormName is null && loaded.ProblemDetails?.Status == StatusCodes.Status404NotFound)
+        // the page and shows the reason there. A note about a save keeps the page too.
+        if (postedFormName is null
+            && LastText != CatalogEntryAddress.LastTextSavedValue
+            && loaded.ProblemDetails?.Status == StatusCodes.Status404NotFound)
         {
             Navigation.NotFound();
             return;

@@ -213,6 +213,63 @@ public sealed partial class EditorCatalogEntryPostTests : IClassFixture<Producti
     }
 
     [Theory]
+    [InlineData("next", "Witaj.", "&saved=true&nextFailed=true")]
+    [InlineData("skip", "Witaj.", "&nextFailed=true")]
+    public async Task Post_WhenTheEntryIsAnsweredAsForAVisitor_NeverCallsItTheLastText(string saveAction, string typed, string flags)
+    {
+        // Arrange: the session ended between the read of the row and the read of the entry, so no text offers a save.
+        CatalogTextSlotResponse next = Slot(GossipId + 1, NextRowId);
+        StubTranslationSystem translationSystem = new()
+        {
+            Slots =
+            [
+                CurrentSlot with { Translation = CurrentSlot.Translation! with { Links = [] } },
+                next with { Translation = next.Translation! with { Links = [] } }
+            ]
+        };
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(SavePost(antiforgeryToken, typed, saveAction));
+
+        // Assert
+        posted.StatusCode.ShouldBe(HttpStatusCode.Redirect);
+        LocationOf(posted).ShouldEndWith($"{EditorAddress}{flags}");
+    }
+
+    [Theory]
+    [InlineData("next")]
+    [InlineData("skip")]
+    public async Task Post_WhenAnImportLeftTheOpenTextNothingToTranslate_StillOpensTheTextAfterIt(string saveAction)
+    {
+        // Arrange: the row and its slot offer no save any more, and the entry's page folds the text at its end.
+        StubTranslationSystem translationSystem = new()
+        {
+            RowTakesASave = false,
+            Slots =
+            [
+                CurrentSlot with
+                {
+                    Translation = CurrentSlot.Translation! with { Status = TranslationStatus.NothingToTranslate, Links = [] }
+                },
+                Slot(GossipId + 1, NextRowId)
+            ]
+        };
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(SavePost(antiforgeryToken, StoredText, saveAction));
+
+        // Assert
+        posted.StatusCode.ShouldBe(HttpStatusCode.Redirect);
+        LocationOf(posted).ShouldEndWith(NextEditorAddress);
+    }
+
+    [Theory]
     [InlineData("skip", "Witaj.")]
     [InlineData("next", StoredText)]
     public async Task Post_WhenTheRowDoesNotLoad_SaysThatTheNextTextDidNotOpen(string saveAction, string typed)
@@ -433,6 +490,9 @@ public sealed partial class EditorCatalogEntryPostTests : IClassFixture<Producti
 
         public bool RowLoads { get; init; } = true;
 
+        /// <summary>False leaves the save link out, as on a row that became read-only.</summary>
+        public bool RowTakesASave { get; init; } = true;
+
         public bool EntryLoads { get; init; } = true;
 
         public HttpStatusCode SaveAnswer { get; init; } = HttpStatusCode.OK;
@@ -505,7 +565,7 @@ public sealed partial class EditorCatalogEntryPostTests : IClassFixture<Producti
         private CatalogEntryDetailResponse Entry() =>
             new(Did, "Quest", "The Bird and Baby", "Shire", 7, new CatalogEntryProgressResponse(Slots.Count, 0, 0, 0, Slots.Count, 0), Slots);
 
-        private static TranslationDetailResponse Row(string text) =>
+        private TranslationDetailResponse Row(string text) =>
             new(
                 TranslationId.Create(Guid.Parse(RowId)),
                 FileId,
@@ -521,7 +581,11 @@ public sealed partial class EditorCatalogEntryPostTests : IClassFixture<Producti
                 CreatedAt: DateTimeOffset.UnixEpoch,
                 UpdatedAt: RowUpdatedAt)
             {
-                Links = [new LinkDto(UpsertAddress, Rels.Upsert, "PUT"), new LinkDto(PanelAddress, Rels.SameSourceText, "GET")],
+                Links =
+                [
+                    new LinkDto(PanelAddress, Rels.SameSourceText, "GET"),
+                    .. RowTakesASave ? [new LinkDto(UpsertAddress, Rels.Upsert, "PUT")] : Array.Empty<LinkDto>()
+                ],
                 LiveProposal = new TranslationProposalResponse(
                     TranslationProposalId.Create(Guid.Parse(LiveProposalId)),
                     text,

@@ -104,8 +104,9 @@ public sealed class CatalogEntryWalkTests
         walk.ShouldBe(new CatalogEntryWalk(IdOf(slots[0]), IdOf(slots[2]), IdOf(slots[2])));
     }
 
+    /// <summary>An import can leave the open text with nothing to translate in the middle of a walk.</summary>
     [Fact]
-    public void From_ATextWithNothingToTranslate_StandsAtTheEndOfThePage()
+    public void From_ATextWithNothingToTranslate_GoesOnFromItsPlaceInTheQuest()
     {
         // Arrange: the page folds such a text under all the others.
         CatalogTextSlotResponse[] slots =
@@ -119,7 +120,7 @@ public sealed class CatalogEntryWalkTests
         CatalogEntryWalk? walk = WalkFrom(2, slots);
 
         // Assert
-        walk.ShouldBe(new CatalogEntryWalk(IdOf(slots[2]), null, IdOf(slots[0])));
+        walk.ShouldBe(new CatalogEntryWalk(IdOf(slots[0]), IdOf(slots[2]), IdOf(slots[0])));
     }
 
     [Fact]

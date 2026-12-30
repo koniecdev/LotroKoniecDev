@@ -1328,6 +1328,8 @@
 
     /// <summary>
     /// The href comes only from the row read on this request: the answer of a save has the places without their links.
+    /// The API answers an ended session as a visitor, with no save link in the whole entry. That answer has no text to
+    /// go to, so it counts as an entry that could not be read, never as "this was the last text".
     /// </summary>
     private async Task<CatalogEntryWalk?> ReadWalkAsync()
     {
@@ -1338,8 +1340,16 @@
 
         ApiResult<CatalogEntryDetailResponse> entry = await Loader.LoadCatalogEntryAsync(entryHref, CancellationToken.None);
 
-        return entry.IsSuccess ? CatalogEntryWalk.From(entry.Value, detail.FileId, detail.GossipId) : null;
+        if (entry.IsFailure || detail.Links.HasLink(Rels.Upsert) && !OffersTheSaveOf(entry.Value, detail.Id))
+        {
+            return null;
+        }
+
+        return CatalogEntryWalk.From(entry.Value, detail.FileId, detail.GossipId);
     }
+
+    private static bool OffersTheSaveOf(CatalogEntryDetailResponse entry, TranslationId id) =>
+        entry.Slots.Any(slot => slot.Translation is { } row && row.Id == id && row.Links.HasLink(Rels.Upsert));
 
     /// <summary>
     /// Its own state, so a failed panel never hides the row (#1347).

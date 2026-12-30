@@ -103,6 +103,22 @@ public sealed class EditorCatalogEntryTests : BunitContext
         ]);
     }
 
+    [Fact]
+    public void Render_WhenTheNextTextDidNotOpenAndTheEntryStillUsesThisOne_AsksToTryAgainNextToTheButtons()
+    {
+        // Arrange
+        StubRow(Row(Membership()));
+        StubEntry(Entry());
+
+        // Act
+        IRenderedComponent<EditorComponent> component = Open($"{EntryState}&nextFailed=true");
+
+        // Assert
+        component.Find(".status-warning p").TextContent
+            .ShouldBe("Nie udało się otworzyć następnego tekstu. Spróbuj jeszcze raz albo wróć do zadania.");
+        SaveButtonsOf(component).ShouldBe(["Zapisz", "Zapisz i następny", "Następny"]);
+    }
+
     /// <summary>An import took the text out of the entry, so the page has no button to press again.</summary>
     [Theory]
     [InlineData("Quest", "zadania")]

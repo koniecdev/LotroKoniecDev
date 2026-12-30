@@ -24,6 +24,12 @@ This file holds the detail a session needs when it changes the translation syste
   handler calls `IPublicProgressRefreshScheduler.ScheduleRefresh()` right after its commit, with no `await` in
   between. One that already schedules a rebuild needs nothing more. No visitor counts again, so a forgotten
   call leaves the page old until the next write. #1918 can replace these calls with an event.
+- **A write that changes the approved count or the total of a catalog entry asks for a new count of the catalog**
+  (#1968, ADR-0021 amendment of 2026-12-31). The progress filter and sort of the catalog list read held numbers. A
+  handler that schedules a rebuild asks for this count too. Any other one calls
+  `ICatalogProgressRefreshScheduler.ScheduleCatalogCount()` right after its commit, with no `await` in between, as
+  the catalog import does. #1422 needs it when it changes a total by hand. A save changes neither number, so it
+  never asks: this count takes 3 to 6 seconds on a quarter of a CPU.
 - **Who wrote a row.** `Translation.SubmittedById` and `ApprovedById` describe the text in
   `TranslatedText`: the live text, or the waiting text on a row with nothing live (ADR-0078).
 - **A write of a row's Polish that a person sends names the text its page showed** (`If-Match`, #1589).

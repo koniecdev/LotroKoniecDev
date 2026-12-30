@@ -64,10 +64,10 @@ server does not offer that affordance to this caller.
   row's detail URI (`{discovered translations href}/{id}`): the editor's `/editor/{id}` route and
   the list's save form hand over an id, not a link (#1588), as `TranslationDetailUri` documents.
   The save itself follows the `upsert` link of the row read there. The other is a catalog entry's
-  (`{discovered catalog-entries href}/{kind}/{did}`, `CatalogEntryDetailUri`, #370): the page's own address
-  holds a kind and a DID, not a link. The kind is text a reader typed, so it is escaped into one segment (Kestrel takes `.` and `..` out of an
-  address before routing), and
-  `EndpointOf` masks it, or every invented kind would add a circuit breaker for good.
+  (`{discovered catalog-entries href}/{kind}/{did}`, `CatalogEntryDetailUri`, #370): the page's own
+  address holds a kind and a DID, not a link. The kind is text a reader typed, so it is escaped into one
+  segment (Kestrel takes `.` and `..` out of an address before routing), and `EndpointOf` masks it, or
+  every invented kind would add a circuit breaker for good.
 
 ## Query options in one Contracts record (#1478)
 

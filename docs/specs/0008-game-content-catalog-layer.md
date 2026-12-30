@@ -109,9 +109,10 @@ catalog entry covers.
 
 - Two rare cases have no mark, so the button ticks them although their Polish was written for an older English: a
   correction left waiting after the old text was approved again or an older one was put back, and a save from an
-  editor page opened before an import. The translation list marks them no better.
-- An approve cannot be undone by hand: no action of an admin takes an approved text out of the game. Only an import
-  does, when the English changed or disappeared.
+  editor page opened before an import. The translation list marks them no better (#1906).
+- No action of an admin takes an approved text out of the game, so a wrong press can publish a text for good when the
+  row had no approved version before. A row that had one gets it back from its history (spec 0014). Only an import
+  takes a text out, when the English changed or disappeared.
 
 ## Out of scope
 

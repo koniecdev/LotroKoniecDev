@@ -322,7 +322,7 @@ public sealed partial class CatalogEntryFormPostTests : IClassFixture<Production
     }
 
     [Fact]
-    public async Task Post_ASecondTime_WhenEverythingIsApproved_StillGetsAnAnswer()
+    public async Task Post_ASecondTime_WhenEverythingIsApproved_SaysThatTheTextWasSkipped()
     {
         // Arrange: a double click. The API skips a row that is already approved.
         TranslationListItemResponse row = Row();
@@ -337,14 +337,30 @@ public sealed partial class CatalogEntryFormPostTests : IClassFixture<Production
         translationSystem.Rows = [ApprovedNow(row)];
 
         // Act
-        using HttpResponseMessage approve = await browser.SendAsync(form.Approve([row]));
-        using HttpResponseMessage tickReady = await browser.SendAsync(form.TickReady());
+        using HttpResponseMessage posted = await browser.SendAsync(form.Approve([row]));
 
         // Assert
-        approve.StatusCode.ShouldBe(HttpStatusCode.Redirect);
-        approve.Headers.Location.ShouldNotBeNull().OriginalString.ShouldEndWith($"{PagePath}?approved=0&skipped=1");
-        tickReady.StatusCode.ShouldBe(HttpStatusCode.OK);
-        (await ReadPageAsync(tickReady)).ShouldContain("Nie zaznaczono żadnego tekstu.");
+        posted.StatusCode.ShouldBe(HttpStatusCode.Redirect);
+        posted.Headers.Location.ShouldNotBeNull().OriginalString.ShouldEndWith($"{PagePath}?approved=0&skipped=1");
+    }
+
+    [Fact]
+    public async Task Post_TickReady_WhenEverythingIsApproved_StillGetsAnAnswer()
+    {
+        // Arrange
+        TranslationListItemResponse row = Row();
+        using OneCatalogEntryTranslationSystem translationSystem = new() { Rows = [row] };
+        using WebApplicationFactory<Program> host = translationSystem.CreateHost(_factory);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        EntryForm form = await OpenFormAsync(browser);
+        translationSystem.Rows = [ApprovedNow(row)];
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(form.TickReady());
+
+        // Assert
+        posted.StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await ReadPageAsync(posted)).ShouldContain("Nie zaznaczono żadnego tekstu.");
     }
 
     [Fact]
@@ -397,7 +413,7 @@ public sealed partial class CatalogEntryFormPostTests : IClassFixture<Production
     [Theory]
     [InlineData(HttpStatusCode.NotFound, "Tego wpisu nie ma już w katalogu.")]
     [InlineData(HttpStatusCode.ServiceUnavailable, ServiceUnavailableMessage)]
-    public async Task Post_WhenTheEntryNoLongerLoads_KeepsThePageAndSaysWhatHappened(HttpStatusCode refusal, string reason)
+    public async Task Post_WhenTheEntryNoLongerLoads_SaysWhyAndThatNothingWasApproved(HttpStatusCode refusal, string reason)
     {
         // Arrange: an import dropped the entry, or the API is down.
         TranslationListItemResponse row = Row();
@@ -408,19 +424,36 @@ public sealed partial class CatalogEntryFormPostTests : IClassFixture<Production
         translationSystem.EntryRefusal = refusal;
 
         // Act
-        using HttpResponseMessage approve = await browser.SendAsync(form.Approve([row]));
-        using HttpResponseMessage tickReady = await browser.SendAsync(form.TickReady());
+        using HttpResponseMessage posted = await browser.SendAsync(form.Approve([row]));
 
-        // Assert: only „Zatwierdź zaznaczone” was about to approve something.
-        approve.StatusCode.ShouldBe(HttpStatusCode.OK);
-        string approvePage = await ReadPageAsync(approve);
-        approvePage.ShouldContain(reason);
-        approvePage.ShouldContain(NothingApproved);
-        tickReady.StatusCode.ShouldBe(HttpStatusCode.OK);
-        string tickReadyPage = await ReadPageAsync(tickReady);
-        tickReadyPage.ShouldContain(reason);
-        tickReadyPage.ShouldNotContain(NothingApproved);
+        // Assert
+        posted.StatusCode.ShouldBe(HttpStatusCode.OK);
+        string page = await ReadPageAsync(posted);
+        page.ShouldContain(reason);
+        page.ShouldContain(NothingApproved);
         translationSystem.Approves.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.NotFound, "Tego wpisu nie ma już w katalogu.")]
+    [InlineData(HttpStatusCode.ServiceUnavailable, ServiceUnavailableMessage)]
+    public async Task Post_TickReady_WhenTheEntryNoLongerLoads_SaysOnlyWhy(HttpStatusCode refusal, string reason)
+    {
+        // Arrange: „Zaznacz gotowe” approves nothing, so it does not say that nothing was approved.
+        using OneCatalogEntryTranslationSystem translationSystem = new() { Rows = [Row()] };
+        using WebApplicationFactory<Program> host = translationSystem.CreateHost(_factory);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        EntryForm form = await OpenFormAsync(browser);
+        translationSystem.EntryRefusal = refusal;
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(form.TickReady());
+
+        // Assert
+        posted.StatusCode.ShouldBe(HttpStatusCode.OK);
+        string page = await ReadPageAsync(posted);
+        page.ShouldContain(reason);
+        page.ShouldNotContain(NothingApproved);
     }
 
     [Fact]

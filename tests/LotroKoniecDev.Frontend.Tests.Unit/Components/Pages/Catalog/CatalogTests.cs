@@ -1,4 +1,5 @@
 using AngleSharp.Dom;
+using AngleSharp.Html.Dom;
 using LotroKoniecDev.Frontend.Components.Pages.Catalog;
 using LotroKoniecDev.Frontend.Infrastructure.HttpClients;
 using LotroKoniecDev.Frontend.Infrastructure.HttpClients.TranslationSystemHttpClients;
@@ -591,7 +592,7 @@ public sealed class CatalogTests : BunitContext
         new(1879048439, "Quest", name, category, level, progress ?? new CatalogEntryProgressResponse(1, 0, 0, 0, 1, 0));
 
     private static string[] OptionsOf(IRenderedComponent<CatalogComponent> component, string selectId) =>
-        [.. component.FindAll($"#{selectId} option").Select(option => $"{option.GetAttribute("value")}: {option.TextContent.Trim()}")];
+        [.. component.FindAll($"#{selectId} option").Cast<IHtmlOptionElement>().Select(option => $"{option.Value}: {option.TextContent.Trim()}")];
 
     private static string?[] ChosenIn(IRenderedComponent<CatalogComponent> component, string selectId) =>
         [.. component.FindAll($"#{selectId} option[selected]").Select(option => option.GetAttribute("value"))];

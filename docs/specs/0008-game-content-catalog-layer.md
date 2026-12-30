@@ -10,7 +10,8 @@
   and counts the texts of its own file that Companion does not name, #1895, and the list and its categories
   are for signed-in people only, with their order and their progress filter written out, #367. Amended
   2026-12-30: the progress filter and sort are made fast in #1968, before the first import on production, and the
-  catalog page does not wait for the upload page, #369)
+  catalog page does not wait for the upload page, #369, and how the page of one entry orders its texts and approves
+  them, #370)
 - **Date:** 2026-07-06
 - **Author:** Artur Koniec (vision) — researched & structured by Claude
 - **Ticket:** epic **#362** (M7-00) + #363–#375 (M7-01…M7-13), #1895 (M7-14), #1952 (M7-16) and #1968
@@ -92,9 +93,9 @@ catalog entry covers.
   kind+category — dashboard food). Entry **memberships are on `GET /api/v1/translations/{id}`**, which
   needs a translator's login, as before the catalog.
 - **Frontend (Blazor SSR, purity-gated):** catalog browser page (`/catalog` — kind dropdown, not
-  tabs: the kind list is registry-sized), catalog entry page (`/catalog/{kind}/{did}`: slots grouped by
-  role with status badges, links into the existing editor, **entry-scoped bulk approve** posting
-  to the existing bulk endpoint), editor gains catalog context (breadcrumb + prev/next slot +
+  tabs: the kind list is registry-sized), catalog entry page (`/catalog/{kind}/{did}`: slots in their
+  order under a heading per step, with a role label and status badges, links into the existing editor,
+  **entry-scoped bulk approve** posting to the existing bulk endpoint), editor gains catalog context (breadcrumb + prev/next slot +
   "next untranslated in this entry").
 - **Attribution (decided Q4):** a visible credit in the frontend footer/about — "catalog
   structure data: LOTRO Companion" with a link; reaching out to the maintainer (Discord/forum) is
@@ -318,9 +319,10 @@ catalog entry covers.
 - [ ] "The Bird and Baby" shows all 9 texts of its file: the 7 that Companion names, then the other 2 with the
       role `Other`, and all 9 count in its progress (#1895).
 - [ ] Translation detail lists correct memberships; an uncategorized row returns an empty list.
-- [ ] Entry-scoped bulk approve approves exactly the entry's approvable slots (existing endpoint
+- [ ] Entry-scoped bulk approve approves exactly the slots the admin ticked (existing endpoint
       semantics: skips report as skipped) and the artifact converges to include them
-      (poll-with-timeout per ADR-0021 test idiom).
+      (poll-with-timeout per ADR-0021 test idiom). Nothing is ticked when the page opens, and „Zaznacz gotowe”
+      ticks every approvable slot that is not in "Do ponownego sprawdzenia" (#370).
 - [x] Catalog import alone never schedules an artifact rebuild and never mutates any
       `Translations` row (byte-identical rows incl. timestamps).
 - [ ] A registry-kind fixture (items) harvests exactly its token-bearing attributes as slots
@@ -372,6 +374,17 @@ catalog entry covers.
   production.
 - **The catalog page does not wait for the upload page** (#369, #1952). Until the first import on production, the
   page says that the catalog has no data yet.
+- **The admin ticks what an entry's page approves** (#370). Nothing is ticked when the page opens. „Zaznacz gotowe”
+  ticks every text that can be approved, except the ones in "Do ponownego sprawdzenia". It loads the page again
+  with no script of ours, keeps the ticks made by hand, and never ticks a text that changed after the page was
+  drawn.
+  - Two rare cases have no mark, so „Zaznacz gotowe” ticks them although their Polish was written for an older
+    English: a correction left waiting after the old text was approved again or an older one was put back, and a
+    save from an editor page opened before an import. The translation list has the same gap.
+  - No action of an admin takes an approved text out of the game. Only an import does, when the English changed or
+    disappeared.
+- **The first import on production also waits for #1345** (#370). Until a text can be sent back with a reason, a
+  text held back after a review looks like any other draft, and „Zaznacz gotowe” ticks it.
 
 ### Business decisions — resolved by the user, 2026-12-26
 
@@ -452,7 +465,7 @@ catalog entry covers.
 | M7-05 | #367 | Catalog list + categories endpoints (filters, paging, progress) | #363, #1895 | read models, aggregation, HATEOAS, integration tests |
 | M7-06 | #368 | Catalog entry detail + translation memberships | #363 | ordered slots, dangling flags, `GetTranslation.Memberships`, tests |
 | M7-07 | #369 | FE: catalog browser `/catalog` + Companion credit | #367 | SSR list, filters, progress bars |
-| M7-08 | #370 | FE: catalog entry `/catalog/{kind}/{did}` + entry bulk approve | #367, #368, #369, #1895 | slots by role, status badges, editor links, bulk-approve form |
+| M7-08 | #370 | FE: catalog entry `/catalog/{kind}/{did}` + entry bulk approve | #367, #368, #369, #1895 | slots by step with a role label, status badges, editor links, bulk-approve form |
 | M7-09 | #371 | FE: editor catalog context | #368, #1895 | breadcrumb, prev/next, next-untranslated |
 | M7-10 | #372 | Coverage stats endpoint + dashboard widget | #367 | by kind+category |
 | M7-11 | #373 | E2E: atomic quest translation loop | #366, #369–#371, #1952 | Playwright scenario per the E2E acceptance criterion |

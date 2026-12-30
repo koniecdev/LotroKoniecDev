@@ -45,12 +45,13 @@ single action, instead of opening each row in the editor.
 
 ## Out of scope
 
-- **Select-all / approve-all-filtered across pages** — a "select all on page" toggle needs client
-  JS, which Static SSR forbids; "approve every `NeedsReview` in the whole filter" is a different,
+- **Select-all / approve-all-filtered across pages** — a "select all on page" toggle is not in the
+  ticket; "approve every `NeedsReview` in the whole filter" is a different,
   more powerful feature (a server-side set operation, not checkboxes). The ticket asks for
   checkboxes → per-page manual selection only. Revisit as its own ticket if needed.
-  - *Note (2026-12-24, #1683):* a small script file is now allowed for an extra the page works
-    without. The feature itself is still out of scope here.
+  - *Note (2026-12-30, #370):* the first text of this point said that a "select all" needs a script. It does
+    not: on the page of a catalog entry, „Zaznacz gotowe” is a second submit button of the same form, and the
+    server draws the page again with the ticks. For the list the feature is still out of scope here.
 - **Bulk of any other transition** (bulk edit, bulk delete) — the ticket names approve.
 - **Cross-page selection persistence** — each page render is a fresh GET; checking rows then
   paginating clears the selection (standard SSR behavior).
@@ -90,8 +91,8 @@ single action, instead of opening each row in the editor.
 - **Reviewer provisioning** is the same first-touch lazy provision as single approve (ADR-0004):
   provision the current identity **once** before the loop; a provisioning failure fails the whole
   request (403) — the batch cannot be attributed to an empty approver.
-- **Batch cap = 100**, matching the list's max `pageSize` (a single page is the most a checkbox
-  selection can carry). Over the cap ⇒ validation failure (400). Empty ids ⇒ validation failure (400).
+- **Batch cap = 100** (`BulkApproveTranslationsRequest.MaxItems`), matching the list's max `pageSize`. The page
+  of a catalog entry can hold more ticks, so it sends them in parts of this size (#370). Over the cap ⇒ validation failure (400). Empty ids ⇒ validation failure (400).
 - **PRG after submit (#321):** on success the page redirects to the list with the current filters
   preserved plus `?approved=<count>&skipped=<count>`, so a browser reload is a safe GET and the list
   re-derives fresh links (just-approved rows lose their checkbox). `approved=0` (everything was
@@ -154,7 +155,7 @@ conventions**, not a fresh business decision, so the worker resolved them inline
    if ever wanted.
 3. **Where the FE reads the POST url** → a collection `bulk-approve` rel (like GameVersions'
    `register`), not a hardcoded path. Rejected hardcoding as inconsistent with #158.
-4. **Batch cap** → 100, from `ListTranslations`'s max `pageSize` (a checkbox selection can't exceed
+4. **Batch cap** → 100, from `ListTranslations`'s max `pageSize` (a checkbox selection of the list can't exceed
    one page). Rejected "unbounded" (a pathological `IN (…)` footgun) and an arbitrary magic number.
 5. **Post-submit UX** → Post-Redirect-Get with the filters preserved + an `approved` count flash,
    following the just-landed #321 precedent. Rejected in-place reload (re-post on refresh).

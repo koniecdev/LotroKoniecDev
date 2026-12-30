@@ -741,8 +741,12 @@
     private CatalogEntryMembershipResponse? CurrentPlace =>
         OriginEntry is { } entry ? _detail?.Memberships.FirstOrDefault(entry.Names) : null;
 
-    /// <summary>Something can follow this text, so the page draws the buttons that go on.</summary>
-    private bool OffersNext => _place is not null || CurrentPlace is not null;
+    /// <summary>
+    /// The page draws the buttons that go on: the row takes a save, and another one can follow it in the list or in the
+    /// entry.
+    /// </summary>
+    private bool OffersNext =>
+        _detail?.Links.HasLink(Rels.Upsert) == true && (_place is not null || CurrentPlace is not null);
 
     /// <summary>
     /// Whether a press of those buttons goes on. In an entry it always tries: an import can take the text out of the
@@ -754,7 +758,7 @@
         ? $"← Wróć do {CatalogKindDisplay.Genitive(entry.Kind)}"
         : "← Wróć do listy";
 
-    /// <summary>In an entry "try again" shows only next to the buttons: an import may have taken the text out of it.</summary>
+    /// <summary>In an entry "try again" shows only next to the buttons, which an import can take away.</summary>
     private string NextFailedLine => OriginEntry switch
     {
         null => "Nie udało się otworzyć następnego wiersza. Spróbuj jeszcze raz albo wróć do listy.",

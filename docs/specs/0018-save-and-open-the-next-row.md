@@ -83,8 +83,9 @@ From the body of #1585 (2026-11-27):
     („czynu” for a deed).
   - A failed next read says „Nie udało się otworzyć następnego tekstu. Spróbuj jeszcze raz albo wróć do zadania.”
     An import that took the text out of the entry counts as a failed read, also for a press on a page that was
-    drawn before it. The page then has no button to press again, so it says „Nie udało się otworzyć następnego
-    tekstu. Wróć do zadania i wybierz go tam.”, as it does when the row itself does not load.
+    drawn before it.
+  - A page with no button to press again says „Nie udało się otworzyć następnego tekstu. Wróć do zadania i wybierz go
+    tam.” That is a text the entry no longer uses, a row that became read-only, and a row that does not load.
   - A row that does not load does not say which entries use it. So a press that would only move on („Następny”, or
     an unchanged text) says that the next text did not open. In the list it still opens the next row, because the
     place is in the address.

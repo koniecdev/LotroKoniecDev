@@ -138,6 +138,25 @@ public sealed class EditorCatalogEntryTests : BunitContext
         SaveButtonsOf(component).ShouldBe(["Zapisz"]);
     }
 
+    /// <summary>An import made the text read-only, and the entry still uses it.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Render_WhenTheNextTextDidNotOpenAndTheRowIsReadOnly_DoesNotAskToTryAgain(bool entryLoads)
+    {
+        // Arrange
+        StubRow(Row(entryLoads ? Membership() : Membership() with { Links = [] }) with { Links = [] });
+        StubEntry(Entry(currentRow: null));
+
+        // Act
+        IRenderedComponent<EditorComponent> component = Open($"{EntryState}&nextFailed=true");
+
+        // Assert
+        SaveButtonsOf(component).ShouldBeEmpty();
+        component.FindAll(".status-warning p").Select(line => line.TextContent)
+            .ShouldContain("Nie udało się otworzyć następnego tekstu. Wróć do zadania i wybierz go tam.");
+    }
+
     [Theory]
     [InlineData("ObjectiveProgress", "Komunikat o postępie")]
     [InlineData("Other", "Inny tekst")]

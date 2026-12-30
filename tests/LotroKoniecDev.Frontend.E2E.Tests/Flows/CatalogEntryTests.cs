@@ -28,7 +28,7 @@ public sealed class CatalogEntryTests : E2ETestBase
         // Act: from the list to the quest, and from its second goal to the editor
         await Page.GetByRole(AriaRole.Link, new() { Name = $"Quest of {Fixture.Catalog.FullQuestToken}", Exact = true }).ClickAsync();
         await Page.GetByRole(AriaRole.Heading, new() { Name = $"Quest of {Fixture.Catalog.FullQuestToken}", Exact = true }).WaitForAsync(LongWait);
-        string[] headings = [.. await Page.Locator("th[scope=rowgroup]").AllInnerTextsAsync()];
+        string[] headings = [.. await Page.Locator("th[scope=rowgroup]").AllTextContentsAsync()];
         string progressBefore = await Page.Locator(".entry-progress .progress-caption").First.InnerTextAsync();
         await RowOf("Second goal").GetByRole(AriaRole.Link, new() { Name = "Edytuj", Exact = true }).ClickAsync();
         await PolishField(Page).WaitForAsync(LongWait);
@@ -44,13 +44,12 @@ public sealed class CatalogEntryTests : E2ETestBase
         await Page.GetByText("Zatwierdzono 1 tłumaczenie.", new() { Exact = true }).WaitForAsync(LongWait);
 
         // Assert
-        headings.Select(heading => heading.ToUpperInvariant())
-            .ShouldBe(["OGÓLNE", "KROK 1", "KROK 2", "PO KROKACH", "POZOSTAŁE TEKSTY"]);
+        headings.ShouldBe(["Ogólne", "Krok 1", "Krok 2", "Po krokach", "Pozostałe teksty"]);
         editorAddress.ShouldEndWith($"?entry=Quest%2F{CatalogSeed.FullQuestDid}");
         ticked.ShouldBeTrue();
         progressBefore.ShouldBe("Zatwierdzone: 0 z 6 (0%)");
         (await Page.Locator(".entry-progress .progress-caption").First.InnerTextAsync()).ShouldBe("Zatwierdzone: 1 z 6 (17%)");
-        (await RowOf("Second goal").Locator(".col-status").InnerTextAsync()).Trim().ShouldBe("Zatwierdzone");
+        (await RowOf("Second goal").Locator(".col-status").TextContentAsync())!.Trim().ShouldBe("Zatwierdzone");
         (await Boxes.CountAsync()).ShouldBe(0);
         CspViolations.ShouldBeEmpty();
     }

@@ -216,6 +216,7 @@ public sealed class CatalogEntryTests : BunitContext
         // Assert
         component.Find(".entry-progress").TextContent.Trim().ShouldBe("Brak tekstów do tłumaczenia");
         component.FindAll("table").ShouldHaveSingleItem().Closest("details").ShouldNotBeNull();
+        component.Find("form[method=post]").HasAttribute("hidden").ShouldBeTrue();
         component.FindAll("button[type=submit]").ShouldBeEmpty();
     }
 
@@ -315,7 +316,7 @@ public sealed class CatalogEntryTests : BunitContext
         IRenderedComponent<CatalogEntryComponent> component = Open();
 
         // Assert
-        component.FindAll("form[method=post]").ShouldHaveSingleItem();
+        component.FindAll("form[method=post]").ShouldHaveSingleItem().HasAttribute("hidden").ShouldBeFalse();
         component.FindAll("form button, form input[type=checkbox]").ShouldBeEmpty();
     }
 

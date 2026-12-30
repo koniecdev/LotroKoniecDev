@@ -52,9 +52,10 @@
             List<TranslationListItemResponse> approvable = ApprovableRowsOf(entry);
 
             @* autocomplete="off": on Back the browser would put an old tick on a newer text, which nobody read. The
-               form posts to a clean address, so no old note comes back with it. *@
+               form posts to a clean address, so no old note comes back with it. With nothing in it the form stays
+               for a second press (#1122), but hidden, or it would leave a gap. *@
             <form method="post" autocomplete="off" @formname="@ApproveFormName" @onsubmit="SubmitAsync"
-                  action="@CatalogEntryAddress.PageOf(entry.Kind, entry.Did)">
+                  action="@CatalogEntryAddress.PageOf(entry.Kind, entry.Did)" hidden="@(_sections.ToTranslate.Count == 0)">
                 <AntiforgeryToken/>
                 @if (approvable.Count > 0)
                 {

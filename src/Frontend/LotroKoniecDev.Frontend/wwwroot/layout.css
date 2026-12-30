@@ -1244,6 +1244,11 @@ main:has(> .home-banner) {
     white-space: nowrap;
 }
 
+/* The page writes no space between „Zatwierdzone” and „Poprawka czeka”. */
+.col-status .badge + .badge {
+    margin-left: 6px;
+}
+
 /* The catalog list (#369): on a phone the table scrolls sideways, so the name and the bar keep a readable width. */
 .col-entry-name {
     min-width: 200px;

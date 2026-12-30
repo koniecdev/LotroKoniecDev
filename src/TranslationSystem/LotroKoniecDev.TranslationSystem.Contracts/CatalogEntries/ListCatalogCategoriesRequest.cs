@@ -1,7 +1,13 @@
+using LotroKoniecDev.TranslationSystem.Contracts.Common;
+
 namespace LotroKoniecDev.TranslationSystem.Contracts.CatalogEntries;
 
 /// <summary>
-/// The option of the category list (#1478). No client sends <see cref="Kind"/> yet, so the record has no method
-/// that builds the address. Without a kind the API takes the quests.
+/// The option of the category list (#1478). Without a <see cref="Kind"/> the API takes the quests.
 /// </summary>
-public sealed record ListCatalogCategoriesRequest(string? Kind = null);
+public sealed record ListCatalogCategoriesRequest(string? Kind = null)
+{
+    /// <summary>A blank kind is left out.</summary>
+    public IReadOnlyList<KeyValuePair<string, string?>> ToQueryParameters() =>
+        string.IsNullOrWhiteSpace(Kind) ? [] : [QueryParameter.Of(nameof(Kind), Kind)];
+}

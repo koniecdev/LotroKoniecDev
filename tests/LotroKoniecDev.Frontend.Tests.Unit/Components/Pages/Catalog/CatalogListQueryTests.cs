@@ -186,6 +186,40 @@ public sealed class CatalogListQueryTests
         From(sort: sort).AriaSortOf(sortKey).ShouldBe(expected);
     }
 
+    [Fact]
+    public void AddStateTo_WithEveryOption_AddsEachOneButTheKind()
+    {
+        CatalogListQuery query = From("Deed", "Lore", "Stout-axe & co", "InProgress", "level:desc", "3", "25");
+
+        query.AddStateTo("/catalog/Deed/5")
+            .ShouldBe("/catalog/Deed/5?category=Lore&search=Stout-axe%20%26%20co&progress=InProgress&sort=level%3Adesc&page=3&pageSize=25");
+    }
+
+    [Fact]
+    public void AddStateTo_ForTheDefaultList_AddsNothing()
+    {
+        From().AddStateTo("/catalog/Quest/5").ShouldBe("/catalog/Quest/5");
+    }
+
+    [Fact]
+    public void FromPageQuery_ReadsBackEveryOptionThatAddStateToWrote()
+    {
+        CatalogListQuery query = From("Deed", "Lore", "Stout-axe & co", "InProgress", "level:desc", "3", "25");
+
+        CatalogListQuery.FromPageQuery("Deed", query.AddStateTo("https://lotro-translator.pl/catalog/Deed/5")).ShouldBe(query);
+    }
+
+    /// <summary>The kind of the page wins, and a repeated name counts once, as Blazor binds it.</summary>
+    [Theory]
+    [InlineData("?kind=Quest")]
+    [InlineData("?progress=done&sort=xp&page=abc&pageSize=7")]
+    [InlineData("?page=1&page=9")]
+    [InlineData("#?search=axe")]
+    public void FromPageQuery_WithNothingItCanRead_IsTheDefaultListOfTheKind(string addressEnd)
+    {
+        CatalogListQuery.FromPageQuery("Deed", $"/catalog/Deed/5{addressEnd}").ShouldBe(From("Deed"));
+    }
+
     private static CatalogListQuery From(
         string? kind = null,
         string? category = null,

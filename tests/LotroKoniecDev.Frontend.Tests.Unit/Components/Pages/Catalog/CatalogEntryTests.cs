@@ -469,6 +469,62 @@ public sealed class CatalogEntryTests : BunitContext
         component.FindAll(".error-message").ShouldBeEmpty();
     }
 
+    [Fact]
+    public void Render_OpenedFromAFilteredList_KeepsTheListInEveryLinkAndInTheForm()
+    {
+        // Arrange
+        const string listState = "category=Shire&search=Frodo&progress=InProgress&sort=name&page=3&pageSize=25";
+        TranslationListItemResponse row = Row("One", "Jeden", TranslationStatus.Draft, canApprove: true);
+        StubEntry(ForAdmin(Entry(Text("Name", row))));
+
+        // Act
+        IRenderedComponent<CatalogEntryComponent> component = Open(query: $"?{listState}&approved=3&skipped=1&lastText=saved");
+
+        // Assert: the notes of the last press stay behind.
+        component.Find(".head-actions a").GetAttribute("href").ShouldBe($"/catalog?{listState}");
+        component.Find("tbody a").GetAttribute("href").ShouldBe($"/editor/{row.Id.Value}?entry=Quest%2F1879048439&{listState}");
+        component.Find("form[method=post]").GetAttribute("action").ShouldBe($"{EntryAddress}?{listState}");
+    }
+
+    [Theory]
+    [InlineData("Quest", "saved", "Tłumaczenie zapisano. To był ostatni tekst tego zadania.")]
+    [InlineData("Quest", "unchanged", "To był ostatni tekst tego zadania.")]
+    [InlineData("Deed", "saved", "Tłumaczenie zapisano. To był ostatni tekst tego czynu.")]
+    [InlineData("Item", "unchanged", "To był ostatni tekst tego wpisu.")]
+    public void Render_AfterTheLastText_SaysSoAndWhetherItWasSaved(string kind, string lastText, string expected)
+    {
+        StubEntry(Entry(Text("Name", Row("One"))) with { Kind = kind });
+
+        IRenderedComponent<CatalogEntryComponent> component = Open(kind, $"?lastText={lastText}");
+
+        component.Find(".status-success p").TextContent.ShouldBe(expected);
+    }
+
+    [Theory]
+    [InlineData("?lastText=")]
+    [InlineData("?lastText=SAVED")]
+    [InlineData("?lastText=true")]
+    public void Render_WithALastTextItCannotRead_ShowsThePageWithNoNote(string query)
+    {
+        StubEntry(Entry(Text("Name", Row("One"))));
+
+        IRenderedComponent<CatalogEntryComponent> component = Open(query: query);
+
+        component.Find("h1").TextContent.ShouldBe("The Bird and Baby");
+        component.FindAll(".status-message").ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Render_WhenTheEntryDoesNotLoadAfterTheLastText_StillSaysThatItWasSaved()
+    {
+        StubFailure(new ProblemDetails { Status = 503 });
+
+        IRenderedComponent<CatalogEntryComponent> component = Open("deed", "?lastText=saved");
+
+        component.Find(".status-success p").TextContent.ShouldBe("Tłumaczenie zapisano. To był ostatni tekst tego czynu.");
+        component.FindAll(".error-message").Count.ShouldBe(1);
+    }
+
     public CatalogEntryTests()
     {
         Services.AddAntiforgery();

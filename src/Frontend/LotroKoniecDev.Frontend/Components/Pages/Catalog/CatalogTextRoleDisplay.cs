@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace LotroKoniecDev.Frontend.Components.Pages.Catalog;
 
 /// <summary>
@@ -24,4 +26,10 @@ internal static class CatalogTextRoleDisplay
         Other => "Inny tekst",
         _ => role
     };
+
+    /// <summary>A text can belong to no step, also a progress text (#364).</summary>
+    public static string PlaceLabel(string role, int? step) =>
+        step is { } number
+            ? string.Create(CultureInfo.InvariantCulture, $"Krok {number}: {Label(role)}")
+            : Label(role);
 }

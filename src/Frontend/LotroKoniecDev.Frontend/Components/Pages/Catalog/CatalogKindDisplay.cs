@@ -32,4 +32,14 @@ internal static class CatalogKindDisplay
         Deed => "Czyn",
         _ => kind
     };
+
+    /// <summary>For a sentence or a button that leads back to one entry: „Wróć do zadania”.</summary>
+    public static string Genitive(string kind) => FindKnown(kind) switch
+    {
+        Default => "zadania",
+        Deed => "czynu",
+        _ => "wpisu"
+    };
+
+    public static string EntryTitle(string kind, string name) => $"{SingularLabel(kind)}: {name}";
 }

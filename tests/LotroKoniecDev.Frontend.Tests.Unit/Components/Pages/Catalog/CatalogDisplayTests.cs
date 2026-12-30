@@ -24,6 +24,31 @@ public sealed class CatalogDisplayTests
         CatalogKindDisplay.SingularLabel(kind).ShouldBe(expected);
     }
 
+    [Theory]
+    [InlineData("Quest", "zadania")]
+    [InlineData("Deed", "czynu")]
+    [InlineData("deed", "czynu")]
+    [InlineData("Item", "wpisu")]
+    public void KindGenitive_CallsAnUnknownKindAnEntry(string kind, string expected)
+    {
+        CatalogKindDisplay.Genitive(kind).ShouldBe(expected);
+    }
+
+    [Fact]
+    public void EntryTitle_PutsTheKindBeforeTheName()
+    {
+        CatalogKindDisplay.EntryTitle("Quest", "The Bird and Baby").ShouldBe("Zadanie: The Bird and Baby");
+    }
+
+    [Theory]
+    [InlineData("ObjectiveDialog", 1, "Krok 1: Dialog")]
+    [InlineData("ObjectiveProgress", null, "Komunikat o postępie")]
+    [InlineData("Other", null, "Inny tekst")]
+    public void PlaceLabel_NamesTheStepOnlyWhenTheTextHasOne(string role, int? step, string expected)
+    {
+        CatalogTextRoleDisplay.PlaceLabel(role, step).ShouldBe(expected);
+    }
+
     /// <summary>Every role the import writes for a quest or a deed, the API's own <c>Other</c>, and one we do not know.</summary>
     [Theory]
     [InlineData("Name", "Nazwa")]

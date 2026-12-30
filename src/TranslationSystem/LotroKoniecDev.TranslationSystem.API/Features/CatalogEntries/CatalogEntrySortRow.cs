@@ -11,7 +11,8 @@ internal sealed record CatalogEntrySortRow
     public required CatalogEntryReadModel Entry { get; init; }
 
     /// <summary>
-    /// From 0 to 1. It is <c>null</c> when nobody counted, and then the list never sorts by it.
+    /// Always <c>null</c>: SQL does not know the progress, and EF Core leaves this key out of the order. The rows then
+    /// go through <see cref="CatalogEntryListOrder.SortByProgress"/>.
     /// </summary>
     public required double? ApprovedShare { get; init; }
 }

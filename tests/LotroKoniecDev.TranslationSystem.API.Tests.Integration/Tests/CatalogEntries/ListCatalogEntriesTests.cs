@@ -148,6 +148,33 @@ public sealed class ListCatalogEntriesTests : IAsyncLifetime
     }
 
     [Theory]
+    [InlineData("?sort=category,progress:desc", new[] { 2, 1, 5, 4, 3, 6 })]
+    [InlineData("?sort=category:desc,progress", new[] { 3, 4, 5, 1, 2, 6 })]
+    [InlineData("?sort=level:desc,PROGRESS,name:desc", new[] { 1, 3, 2, 4, 6, 5 })]
+    [InlineData("?sort=nosuchkey,progress:desc&progress=Complete", new[] { 2, 5, 3, 6 })]
+    public async Task List_WithTheProgressAfterAnotherKey_ShouldSortByItInsideEachGroup(string options, int[] expectedDids)
+    {
+        // Arrange: "Shire" and "shire" are two categories, and the last three entries have no real level.
+        (int Did, string Name, string? Category, int? Level, TranslationStatus Status)[] entries =
+        [
+            (1, "Alpha", "Bree-land", 5, TranslationStatus.Draft), (2, "Alpha", "Bree-land", 5, TranslationStatus.Approved),
+            (3, "Bravo", "shire", 5, TranslationStatus.Approved), (4, "Alpha", "Shire", -1, TranslationStatus.Untranslated),
+            (5, "Alpha", "Shire", null, TranslationStatus.Approved), (6, "Bravo", null, -2, TranslationStatus.Approved)
+        ];
+        foreach ((int did, string name, string? category, int? level, TranslationStatus status) in entries)
+        {
+            await SeedRowAsync(1, status, fileId: FileId + did);
+            await SeedEntryAsync(did, [("Name", null, FileId + did, 1)], name: name, category: category, level: level);
+        }
+
+        // Act
+        PaginationResponse<CatalogEntryListItemResponse> list = await ListAsync(options);
+
+        // Assert
+        DidsOf(list).ShouldBe(expectedDids);
+    }
+
+    [Theory]
     [InlineData("progress=")]
     [InlineData("progress=Nope")]
     [InlineData("progress=untouched")]
@@ -429,19 +456,26 @@ public sealed class ListCatalogEntriesTests : IAsyncLifetime
     [InlineData("?progress=Untouched", 4)]
     [InlineData("?sort=progress", 4)]
     [InlineData("?sort=category,PROGRESS:desc", 4)]
-    public async Task List_WithAProgressFilterOrSort_ShouldCountTheTextsOfTheWholeListOnce(string options, int entryCount)
+    public async Task List_WithAProgressFilterOrSort_ShouldCountTheWholeCatalogOnlyForTheFirstRequest(
+        string options,
+        int entryCount)
     {
         // Arrange
         await SeedEntriesInTheShireAsync(entryCount);
         _factory.ReadContextSqlRecorder.Clear();
 
         // Act
-        PaginationResponse<CatalogEntryListItemResponse> list = await ListAsync(options);
+        PaginationResponse<CatalogEntryListItemResponse> first = await ListAsync(options);
+        IReadOnlyList<string> firstStatements = _factory.ReadContextSqlRecorder.Commands;
+        _factory.ReadContextSqlRecorder.Clear();
+        PaginationResponse<CatalogEntryListItemResponse> second = await ListAsync(options);
+        IReadOnlyList<string> secondStatements = _factory.ReadContextSqlRecorder.Commands;
 
-        // Assert: the kind, the whole list and the counters of the page, for any number of entries.
-        list.Items.Count.ShouldBe(entryCount);
-        IReadOnlyList<string> statements = _factory.ReadContextSqlRecorder.Commands;
-        statements.Select(CountsTexts).ShouldBe([false, true, true]);
+        // Assert: the kind, the whole catalog, the list and the counters of the page, for any number of entries.
+        first.Items.Count.ShouldBe(entryCount);
+        DidsOf(second).ShouldBe(DidsOf(first));
+        firstStatements.Select(CountsTexts).ShouldBe([false, true, false, true]);
+        secondStatements.Select(CountsTexts).ShouldBe([false, false, true]);
     }
 
     [Theory]
@@ -453,10 +487,12 @@ public sealed class ListCatalogEntriesTests : IAsyncLifetime
         await SeedEntryAsync(1);
         await SeedEntryAsync(2);
         await SeedEntryAsync(3);
+        // The progress is held before the import, so the counters of the page are the only count left.
+        await ListAsync("?sort=progress");
         bool replaced = false;
         _factory.ReadContextSqlRecorder.BeforeCommand = command =>
         {
-            if (!replaced && CountsTexts(command) && !command.Contains("ORDER BY"))
+            if (!replaced && CountsTexts(command))
             {
                 replaced = true;
                 _factory.ExecuteSqlAsync("DELETE FROM translation.\"CatalogEntries\";").GetAwaiter().GetResult();

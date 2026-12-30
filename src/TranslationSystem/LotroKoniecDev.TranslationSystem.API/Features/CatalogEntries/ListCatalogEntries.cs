@@ -39,6 +39,7 @@ internal sealed class ListCatalogEntries : IEndpoint
     internal sealed class Handler : IQueryHandler<Query, Result<PaginationResponse<CatalogEntryListItemResponse>>>
     {
         private readonly IApplicationReadDbContext _readDbContext;
+        private readonly CatalogProgressSnapshot _progressSnapshot;
 
         public async ValueTask<Result<PaginationResponse<CatalogEntryListItemResponse>>> Handle(
             Query query,
@@ -69,28 +70,14 @@ internal sealed class ListCatalogEntries : IEndpoint
             if (query.Progress is null && !CatalogEntryListOrder.NeedsProgress(query.Sort))
             {
                 totalCount = await filtered.CountAsync(cancellationToken);
-                pageDids = await CatalogEntryListOrder
-                    .Sort(
-                        filtered.Select(entry => new CatalogEntrySortRow { Entry = entry, ApprovedShare = null }),
-                        query.Sort)
+                pageDids = await InTheAskedOrder(filtered, query.Sort)
                     .Select(row => row.Entry.Did)
                     .ApplyPagination(query.Page, query.PageSize)
                     .ToListAsync(cancellationToken);
             }
             else
             {
-                // The total and the page come from one answer, because a count of its own would count every text twice.
-                List<int> dids = await CatalogEntryListOrder
-                    .Sort(
-                        WhereTheProgressIs(CatalogEntryProgress.CountedIn(_readDbContext, filtered), query.Progress)
-                            .Select(row => new CatalogEntrySortRow
-                            {
-                                Entry = row.Entry,
-                                ApprovedShare = row.TotalSlots == 0 ? 0 : (double)row.Approved / row.TotalSlots
-                            }),
-                        query.Sort)
-                    .Select(row => row.Entry.Did)
-                    .ToListAsync(cancellationToken);
+                List<int> dids = await FindDidsByProgressAsync(query, kind, filtered, cancellationToken);
                 totalCount = dids.Count;
                 pageDids = [.. dids.AsQueryable().ApplyPagination(query.Page, query.PageSize)];
             }
@@ -120,9 +107,10 @@ internal sealed class ListCatalogEntries : IEndpoint
                 totalCount));
         }
 
-        public Handler(IApplicationReadDbContext readDbContext)
+        public Handler(IApplicationReadDbContext readDbContext, CatalogProgressSnapshot progressSnapshot)
         {
             _readDbContext = readDbContext;
+            _progressSnapshot = progressSnapshot;
         }
 
         private IQueryable<CatalogEntryReadModel> Filter(Query query, string kind)
@@ -145,17 +133,42 @@ internal sealed class ListCatalogEntries : IEndpoint
             return filtered;
         }
 
-        /// <summary>An entry with no text to translate is in none of the three.</summary>
-        private static IQueryable<CatalogEntryProgressRow> WhereTheProgressIs(
-            IQueryable<CatalogEntryProgressRow> rows,
-            CatalogEntryProgressFilter? progress) =>
-            progress switch
-            {
-                CatalogEntryProgressFilter.Untouched => rows.Where(row => row.TotalSlots > 0 && row.Approved == 0),
-                CatalogEntryProgressFilter.InProgress => rows.Where(row => row.Approved > 0 && row.Approved < row.TotalSlots),
-                CatalogEntryProgressFilter.Complete => rows.Where(row => row.TotalSlots > 0 && row.Approved == row.TotalSlots),
-                _ => rows
-            };
+        /// <summary>
+        /// Reads every filtered entry and adds the held progress in memory (#1968). To count their texts here takes
+        /// up to 4 seconds on a small database.
+        /// </summary>
+        private async Task<List<int>> FindDidsByProgressAsync(
+            Query query,
+            string kind,
+            IQueryable<CatalogEntryReadModel> filtered,
+            CancellationToken cancellationToken)
+        {
+            IReadOnlyDictionary<(string Kind, int Did), CatalogEntryCounts> held =
+                await _progressSnapshot.GetAsync(cancellationToken);
+
+            List<CatalogEntryListRow> rows = await InTheAskedOrder(filtered, query.Sort)
+                .Select(row => new CatalogEntryListRow(row.Entry.Did, row.Entry.Category, row.Entry.Level, row.Entry.Name))
+                .ToListAsync(cancellationToken);
+
+            return
+            [
+                .. CatalogEntryListOrder
+                    .SortByProgress(
+                        rows.Where(row => CountsOf(row).Matches(query.Progress)),
+                        query.Sort,
+                        row => CountsOf(row).ApprovedShare)
+                    .Select(row => row.Did)
+            ];
+
+            CatalogEntryCounts CountsOf(CatalogEntryListRow row) => held.GetValueOrDefault((kind, row.Did));
+        }
+
+        private static IQueryable<CatalogEntrySortRow> InTheAskedOrder(
+            IQueryable<CatalogEntryReadModel> entries,
+            string? sort) =>
+            CatalogEntryListOrder.Sort(
+                entries.Select(entry => new CatalogEntrySortRow { Entry = entry, ApprovedShare = null }),
+                sort);
 
         private static PaginationResponse<CatalogEntryListItemResponse> PageOf(
             Query query,

@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using LotroKoniecDev.Tests.Shared;
+using LotroKoniecDev.TranslationSystem.API.Features.CatalogEntries;
 using LotroKoniecDev.TranslationSystem.API.Features.Progress;
 using LotroKoniecDev.TranslationSystem.API.Features.TranslationFiles;
 using LotroKoniecDev.TranslationSystem.API.Tests.Unit.Shared;
@@ -18,11 +19,13 @@ public sealed class TranslationFileRebuildWorkerTests
     private TranslationFileRebuildWorker CreateWorker(
         IPrecomputedTranslationFileProjector projector,
         TimeSpan? debounceWindow = null,
-        PublicProgressSnapshot? publicProgress = null)
+        PublicProgressSnapshot? publicProgress = null,
+        CatalogProgressSnapshot? catalogProgress = null)
         => new(
             _scheduler,
             projector,
             publicProgress ?? PublicProgressTestData.CreateSnapshot(() => PublicProgressTestData.CatalogOf(approvedRows: 1)),
+            catalogProgress ?? CatalogProgressTestData.CreateSnapshot(() => CatalogProgressTestData.QuestWith(approvedTexts: 1)),
             TimeProvider.System,
             Microsoft.Extensions.Options.Options.Create(new TranslationFileRebuildSettings
             {
@@ -403,6 +406,218 @@ public sealed class TranslationFileRebuildWorkerTests
 
         // Assert
         (await publicProgress.GetAsync(CancellationToken.None)).Total.ShouldBe(1);
+        _loggerFactory.Entries.ShouldAllBe(entry => entry.Level < LogLevel.Warning);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_ABurstOfApprovalsAndAnImport_ShouldCountTheCatalogOnceAndLast()
+    {
+        // Arrange
+        List<string> callOrder = [];
+        RecordingProjector projector = new();
+        PublicProgressSnapshot publicProgress = PublicProgressTestData.CreateSnapshot(() =>
+        {
+            callOrder.Add($"home page after {projector.CallCount} rebuild(s)");
+            return PublicProgressTestData.CatalogOf(approvedRows: 1);
+        });
+        CatalogProgressSnapshot catalogProgress = CatalogProgressTestData.CreateSnapshot(() =>
+        {
+            callOrder.Add("catalog");
+            return CatalogProgressTestData.QuestWith(approvedTexts: 2);
+        });
+        using TranslationFileRebuildWorker worker =
+            CreateWorker(projector, publicProgress: publicProgress, catalogProgress: catalogProgress);
+        _scheduler.Schedule("pl");
+        _scheduler.ScheduleCatalogCount();
+        _scheduler.Schedule("pl");
+        _scheduler.ScheduleRefresh();
+
+        // Act
+        await worker.StartAsync(CancellationToken.None);
+        await WaitUntilIdleAsync();
+        await worker.StopAsync(CancellationToken.None);
+
+        // Assert
+        callOrder.ShouldBe(["home page after 1 rebuild(s)", "catalog"]);
+        _scheduler.PendingCount.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WhenOnlyASaveCame_ShouldNotCountTheCatalog()
+    {
+        // Arrange: a save never changes the approved count or the total, and this count is the heaviest one.
+        int catalogCounts = 0;
+        CatalogProgressSnapshot catalogProgress = CatalogProgressTestData.CreateSnapshot(
+            () => CatalogProgressTestData.QuestWith(approvedTexts: ++catalogCounts));
+        using TranslationFileRebuildWorker worker = CreateWorker(new RecordingProjector(), catalogProgress: catalogProgress);
+        _scheduler.ScheduleRefresh();
+        _scheduler.ScheduleRefresh();
+
+        // Act
+        await worker.StartAsync(CancellationToken.None);
+        await WaitUntilIdleAsync();
+        await worker.StopAsync(CancellationToken.None);
+
+        // Assert
+        catalogCounts.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_AfterACatalogImport_ShouldCountTheCatalogAndRebuildNoFile()
+    {
+        // Arrange
+        int catalogCounts = 0;
+        CatalogProgressSnapshot catalogProgress = CatalogProgressTestData.CreateSnapshot(
+            () => CatalogProgressTestData.QuestWith(approvedTexts: ++catalogCounts));
+        await catalogProgress.GetAsync(CancellationToken.None);
+        RecordingProjector projector = new();
+        using TranslationFileRebuildWorker worker = CreateWorker(projector, catalogProgress: catalogProgress);
+        _scheduler.ScheduleCatalogCount();
+
+        // Act
+        await worker.StartAsync(CancellationToken.None);
+        await WaitUntilIdleAsync();
+        await worker.StopAsync(CancellationToken.None);
+
+        // Assert
+        projector.CallCount.ShouldBe(0);
+        (await catalogProgress.GetAsync(CancellationToken.None))[("Quest", 1)].Approved.ShouldBe(2);
+        CapturingLoggerFactory.LogEntry counted = _loggerFactory.Entries
+            .Where(entry => entry.EventId.Id == EventIds.CatalogProgressCounted)
+            .ShouldHaveSingleItem();
+        counted.Level.ShouldBe(LogLevel.Information);
+        counted.Message.ShouldContain("1 catalog entries");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ExecuteAsync_WhenTheCatalogCountFails_ShouldKeepTheOldNumbersAndCountAgainAlone(bool faultIsACancellation)
+    {
+        // Arrange: a cancelled database command while the host runs is a failure like any other.
+        Exception fault = faultIsACancellation
+            ? new OperationCanceledException("Transient command cancellation.")
+            : new InvalidOperationException("The database is down.");
+        int catalogCounts = 0;
+        int? heldAfterTheFault = null;
+        CatalogProgressSnapshot? catalogProgress = null;
+        catalogProgress = CatalogProgressTestData.CreateSnapshot(() =>
+        {
+            catalogCounts++;
+            if (catalogCounts == 2)
+            {
+                throw fault;
+            }
+
+            if (catalogCounts == 3)
+            {
+                heldAfterTheFault =
+                    catalogProgress!.GetAsync(CancellationToken.None).GetAwaiter().GetResult()[("Quest", 1)].Approved;
+            }
+
+            return CatalogProgressTestData.QuestWith(approvedTexts: catalogCounts);
+        });
+        await catalogProgress.GetAsync(CancellationToken.None);
+        RecordingProjector projector = new();
+        using TranslationFileRebuildWorker worker = CreateWorker(projector, catalogProgress: catalogProgress);
+        _scheduler.Schedule("pl");
+
+        // Act
+        await worker.StartAsync(CancellationToken.None);
+        await WaitUntilIdleAsync();
+        await worker.StopAsync(CancellationToken.None);
+
+        // Assert
+        projector.CallCount.ShouldBe(1);
+        catalogCounts.ShouldBe(3);
+        heldAfterTheFault.ShouldBe(1);
+        (await catalogProgress.GetAsync(CancellationToken.None))[("Quest", 1)].Approved.ShouldBe(3);
+        CapturingLoggerFactory.LogEntry warning =
+            _loggerFactory.Entries.Where(entry => entry.Level >= LogLevel.Warning).ShouldHaveSingleItem();
+        warning.Level.ShouldBe(LogLevel.Warning);
+        warning.EventId.Id.ShouldBe(EventIds.CatalogProgressCountFailed);
+        warning.Exception.ShouldBe(fault);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WhenTheRebuildAndTheHomePageCountFail_ShouldCountTheCatalogOnlyOnce()
+    {
+        // Arrange: each of the two is scheduled again without the catalog, whose count of the first round is good.
+        int homePageCounts = 0;
+        PublicProgressSnapshot publicProgress = PublicProgressTestData.CreateSnapshot(() =>
+            ++homePageCounts == 1
+                ? throw new InvalidOperationException("The database is down.")
+                : PublicProgressTestData.CatalogOf(approvedRows: 1));
+        int catalogCounts = 0;
+        CatalogProgressSnapshot catalogProgress = CatalogProgressTestData.CreateSnapshot(
+            () => CatalogProgressTestData.QuestWith(approvedTexts: ++catalogCounts));
+        RecordingProjector projector = new(failuresBeforeSuccess: 2);
+        using TranslationFileRebuildWorker worker =
+            CreateWorker(projector, publicProgress: publicProgress, catalogProgress: catalogProgress);
+        _scheduler.Schedule("pl");
+
+        // Act
+        await worker.StartAsync(CancellationToken.None);
+        await WaitUntilIdleAsync();
+        await worker.StopAsync(CancellationToken.None);
+
+        // Assert
+        projector.CallCount.ShouldBe(3);
+        catalogCounts.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_DuringTheCatalogCount_ShouldStillHoldEverySignalAsPending()
+    {
+        // Arrange: whoever waits for zero must find the new numbers.
+        int pendingDuringTheCount = 0;
+        CatalogProgressSnapshot catalogProgress = CatalogProgressTestData.CreateSnapshot(() =>
+        {
+            pendingDuringTheCount = _scheduler.PendingCount;
+            return CatalogProgressTestData.QuestWith(approvedTexts: 1);
+        });
+        using TranslationFileRebuildWorker worker = CreateWorker(new RecordingProjector(), catalogProgress: catalogProgress);
+        _scheduler.Schedule("pl");
+        _scheduler.ScheduleCatalogCount();
+
+        // Act
+        await worker.StartAsync(CancellationToken.None);
+        await WaitUntilIdleAsync();
+        await worker.StopAsync(CancellationToken.None);
+
+        // Assert
+        pendingDuringTheCount.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WhenTheHostStopsDuringTheCatalogCount_ShouldStopTheCountAndLogNoWarning()
+    {
+        // Arrange
+        int catalogCounts = 0;
+        TranslationFileRebuildWorker? worker = null;
+        TaskCompletionSource<Task> stopping = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        CatalogProgressSnapshot catalogProgress = CatalogProgressTestData.CreateSnapshot(() =>
+        {
+            catalogCounts++;
+            if (catalogCounts == 2)
+            {
+                stopping.SetResult(worker!.StopAsync(CancellationToken.None));
+            }
+
+            return CatalogProgressTestData.QuestWith(approvedTexts: catalogCounts);
+        });
+        await catalogProgress.GetAsync(CancellationToken.None);
+        worker = CreateWorker(new RecordingProjector(), catalogProgress: catalogProgress);
+        _scheduler.ScheduleCatalogCount();
+
+        // Act
+        await worker.StartAsync(CancellationToken.None);
+        Task stopped = await stopping.Task.WaitAsync(ConvergenceTimeout);
+        await stopped.WaitAsync(ConvergenceTimeout);
+        worker.Dispose();
+
+        // Assert
+        (await catalogProgress.GetAsync(CancellationToken.None))[("Quest", 1)].Approved.ShouldBe(1);
         _loggerFactory.Entries.ShouldAllBe(entry => entry.Level < LogLevel.Warning);
     }
 

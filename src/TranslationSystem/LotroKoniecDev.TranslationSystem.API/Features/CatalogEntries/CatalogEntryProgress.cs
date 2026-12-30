@@ -31,9 +31,9 @@ internal static class CatalogEntryProgress
     }
 
     /// <summary>
-    /// Counts every text of <paramref name="entries"/>, so the cost grows with their number: about 0.3 s for all
-    /// quests (#367). Narrow them before the call. PostgreSQL does not push a filter on the result down into
-    /// the count.
+    /// Counts every text of <paramref name="entries"/>, so the cost grows with their number: about 3 s for all quests
+    /// and deeds on a quarter of a CPU (#1968). A request narrows them before the call, because PostgreSQL does not
+    /// push a filter on the result down into the count. Only <see cref="CatalogProgressSnapshot"/> counts all of them.
     /// </summary>
     public static IQueryable<CatalogEntryProgressRow> CountedIn(
         IApplicationReadDbContext readDbContext,

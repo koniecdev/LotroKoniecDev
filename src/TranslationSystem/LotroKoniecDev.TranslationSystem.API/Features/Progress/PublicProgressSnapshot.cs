@@ -1,3 +1,4 @@
+using LotroKoniecDev.TranslationSystem.API.Common;
 using LotroKoniecDev.TranslationSystem.Contracts.Progress;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.GameVersionAggregate.ValueObjects;
 using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.ReadDbContexts;
@@ -8,84 +9,20 @@ using Microsoft.EntityFrameworkCore;
 namespace LotroKoniecDev.TranslationSystem.API.Features.Progress;
 
 /// <summary>
-/// The home page numbers, held in memory with no time limit (#1954, ADR-0021). The database sleeps after
-/// five quiet minutes, and a visitor must not wake it. So the rebuild worker counts again after a write that
-/// changes a number, while the database is awake. A visitor counts only when nothing is held yet, right after
-/// a start.
+/// The home page numbers. A visitor must not wake the sleeping database, so they are held in memory (#1954,
+/// ADR-0021).
 /// </summary>
-/// <remarks>
-/// No HybridCache: there a count that began before a commit can end last and replace the newer numbers.
-/// Here one count runs at a time, so the last one to begin is also the last one stored.
-/// </remarks>
-internal sealed class PublicProgressSnapshot
+internal sealed class PublicProgressSnapshot : HeldSnapshot<PublicProgressResponse>
 {
-    private readonly IServiceScopeFactory _serviceScopeFactory;
-    private readonly CancellationToken _applicationStopped;
-    private readonly SemaphoreSlim _countGate = new(1, 1);
-
-    private PublicProgressResponse? _held;
-
-    public async Task<PublicProgressResponse> GetAsync(CancellationToken cancellationToken)
-    {
-        if (Volatile.Read(ref _held) is { } held)
-        {
-            return held;
-        }
-
-        await _countGate.WaitAsync(cancellationToken);
-        try
-        {
-            // Only the wait follows the visitor's token: a count cut short by a visitor who left would make
-            // the next one start again.
-            return Volatile.Read(ref _held) ?? await CountAndHoldAsync(_applicationStopped);
-        }
-        finally
-        {
-            _countGate.Release();
-        }
-    }
-
-    /// <summary>
-    /// Always counts. The held numbers change only when the count succeeds.
-    /// </summary>
-    public async Task RefreshAsync(CancellationToken cancellationToken)
-    {
-        await _countGate.WaitAsync(cancellationToken);
-        try
-        {
-            await CountAndHoldAsync(cancellationToken);
-        }
-        finally
-        {
-            _countGate.Release();
-        }
-    }
-
-    /// <summary>
-    /// For the integration tests, which truncate the tables under a running host.
-    /// </summary>
-    internal void Clear() => Volatile.Write(ref _held, null);
-
     public PublicProgressSnapshot(IServiceScopeFactory serviceScopeFactory, IHostApplicationLifetime applicationLifetime)
+        : base(serviceScopeFactory, applicationLifetime)
     {
-        _serviceScopeFactory = serviceScopeFactory;
-        _applicationStopped = applicationLifetime.ApplicationStopped;
     }
 
-    private async Task<PublicProgressResponse> CountAndHoldAsync(CancellationToken cancellationToken)
+    protected override async Task<PublicProgressResponse> CountAsync(
+        IApplicationReadDbContext readDbContext,
+        CancellationToken cancellationToken)
     {
-        PublicProgressResponse counted = await CountAsync(cancellationToken);
-        Volatile.Write(ref _held, counted);
-
-        return counted;
-    }
-
-    private async Task<PublicProgressResponse> CountAsync(CancellationToken cancellationToken)
-    {
-        await using AsyncServiceScope scope = _serviceScopeFactory.CreateAsyncScope();
-        IApplicationReadDbContext readDbContext =
-            scope.ServiceProvider.GetRequiredService<IApplicationReadDbContext>();
-
         Dictionary<TranslationStatus, int> countByStatus = await readDbContext.Translations
             .Where(translation => translation.RemovedInVersion == null)
             .GroupBy(translation => translation.Status)

@@ -15,7 +15,8 @@ namespace LotroKoniecDev.TranslationSystem.API.Tests.Unit.Shared;
 
 /// <summary>
 /// <see cref="GameVersions"/> and <see cref="Translators"/> are optional: only the public progress and
-/// the GDPR export read them. EF Core's async operators run through
+/// the GDPR export read them. The catalog's text slots are the ones its entries hold. EF Core's async operators
+/// run through
 /// <see cref="TestAsyncQueryProvider{T}"/>.
 /// </summary>
 internal sealed class FakeReadDbContext : IApplicationReadDbContext
@@ -39,7 +40,8 @@ internal sealed class FakeReadDbContext : IApplicationReadDbContext
 
     public DbSet<CatalogEntryReadModel> CatalogEntries => BuildSet(_catalogEntries);
 
-    public DbSet<CatalogTextSlotReadModel> CatalogTextSlots => BuildSet(new List<CatalogTextSlotReadModel>());
+    public DbSet<CatalogTextSlotReadModel> CatalogTextSlots =>
+        BuildSet(_catalogEntries.SelectMany(entry => entry.TextSlots ?? []).ToList());
 
     public DbSet<CompanionDatasetReadModel> CompanionDatasets => BuildSet(new List<CompanionDatasetReadModel>());
 

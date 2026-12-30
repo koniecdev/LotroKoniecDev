@@ -110,6 +110,22 @@ it copies. The place of this order carries a new tag and the proposal's written 
 place with the old tag gets 400, as a place of the other order does (0.x, no shims). The sort, the
 "after" filter and the place still come from `TranslationListOrder` alone.
 
+## Amendment of 2026-12-30 (#371)
+
+The catalog did not become one more order of this list, which "Consequences" names as an example. An editor opened
+from a catalog entry reads the entry itself (`GET /api/v1/catalog-entries/{kind}/{did}`), and its texts are already in
+the entry's order, with their statuses and links (ADR-0086, #1895). The website takes the neighbours of a text from
+that answer (`CatalogEntryWalk`).
+
+- A place exists because a save moves a row in the list. In an entry only an import changes the order, so there is
+  nothing for a place to protect.
+- As a list order, the catalog would need an entry filter, a "before" option for the previous text and a second copy
+  of the entry's order, other texts included.
+- Ready previous and next links in the API's answer were the other option. They would save sending the whole entry
+  (at most 243 texts today) with every editor page. They cost a contract field, a query and a link rule, and picking a
+  neighbour from the server's own list copies no rule of the server. Look at this again if entries get much longer
+  (#374).
+
 ## References
 
 - Spec 0018 (the editor's behaviour, the owner's wording and the skipped rows).

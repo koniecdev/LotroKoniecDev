@@ -105,6 +105,24 @@ public sealed class CatalogEntryWalkTests
     }
 
     [Fact]
+    public void From_ATextWithNothingToTranslate_StandsAtTheEndOfThePage()
+    {
+        // Arrange: the page folds such a text under all the others.
+        CatalogTextSlotResponse[] slots =
+        [
+            Slot(1),
+            Slot(2, status: TranslationStatus.NothingToTranslate, canSave: false),
+            Slot(3, status: TranslationStatus.Draft)
+        ];
+
+        // Act
+        CatalogEntryWalk? walk = WalkFrom(2, slots);
+
+        // Assert
+        walk.ShouldBe(new CatalogEntryWalk(IdOf(slots[2]), null, IdOf(slots[0])));
+    }
+
+    [Fact]
     public void From_ATextTheEntryDoesNotHave_IsNull()
     {
         CatalogEntryWalk.From(Entry(Slot(1)), FileId, gossipId: 2).ShouldBeNull();

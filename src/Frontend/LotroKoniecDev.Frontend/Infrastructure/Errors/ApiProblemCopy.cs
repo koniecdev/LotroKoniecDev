@@ -203,6 +203,8 @@ internal static partial class ApiProblemCopy
             // ── TMS · catalog (spec 0008) ──────────────────────────────────────────────────────
             ["CatalogEntries.UnknownProgress"] =
                 "Nieznany filtr postępu. Wybierz jeden z filtrów z listy.",
+            ["CatalogEntry.NotFound"] =
+                "Tego wpisu nie ma już w katalogu.",
 
             // ── TMS · glossary (spec 0024) ─────────────────────────────────────────────────────
             ["GlossaryEntry.NotFound"] =

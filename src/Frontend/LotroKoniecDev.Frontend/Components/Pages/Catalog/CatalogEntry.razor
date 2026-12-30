@@ -1,0 +1,450 @@
+@page "/catalog/{Kind}/{Did:int}"
+@attribute [Authorize]
+@using System.Globalization
+@using LotroKoniecDev.Frontend.Components.Pages.Translations
+@using LotroKoniecDev.Frontend.Infrastructure.Forms
+@using LotroKoniecDev.Frontend.Infrastructure.Hateoas
+@using LotroKoniecDev.Frontend.Infrastructure.HttpClients
+@using LotroKoniecDev.Hateoas.Abstractions
+@using LotroKoniecDev.TranslationSystem.Contracts.CatalogEntries
+@using LotroKoniecDev.TranslationSystem.Contracts.Hateoas
+@using LotroKoniecDev.TranslationSystem.Contracts.Translations
+@using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate
+@using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums
+@using Microsoft.AspNetCore.Authorization
+@inject CatalogLoader Loader
+@inject NavigationManager Navigation
+
+@* Not streamed, so an entry that does not exist answers a real 404: a streamed page has sent its 200 before it
+   knows. *@
+<PageTitle>@Heading — lotro-translator.pl</PageTitle>
+
+<section class="container page-head">
+    <div>
+        <h1>@Heading</h1>
+    </div>
+    <div class="head-actions">
+        <a class="btn btn-ghost" href="@CatalogHref">← Katalog</a>
+    </div>
+</section>
+
+<section class="container content-wrap">
+    @if (Entry is { } entry)
+    {
+        // The server decides: the admin-only `bulk-approve` rel draws the form with its boxes, and the `approve`
+        // rel of each proposal decides which text gets a box. Never a role check here (ADR-0040).
+        bool canApprove = entry.Links.HasLink(Rels.BulkApprove);
+
+        <div class="results-meta">
+            <span class="count">Rodzaj: <strong>@CatalogKindDisplay.SingularLabel(entry.Kind)</strong></span>
+            <span class="count">Kategoria: <strong>@(entry.Category ?? CatalogLevelDisplay.None)</strong></span>
+            <span class="count">Poziom: <strong>@CatalogLevelDisplay.Text(entry.Level)</strong></span>
+        </div>
+
+        <div class="entry-progress">
+            <CatalogProgressBar Progress="@entry.Progress"/>
+        </div>
+
+        @ApproveOutcome()
+
+        @if (canApprove)
+        {
+            List<TranslationListItemResponse> approvable = ApprovableRowsOf(entry);
+
+            @* autocomplete="off": on Back the browser would put an old tick on a newer text, which nobody read. The
+               form posts to a clean address, so no old note comes back with it. *@
+            <form method="post" autocomplete="off" @formname="@ApproveFormName" @onsubmit="SubmitAsync"
+                  action="@CatalogEntryAddress.PageOf(entry.Kind, entry.Did)">
+                <AntiforgeryToken/>
+                @if (approvable.Count > 0)
+                {
+                    int readyCount = approvable.Count(IsReady);
+
+                    <div class="bulk-bar">
+                        @* The first submit button is the one Enter presses, so it is the one that writes nothing. *@
+                        @if (readyCount > 0)
+                        {
+                            <button type="submit" class="btn btn-ghost btn-sm" name="ApproveAction" value="@TickReadyAction">Zaznacz gotowe (@readyCount)</button>
+                        }
+                        <button type="submit" class="btn btn-primary btn-sm">Zatwierdź zaznaczone</button>
+                    </div>
+                }
+                @TextsToTranslate(entry, canApprove: true)
+            </form>
+        }
+        else
+        {
+            @TextsToTranslate(entry, canApprove: false)
+
+            <PostedFormTarget IsPageForm="@(static formName => formName == ApproveFormName)"/>
+        }
+
+        @if (_sections.NothingToTranslate is { Count: > 0 } folded)
+        {
+            <details class="entry-folded">
+                <summary>@TranslationStatusDisplay.Label(TranslationStatus.NothingToTranslate) (@folded.Count)</summary>
+                <div class="table-wrap">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th scope="col">Rodzaj tekstu</th>
+                                <th scope="col">Tekst angielski</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (CatalogTextSlotResponse slot in folded)
+                            {
+                                <tr>
+                                    <td class="col-role">@CatalogTextRoleDisplay.Label(slot.Role)</td>
+                                    <td>@slot.Translation!.SourceText</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </details>
+        }
+    }
+    else if (_result is not null)
+    {
+        @ApproveOutcome()
+
+        <div class="error-message" role="alert">
+            <span class="em-ico" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z"/>
+                    <path d="M12 9v4"/><path d="M12 17h.01"/>
+                </svg>
+            </span>
+            <div class="em-body">
+                <ApiProblemAlert Problem="@_result.ProblemDetails"
+                                 Fallback="Nie udało się wczytać wpisu katalogu."
+                                 HeadlineClass="t"/>
+            </div>
+        </div>
+
+        <PostedFormTarget IsPageForm="@(static formName => formName == ApproveFormName)"/>
+    }
+</section>
+
+@code
+{
+    private const string ApproveFormName = "approve-entry";
+
+    /// <summary>The value of „Zaznacz gotowe”, which draws the page again with ticks and approves nothing.</summary>
+    private const string TickReadyAction = "tick-ready";
+
+    private const string UnnamedHeading = "Wpis katalogu";
+
+    /// <summary>Null before the load, and for an entry that does not exist: the site's 404 page shows then.</summary>
+    private ApiResult<CatalogEntryDetailResponse>? _result;
+
+    private CatalogEntrySections _sections = CatalogEntrySections.From([]);
+
+    /// <summary>Empty on a GET: nothing is approved without a tick (owner decision on #370).</summary>
+    private HashSet<TranslationId> _tickedRows = [];
+
+    private string? _tickedNote;
+    private string? _nothingDoneNote;
+
+    /// <summary>What an approve on this post did before it failed. A good one redirects.</summary>
+    private CatalogApprovalResult? _failedApproval;
+
+    /// <summary>The counts the redirect after a good approve carries, read only on a GET.</summary>
+    private (int Approved, int Skipped)? _approvedBefore;
+
+    [Parameter]
+    public string Kind { get; set; } = string.Empty;
+
+    [Parameter]
+    public int Did { get; set; }
+
+    /// <summary>A string, so a value that is not a number shows the page with no note (#1356).</summary>
+    [SupplyParameterFromQuery(Name = CatalogEntryAddress.ApprovedName)]
+    private string? Approved { get; set; }
+
+    [SupplyParameterFromQuery(Name = CatalogEntryAddress.SkippedName)]
+    private string? Skipped { get; set; }
+
+    [CascadingParameter]
+    private HttpContext? HttpContext { get; set; }
+
+    /// <summary>
+    /// The proposal each ticked row showed. Static SSR reads keyed names such as
+    /// <c>TickedProposals[&lt;row id&gt;]</c>, and a browser posts only the ticked boxes.
+    /// </summary>
+    [SupplyParameterFromForm(FormName = ApproveFormName)]
+    private Dictionary<Guid, Guid>? TickedProposals { get; set; }
+
+    /// <summary>The last change time of every row with a box, ticked or not.</summary>
+    [SupplyParameterFromForm(FormName = ApproveFormName)]
+    private Dictionary<Guid, string>? ShownChangeTimes { get; set; }
+
+    [SupplyParameterFromForm(FormName = ApproveFormName)]
+    private string? ApproveAction { get; set; }
+
+    private CatalogEntryDetailResponse? Entry => _result is { IsSuccess: true } ? _result.Value : null;
+
+    private string Heading => Entry?.Name ?? UnnamedHeading;
+
+    private string CatalogHref =>
+        CatalogListQuery.From(Entry?.Kind ?? Kind, category: null, search: null, progress: null, sort: null, page: null, pageSize: null)
+            .ToPageRelativeUri(1);
+
+    protected override async Task OnParametersSetAsync()
+    {
+        string? postedFormName = PostedForm.NameOf(HttpContext);
+        ApiResult<CatalogEntryDetailResponse> loaded = await Loader.LoadEntryAsync(Kind, Did, CancellationToken.None);
+
+        // On a post Blazor looks for the posted form first, and a page without it is a blank 400. So a post keeps
+        // the page and shows the reason there.
+        if (postedFormName is null && loaded.ProblemDetails?.Status == StatusCodes.Status404NotFound)
+        {
+            Navigation.NotFound();
+            return;
+        }
+
+        Show(loaded);
+
+        if (postedFormName is null)
+        {
+            _approvedBefore = ReadCount(Approved) is { } approved ? (approved, ReadCount(Skipped) ?? 0) : null;
+        }
+        else if (postedFormName == ApproveFormName)
+        {
+            _nothingDoneNote = NoteOfAPostThatDrawsNoForm();
+        }
+    }
+
+    private async Task SubmitAsync()
+    {
+        // The form is drawn only for a loaded entry with this link.
+        if (Entry is not { } entry || entry.Links.FindLink(Rels.BulkApprove) is not { } bulkApproveLink)
+        {
+            return;
+        }
+
+        if (ApproveAction == TickReadyAction)
+        {
+            TickReadyRows(entry);
+            return;
+        }
+
+        List<BulkApproveTranslationItem> items = [];
+        foreach ((Guid rowId, Guid proposalId) in TickedProposals ?? [])
+        {
+            items.Add(new BulkApproveTranslationItem(
+                rowId, proposalId, RoundTripTime.Read(ShownChangeTimes?.GetValueOrDefault(rowId))));
+        }
+
+        if (items.Count == 0)
+        {
+            _nothingDoneNote = "Zaznacz co najmniej jeden tekst do zatwierdzenia.";
+            return;
+        }
+
+        CatalogApprovalResult result = await Loader.ApproveAsync(bulkApproveLink.Href, items, CancellationToken.None);
+        if (result.Problem is null)
+        {
+            // Redirect after post (#321): a reload is a plain GET, and nothing on the fresh page is ticked.
+            Navigation.NavigateTo(
+                CatalogEntryAddress.PageWithApprovalResult(entry.Kind, entry.Did, result.Approved, result.Skipped));
+            return;
+        }
+
+        // The parts before the failure are approved, so the page shows the entry as it is now. The sent ticks stay
+        // for another try, but never on a text that changed meanwhile.
+        _failedApproval = result;
+        Show(await Loader.LoadEntryAsync(Kind, Did, CancellationToken.None));
+        _tickedRows = Entry is { } fresh
+            ? [.. ApprovableRowsOf(fresh).Where(row => WasTicked(row) && IsAsPosted(row)).Select(row => row.Id)]
+            : [];
+    }
+
+    private void Show(ApiResult<CatalogEntryDetailResponse> loaded)
+    {
+        _result = loaded;
+        _sections = CatalogEntrySections.From(Entry?.Slots ?? []);
+    }
+
+    /// <summary>
+    /// Ticks the ready rows next to the ones the reader ticked. A row that changed after the page was drawn gets no
+    /// tick, because the reader has not seen its text.
+    /// </summary>
+    private void TickReadyRows(CatalogEntryDetailResponse entry)
+    {
+        _tickedRows =
+        [
+            .. ApprovableRowsOf(entry)
+                .Where(row => IsAsPosted(row) && (IsReady(row) || WasTicked(row)))
+                .Select(row => row.Id)
+        ];
+
+        if (_tickedRows.Count > 0)
+        {
+            _tickedNote = $"Zaznaczone teksty: {_tickedRows.Count}. Odznacz te, których nie chcesz zatwierdzić, i kliknij „Zatwierdź zaznaczone”.";
+        }
+        else
+        {
+            _nothingDoneNote = "Nie zaznaczono żadnego tekstu. Gotowe teksty zmieniły się albo zostały zatwierdzone po otwarciu strony.";
+        }
+    }
+
+    /// <summary>Null when the page draws the form: its handler gives the answer then.</summary>
+    private string? NoteOfAPostThatDrawsNoForm()
+    {
+        if (Entry is { } entry)
+        {
+            return entry.Links.HasLink(Rels.BulkApprove)
+                ? null
+                : "Nie zatwierdzono żadnego tłumaczenia. To konto nie może już zatwierdzać tekstów.";
+        }
+
+        return ApproveAction == TickReadyAction ? null : "Nie zatwierdzono żadnego tłumaczenia.";
+    }
+
+    /// <summary>One item per row, because two texts of an entry can be the same row.</summary>
+    private static List<TranslationListItemResponse> ApprovableRowsOf(CatalogEntryDetailResponse entry) =>
+    [
+        .. entry.Slots
+            .Select(slot => slot.Translation)
+            .OfType<TranslationListItemResponse>()
+            .Where(TranslationListItemDisplay.IsApprovable)
+            .DistinctBy(row => row.Id)
+    ];
+
+    /// <summary>
+    /// The Polish of a row in "Do ponownego sprawdzenia" may be written for an older English, so approving it is a
+    /// decision about that one text (wiki <c>Mechanizm-diff</c>).
+    /// </summary>
+    private static bool IsReady(TranslationListItemResponse row) => row.Status is not TranslationStatus.NeedsReview;
+
+    /// <summary>Every change of a row moves its time, so an equal time means the page showed this very text.</summary>
+    private bool IsAsPosted(TranslationListItemResponse row) =>
+        ShownChangeTimes?.GetValueOrDefault(row.Id.Value) == RoundTripTime.Write(row.UpdatedAt);
+
+    private bool WasTicked(TranslationListItemResponse row) => TickedProposals?.ContainsKey(row.Id.Value) == true;
+
+    private static int? ReadCount(string? count) =>
+        int.TryParse(count, NumberStyles.None, CultureInfo.InvariantCulture, out int parsed) ? parsed : null;
+
+    /// <summary>Shown in both branches, so an approve is never left without a sign when the entry does not load.</summary>
+    private RenderFragment ApproveOutcome() =>
+        @<text>
+            @if (_failedApproval is { } failed)
+            {
+                <div class="status-message status-error" role="alert">
+                    <ApiProblemAlert Problem="@failed.Problem" Fallback="Nie udało się zatwierdzić tłumaczeń."/>
+                </div>
+                @if (failed.AnyPartAnswered)
+                {
+                    <BulkApproveResult Approved="@failed.Approved" Skipped="@failed.Skipped" Interrupted="true"/>
+                }
+            }
+            else if (_nothingDoneNote is not null)
+            {
+                <div class="status-message status-warning" role="status">
+                    <p>@_nothingDoneNote</p>
+                </div>
+            }
+            else if (_tickedNote is not null)
+            {
+                <div class="status-message" role="status">
+                    <p>@_tickedNote</p>
+                </div>
+            }
+            else if (_approvedBefore is { } before)
+            {
+                <BulkApproveResult Approved="@before.Approved" Skipped="@before.Skipped"/>
+            }
+        </text>;
+
+    private RenderFragment TextsToTranslate(CatalogEntryDetailResponse entry, bool canApprove) =>
+        @<text>
+            @if (_sections.ToTranslate.Count > 0)
+            {
+                int columnCount = canApprove ? 7 : 6;
+                HashSet<TranslationId> rowsWithABox = [];
+
+                <div class="table-wrap">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                @if (canApprove)
+                                {
+                                    <th scope="col" class="col-check"><span class="visually-hidden">Zaznacz</span></th>
+                                }
+                                <th scope="col">Rodzaj tekstu</th>
+                                <th scope="col">Tekst angielski</th>
+                                <th scope="col">Tłumaczenie polskie</th>
+                                <th scope="col" class="col-status">Status</th>
+                                <th scope="col" class="col-author">Zapisane przez</th>
+                                <th scope="col" class="col-actions"><span class="visually-hidden">Akcje</span></th>
+                            </tr>
+                        </thead>
+                        @foreach (CatalogEntrySection section in _sections.ToTranslate)
+                        {
+                            <tbody>
+                                <tr class="section-row">
+                                    <th scope="rowgroup" colspan="@columnCount">@section.Heading</th>
+                                </tr>
+                                @foreach (CatalogTextSlotResponse slot in section.Slots)
+                                {
+                                    @if (slot.Translation is { } item)
+                                    {
+                                        <tr>
+                                            @if (canApprove)
+                                            {
+                                                <td class="col-check">
+                                                    @* The second text of the same row gets no box: one tick approves both. *@
+                                                    @if (TranslationListItemDisplay.IsApprovable(item) && rowsWithABox.Add(item.Id))
+                                                    {
+                                                        <input type="checkbox" name="TickedProposals[@item.Id.Value]"
+                                                               value="@item.ProposalToApprove!.Id.Value" checked="@_tickedRows.Contains(item.Id)"
+                                                               aria-label="Zaznacz do zatwierdzenia"/>
+                                                        <input type="hidden" name="ShownChangeTimes[@item.Id.Value]"
+                                                               value="@RoundTripTime.Write(item.UpdatedAt)"/>
+                                                    }
+                                                </td>
+                                            }
+                                            <td class="col-role">@CatalogTextRoleDisplay.Label(slot.Role)</td>
+                                            <td class="col-text">@item.SourceText</td>
+                                            <td class="col-text">
+                                                @if (string.IsNullOrWhiteSpace(TranslationListItemDisplay.ShownText(item)))
+                                                {
+                                                    <span class="text-dim">—</span>
+                                                }
+                                                else
+                                                {
+                                                    @TranslationListItemDisplay.ShownText(item)
+                                                }
+                                            </td>
+                                            <td class="col-status"><TranslationStatusBadges Item="@item"/></td>
+                                            <td class="col-author"><TranslationAuthorName Item="@item"/></td>
+                                            <td class="col-actions">
+                                                @if (item.Links.HasLink(Rels.Upsert))
+                                                {
+                                                    <a class="btn btn-ghost btn-sm" href="@CatalogEntryAddress.EditorOf(item.Id, entry.Kind, entry.Did)">Edytuj</a>
+                                                }
+                                            </td>
+                                        </tr>
+                                    }
+                                    else
+                                    {
+                                        <tr class="row-missing">
+                                            @if (canApprove)
+                                            {
+                                                <td class="col-check"></td>
+                                            }
+                                            <td class="col-role">@CatalogTextRoleDisplay.Label(slot.Role)</td>
+                                            <td colspan="5">Tego tekstu nie ma w naszym eksporcie z gry.</td>
+                                        </tr>
+                                    }
+                                }
+                            </tbody>
+                        }
+                    </table>
+                </div>
+            }
+        </text>;
+}

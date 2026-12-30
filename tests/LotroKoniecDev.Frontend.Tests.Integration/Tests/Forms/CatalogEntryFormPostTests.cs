@@ -1,0 +1,363 @@
+using System.Net;
+using System.Text.RegularExpressions;
+using LotroKoniecDev.Frontend.Tests.Integration.Shared;
+using LotroKoniecDev.Hateoas.Abstractions;
+using LotroKoniecDev.TranslationSystem.Contracts.Hateoas;
+using LotroKoniecDev.TranslationSystem.Contracts.Translations;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums;
+using Microsoft.AspNetCore.Mvc.Testing;
+
+namespace LotroKoniecDev.Frontend.Tests.Integration.Tests.Forms;
+
+/// <summary>
+/// The approve of a whole catalog entry as a browser posts it (#370). bUnit binds no posted form, so what a tick
+/// sends and which ticks come back shows only here. Each test opens the page first and posts the fields it drew.
+/// </summary>
+public sealed partial class CatalogEntryFormPostTests : IClassFixture<ProductionFrontendFactory>
+{
+    private const string PagePath = OneCatalogEntryTranslationSystem.PagePath;
+    private const string NothingApproved = "Nie zatwierdzono żadnego tłumaczenia.";
+    private const string ServiceUnavailableMessage = "Usługa jest chwilowo niedostępna. Spróbuj ponownie za chwilę.";
+
+    /// <summary>With microseconds, which the field must keep.</summary>
+    private static readonly DateTimeOffset ChangedAt = new DateTimeOffset(2026, 12, 30, 9, 15, 7, TimeSpan.Zero).AddTicks(1234560);
+
+    private readonly ProductionFrontendFactory _factory;
+
+    [Fact]
+    public async Task Post_WithMoreTicksThanOneRequestTakes_SendsThemInPartsWithWhatThePageShowedAndRedirects()
+    {
+        // Arrange
+        TranslationListItemResponse[] rows = [.. Enumerable.Range(0, 150).Select(number => Row(ChangedAt.AddSeconds(number)))];
+        using OneCatalogEntryTranslationSystem translationSystem = new()
+        {
+            Rows = rows,
+            ApproveAnswer = request => OneCatalogEntryTranslationSystem.Approved(request.Items.Count - 1, skipped: 1)
+        };
+        using WebApplicationFactory<Program> host = translationSystem.CreateHost(_factory);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        EntryForm form = await OpenFormAsync(browser);
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(form.Approve(rows));
+
+        // Assert
+        posted.StatusCode.ShouldBe(HttpStatusCode.Redirect);
+        posted.Headers.Location.ShouldNotBeNull().OriginalString.ShouldEndWith($"{PagePath}?approved=148&skipped=2");
+        translationSystem.Approves.Select(request => request.Items.Count).ShouldBe([100, 50]);
+        translationSystem.Approves.SelectMany(request => request.Items).ShouldBe(
+            rows.Select(row => new BulkApproveTranslationItem(row.Id.Value, row.ProposalToApprove!.Id.Value, row.UpdatedAt)),
+            ignoreOrder: true);
+    }
+
+    [Fact]
+    public async Task Post_TickReady_TicksTheReadyTextsNextToTheHandTicksAndApprovesNothing()
+    {
+        // Arrange
+        TranslationListItemResponse draft = Row();
+        TranslationListItemResponse correction = Row(status: TranslationStatus.Approved);
+        TranslationListItemResponse tickedRecheck = Row(status: TranslationStatus.NeedsReview);
+        TranslationListItemResponse otherRecheck = Row(status: TranslationStatus.NeedsReview);
+        using OneCatalogEntryTranslationSystem translationSystem = new() { Rows = [draft, correction, tickedRecheck, otherRecheck] };
+        using WebApplicationFactory<Program> host = translationSystem.CreateHost(_factory);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        EntryForm form = await OpenFormAsync(browser);
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(form.TickReady(tickedRecheck));
+
+        // Assert
+        posted.StatusCode.ShouldBe(HttpStatusCode.OK);
+        string page = await ReadPageAsync(posted);
+        TickedRowsIn(page).ShouldBe([draft.Id.Value, correction.Id.Value, tickedRecheck.Id.Value], ignoreOrder: true);
+        page.ShouldContain("Zaznaczone teksty: 3. Odznacz te, których nie chcesz zatwierdzić, i kliknij „Zatwierdź zaznaczone”.");
+        page.ShouldNotContain("status-warning");
+        translationSystem.Approves.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Post_TickReady_LeavesATextThatChangedAfterThePageWasDrawnUnticked()
+    {
+        // Arrange: another person saves two texts while the admin reads the page. One of them has a hand tick.
+        TranslationListItemResponse unchanged = Row();
+        TranslationListItemResponse changed = Row();
+        TranslationListItemResponse changedWithATick = Row();
+        using OneCatalogEntryTranslationSystem translationSystem = new() { Rows = [unchanged, changed, changedWithATick] };
+        using WebApplicationFactory<Program> host = translationSystem.CreateHost(_factory);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        EntryForm form = await OpenFormAsync(browser);
+        translationSystem.Rows = [unchanged, SavedAgain(changed), SavedAgain(changedWithATick)];
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(form.TickReady(changedWithATick));
+
+        // Assert
+        TickedRowsIn(await ReadPageAsync(posted)).ShouldBe([unchanged.Id.Value]);
+    }
+
+    [Fact]
+    public async Task Post_TickReady_WhenEveryTextChanged_SaysWhyNothingIsTicked()
+    {
+        // Arrange
+        TranslationListItemResponse row = Row();
+        using OneCatalogEntryTranslationSystem translationSystem = new() { Rows = [row] };
+        using WebApplicationFactory<Program> host = translationSystem.CreateHost(_factory);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        EntryForm form = await OpenFormAsync(browser);
+        translationSystem.Rows = [SavedAgain(row)];
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(form.TickReady());
+
+        // Assert
+        string page = await ReadPageAsync(posted);
+        TickedRowsIn(page).ShouldBeEmpty();
+        page.ShouldContain("Nie zaznaczono żadnego tekstu. Gotowe teksty zmieniły się albo zostały zatwierdzone po otwarciu strony.");
+        page.ShouldNotContain("Zaznaczone teksty:");
+    }
+
+    [Fact]
+    public async Task Post_WhenALaterPartFails_ShowsTheErrorTheCountsBeforeItAndTheTicksThatStillHold()
+    {
+        // Arrange: the first part is approved, and then the API is down. Meanwhile one unsent text changed.
+        TranslationListItemResponse[] rows = [.. Enumerable.Range(0, 103).Select(_ => Row())];
+        using OneCatalogEntryTranslationSystem translationSystem = new() { Rows = rows };
+        using WebApplicationFactory<Program> host = translationSystem.CreateHost(_factory);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        EntryForm form = await OpenFormAsync(browser);
+        List<Guid> unsent = [];
+        translationSystem.ApproveAnswer = request =>
+        {
+            if (translationSystem.Approves.Count > 1)
+            {
+                return new HttpResponseMessage(HttpStatusCode.BadRequest);
+            }
+
+            HashSet<Guid> approved = [.. request.Items.Select(item => item.Id)];
+            unsent = [.. rows.Select(row => row.Id.Value).Where(id => !approved.Contains(id))];
+            translationSystem.Rows =
+                [.. rows.Select(row => approved.Contains(row.Id.Value) ? ApprovedNow(row) : row.Id.Value == unsent[0] ? SavedAgain(row) : row)];
+            return OneCatalogEntryTranslationSystem.Approved(98, skipped: 2);
+        };
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(form.Approve(rows));
+
+        // Assert
+        posted.StatusCode.ShouldBe(HttpStatusCode.OK);
+        string page = await ReadPageAsync(posted);
+        page.ShouldContain("status-message status-error");
+        page.ShouldContain("Zanim wystąpił błąd, zatwierdzono 98 tłumaczeń. Pominięto 2.");
+        unsent.Count.ShouldBe(3);
+        TickedRowsIn(page).ShouldBe(unsent.Skip(1), ignoreOrder: true);
+    }
+
+    [Fact]
+    public async Task Post_WhenTheFirstPartFails_ShowsTheErrorWithNoCounts()
+    {
+        // Arrange
+        TranslationListItemResponse row = Row();
+        using OneCatalogEntryTranslationSystem translationSystem = new()
+        {
+            Rows = [row],
+            ApproveAnswer = _ => new HttpResponseMessage(HttpStatusCode.BadRequest)
+        };
+        using WebApplicationFactory<Program> host = translationSystem.CreateHost(_factory);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        EntryForm form = await OpenFormAsync(browser);
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(form.Approve([row]));
+
+        // Assert
+        string page = await ReadPageAsync(posted);
+        page.ShouldContain("status-message status-error");
+        page.ShouldNotContain("Zanim wystąpił błąd");
+        TickedRowsIn(page).ShouldBe([row.Id.Value]);
+    }
+
+    [Fact]
+    public async Task Post_WhenThePartAndTheReloadFail_ShowsBothErrorsAndTheCounts()
+    {
+        // Arrange
+        TranslationListItemResponse[] rows = [.. Enumerable.Range(0, 101).Select(_ => Row())];
+        using OneCatalogEntryTranslationSystem translationSystem = new() { Rows = rows };
+        using WebApplicationFactory<Program> host = translationSystem.CreateHost(_factory);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        EntryForm form = await OpenFormAsync(browser);
+        translationSystem.ApproveAnswer = request =>
+        {
+            if (request.Items.Count > 1)
+            {
+                return OneCatalogEntryTranslationSystem.Approved(100, skipped: 0);
+            }
+
+            translationSystem.EntryRefusal = HttpStatusCode.ServiceUnavailable;
+            return new HttpResponseMessage(HttpStatusCode.Forbidden);
+        };
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(form.Approve(rows));
+
+        // Assert
+        posted.StatusCode.ShouldBe(HttpStatusCode.OK);
+        string page = await ReadPageAsync(posted);
+        page.ShouldContain("status-message status-error");
+        page.ShouldContain("Zanim wystąpił błąd, zatwierdzono 100 tłumaczeń.");
+        page.ShouldContain(ServiceUnavailableMessage);
+        page.ShouldNotContain("<table");
+    }
+
+    [Fact]
+    public async Task Post_ASecondTime_WhenEverythingIsApproved_StillGetsAnAnswer()
+    {
+        // Arrange: a double click. The API skips a row that is already approved.
+        TranslationListItemResponse row = Row();
+        using OneCatalogEntryTranslationSystem translationSystem = new()
+        {
+            Rows = [row],
+            ApproveAnswer = request => OneCatalogEntryTranslationSystem.Approved(0, skipped: request.Items.Count)
+        };
+        using WebApplicationFactory<Program> host = translationSystem.CreateHost(_factory);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        EntryForm form = await OpenFormAsync(browser);
+        translationSystem.Rows = [ApprovedNow(row)];
+
+        // Act
+        using HttpResponseMessage approve = await browser.SendAsync(form.Approve([row]));
+        using HttpResponseMessage tickReady = await browser.SendAsync(form.TickReady());
+
+        // Assert
+        approve.StatusCode.ShouldBe(HttpStatusCode.Redirect);
+        approve.Headers.Location.ShouldNotBeNull().OriginalString.ShouldEndWith($"{PagePath}?approved=0&skipped=1");
+        tickReady.StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await ReadPageAsync(tickReady)).ShouldContain("Nie zaznaczono żadnego tekstu.");
+    }
+
+    [Fact]
+    public async Task Post_WhenTheAccountMayNoLongerApprove_ShowsTheEntryAndSaysThatNothingWasApproved()
+    {
+        // Arrange
+        TranslationListItemResponse row = Row();
+        using OneCatalogEntryTranslationSystem translationSystem = new() { Rows = [row] };
+        using WebApplicationFactory<Program> host = translationSystem.CreateHost(_factory);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        EntryForm form = await OpenFormAsync(browser);
+        translationSystem.OffersTheApprove = false;
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(form.Approve([row]));
+
+        // Assert
+        posted.StatusCode.ShouldBe(HttpStatusCode.OK);
+        string page = await ReadPageAsync(posted);
+        page.ShouldContain($"{NothingApproved} To konto nie może już zatwierdzać tekstów.");
+        page.ShouldContain("<h1>The Bird and Baby</h1>");
+        page.ShouldNotContain("type=\"checkbox\"");
+        translationSystem.Approves.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.NotFound, "Tego wpisu nie ma już w katalogu.")]
+    [InlineData(HttpStatusCode.ServiceUnavailable, ServiceUnavailableMessage)]
+    public async Task Post_WhenTheEntryNoLongerLoads_KeepsThePageAndSaysWhatHappened(HttpStatusCode refusal, string reason)
+    {
+        // Arrange: an import dropped the entry, or the API is down.
+        TranslationListItemResponse row = Row();
+        using OneCatalogEntryTranslationSystem translationSystem = new() { Rows = [row] };
+        using WebApplicationFactory<Program> host = translationSystem.CreateHost(_factory);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        EntryForm form = await OpenFormAsync(browser);
+        translationSystem.EntryRefusal = refusal;
+
+        // Act
+        using HttpResponseMessage approve = await browser.SendAsync(form.Approve([row]));
+        using HttpResponseMessage tickReady = await browser.SendAsync(form.TickReady());
+
+        // Assert: only „Zatwierdź zaznaczone” was about to approve something.
+        approve.StatusCode.ShouldBe(HttpStatusCode.OK);
+        string approvePage = await ReadPageAsync(approve);
+        approvePage.ShouldContain(reason);
+        approvePage.ShouldContain(NothingApproved);
+        tickReady.StatusCode.ShouldBe(HttpStatusCode.OK);
+        string tickReadyPage = await ReadPageAsync(tickReady);
+        tickReadyPage.ShouldContain(reason);
+        tickReadyPage.ShouldNotContain(NothingApproved);
+        translationSystem.Approves.ShouldBeEmpty();
+    }
+
+    public CatalogEntryFormPostTests(ProductionFrontendFactory factory)
+    {
+        _factory = factory;
+    }
+
+    private static async Task<EntryForm> OpenFormAsync(CookieJarBrowser browser)
+    {
+        using HttpResponseMessage response = await browser.GetAsync(PagePath);
+        string page = await ReadPageAsync(response);
+        TickedRowsIn(page).ShouldBeEmpty();
+
+        return new EntryForm(
+            CookieJarBrowser.AntiforgeryTokenIn(page) ?? throw new InvalidOperationException("The page has no form."),
+            [.. ChangeTimeField().Matches(page).Select(field => KeyValuePair.Create(field.Groups["name"].Value, field.Groups["value"].Value))],
+            Box().Matches(page).ToDictionary(box => Guid.Parse(box.Groups["row"].Value), box => box.Groups["proposal"].Value));
+    }
+
+    private static async Task<string> ReadPageAsync(HttpResponseMessage response) =>
+        WebUtility.HtmlDecode(await response.Content.ReadAsStringAsync());
+
+    private static Guid[] TickedRowsIn(string page) =>
+        [.. Box().Matches(page).Where(box => box.Value.Contains(" checked", StringComparison.Ordinal)).Select(box => Guid.Parse(box.Groups["row"].Value))];
+
+    private static TranslationListItemResponse Row(DateTimeOffset? changedAt = null, TranslationStatus status = TranslationStatus.Draft) =>
+        new(TranslationId.Create(), 620756992, 1, "Welcome!", "Witaj!", status, Submitter: null, changedAt ?? ChangedAt)
+        {
+            ProposalToApprove = Proposal("Witaj!")
+        };
+
+    private static TranslationListItemResponse SavedAgain(TranslationListItemResponse row) =>
+        row with { UpdatedAt = row.UpdatedAt.AddMinutes(1), ProposalToApprove = Proposal("Witajcie!") };
+
+    private static TranslationListItemResponse ApprovedNow(TranslationListItemResponse row) =>
+        row with { UpdatedAt = row.UpdatedAt.AddMinutes(1), Status = TranslationStatus.Approved, ProposalToApprove = null };
+
+    private static TranslationProposalSummaryResponse Proposal(string text) =>
+        new(TranslationProposalId.Create(), text, Author: null, TranslationProposalOutcome.Waiting)
+        {
+            Links = [new LinkDto("https://tms.staging.invalid/advertised/row/approve", Rels.Approve, "POST")]
+        };
+
+    [GeneratedRegex("""<input type="checkbox" name="TickedProposals\[(?<row>[^\]]+)\]" value="(?<proposal>[^"]+)"[^>]*>""")]
+    private static partial Regex Box();
+
+    [GeneratedRegex("""<input type="hidden" name="(?<name>ShownChangeTimes\[[^\]]+\])" value="(?<value>[^"]+)""")]
+    private static partial Regex ChangeTimeField();
+
+    /// <summary>The fields the page drew. A browser sends the hidden ones always and a box only when it is ticked.</summary>
+    private sealed record EntryForm(
+        string AntiforgeryToken,
+        IReadOnlyList<KeyValuePair<string, string>> ChangeTimes,
+        IReadOnlyDictionary<Guid, string> Boxes)
+    {
+        public HttpRequestMessage Approve(IEnumerable<TranslationListItemResponse> ticked) => Post(ticked, action: []);
+
+        public HttpRequestMessage TickReady(params TranslationListItemResponse[] ticked) =>
+            Post(ticked, [KeyValuePair.Create("ApproveAction", "tick-ready")]);
+
+        private HttpRequestMessage Post(
+            IEnumerable<TranslationListItemResponse> ticked,
+            IReadOnlyList<KeyValuePair<string, string>> action) =>
+            new(HttpMethod.Post, PagePath)
+            {
+                Content = new FormUrlEncodedContent(
+                [
+                    KeyValuePair.Create("_handler", "approve-entry"),
+                    KeyValuePair.Create("__RequestVerificationToken", AntiforgeryToken),
+                    .. action,
+                    .. ChangeTimes,
+                    .. ticked.Select(row => KeyValuePair.Create($"TickedProposals[{row.Id.Value}]", Boxes[row.Id.Value]))
+                ])
+            };
+    }
+}

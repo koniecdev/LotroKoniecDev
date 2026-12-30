@@ -24,4 +24,12 @@ internal static class CatalogKindDisplay
         Deed => "Czyny",
         _ => kind
     };
+
+    /// <summary>The name of one entry of the kind.</summary>
+    public static string SingularLabel(string kind) => FindKnown(kind) switch
+    {
+        Default => "Zadanie",
+        Deed => "Czyn",
+        _ => kind
+    };
 }

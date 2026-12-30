@@ -75,7 +75,7 @@ else
                     @foreach (CatalogEntryListItemResponse item in pageData.Items)
                     {
                         <tr>
-                            <td class="col-entry-name">@item.Name</td>
+                            <td class="col-entry-name"><a href="@CatalogEntryAddress.PageOf(item.Kind, item.Did)">@item.Name</a></td>
                             <td>@(item.Category ?? CatalogLevelDisplay.None)</td>
                             <td class="col-num">@CatalogLevelDisplay.Text(item.Level)</td>
                             <td class="col-entry-progress"><CatalogProgressBar Progress="@item.Progress"/></td>

@@ -53,6 +53,21 @@ public sealed class CatalogTests : BunitContext
     }
 
     [Fact]
+    public void Render_TheNameOfAnEntry_LinksToItsPage()
+    {
+        // Arrange
+        StubEntries(Entry("The Bird and Baby"));
+
+        // Act
+        IRenderedComponent<CatalogComponent> component = Open("?search=bird&page=2");
+
+        // Assert
+        IElement link = component.FindAll("tbody a").ShouldHaveSingleItem();
+        link.TextContent.ShouldBe("The Bird and Baby");
+        link.GetAttribute("href").ShouldBe("/catalog/Quest/1879048439");
+    }
+
+    [Fact]
     public void Render_AnEntryWithNothingToTranslate_ShowsASentenceAndNoBar()
     {
         // Arrange

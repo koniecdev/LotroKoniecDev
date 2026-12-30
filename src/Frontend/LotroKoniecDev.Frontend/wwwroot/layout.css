@@ -360,9 +360,17 @@ code {
     white-space: nowrap;
 }
 
+/* The name of a catalog entry (#370) can be long, so this link may break. */
+.col-entry-name a {
+    color: var(--accent-hi);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
+
 .guide-links a:hover,
 .page-head .lede a:hover,
-.file-id-link:hover {
+.file-id-link:hover,
+.col-entry-name a:hover {
     color: var(--accent);
 }
 
@@ -1246,8 +1254,47 @@ main:has(> .home-banner) {
     min-width: 230px;
 }
 
-.col-entry-progress .progress + .progress-caption {
+.col-entry-progress .progress + .progress-caption,
+.entry-progress .progress + .progress-caption {
     margin-top: 6px;
+}
+
+/* The page of one catalog entry (#370). Its table has one tbody per step, with the step's name in the first row. */
+.entry-progress {
+    max-width: 480px;
+}
+
+.data-table .section-row th {
+    background: var(--bg-2);
+    font-weight: 600;
+}
+
+.data-table tbody + tbody .section-row th {
+    border-top: 1px solid var(--border);
+}
+
+.data-table .section-row:hover {
+    background: none;
+}
+
+.col-role {
+    min-width: 130px;
+    color: var(--text-mute);
+}
+
+.row-missing td {
+    color: var(--text-dim);
+}
+
+.entry-folded > summary {
+    width: fit-content;
+    cursor: pointer;
+    color: var(--accent);
+    font-size: 14px;
+}
+
+.entry-folded .table-wrap {
+    margin-top: 12px;
 }
 
 /* Underlined, because nothing else tells that a click on a column header sorts. */
@@ -1533,6 +1580,7 @@ main:has(> .home-banner) {
 
 .bulk-bar {
     display: flex;
+    flex-wrap: wrap;
     justify-content: flex-end;
     align-items: center;
     gap: 12px;

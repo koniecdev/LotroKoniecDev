@@ -8,12 +8,17 @@ using LotroKoniecDev.Frontend.Tests.Unit.Infrastructure.HttpClients;
 using LotroKoniecDev.TranslationSystem.Contracts.CatalogEntries;
 using LotroKoniecDev.TranslationSystem.Contracts.Common;
 using LotroKoniecDev.TranslationSystem.Contracts.Hateoas;
+using LotroKoniecDev.TranslationSystem.Contracts.Translations;
+using Microsoft.AspNetCore.Mvc;
+using NSubstitute;
 
 namespace LotroKoniecDev.Frontend.Tests.Unit.Components.Pages.Catalog;
 
 public sealed class CatalogLoaderTests
 {
     private const string BaseUrl = "https://localhost:5002/";
+
+    private const string BulkApproveHref = "https://tms.example/api/v1/translations/approve";
 
     private static readonly string ResolvedEntriesUri = BaseUrl.TrimEnd('/') + StubDiscoveryCache.HrefFor(Rels.CatalogEntries);
 
@@ -112,6 +117,121 @@ public sealed class CatalogLoaderTests
             async () => await loader.LoadEntriesAsync(null!));
 
         exception.ParamName.ShouldBe("request");
+    }
+
+    [Theory]
+    [InlineData("Quest", 1879048439, "Quest/1879048439")]
+    [InlineData("deed", -7, "deed/-7")]
+    [InlineData("typed/by a?reader", 7, "typed%2Fby%20a%3Freader/7")]
+    public async Task LoadEntryAsync_GetsTheEntryUnderTheAdvertisedHref(string kind, int did, string expectedEnd)
+    {
+        // Arrange
+        CatalogEntryDetailResponse entry = new(
+            1879048439, "Quest", "The Bird and Baby", "Shire", 7, new CatalogEntryProgressResponse(1, 0, 0, 0, 1, 0),
+            [new CatalogTextSlotResponse(0, "Name", null, 620756992, 1001, Translation: null)]);
+        StubHttpMessageHandler handler = StubHttpMessageHandler.RespondWith(HttpStatusCode.OK, Json(entry));
+        CatalogLoader loader = new(StubDiscoveryCache.AdvertisingGet(Rels.CatalogEntries), CreateClient(handler));
+
+        // Act
+        ApiResult<CatalogEntryDetailResponse> result = await loader.LoadEntryAsync(kind, did);
+
+        // Assert
+        handler.LastRequest!.Method.ShouldBe(HttpMethod.Get);
+        handler.LastRequest.RequestUri!.AbsoluteUri.ShouldBe($"{ResolvedEntriesUri}/{expectedEnd}");
+        (result.Value.Name, result.Value.Slots.ShouldHaveSingleItem().Role).ShouldBe(("The Bird and Baby", "Name"));
+    }
+
+    [Fact]
+    public async Task LoadEntryAsync_WhenTheRelIsNotAdvertised_FailsWithoutCallingTheApi()
+    {
+        StubHttpMessageHandler handler = StubHttpMessageHandler.RespondWith(HttpStatusCode.OK, "{}");
+        CatalogLoader loader = new(StubDiscoveryCache.AdvertisingGet(Rels.CatalogCategories), CreateClient(handler));
+
+        ApiResult<CatalogEntryDetailResponse> result = await loader.LoadEntryAsync("Quest", 1879048439);
+
+        result.IsFailure.ShouldBeTrue();
+        result.ProblemDetails!.Status.ShouldBe(403);
+        handler.LastRequest.ShouldBeNull();
+    }
+
+    [Theory]
+    [InlineData(1, "1")]
+    [InlineData(100, "100")]
+    [InlineData(101, "100,1")]
+    [InlineData(243, "100,100,43")]
+    public async Task ApproveAsync_SendsEveryItemOnceInPartsTheApiTakes(int count, string expectedParts)
+    {
+        // Arrange
+        BulkApproveTranslationItem[] items = Items(count);
+        List<BulkApproveTranslationsRequest> sent = [];
+        CatalogLoader loader = CreateApprovingLoader(sent, request => ApiResult.Success(
+            new BulkApproveTranslationsResponse(request.Items.Count, request.Items.Count - 1, 1)));
+
+        // Act
+        CatalogApprovalResult result = await loader.ApproveAsync(BulkApproveHref, items);
+
+        // Assert
+        string.Join(',', sent.Select(request => request.Items.Count)).ShouldBe(expectedParts);
+        sent.SelectMany(request => request.Items).ShouldBe(items);
+        result.ShouldBe(new CatalogApprovalResult(count - sent.Count, sent.Count, Problem: null));
+    }
+
+    [Fact]
+    public async Task ApproveAsync_WhenAPartFails_StopsThereAndKeepsTheCountsOfThePartsBefore()
+    {
+        // Arrange
+        ProblemDetails outage = new() { Status = 503 };
+        List<BulkApproveTranslationsRequest> sent = [];
+        CatalogLoader loader = CreateApprovingLoader(sent, _ => sent.Count == 1
+            ? ApiResult.Success(new BulkApproveTranslationsResponse(100, 97, 3))
+            : ApiResult.Failure<BulkApproveTranslationsResponse>(outage));
+
+        // Act
+        CatalogApprovalResult result = await loader.ApproveAsync(BulkApproveHref, Items(243));
+
+        // Assert
+        sent.Count.ShouldBe(2);
+        result.ShouldBe(new CatalogApprovalResult(97, 3, outage));
+        result.AnyPartAnswered.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task ApproveAsync_WhenTheFirstPartFails_ReportsThatNoPartWasAnswered()
+    {
+        // Arrange
+        ProblemDetails outage = new() { Status = 503 };
+        List<BulkApproveTranslationsRequest> sent = [];
+        CatalogLoader loader = CreateApprovingLoader(
+            sent, _ => ApiResult.Failure<BulkApproveTranslationsResponse>(outage));
+
+        // Act
+        CatalogApprovalResult result = await loader.ApproveAsync(BulkApproveHref, Items(243));
+
+        // Assert
+        sent.ShouldHaveSingleItem();
+        result.ShouldBe(new CatalogApprovalResult(0, 0, outage));
+        result.AnyPartAnswered.ShouldBeFalse();
+    }
+
+    private static BulkApproveTranslationItem[] Items(int count) =>
+        [.. Enumerable.Range(1, count).Select(number => new BulkApproveTranslationItem(
+            Guid.CreateVersion7(), Guid.CreateVersion7(), DateTimeOffset.UnixEpoch.AddSeconds(number)))];
+
+    private static CatalogLoader CreateApprovingLoader(
+        List<BulkApproveTranslationsRequest> sent,
+        Func<BulkApproveTranslationsRequest, ApiResult<BulkApproveTranslationsResponse>> answer)
+    {
+        ITranslationSystemClient client = Substitute.For<ITranslationSystemClient>();
+        client
+            .PostApiResultAsync<BulkApproveTranslationsResponse>(BulkApproveHref, Arg.Any<object>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                BulkApproveTranslationsRequest request = call.ArgAt<object>(1).ShouldBeOfType<BulkApproveTranslationsRequest>();
+                sent.Add(request);
+                return answer(request);
+            });
+
+        return new CatalogLoader(StubDiscoveryCache.AdvertisingGet(Rels.CatalogEntries), client);
     }
 
     private static string Json<T>(T answer) => JsonSerializer.Serialize(answer, JsonSerializerOptions.Web);

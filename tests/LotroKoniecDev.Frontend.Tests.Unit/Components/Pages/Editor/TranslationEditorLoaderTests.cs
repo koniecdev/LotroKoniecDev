@@ -8,6 +8,7 @@ using LotroKoniecDev.Frontend.Infrastructure.HttpClients;
 using LotroKoniecDev.Frontend.Infrastructure.HttpClients.TranslationSystemHttpClients;
 using LotroKoniecDev.Frontend.Tests.Unit.Infrastructure.Discovery;
 using LotroKoniecDev.Frontend.Tests.Unit.Infrastructure.HttpClients;
+using LotroKoniecDev.TranslationSystem.Contracts.CatalogEntries;
 using LotroKoniecDev.TranslationSystem.Contracts.Common;
 using LotroKoniecDev.TranslationSystem.Contracts.Hateoas;
 using LotroKoniecDev.TranslationSystem.Contracts.Translations;
@@ -237,6 +238,36 @@ public sealed class TranslationEditorLoaderTests
         TranslationEditorLoader loader = CreateLoader(HttpStatusCode.OK, "{}", out StubHttpMessageHandler handler);
 
         await Should.ThrowAsync<ArgumentException>(() => loader.LoadHistoryAsync(historyHref, page: 1));
+
+        handler.LastRequest.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task LoadCatalogEntryAsync_GetsTheProvidedHrefAndReadsTheEntry()
+    {
+        const string catalogEntryHref = "https://tms.example/hateoas/catalog-entries/Quest/1879048439";
+        CatalogEntryDetailResponse entry = new(
+            1879048439, "Quest", "The Bird and Baby", "Shire", 7, new CatalogEntryProgressResponse(0, 0, 0, 0, 0, 0), []);
+        TranslationEditorLoader loader = CreateLoader(
+            HttpStatusCode.OK, JsonSerializer.Serialize(entry, ApiJsonOptions), out StubHttpMessageHandler handler);
+
+        ApiResult<CatalogEntryDetailResponse> result = await loader.LoadCatalogEntryAsync(catalogEntryHref);
+
+        handler.LastRequest.ShouldNotBeNull();
+        handler.LastRequest!.Method.ShouldBe(HttpMethod.Get);
+        handler.LastRequest.RequestUri!.ToString().ShouldBe(catalogEntryHref);
+        result.IsSuccess.ShouldBeTrue();
+        result.Value.Name.ShouldBe("The Bird and Baby");
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(" ")]
+    public async Task LoadCatalogEntryAsync_WithABlankHref_ThrowsAndAsksForNothing(string catalogEntryHref)
+    {
+        TranslationEditorLoader loader = CreateLoader(HttpStatusCode.OK, "{}", out StubHttpMessageHandler handler);
+
+        await Should.ThrowAsync<ArgumentException>(() => loader.LoadCatalogEntryAsync(catalogEntryHref));
 
         handler.LastRequest.ShouldBeNull();
     }

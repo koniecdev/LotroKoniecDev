@@ -16,6 +16,10 @@ internal sealed record CatalogEntrySections
     /// <summary>The texts in no counter, such as developer notes (#1421). Nobody can save Polish into them.</summary>
     public IReadOnlyList<CatalogTextSlotResponse> NothingToTranslate { get; }
 
+    /// <summary>Every text from the top of the page to its end, for the walk through the entry in the editor (#371).</summary>
+    public IReadOnlyList<CatalogTextSlotResponse> InPageOrder =>
+        [.. ToTranslate.SelectMany(section => section.Slots), .. NothingToTranslate];
+
     public static CatalogEntrySections From(IReadOnlyList<CatalogTextSlotResponse> slots)
     {
         ArgumentNullException.ThrowIfNull(slots);

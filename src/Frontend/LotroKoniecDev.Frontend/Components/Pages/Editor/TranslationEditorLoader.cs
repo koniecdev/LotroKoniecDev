@@ -2,6 +2,7 @@ using LotroKoniecDev.Frontend.Components.Pages.Translations;
 using LotroKoniecDev.Frontend.Infrastructure.Discovery;
 using LotroKoniecDev.Frontend.Infrastructure.HttpClients;
 using LotroKoniecDev.Frontend.Infrastructure.HttpClients.TranslationSystemHttpClients;
+using LotroKoniecDev.TranslationSystem.Contracts.CatalogEntries;
 using LotroKoniecDev.TranslationSystem.Contracts.Common;
 using LotroKoniecDev.TranslationSystem.Contracts.Hateoas;
 using LotroKoniecDev.TranslationSystem.Contracts.Translations;
@@ -11,8 +12,8 @@ using Microsoft.AspNetCore.WebUtilities;
 namespace LotroKoniecDev.Frontend.Components.Pages.Editor;
 
 /// <summary>
-/// The editor's calls to the TMS. Save, approve, the same-text panel and the history follow the hrefs the
-/// loaded row offers, so the server alone decides who may do what (spec 0002). A thin class, so a bUnit
+/// The editor's calls to the TMS. Save, approve, the same-text panel, the history and the catalog entry follow the
+/// hrefs the loaded row offers, so the server alone decides who may do what (spec 0002). A thin class, so a bUnit
 /// test can drive the editor through a substituted loader.
 /// </summary>
 internal sealed class TranslationEditorLoader
@@ -64,6 +65,16 @@ internal sealed class TranslationEditorLoader
         return _client.GetApiResultAsync<PaginationResponse<TranslationHistoryEntryResponse>>(
             QueryHelpers.AddQueryString(historyHref, new ListTranslationHistoryRequest(page).ToQueryParameters()),
             cancellationToken);
+    }
+
+    /// <summary>Follows a membership's <c>catalog-entry</c> href (#371).</summary>
+    public Task<ApiResult<CatalogEntryDetailResponse>> LoadCatalogEntryAsync(
+        string catalogEntryHref,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(catalogEntryHref);
+
+        return _client.GetApiResultAsync<CatalogEntryDetailResponse>(catalogEntryHref, cancellationToken);
     }
 
     /// <summary>

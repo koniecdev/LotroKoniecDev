@@ -151,8 +151,8 @@ One test class per flow, in `Flows/`:
   bar (#1590).
 - `TopBarLayoutTests`: the Discord pill sits at the right end of the logo's row on a 360 px phone and on
   a row of its own at 320 px, the bar never scrolls sideways, and the links take a second row only when
-  they do not fit, with "Wyloguj" as tall as the other links (#1590); signed in, all of them still fit
-  one row at 900 px, the narrowest desktop width (#369).
+  they do not fit, with "Wyloguj" as tall as the other links (#1590); signed in, that second row still
+  holds all of them at 900 px (#369).
 - `PageWidthTests`: the page is as wide as the window up to 1920 px and centred on a wider one; the
   terms document stops at its width on a 1400 px page (#1572).
 - `FooterLayoutTests`: the footer's columns sit side by side and stack on a phone, the risk note
@@ -205,7 +205,8 @@ One test class per flow, in `Flows/`:
   phone the glossary page never scrolls sideways; and Back never puts an old text into the form that changes
   a term, next to a newer version (#1369).
 - `CatalogTests`: a search, a sort by „Nazwa” in both directions and the second page of `/catalog` work
-  together through the address, and the page never scrolls sideways (#369). Its quests come from
+  together through the address, and the page never scrolls sideways, also with a very long kind typed into the
+  address (#369). Its quests come from
   `CatalogSeed` (`PlaywrightStackFixture.EnsureCatalogSeededAsync`), which sends a small zip straight to the
   API, because the website has no page for it yet (#1952). An import replaces every quest, so another flow
   that imports a zip must carry these quests too.

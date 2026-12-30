@@ -22,7 +22,7 @@ using Microsoft.EntityFrameworkCore;
 namespace LotroKoniecDev.TranslationSystem.API.Features.Translations;
 
 /// <summary>
-/// The many-row <see cref="ApproveTranslation"/> (#322, spec 0014). Each item names the proposal the list
+/// The many-row <see cref="ApproveTranslation"/> (#322, spec 0014). Each item names the proposal the page
 /// showed and the row's <c>UpdatedAt</c>. The selection is a snapshot, so a row that can no longer be
 /// approved that way is skipped: one refused row never fails the batch, and there is no 400, 404, 409 or 422
 /// for a single row. A repeat that already took effect is skipped too, so a retry reports the real state.

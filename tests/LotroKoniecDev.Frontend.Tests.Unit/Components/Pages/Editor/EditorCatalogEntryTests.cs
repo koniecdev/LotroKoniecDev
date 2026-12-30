@@ -144,8 +144,11 @@ public sealed class EditorCatalogEntryTests : BunitContext
     [InlineData(false)]
     public void Render_WhenTheNextTextDidNotOpenAndTheRowIsReadOnly_DoesNotAskToTryAgain(bool entryLoads)
     {
-        // Arrange
-        StubRow(Row(entryLoads ? Membership() : Membership() with { Links = [] }) with { Links = [] });
+        // Arrange: a read-only row still has links, only not the one that saves.
+        StubRow(Row(entryLoads ? Membership() : Membership() with { Links = [] }) with
+        {
+            Links = [new LinkDto("https://tms.example/hateoas/translations/abc", Rels.Self, "GET")]
+        });
         StubEntry(Entry(currentRow: null));
 
         // Act

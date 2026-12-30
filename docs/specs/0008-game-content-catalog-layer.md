@@ -8,11 +8,13 @@
   the last change (ADR-0078), and memberships need a translator's login, #368. Amended 2026-12-28: where the
   lore texts of a deed stand, and how a category gets its name, #365. Amended 2026-12-29: an entry also shows
   and counts the texts of its own file that Companion does not name, #1895, and the list and its categories
-  are for signed-in people only, with their order and their progress filter written out, #367)
+  are for signed-in people only, with their order and their progress filter written out, #367. Amended
+  2026-12-30: the progress filter and sort are made fast in #1968, before the first import on production, and the
+  catalog page does not wait for the upload page, #369)
 - **Date:** 2026-07-06
 - **Author:** Artur Koniec (vision) — researched & structured by Claude
-- **Ticket:** epic **#362** (M7-00) + #363–#375 (M7-01…M7-13) and #1895 (M7-14), milestone "M7: Game-content
-  catalog (LOTRO Companion)"; supersedes #30 (M2-08 — closed) and the quest-browser half of #38
+- **Ticket:** epic **#362** (M7-00) + #363–#375 (M7-01…M7-13), #1895 (M7-14), #1952 (M7-16) and #1968
+  (M7-18), milestone "M7: Game-content catalog (LOTRO Companion)"; supersedes #30 (M2-08 — closed) and the quest-browser half of #38
   (M3-07 — re-scoped to glossary)
 - **Related:** `docs/knowledge-base/lotro-companion-data-model.md` (the empirical foundation —
   read it first), spec 0001 (update lifecycle — untouched by this spec), ADR-0002 (bounded

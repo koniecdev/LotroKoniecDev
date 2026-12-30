@@ -67,9 +67,10 @@ public sealed class CatalogTests : E2ETestBase
     /// wakes up does. No answer that comes later may draw the form again.
     /// </summary>
     [Theory]
-    [InlineData("Translations")]
-    [InlineData("CatalogEntries")]
-    public async Task What_is_typed_while_the_page_loads_stays(string heldTable)
+    [InlineData("Translations", "")]
+    [InlineData("CatalogEntries", "")]
+    [InlineData("CatalogEntries", "Shire")]
+    public async Task What_is_typed_while_the_page_loads_stays(string heldTable, string category)
     {
         // Arrange
         await OpenCatalogAsync();
@@ -78,7 +79,7 @@ public sealed class CatalogTests : E2ETestBase
 
         // Act
         await Page.GotoAsync(
-            $"{Fixture.FrontendBaseUrl}/catalog?search={Fixture.Catalog.Token}",
+            $"{Fixture.FrontendBaseUrl}/catalog?search={Fixture.Catalog.Token}&category={category}",
             new PageGotoOptions { WaitUntil = WaitUntilState.Commit });
         await Page.Locator(".loading-indicator").WaitForAsync(LongWait);
         await Page.GetByLabel("Wyszukaj", new() { Exact = true }).FillAsync("Bree");
@@ -87,7 +88,7 @@ public sealed class CatalogTests : E2ETestBase
         await Page.GetByLabel("Na stronie", new() { Exact = true }).SelectOptionAsync(PageSize);
         bool stillLoading = await Page.Locator(".loading-indicator").IsVisibleAsync();
         await Page.GetByText($"Znaleziono: {CatalogSeed.Quests}", new() { Exact = true }).WaitForAsync(LongWait);
-        await Page.Locator("#category option[value=Shire]").WaitForAsync(new() { State = WaitForSelectorState.Attached });
+        await Page.Locator("#category option + option[value=Shire]").WaitForAsync(new() { State = WaitForSelectorState.Attached });
         await held;
 
         // Assert
@@ -96,6 +97,7 @@ public sealed class CatalogTests : E2ETestBase
         (await Page.GetByLabel("Rodzaj", new() { Exact = true }).InputValueAsync()).ShouldBe("Deed");
         (await Page.GetByLabel("Postęp", new() { Exact = true }).InputValueAsync()).ShouldBe("Complete");
         (await Page.GetByLabel("Na stronie", new() { Exact = true }).InputValueAsync()).ShouldBe(PageSize);
+        (await Page.GetByLabel("Kategoria", new() { Exact = true }).InputValueAsync()).ShouldBe(category);
     }
 
     [Theory]

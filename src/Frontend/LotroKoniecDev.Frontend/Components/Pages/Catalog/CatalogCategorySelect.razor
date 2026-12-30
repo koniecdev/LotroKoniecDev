@@ -1,15 +1,26 @@
 @* A component of its own, because it draws again when its options come. See Catalog.razor. *@
 <select id="category" name="@CatalogListQuery.CategoryName">
-    <option value="">Wszystkie</option>
-    @foreach (string category in _options)
+    @if (_options is null)
     {
-        <option value="@category" selected="@(Query.Category == category)">@category</option>
+        @* Nothing to switch to yet: the second draw would undo the change. *@
+        <option value="@(Query.Category ?? string.Empty)">@(Query.Category ?? AllCategories)</option>
+    }
+    else
+    {
+        <option value="">@AllCategories</option>
+        @foreach (string category in _options)
+        {
+            <option value="@category" selected="@(Query.Category == category)">@category</option>
+        }
     }
 </select>
 
 @code
 {
-    private IReadOnlyCollection<string> _options = [];
+    private const string AllCategories = "Wszystkie";
+
+    /// <summary>Null until the categories answer.</summary>
+    private IReadOnlyCollection<string>? _options;
 
     [Parameter, EditorRequired]
     public required CatalogListQuery Query { get; set; }
@@ -17,9 +28,5 @@
     [Parameter, EditorRequired]
     public required Task<CatalogCategories> Categories { get; set; }
 
-    protected override async Task OnInitializedAsync()
-    {
-        _options = CatalogCategories.OptionsBeforeTheLoad(Query);
-        _options = (await Categories).Options;
-    }
+    protected override async Task OnInitializedAsync() => _options = (await Categories).Options;
 }

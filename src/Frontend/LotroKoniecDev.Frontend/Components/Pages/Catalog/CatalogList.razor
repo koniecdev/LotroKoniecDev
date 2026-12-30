@@ -139,7 +139,7 @@ else
 {
     private ApiResult<PaginationResponse<CatalogEntryListItemResponse>>? _result;
 
-    /// <summary>Checked already, so this component loads one list.</summary>
+    /// <summary>It never names a category that still waits for its check, so this component loads one list.</summary>
     [Parameter, EditorRequired]
     public required CatalogListQuery Query { get; set; }
 

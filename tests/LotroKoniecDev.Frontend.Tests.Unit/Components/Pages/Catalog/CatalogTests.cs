@@ -218,6 +218,7 @@ public sealed class CatalogTests : BunitContext
         component.Find("tbody td").TextContent.ShouldBe("The Bird and Baby");
         component.Find(".status-warning").TextContent.Trim().ShouldBe("Nie udało się wczytać kategorii.");
         ChosenIn(component, "category").ShouldBe(["Shire"]);
+        OptionsOf(component, "category").ShouldBe([": Wszystkie", "Shire: Shire"]);
     }
 
     [Fact]
@@ -271,7 +272,23 @@ public sealed class CatalogTests : BunitContext
         // Assert
         _askedForEntries.ShouldBeEmpty();
         component.Find(".loading-indicator").TextContent.Trim().ShouldBe("Wczytywanie katalogu…");
-        ChosenIn(component, "category").ShouldBe(["Shire"]);
+    }
+
+    /// <summary>The field is drawn again when its options come, and that would undo a change made before (#369).</summary>
+    [Theory]
+    [InlineData("", ": Wszystkie")]
+    [InlineData("?category=Shire", "Shire: Shire")]
+    public void Render_WhileTheCategoriesDoNotAnswer_TheirFieldOffersOnlyWhatIsChosen(string query, string onlyOption)
+    {
+        // Arrange
+        LeaveTheCategoriesPending();
+        StubEntries(Entry());
+
+        // Act
+        IRenderedComponent<CatalogComponent> component = Open(query);
+
+        // Assert
+        OptionsOf(component, "category").ShouldBe([onlyOption]);
     }
 
     [Fact]

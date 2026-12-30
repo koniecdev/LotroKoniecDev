@@ -15,6 +15,35 @@ public sealed class CatalogDisplayTests
     }
 
     [Theory]
+    [InlineData("Quest", "Zadanie")]
+    [InlineData("Deed", "Czyn")]
+    [InlineData("deed", "Czyn")]
+    [InlineData("Item", "Item")]
+    public void KindSingularLabel_ShowsAnUnknownKindAsItIs(string kind, string expected)
+    {
+        CatalogKindDisplay.SingularLabel(kind).ShouldBe(expected);
+    }
+
+    /// <summary>Every role the import writes for a quest or a deed, the API's own <c>Other</c>, and one we do not know.</summary>
+    [Theory]
+    [InlineData("Name", "Nazwa")]
+    [InlineData("Description", "Opis")]
+    [InlineData("Bestowal", "Przyjęcie zadania")]
+    [InlineData("Objective", "Cel")]
+    [InlineData("ObjectiveDialog", "Dialog")]
+    [InlineData("ObjectiveProgress", "Komunikat o postępie")]
+    [InlineData("Billboard", "Krótki napis")]
+    [InlineData("EndDialog", "Kwestia przy wyjściu z instancji")]
+    [InlineData("CompletionComment", "Komentarz po ukończeniu zadania")]
+    [InlineData("LoreInfo", "Tekst fabularny")]
+    [InlineData("Other", "Inny tekst")]
+    [InlineData("Tooltip", "Tooltip")]
+    public void TextRoleLabel_ShowsAnUnknownRoleAsItIs(string role, string expected)
+    {
+        CatalogTextRoleDisplay.Label(role).ShouldBe(expected);
+    }
+
+    [Theory]
     [InlineData(null, "—")]
     [InlineData(0, "0")]
     [InlineData(1, "1")]

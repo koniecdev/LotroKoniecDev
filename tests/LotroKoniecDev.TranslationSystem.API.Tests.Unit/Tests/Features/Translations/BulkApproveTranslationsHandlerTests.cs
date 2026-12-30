@@ -107,7 +107,7 @@ public sealed class BulkApproveTranslationsHandlerTests
     public async Task Handle_WhenMoreThanOneHundredItems_ShouldReturnValidationError()
     {
         // Arrange: the cap is the list's largest page size.
-        BulkApproveTranslations.Item[] items = [.. Enumerable.Range(0, BulkApproveTranslations.MaxItems + 1)
+        BulkApproveTranslations.Item[] items = [.. Enumerable.Range(0, BulkApproveTranslationsRequest.MaxItems + 1)
             .Select(_ => new BulkApproveTranslations.Item(TranslationId.Create(), TranslationProposalId.Create(), Saved))];
 
         // Act
@@ -128,7 +128,7 @@ public sealed class BulkApproveTranslationsHandlerTests
 
         // Act
         Result<BulkApproveTranslationsResponse> result = await CreateHandler().Handle(
-            CommandFor([.. Enumerable.Repeat(empty, BulkApproveTranslations.MaxItems + 1)]), CancellationToken.None);
+            CommandFor([.. Enumerable.Repeat(empty, BulkApproveTranslationsRequest.MaxItems + 1)]), CancellationToken.None);
 
         // Assert
         result.IsFailure.ShouldBeTrue();

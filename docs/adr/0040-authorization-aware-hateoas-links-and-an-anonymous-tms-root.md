@@ -217,7 +217,7 @@ Owner decision on #1588 (written into the ticket on 2026-11-27): the save of a r
   (#610). A row that does not load sends no save; a loaded row with no link gets the API's own 422
   sentence for a removed row, because removal is the only state rule that drops the link. The
   list's save form hands over only the row's id, so the website reads the row at its detail address
-  (`{translations href}/{id}`, the one bounded exception the editor already had) and follows that
+  (`{translations href}/{id}`, a bounded exception the editor already had) and follows that
   row's link. That read is the price: a list save and its redirect now cost three API requests
   instead of two, so a plain translator's 100 requests a minute per address (ADR-0054) still allow
   about 33 list saves a minute.

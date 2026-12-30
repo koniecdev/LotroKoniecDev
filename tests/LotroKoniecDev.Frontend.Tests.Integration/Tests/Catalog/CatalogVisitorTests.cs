@@ -14,6 +14,7 @@ public sealed class CatalogVisitorTests : IClassFixture<ProductionFrontendFactor
 
     [Theory]
     [InlineData("/catalog")]
+    [InlineData("/catalog/Quest/1879048439")]
     [InlineData("/catalog?kind=Deed&category=Bree-land&search=%C5%82%C4%85ka%20%26%20las&progress=InProgress&sort=name%3Adesc&page=2&pageSize=25")]
     public async Task Get_AsAVisitor_GoesToTheSignInWithTheWholeAddress(string address)
     {

@@ -210,7 +210,11 @@ One test class per flow, in `Flows/`:
   `CatalogSeed` (`PlaywrightStackFixture.EnsureCatalogSeededAsync`), which sends a small zip straight to the
   API, because the website has no page for it yet (#1952). An import replaces every quest, so another flow
   that imports a zip must carry these quests too.
-- Both list flows, `CatalogTests`, `EditorLayoutTests`, `EditorSaveAndNextTests`, `EditorHistoryTests`, `EditorStaleSaveTests` and `GlossaryTests` get their rows from `TranslationRowsSeed`
+- `CatalogEntryTests`: from the list to a quest's page, from one of its texts to the editor, and back; „Zaznacz
+  gotowe” ticks the saved text and „Zatwierdź zaznaczone” approves it; Back never puts an old tick on a newer text;
+  and the page never scrolls sideways on a phone (#370). Its quest has a text of every sort the page shows, and a
+  token of its own, so `CatalogTests` does not count it.
+- Both list flows, `CatalogTests`, `CatalogEntryTests`, `EditorLayoutTests`, `EditorSaveAndNextTests`, `EditorHistoryTests`, `EditorStaleSaveTests` and `GlossaryTests` get their rows from `TranslationRowsSeed`
   (`PlaywrightStackFixture.TranslationRows`):
   the first flow that needs them signs in as the admin the auth host seeds
   (`PlaywrightStackFixture.Admin`), registers a game version and uploads one `exported.txt` built in

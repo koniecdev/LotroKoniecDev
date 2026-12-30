@@ -140,6 +140,7 @@ public sealed class ApiProblemCopyTests
     [InlineData("Translations.OverwriteBudgetExhausted", 429, "Wykorzystano limit poprawek istniejących tłumaczeń. Spróbuj ponownie później. Teksty bez tłumaczenia możesz tłumaczyć dalej.")]
     [InlineData("Translations.UnknownSearchMatch", 400, "Nieznany sposób dopasowania wyszukiwania. Wybierz „Zawiera”, „Całe słowo” albo „Cały tekst”.")]
     [InlineData("CatalogEntries.UnknownProgress", 400, "Nieznany filtr postępu. Wybierz jeden z filtrów z listy.")]
+    [InlineData("CatalogEntry.NotFound", 404, "Tego wpisu nie ma już w katalogu.")]
     [InlineData("Auth.InvalidCurrentPassword", 400, "Aktualne hasło jest nieprawidłowe.")]
     [InlineData("Auth.PasswordFoundInBreaches", 400, "To hasło pojawiło się w wyciekach danych, wybierz inne.")]
     [InlineData("Auth.PasswordConfirmationThrottled", 429, "Zbyt wiele prób potwierdzenia hasła. Odczekaj kwadrans i spróbuj ponownie.")]

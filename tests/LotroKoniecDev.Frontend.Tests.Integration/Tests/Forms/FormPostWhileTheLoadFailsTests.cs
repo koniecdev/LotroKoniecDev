@@ -68,6 +68,7 @@ public sealed partial class FormPostWhileTheLoadFailsTests : IClassFixture<Produ
     [InlineData($"/glossary?confirm-delete={RowId}", "remove-term", "Glosariusz")]
     [InlineData("/glossary", "import-terms", "Glosariusz")]
     [InlineData("/translations", "bulk-approve", "Tłumaczenia")]
+    [InlineData("/catalog/Quest/1879048439", "approve-entry", "Wpis katalogu")]
     [InlineData($"/editor/{RowId}", "approve-translation", "Edytor tłumaczenia")]
     [InlineData($"/editor/{RowId}", "restore-translation", "Edytor tłumaczenia")]
     [InlineData("/account/change-email", "change-email", "Zmień e-mail")]
@@ -270,6 +271,7 @@ public sealed partial class FormPostWhileTheLoadFailsTests : IClassFixture<Produ
     [InlineData($"/editor/{RowId}", "save-translationx")]
     [InlineData("/translations", "inline-save-not-a-guid")]
     [InlineData("/translations", "inline-save-")]
+    [InlineData("/catalog/Quest/1879048439", "approve-entryx")]
     [InlineData("/account/delete", "change-email")]
     [InlineData("/admin/accounts", "grant-reviewer-not-a-guid")]
     public async Task Post_NamingAFormThePageNeverHas_WhileTheLoadFails_StillGetsTheBadRequest(
@@ -366,6 +368,7 @@ public sealed partial class FormPostWhileTheLoadFailsTests : IClassFixture<Produ
                         new LinkDto($"{TmsOrigin}/advertised/translations", Rels.Translations, "GET"),
                         new LinkDto($"{TmsOrigin}/advertised/game-versions", Rels.GameVersions, "GET"),
                         new LinkDto($"{TmsOrigin}/advertised/glossary", Rels.Glossary, "GET"),
+                        new LinkDto($"{TmsOrigin}/advertised/catalog-entries", Rels.CatalogEntries, "GET"),
                         new LinkDto($"{TmsOrigin}/advertised/contributions", Rels.ContributionDataExport, "GET")
                     ]
                 }));

@@ -208,6 +208,25 @@ public sealed class TranslationsTests : BunitContext
     }
 
     [Fact]
+    public void Render_WhenAProposalHasNoApproveLink_ShowsNoCheckboxAndNoButton()
+    {
+        // Arrange: the link of the proposal decides, not that there is a proposal (ADR-0040).
+        TranslationListItemResponse row = Row(canEdit: true) with
+        {
+            ProposalToApprove = new TranslationProposalSummaryResponse(
+                TranslationProposalId.Create(), "Nowy tekst", Author: null, TranslationProposalOutcome.Waiting)
+        };
+        StubPage(AdminPageOf(row));
+
+        // Act
+        IRenderedComponent<TranslationsComponent> component = RenderPage();
+
+        // Assert
+        component.FindAll("td.col-check input").ShouldBeEmpty();
+        component.FindAll("button[type=submit]").Where(button => button.TextContent.Contains("Zatwierdź")).ShouldBeEmpty();
+    }
+
+    [Fact]
     public void Render_WhenRowIsApprovable_NamesItsCheckboxAfterTheDictionaryKeyBinding()
     {
         // Static SSR binds the ticked rows only under the name SelectedRows[<id>]. A wrong name binds
@@ -259,6 +278,27 @@ public sealed class TranslationsTests : BunitContext
         tableRow.TextContent.ShouldNotContain("Stary tekst");
         tableRow.TextContent.ShouldContain("Poprawka czeka");
         tableRow.QuerySelector("details.inline-edit textarea").ShouldNotBeNull().TextContent.ShouldBe("Nowy tekst");
+    }
+
+    [Fact]
+    public void Render_ForAnApprovedRowWithNoWaitingChange_ShowsOnlyTheApprovedBadge()
+    {
+        StubPage(SinglePageOf(Row(canEdit: true) with { Status = TranslationStatus.Approved }));
+
+        IRenderedComponent<TranslationsComponent> component = RenderPage();
+
+        component.FindAll("tbody .col-status .badge").ShouldHaveSingleItem().TextContent.Trim().ShouldBe("Zatwierdzone");
+    }
+
+    [Fact]
+    public void Render_ARowWithNoPolish_ShowsADashInThePolishColumn()
+    {
+        StubPage(SinglePageOf(Row(canEdit: false, translatedText: null)));
+
+        IRenderedComponent<TranslationsComponent> component = RenderPage();
+
+        component.FindAll("tbody td.col-text").Select(cell => cell.TextContent.Trim())
+            .ShouldBe(["Welcome to Middle-earth!", "—"]);
     }
 
     [Fact]

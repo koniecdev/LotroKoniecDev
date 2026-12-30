@@ -22,18 +22,13 @@ using Microsoft.EntityFrameworkCore;
 namespace LotroKoniecDev.TranslationSystem.API.Features.Translations;
 
 /// <summary>
-/// The many-row <see cref="ApproveTranslation"/> (#322, spec 0014). Each item names the proposal the list
+/// The many-row <see cref="ApproveTranslation"/> (#322, spec 0014). Each item names the proposal the page
 /// showed and the row's <c>UpdatedAt</c>. The selection is a snapshot, so a row that can no longer be
 /// approved that way is skipped: one refused row never fails the batch, and there is no 400, 404, 409 or 422
 /// for a single row. A repeat that already took effect is skipped too, so a retry reports the real state.
 /// </summary>
 internal sealed class BulkApproveTranslations : IEndpoint
 {
-    /// <summary>
-    /// The translations list's largest page size: a checkbox selection never covers more than one page.
-    /// </summary>
-    internal const int MaxItems = 100;
-
     internal sealed record Item(TranslationId Id, TranslationProposalId ProposalId, DateTimeOffset UpdatedAt);
 
     internal sealed record Command(IReadOnlyList<Item> Items)
@@ -51,8 +46,8 @@ internal sealed class BulkApproveTranslations : IEndpoint
                 .WithMessage("At least one translation is required.");
 
             RuleFor(command => command.Items)
-                .Must(items => items.Count <= MaxItems)
-                .WithMessage($"A bulk approve carries at most {MaxItems} translations.");
+                .Must(items => items.Count <= BulkApproveTranslationsRequest.MaxItems)
+                .WithMessage($"A bulk approve carries at most {BulkApproveTranslationsRequest.MaxItems} translations.");
 
             RuleForEach(command => command.Items)
                 .Must(item => item.Id != TranslationId.Empty

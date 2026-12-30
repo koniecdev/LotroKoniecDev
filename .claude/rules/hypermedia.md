@@ -60,10 +60,14 @@ server does not offer that affordance to this caller.
 - `scripts/check-client-hypermedia.sh` (+ `.ps1` twin) flags an API path in any string literal
   under `src/Frontend/` **and** `src/Patcher/`, and a sign-in server path (`connect/…`,
   `.well-known/openid-configuration`) in one under `src/Frontend/`, in **both** `pr-verify` and
-  `ci`, after its self-test; prose in comments stays allowed. The one bounded exception is a
+  `ci`, after its self-test; prose in comments stays allowed. There are two bounded exceptions. One is a
   row's detail URI (`{discovered translations href}/{id}`): the editor's `/editor/{id}` route and
   the list's save form hand over an id, not a link (#1588), as `TranslationDetailUri` documents.
-  The save itself follows the `upsert` link of the row read there.
+  The save itself follows the `upsert` link of the row read there. The other is a catalog entry's
+  (`{discovered catalog-entries href}/{kind}/{did}`, `CatalogEntryDetailUri`, #370): the page's own
+  address holds a kind and a DID, not a link. The kind is text a reader typed, so it is escaped into one
+  segment (Kestrel takes `.` and `..` out of an address before routing), and `EndpointOf` masks it, or
+  every invented kind would add a circuit breaker for good.
 
 ## Query options in one Contracts record (#1478)
 

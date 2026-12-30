@@ -157,6 +157,8 @@ internal sealed class TranslationRowsSeed
         // The catalog import names these rows as the quests' names (#369).
         IEnumerable<string> catalogLines = Enumerable.Range(1, CatalogSeed.Quests).Select(quest =>
             string.Create(CultureInfo.InvariantCulture, $"{CatalogSeed.FirstFileId + quest}||{CatalogSeed.NameGossipId}||{_catalog.NameOf(quest)}||NULL||NULL||1"));
+        IEnumerable<string> fullQuestLines = _catalog.FullQuestTexts.Select(text =>
+            string.Create(CultureInfo.InvariantCulture, $"{CatalogSeed.FullQuestFileId}||{text.GossipId}||{text.English}||NULL||NULL||1"));
         string exported = string.Join(
             '\n',
             wayBackLines
@@ -169,7 +171,8 @@ internal sealed class TranslationRowsSeed
                 .Concat(copyTextLines)
                 .Append(historyLine)
                 .Concat(staleSaveLines)
-                .Concat(catalogLines));
+                .Concat(catalogLines)
+                .Concat(fullQuestLines));
 
         await page.GotoAsync($"{frontendBaseUrl}/import-export");
         await page.GetByLabel("Plik exported.txt", new() { Exact = true }).SetInputFilesAsync(new FilePayload

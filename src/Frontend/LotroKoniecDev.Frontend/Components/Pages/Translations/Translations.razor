@@ -176,7 +176,7 @@
         // The server decides: the admin-only `bulk-approve` rel shows the checkbox column, and the `approve` rel
         // of each row's proposal decides whether that row can be ticked. Never a role check here (ADR-0040).
         bool canBulkApprove = pageData.Links.HasLink(Rels.BulkApprove);
-        bool anyApprovable = canBulkApprove && pageData.Items.Any(IsApprovable);
+        bool anyApprovable = canBulkApprove && pageData.Items.Any(TranslationListItemDisplay.IsApprovable);
 
         <div class="results-meta">
             <span class="count">Znaleziono: <strong>@pageData.TotalCount</strong></span>
@@ -200,20 +200,7 @@
         }
         else if (Approved is { } approvedCount)
         {
-            @if (approvedCount > 0)
-            {
-                <div class="status-message status-success" role="status">
-                    <p>Zatwierdzono @approvedCount @TranslationsPlural(approvedCount).@SkippedCount()</p>
-                    @SkippedReason()
-                </div>
-            }
-            else
-            {
-                <div class="status-message status-warning" role="status">
-                    <p>Nie zatwierdzono żadnego tłumaczenia.@SkippedCount()</p>
-                    @SkippedReason()
-                </div>
-            }
+            <BulkApproveResult Approved="@approvedCount" Skipped="@(Skipped ?? 0)"/>
         }
 
         @LastRowNote()
@@ -300,14 +287,14 @@
                                     <td class="col-check">
                                         @* The same `approve` rel the editor's Zatwierdź button uses. The hidden fields send
                                            the proposal and the row's last change time this list showed (spec 0014). *@
-                                        @if (IsApprovable(item))
+                                        @if (TranslationListItemDisplay.IsApprovable(item))
                                         {
                                             <input type="checkbox" name="SelectedRows[@item.Id.Value]" value="true"
                                                    form="@BulkApproveFormName" aria-label="Zaznacz do zatwierdzenia"/>
                                             <input type="hidden" name="ProposalIds[@item.Id.Value]" value="@item.ProposalToApprove!.Id.Value"
                                                    form="@BulkApproveFormName"/>
                                             <input type="hidden" name="UpdatedAts[@item.Id.Value]"
-                                                   value="@item.UpdatedAt.ToString("O", CultureInfo.InvariantCulture)" form="@BulkApproveFormName"/>
+                                                   value="@RoundTripTime.Write(item.UpdatedAt)" form="@BulkApproveFormName"/>
                                         }
                                     </td>
                                 }
@@ -324,13 +311,13 @@
                                     }
                                 </td>
                                 <td class="col-text" id="@(saved ? TranslationListQuery.SavedNoteElementId(item.Id) : null)">
-                                    @if (string.IsNullOrWhiteSpace(ShownText(item)))
+                                    @if (string.IsNullOrWhiteSpace(TranslationListItemDisplay.ShownText(item)))
                                     {
                                         <span class="text-dim">—</span>
                                     }
                                     else
                                     {
-                                        @ShownText(item)
+                                        @TranslationListItemDisplay.ShownText(item)
                                     }
                                     @if (DrawsInlineForm(item))
                                     {
@@ -351,7 +338,7 @@
                                                 <label class="visually-hidden" for="@textId">Tłumaczenie polskie, FileId @item.FileId, GossipId @item.GossipId</label>
                                                 <textarea id="@textId" name="InlineText" class="editor-textarea mono" rows="3"
                                                           maxlength="@DatFormatConstants.MaxTranslatedTextLength"
-                                                          placeholder="Wpisz tłumaczenie…">@(kept ? _inlineText : ShownText(item))</textarea>
+                                                          placeholder="Wpisz tłumaczenie…">@(kept ? _inlineText : TranslationListItemDisplay.ShownText(item))</textarea>
                                                 @if (kept && _inlineStopped)
                                                 {
                                                     @InlineStop()
@@ -380,7 +367,7 @@
                                                 <p>Tłumaczenie zapisano.</p>
                                             </div>
                                             @* The list's row has no glossary terms, so for those the note points to the editor. *@
-                                            @SlipWarnings(TranslationSlipChecker.Check(item.SourceText, ShownText(item)))
+                                            @SlipWarnings(TranslationSlipChecker.Check(item.SourceText, TranslationListItemDisplay.ShownText(item)))
                                             @if (_savedSlips)
                                             {
                                                 @EditorShowsWarnings(EditorHref(item))
@@ -389,19 +376,11 @@
                                     }
                                 </td>
                                 <td class="col-status">
-                                    <span class="badge @TranslationStatusDisplay.BadgeClass(item.Status)">
-                                        <span class="dot"></span>@TranslationStatusDisplay.Label(item.Status)
-                                    </span>
-                                    @if (HasChangeWaiting(item))
-                                    {
-                                        <span class="badge @TranslationStatusDisplay.ChangeWaitingBadgeClass">
-                                            <span class="dot"></span>@TranslationStatusDisplay.ChangeWaitingLabel
-                                        </span>
-                                    }
+                                    <TranslationStatusBadges Item="@item"/>
                                 </td>
                                 @if (_signedIn)
                                 {
-                                    <td class="col-author">@AuthorCell(item)</td>
+                                    <td class="col-author"><TranslationAuthorName Item="@item"/></td>
                                 }
                                 <td class="col-actions">
                                     @if (item.Links.HasLink(Rels.Upsert))
@@ -715,7 +694,7 @@
         List<BulkApproveTranslationItem> items = [.. ids.Select(id => new BulkApproveTranslationItem(
             id,
             ProposalIds?.GetValueOrDefault(id) ?? Guid.Empty,
-            ParseRoundTrip(UpdatedAts?.GetValueOrDefault(id))))];
+            RoundTripTime.Read(UpdatedAts?.GetValueOrDefault(id))))];
 
         ApiResult<BulkApproveTranslationsResponse> result =
             await Loader.BulkApproveAsync(bulkLink.Href, items, CancellationToken.None);
@@ -828,33 +807,8 @@
     private static bool DrawsInlineForm(TranslationListItemResponse item) =>
         item.Links.HasLink(Rels.Upsert);
 
-    private static bool IsApprovable(TranslationListItemResponse item) =>
-        item.ProposalToApprove?.Links.HasLink(Rels.Approve) == true;
-
-    /// <summary>
-    /// The text a bulk approve would send, else the row's own text (spec 0014): a newer text that waits shows
-    /// instead of the live one, also to a visitor, as a draft's text does today. The author comes from the same
-    /// object as the text, so the list never names the person who wrote another text (#1544).
-    /// </summary>
-    private static (string? Text, TranslatorSummaryResponse? Author) Shown(TranslationListItemResponse item) =>
-        item.ProposalToApprove is { } proposal
-            ? (proposal.Text, proposal.Author)
-            : (item.TranslatedText, item.Submitter);
-
-    private static string? ShownText(TranslationListItemResponse item) =>
-        Shown(item).Text;
-
     private static string? ShownText(TranslationDetailResponse row) =>
         row.WaitingProposal?.Text ?? row.TranslatedText;
-
-    private static bool HasChangeWaiting(TranslationListItemResponse item) =>
-        item.Status is TranslationStatus.Approved && item.ProposalToApprove is not null;
-
-    /// <summary>A missing or unreadable time becomes the default, which the API refuses.</summary>
-    private static DateTimeOffset ParseRoundTrip(string? value) =>
-        DateTimeOffset.TryParseExact(value, "O", CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out DateTimeOffset parsed)
-            ? parsed
-            : default;
 
     private bool DrawsRowForm(TranslationId id) =>
         _result is { IsSuccess: true } && _result.Value.Items.Any(item => item.Id == id && DrawsInlineForm(item));
@@ -881,25 +835,6 @@
 
     private static TranslationId? ParseRowId(string? value) =>
         Guid.TryParse(value, out Guid id) ? TranslationId.FromValue(id) : null;
-
-    private string SkippedCount() =>
-        Skipped is > 0 ? $" Pominięto {Skipped}." : string.Empty;
-
-    /// <summary>
-    /// Every reason a row of this list can be skipped for, because the answer counts them together (spec 0014).
-    /// The wording fits one row and many.
-    /// </summary>
-    private RenderFragment SkippedReason() =>
-        @<text>
-            @if (Skipped is > 0)
-            {
-                <p>
-                    Wiersz jest pomijany, gdy zmienił się po wczytaniu listy, jest już zatwierdzony albo jego
-                    tłumaczenie ma inną liczbę znaczników <code class="ph-token">@PlaceholderAnalyzer.Placeholder</code>
-                    niż tekst angielski. Tłumaczenie z inną liczbą znaczników trzeba najpierw poprawić w edytorze.
-                </p>
-            }
-        </text>;
 
     /// <summary>
     /// The warnings of a text that was not saved, against the row read on the post. A row that did not load
@@ -1026,22 +961,6 @@
             @SlipWarnings(_inlineSlips)
         </text>;
 
-    /// <summary>
-    /// "—" only where the row has no Polish, as in the Polish column. A text whose author the answer leaves out
-    /// gets an empty cell, because "—" would say nobody wrote it. CSS cuts a long name; <c>title</c> keeps it whole.
-    /// </summary>
-    private static RenderFragment AuthorCell(TranslationListItemResponse item) =>
-        @<text>
-            @if (string.IsNullOrWhiteSpace(Shown(item).Text))
-            {
-                <span class="text-dim">—</span>
-            }
-            else if (Shown(item).Author is { } author)
-            {
-                <span class="author-name" title="@author.DisplayName">@author.DisplayName</span>
-            }
-        </text>;
-
     private static RenderFragment SaveAnywayButton() =>
         @<button type="submit" class="btn btn-primary btn-sm" name="InlineSaveAction" value="@InlineSaveAnywayAction">Zapisz mimo to</button>;
 
@@ -1058,21 +977,4 @@
                 </div>
             }
         </text>;
-
-    /// <summary>
-    /// The auth API has its own copy of this rule (<c>AuthSystem.API.Common.PolishPlural</c>, #1032).
-    /// </summary>
-    private static string TranslationsPlural(int count)
-    {
-        if (count == 1)
-        {
-            return "tłumaczenie";
-        }
-
-        int lastTwo = count % 100;
-        int last = count % 10;
-        return last is >= 2 and <= 4 && lastTwo is not (>= 12 and <= 14)
-            ? "tłumaczenia"
-            : "tłumaczeń";
-    }
 }

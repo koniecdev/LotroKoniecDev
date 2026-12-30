@@ -1,0 +1,60 @@
+@using LotroKoniecDev.Frontend.Components.Pages.Editor
+
+@* It names every reason a row can be skipped for, because the answer counts them together (spec 0014). The
+   wording fits one row and many. *@
+<div class="status-message @(Approved > 0 && !Interrupted ? "status-success" : "status-warning")" role="status">
+    <p>@Summary()</p>
+    @if (Skipped > 0)
+    {
+        <p>
+            Wiersz jest pomijany, gdy zmienił się po wczytaniu strony, jest już zatwierdzony albo jego
+            tłumaczenie ma inną liczbę znaczników <code class="ph-token">@PlaceholderAnalyzer.Placeholder</code>
+            niż tekst angielski. Tłumaczenie z inną liczbą znaczników trzeba najpierw poprawić w edytorze.
+        </p>
+    }
+</div>
+
+@code
+{
+    [Parameter, EditorRequired]
+    public int Approved { get; set; }
+
+    [Parameter]
+    public int Skipped { get; set; }
+
+    /// <summary>An error stopped the approve, so the counts are only of the parts before it.</summary>
+    [Parameter]
+    public bool Interrupted { get; set; }
+
+    private string Summary()
+    {
+        string start = (Interrupted, Approved > 0) switch
+        {
+            (false, true) => "Zatwierdzono",
+            (false, false) => "Nie zatwierdzono",
+            (true, true) => "Zanim wystąpił błąd, zatwierdzono",
+            (true, false) => "Zanim wystąpił błąd, nie zatwierdzono"
+        };
+        string approved = Approved > 0 ? $"{Approved} {TranslationsPlural(Approved)}" : "żadnego tłumaczenia";
+        string skipped = Skipped > 0 ? $" Pominięto {Skipped}." : string.Empty;
+
+        return $"{start} {approved}.{skipped}";
+    }
+
+    /// <summary>
+    /// The auth API has its own copy of this rule (<c>AuthSystem.API.Common.PolishPlural</c>, #1032).
+    /// </summary>
+    private static string TranslationsPlural(int count)
+    {
+        if (count == 1)
+        {
+            return "tłumaczenie";
+        }
+
+        int lastTwo = count % 100;
+        int last = count % 10;
+        return last is >= 2 and <= 4 && lastTwo is not (>= 12 and <= 14)
+            ? "tłumaczenia"
+            : "tłumaczeń";
+    }
+}

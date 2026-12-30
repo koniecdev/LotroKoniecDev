@@ -26,6 +26,25 @@ public sealed partial class CatalogEntryFormPostTests : IClassFixture<Production
     private readonly ProductionFrontendFactory _factory;
 
     [Fact]
+    public async Task Get_ForTheAdmin_DrawsABoxPerTextAndTicksNone()
+    {
+        // Arrange
+        TranslationListItemResponse draft = Row();
+        TranslationListItemResponse recheck = Row(status: TranslationStatus.NeedsReview);
+        using OneCatalogEntryTranslationSystem translationSystem = new() { Rows = [draft, recheck] };
+        using WebApplicationFactory<Program> host = translationSystem.CreateHost(_factory);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+
+        // Act
+        using HttpResponseMessage response = await browser.GetAsync(PagePath);
+
+        // Assert
+        string page = await ReadPageAsync(response);
+        Box().Matches(page).Select(box => Guid.Parse(box.Groups["row"].Value)).ShouldBe([draft.Id.Value, recheck.Id.Value]);
+        TickedRowsIn(page).ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task Post_WithMoreTicksThanOneRequestTakes_SendsThemInPartsWithWhatThePageShowedAndRedirects()
     {
         // Arrange
@@ -49,6 +68,59 @@ public sealed partial class CatalogEntryFormPostTests : IClassFixture<Production
         translationSystem.Approves.SelectMany(request => request.Items).ShouldBe(
             rows.Select(row => new BulkApproveTranslationItem(row.Id.Value, row.ProposalToApprove!.Id.Value, row.UpdatedAt)),
             ignoreOrder: true);
+    }
+
+    [Fact]
+    public async Task Post_WhenATickedTextChangedAfterThePageWasDrawn_SendsTheProposalAndTheTimeThePageShowed()
+    {
+        // Arrange: another person saves a newer text while the admin reads the page. Only the posted values tell the
+        // API what the admin saw, so they are never filled from the fresh entry (spec 0014).
+        TranslationListItemResponse shown = Row();
+        using OneCatalogEntryTranslationSystem translationSystem = new()
+        {
+            Rows = [shown],
+            ApproveAnswer = request => OneCatalogEntryTranslationSystem.Approved(0, skipped: request.Items.Count)
+        };
+        using WebApplicationFactory<Program> host = translationSystem.CreateHost(_factory);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        EntryForm form = await OpenFormAsync(browser);
+        translationSystem.Rows = [SavedAgain(shown)];
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(form.Approve([shown]));
+
+        // Assert
+        translationSystem.Approves.ShouldHaveSingleItem().Items.ShouldHaveSingleItem()
+            .ShouldBe(new BulkApproveTranslationItem(shown.Id.Value, shown.ProposalToApprove!.Id.Value, shown.UpdatedAt));
+        posted.Headers.Location.ShouldNotBeNull().OriginalString.ShouldEndWith($"{PagePath}?approved=0&skipped=1");
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("not a time")]
+    public async Task Post_WithATickWithoutAReadableChangeTime_ShowsTheApisRefusal(string? changeTime)
+    {
+        // Arrange: a hand-made post. The page sends what it has, and the API refuses an empty time (400).
+        TranslationListItemResponse row = Row();
+        using OneCatalogEntryTranslationSystem translationSystem = new()
+        {
+            Rows = [row],
+            ApproveAnswer = _ => new HttpResponseMessage(HttpStatusCode.BadRequest)
+        };
+        using WebApplicationFactory<Program> host = translationSystem.CreateHost(_factory);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        EntryForm form = await OpenFormAsync(browser) with
+        {
+            ChangeTimes = changeTime is null ? [] : [KeyValuePair.Create($"ShownChangeTimes[{row.Id.Value}]", changeTime)]
+        };
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(form.Approve([row]));
+
+        // Assert
+        posted.StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await ReadPageAsync(posted)).ShouldContain("status-message status-error");
+        translationSystem.Approves.ShouldHaveSingleItem().Items.ShouldHaveSingleItem().UpdatedAt.ShouldBe(default);
     }
 
     [Fact]
@@ -381,7 +453,6 @@ public sealed partial class CatalogEntryFormPostTests : IClassFixture<Production
     {
         using HttpResponseMessage response = await browser.GetAsync(PagePath);
         string page = await ReadPageAsync(response);
-        TickedRowsIn(page).ShouldBeEmpty();
 
         return new EntryForm(
             CookieJarBrowser.AntiforgeryTokenIn(page) ?? throw new InvalidOperationException("The page has no form."),

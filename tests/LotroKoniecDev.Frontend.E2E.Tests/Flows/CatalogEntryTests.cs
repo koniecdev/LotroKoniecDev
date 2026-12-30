@@ -116,8 +116,8 @@ public sealed class CatalogEntryTests : E2ETestBase
 
     private async Task<string> EditorAddressAsync()
     {
-        string href = (await Page.GetByRole(AriaRole.Link, new() { Name = "Edytuj", Exact = true }).GetAttributeAsync("href"))
-            .ShouldNotBeNull();
+        string href = await Page.GetByRole(AriaRole.Link, new() { Name = "Edytuj", Exact = true }).GetAttributeAsync("href")
+            ?? throw new InvalidOperationException("The link to the editor has no address.");
         return new Uri(new Uri(Fixture.FrontendBaseUrl), href).AbsoluteUri;
     }
 

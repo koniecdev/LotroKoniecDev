@@ -271,7 +271,7 @@ public sealed class CatalogLoaderTests
             .PostApiResultAsync<BulkApproveTranslationsResponse>(BulkApproveHref, Arg.Any<object>(), Arg.Any<CancellationToken>())
             .Returns(call =>
             {
-                BulkApproveTranslationsRequest request = call.ArgAt<object>(1).ShouldBeOfType<BulkApproveTranslationsRequest>();
+                BulkApproveTranslationsRequest request = (BulkApproveTranslationsRequest)call.ArgAt<object>(1);
                 sent.Add(request);
                 return answer(request);
             });

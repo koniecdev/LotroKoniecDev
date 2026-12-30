@@ -448,7 +448,9 @@ an old text next to a newer version (#1369). The catalog flow searches, sorts an
 page never scrolls sideways, and what is typed into its form while it loads stays there: a lock on a table
 (`HoldTranslationTableAsync`) holds the answers back (#369). Its quests do not come through a page of the website, which has none for
 that yet (#1952): `Infrastructure/CatalogSeed.cs` sends a small zip straight to the API with the admin's token.
-An import replaces every quest, so another flow that imports a zip must carry these quests too.
+An import replaces every quest, so another flow that imports a zip must carry these quests too. The flow of one
+quest goes from the list to its page and to the editor and back, ticks the saved text with „Zaznacz gotowe” and
+approves it, and Back never puts an old tick on a newer text (#370).
 Topology, local runs and image clean-up: the project's `README.md`.
 
 The website and the auth host run in `Testing`, so their real CSP is on (#693, #1683). The base class

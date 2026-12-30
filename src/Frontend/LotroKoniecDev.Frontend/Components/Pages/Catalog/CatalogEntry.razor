@@ -2,6 +2,7 @@
 @attribute [Authorize]
 @using System.Globalization
 @using LotroKoniecDev.Frontend.Components.Pages.Translations
+@using LotroKoniecDev.Frontend.Infrastructure.Errors
 @using LotroKoniecDev.Frontend.Infrastructure.Forms
 @using LotroKoniecDev.Frontend.Infrastructure.Hateoas
 @using LotroKoniecDev.Frontend.Infrastructure.HttpClients
@@ -11,6 +12,7 @@
 @using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate
 @using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums
 @using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Mvc
 @inject CatalogLoader Loader
 @inject NavigationManager Navigation
 
@@ -144,6 +146,9 @@
     /// <summary>Empty on a GET: nothing is approved without a tick (owner decision on #370).</summary>
     private HashSet<TranslationId> _tickedRows = [];
 
+    /// <summary>How many of the reader's ticks did not come back, because the text changed after the page was drawn.</summary>
+    private int _lostTicks;
+
     private string? _tickedNote;
     private string? _nothingDoneNote;
 
@@ -256,9 +261,10 @@
         // for another try, but never on a text that changed meanwhile.
         _failedApproval = result;
         Show(await Loader.LoadEntryAsync(Kind, Did, CancellationToken.None));
-        _tickedRows = Entry is { } fresh
-            ? [.. ApprovableRowsOf(fresh).Where(row => WasTicked(row) && IsAsPosted(row)).Select(row => row.Id)]
-            : [];
+        if (Entry is { } fresh)
+        {
+            TickAgain(fresh, WasTicked);
+        }
     }
 
     private void Show(ApiResult<CatalogEntryDetailResponse> loaded)
@@ -268,17 +274,19 @@
     }
 
     /// <summary>
-    /// Ticks the ready rows next to the ones the reader ticked. A row that changed after the page was drawn gets no
-    /// tick, because the reader has not seen its text.
+    /// A row that changed after the page was drawn gets no tick, because the reader has not seen its text.
     /// </summary>
+    private void TickAgain(CatalogEntryDetailResponse entry, Func<TranslationListItemResponse, bool> isWanted)
+    {
+        ILookup<bool, TranslationListItemResponse> wantedRows = ApprovableRowsOf(entry).Where(isWanted).ToLookup(IsAsPosted);
+        _tickedRows = [.. wantedRows[true].Select(row => row.Id)];
+        _lostTicks = wantedRows[false].Count(WasTicked);
+    }
+
+    /// <summary>Ticks the ready rows next to the ones the reader ticked.</summary>
     private void TickReadyRows(CatalogEntryDetailResponse entry)
     {
-        _tickedRows =
-        [
-            .. ApprovableRowsOf(entry)
-                .Where(row => IsAsPosted(row) && (IsReady(row) || WasTicked(row)))
-                .Select(row => row.Id)
-        ];
+        TickAgain(entry, row => IsReady(row) || WasTicked(row));
 
         if (_tickedRows.Count > 0)
         {
@@ -290,18 +298,34 @@
         }
     }
 
-    /// <summary>Null when the page draws the form: its handler gives the answer then.</summary>
+    /// <summary>
+    /// Null when the page draws the form: its handler gives the answer then. The link can be missing because the
+    /// account lost its role, or because the API did not accept the session, so the sentence fits both.
+    /// </summary>
     private string? NoteOfAPostThatDrawsNoForm()
     {
         if (Entry is { } entry)
         {
             return entry.Links.HasLink(Rels.BulkApprove)
                 ? null
-                : "Nie zatwierdzono żadnego tłumaczenia. To konto nie może już zatwierdzać tekstów.";
+                : "Nie zatwierdzono żadnego tłumaczenia. Serwer nie pozwala teraz temu kontu zatwierdzać tekstów. "
+                  + "Zaloguj się ponownie i spróbuj jeszcze raz.";
         }
 
         return ApproveAction == TickReadyAction ? null : "Nie zatwierdzono żadnego tłumaczenia.";
     }
+
+    /// <summary>
+    /// The shared sentence of a conflict asks for a refresh. Here the page is the answer to a post, so a refresh
+    /// would send the old form again, and the entry on it is already a fresh one.
+    /// </summary>
+    private ProblemDetails? WordingOf(ProblemDetails? problem) =>
+        problem is not null && ApiProblemCopy.ReadErrorCode(problem) == ApiProblemCopy.ConcurrencyConflictCode
+            ? ApiProblemCopy.FrontendAuthored(
+                "Ktoś zmienił w tej chwili jeden z tekstów, więc zatwierdzanie zostało przerwane.",
+                Entry is null ? null : "Sprawdź zaznaczone teksty i kliknij „Zatwierdź zaznaczone” jeszcze raz.",
+                StatusCodes.Status409Conflict)
+            : problem;
 
     /// <summary>One item per row, because two texts of an entry can be the same row.</summary>
     private static List<TranslationListItemResponse> ApprovableRowsOf(CatalogEntryDetailResponse entry) =>
@@ -334,7 +358,7 @@
             @if (_failedApproval is { } failed)
             {
                 <div class="status-message status-error" role="alert">
-                    <ApiProblemAlert Problem="@failed.Problem" Fallback="Nie udało się zatwierdzić tłumaczeń."/>
+                    <ApiProblemAlert Problem="@WordingOf(failed.Problem)" Fallback="Nie udało się zatwierdzić tłumaczeń."/>
                 </div>
                 @if (failed.AnyPartAnswered)
                 {
@@ -356,6 +380,12 @@
             else if (_approvedBefore is { } before)
             {
                 <BulkApproveResult Approved="@before.Approved" Skipped="@before.Skipped"/>
+            }
+            @if (_lostTicks > 0)
+            {
+                <div class="status-message status-warning" role="status">
+                    <p>Teksty odznaczone, bo zmieniły się po otwarciu strony: @_lostTicks.</p>
+                </div>
             }
         </text>;
 

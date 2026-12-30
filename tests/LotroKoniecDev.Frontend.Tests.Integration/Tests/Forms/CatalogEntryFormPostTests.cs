@@ -18,6 +18,7 @@ public sealed partial class CatalogEntryFormPostTests : IClassFixture<Production
 {
     private const string PagePath = OneCatalogEntryTranslationSystem.PagePath;
     private const string NothingApproved = "Nie zatwierdzono żadnego tłumaczenia.";
+    private const string LostTicks = "Teksty odznaczone, bo zmieniły się po otwarciu strony:";
     private const string ServiceUnavailableMessage = "Usługa jest chwilowo niedostępna. Spróbuj ponownie za chwilę.";
 
     /// <summary>With microseconds, which the field must keep.</summary>
@@ -215,6 +216,30 @@ public sealed partial class CatalogEntryFormPostTests : IClassFixture<Production
     }
 
     [Fact]
+    public async Task Post_TickReady_WhenATextWithAHandTickChanged_SaysThatItLostItsTick()
+    {
+        // Arrange: two texts to check again have a hand tick, and another person saves one of them. A ready text with
+        // no hand tick changed too, but the admin loses nothing there.
+        TranslationListItemResponse ready = Row();
+        TranslationListItemResponse readyChanged = Row();
+        TranslationListItemResponse ticked = Row(status: TranslationStatus.NeedsReview);
+        TranslationListItemResponse tickedChanged = Row(status: TranslationStatus.NeedsReview);
+        using OneCatalogEntryTranslationSystem translationSystem = new() { Rows = [ready, readyChanged, ticked, tickedChanged] };
+        using WebApplicationFactory<Program> host = translationSystem.CreateHost(_factory);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        EntryForm form = await OpenFormAsync(browser);
+        translationSystem.Rows = [ready, SavedAgain(readyChanged), ticked, SavedAgain(tickedChanged)];
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(form.TickReady(ticked, tickedChanged));
+
+        // Assert
+        string page = await ReadPageAsync(posted);
+        page.ShouldContain("Zaznaczone teksty: 2.");
+        page.ShouldContain($"{LostTicks} 1.");
+    }
+
+    [Fact]
     public async Task Post_TickReady_WhenEveryTextChanged_SaysWhyNothingIsTicked()
     {
         // Arrange
@@ -233,6 +258,7 @@ public sealed partial class CatalogEntryFormPostTests : IClassFixture<Production
         TickedRowsIn(page).ShouldBeEmpty();
         page.ShouldContain("Nie zaznaczono żadnego tekstu. Gotowe teksty zmieniły się albo zostały zatwierdzone po otwarciu strony.");
         page.ShouldNotContain("Zaznaczone teksty:");
+        page.ShouldNotContain(LostTicks);
     }
 
     [Fact]
@@ -315,6 +341,78 @@ public sealed partial class CatalogEntryFormPostTests : IClassFixture<Production
 
         // Assert: a second press must send only what the reader chose.
         TickedRowsIn(await ReadPageAsync(posted)).ShouldBe([ticked.Id.Value]);
+    }
+
+    [Fact]
+    public async Task Post_WhenTheApproveFailsAndATickedTextChanged_SaysThatItLostItsTick()
+    {
+        // Arrange
+        TranslationListItemResponse row = Row();
+        TranslationListItemResponse changed = Row();
+        using OneCatalogEntryTranslationSystem translationSystem = new() { Rows = [row, changed] };
+        translationSystem.ApproveAnswer = _ =>
+        {
+            translationSystem.Rows = [row, SavedAgain(changed)];
+            return new HttpResponseMessage(HttpStatusCode.BadRequest);
+        };
+        using WebApplicationFactory<Program> host = translationSystem.CreateHost(_factory);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        EntryForm form = await OpenFormAsync(browser);
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(form.Approve([row, changed]));
+
+        // Assert
+        (await ReadPageAsync(posted)).ShouldContain($"{LostTicks} 1.");
+    }
+
+    [Fact]
+    public async Task Post_WhenAnotherWriteHitsTheApprove_AsksToCheckTheTicksAndNotToRefresh()
+    {
+        // Arrange: a refresh would send this form again, and the entry on the page is already a fresh one.
+        TranslationListItemResponse row = Row();
+        using OneCatalogEntryTranslationSystem translationSystem = new()
+        {
+            Rows = [row],
+            ApproveAnswer = _ => OneCatalogEntryTranslationSystem.Refused(HttpStatusCode.Conflict, "Db.ConcurrencyConflict")
+        };
+        using WebApplicationFactory<Program> host = translationSystem.CreateHost(_factory);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        EntryForm form = await OpenFormAsync(browser);
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(form.Approve([row]));
+
+        // Assert
+        string page = await ReadPageAsync(posted);
+        page.ShouldContain("Ktoś zmienił w tej chwili jeden z tekstów, więc zatwierdzanie zostało przerwane.");
+        page.ShouldContain("Sprawdź zaznaczone teksty i kliknij „Zatwierdź zaznaczone” jeszcze raz.");
+        page.ShouldNotContain("Odśwież stronę");
+        page.ShouldNotContain(LostTicks);
+    }
+
+    [Fact]
+    public async Task Post_WhenAnotherWriteHitsTheApproveAndTheReloadFails_NamesNoTicksToCheck()
+    {
+        // Arrange: with no table on the page there are no ticks to look at.
+        TranslationListItemResponse row = Row();
+        using OneCatalogEntryTranslationSystem translationSystem = new() { Rows = [row] };
+        translationSystem.ApproveAnswer = _ =>
+        {
+            translationSystem.EntryRefusal = HttpStatusCode.ServiceUnavailable;
+            return OneCatalogEntryTranslationSystem.Refused(HttpStatusCode.Conflict, "Db.ConcurrencyConflict");
+        };
+        using WebApplicationFactory<Program> host = translationSystem.CreateHost(_factory);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        EntryForm form = await OpenFormAsync(browser);
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(form.Approve([row]));
+
+        // Assert
+        string page = await ReadPageAsync(posted);
+        page.ShouldContain("Ktoś zmienił w tej chwili jeden z tekstów, więc zatwierdzanie zostało przerwane.");
+        page.ShouldNotContain("Sprawdź zaznaczone teksty");
     }
 
     [Fact]
@@ -408,7 +506,7 @@ public sealed partial class CatalogEntryFormPostTests : IClassFixture<Production
         // Assert
         posted.StatusCode.ShouldBe(HttpStatusCode.OK);
         string page = await ReadPageAsync(posted);
-        page.ShouldContain($"{NothingApproved} To konto nie może już zatwierdzać tekstów.");
+        page.ShouldContain($"{NothingApproved} Serwer nie pozwala teraz temu kontu zatwierdzać tekstów. Zaloguj się ponownie i spróbuj jeszcze raz.");
         page.ShouldContain("<h1>The Bird and Baby</h1>");
         page.ShouldNotContain("type=\"checkbox\"");
         translationSystem.Approves.ShouldBeEmpty();

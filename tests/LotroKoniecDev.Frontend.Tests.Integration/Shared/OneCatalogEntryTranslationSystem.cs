@@ -58,6 +58,14 @@ public sealed class OneCatalogEntryTranslationSystem : HttpMessageHandler
     public static HttpResponseMessage Approved(int approved, int skipped) =>
         StubAnswers.HateoasJson(new BulkApproveTranslationsResponse(approved + skipped, approved, skipped));
 
+    public static HttpResponseMessage Refused(HttpStatusCode status, string errorCode) =>
+        new(status)
+        {
+            Content = JsonContent.Create(
+                new ProblemDetails { Status = (int)status, Title = "English title", Extensions = { ["errorCode"] = errorCode } },
+                mediaType: new MediaTypeHeaderValue("application/problem+json"))
+        };
+
     public WebApplicationFactory<Program> CreateHost(ProductionFrontendFactory factory)
     {
         ArgumentNullException.ThrowIfNull(factory);
@@ -105,7 +113,7 @@ public sealed class OneCatalogEntryTranslationSystem : HttpMessageHandler
         return EntryRefusal switch
         {
             null => StubAnswers.HateoasJson(Entry()),
-            HttpStatusCode.NotFound => NotFoundEntry(),
+            HttpStatusCode.NotFound => Refused(HttpStatusCode.NotFound, "CatalogEntry.NotFound"),
             { } refusal => new HttpResponseMessage(refusal)
         };
     }
@@ -129,14 +137,6 @@ public sealed class OneCatalogEntryTranslationSystem : HttpMessageHandler
             [.. Rows.Select((row, index) => new CatalogTextSlotResponse(index, "ObjectiveDialog", 1, FileId, index + 1, row))])
         {
             Links = OffersTheApprove ? [new LinkDto(ApproveAddress, Rels.BulkApprove, "POST")] : []
-        };
-
-    private static HttpResponseMessage NotFoundEntry() =>
-        new(HttpStatusCode.NotFound)
-        {
-            Content = JsonContent.Create(
-                new ProblemDetails { Status = 404, Title = "English title", Extensions = { ["errorCode"] = "CatalogEntry.NotFound" } },
-                mediaType: new MediaTypeHeaderValue("application/problem+json"))
         };
 
     /// <summary>The auth API's service document, with no account links; the page needs nothing more.</summary>

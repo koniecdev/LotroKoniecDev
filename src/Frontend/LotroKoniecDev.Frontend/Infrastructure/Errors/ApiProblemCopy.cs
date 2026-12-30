@@ -109,6 +109,12 @@ internal static partial class ApiProblemCopy
     internal const string TextTagRequiredCode = "Translations.TextTagRequired";
 
     /// <summary>
+    /// Another write changed a row while this one was being saved. The page of a catalog entry gives a refused
+    /// approve its own sentence (#370).
+    /// </summary>
+    internal const string ConcurrencyConflictCode = "Db.ConcurrencyConflict";
+
+    /// <summary>
     /// The last resort, for a code with no text here and a status with none either. Reaching it means
     /// <see cref="PolishByErrorCode"/> is missing an entry; <see cref="ReportUnmappedErrorCode"/> logs it.
     /// </summary>
@@ -371,7 +377,7 @@ internal static partial class ApiProblemCopy
             // ── Shared exception handlers (both APIs) ──────────────────────────────────────────
             ["Validation.FluentValidation"] =
                 "Formularz zawiera nieprawidłowe dane.",
-            ["Db.ConcurrencyConflict"] =
+            [ConcurrencyConflictCode] =
                 "Dane zostały w międzyczasie zmienione przez kogoś innego. Odśwież stronę i spróbuj ponownie.",
             ["Http.BadRequest"] =
                 "Serwer nie przyjął żądania — dane są nieprawidłowe lub niekompletne.",

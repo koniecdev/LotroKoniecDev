@@ -123,6 +123,34 @@ public sealed partial class CatalogEntryFormPostTests : IClassFixture<Production
         translationSystem.Approves.ShouldHaveSingleItem().Items.ShouldHaveSingleItem().UpdatedAt.ShouldBe(default);
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData("not a guid")]
+    public async Task Post_WithATickWithoutAReadableProposal_SendsNoneAndShowsTheApisRefusal(string proposal)
+    {
+        // Arrange: a hand-made post. The page never fills in the proposal the row has now.
+        TranslationListItemResponse row = Row();
+        using OneCatalogEntryTranslationSystem translationSystem = new()
+        {
+            Rows = [row],
+            ApproveAnswer = _ => new HttpResponseMessage(HttpStatusCode.BadRequest)
+        };
+        using WebApplicationFactory<Program> host = translationSystem.CreateHost(_factory);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        EntryForm form = await OpenFormAsync(browser) with
+        {
+            Boxes = new Dictionary<Guid, string> { [row.Id.Value] = proposal }
+        };
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(form.Approve([row]));
+
+        // Assert
+        posted.StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await ReadPageAsync(posted)).ShouldContain("status-message status-error");
+        translationSystem.Approves.ShouldHaveSingleItem().Items.ShouldHaveSingleItem().ProposalId.ShouldBe(Guid.Empty);
+    }
+
     [Fact]
     public async Task Post_TickReady_TicksTheReadyTextsNextToTheHandTicksAndApprovesNothing()
     {

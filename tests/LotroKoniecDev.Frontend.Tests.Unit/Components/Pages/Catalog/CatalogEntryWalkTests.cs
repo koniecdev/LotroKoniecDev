@@ -111,6 +111,28 @@ public sealed class CatalogEntryWalkTests
         CatalogEntryWalk.From(Entry(Slot(1)), FileId + 1, gossipId: 1).ShouldBeNull();
     }
 
+    /// <summary>
+    /// A deed can name a text of another file with a number that its own file has too, so only the file and the number
+    /// together name a text (ADR-0086).
+    /// </summary>
+    [Fact]
+    public void From_TwoTextsWithTheSameNumberInTwoFiles_StopsAtBoth()
+    {
+        // Arrange
+        CatalogTextSlotResponse first = Slot(1);
+        CatalogTextSlotResponse sameNumber = Slot(2) with { FileId = FileId + 1, GossipId = 1 };
+        CatalogTextSlotResponse last = Slot(3);
+        CatalogEntryDetailResponse entry = Entry(first, sameNumber, last);
+
+        // Act
+        CatalogEntryWalk? fromTheFirst = CatalogEntryWalk.From(entry, FileId, gossipId: 1);
+        CatalogEntryWalk? fromTheSecond = CatalogEntryWalk.From(entry, FileId + 1, gossipId: 1);
+
+        // Assert
+        fromTheFirst.ShouldBe(new CatalogEntryWalk(null, IdOf(sameNumber), IdOf(sameNumber)));
+        fromTheSecond.ShouldBe(new CatalogEntryWalk(IdOf(first), IdOf(last), IdOf(last)));
+    }
+
     /// <summary>The shape of quest 1879230418: two of its texts stand in it twice.</summary>
     [Fact]
     public void From_AnEntryThatUsesTextsTwice_EndsAfterEveryTextWasShownOnce()

@@ -754,9 +754,14 @@
         ? $"← Wróć do {CatalogKindDisplay.Genitive(entry.Kind)}"
         : "← Wróć do listy";
 
-    private string NextFailedLine => OriginEntry is { } entry
-        ? $"Nie udało się otworzyć następnego tekstu. Spróbuj jeszcze raz albo wróć do {CatalogKindDisplay.Genitive(entry.Kind)}."
-        : "Nie udało się otworzyć następnego wiersza. Spróbuj jeszcze raz albo wróć do listy.";
+    /// <summary>In an entry "try again" shows only next to the buttons: an import may have taken the text out of it.</summary>
+    private string NextFailedLine => OriginEntry switch
+    {
+        null => "Nie udało się otworzyć następnego wiersza. Spróbuj jeszcze raz albo wróć do listy.",
+        { } entry when OffersNext =>
+            $"Nie udało się otworzyć następnego tekstu. Spróbuj jeszcze raz albo wróć do {CatalogKindDisplay.Genitive(entry.Kind)}.",
+        { } entry => $"Nie udało się otworzyć następnego tekstu. Wróć do {CatalogKindDisplay.Genitive(entry.Kind)} i wybierz go tam."
+    };
 
     /// <summary>The panel offers the fill only while another row to fill exists: an empty one or a draft (ADR-0040 amendment).</summary>
     private LinkDto? FillLink => _sameSourceText?.Links.FindLink(Rels.FillIdentical);

@@ -61,6 +61,8 @@ public sealed partial class EditorCatalogEntryPostTests : IClassFixture<Producti
 
     private readonly ProductionFrontendFactory _factory;
 
+    private static CatalogTextSlotResponse CurrentSlot => Slot(GossipId, RowId);
+
     [Fact]
     public async Task Post_SaveAndNext_WithAChangedText_SavesThenReadsTheEntryAndOpensItsNextText()
     {
@@ -327,7 +329,9 @@ public sealed partial class EditorCatalogEntryPostTests : IClassFixture<Producti
 
         // Assert
         stopped.StatusCode.ShouldBe(HttpStatusCode.OK);
-        NextAnywayButton().IsMatch(WebUtility.HtmlDecode(await stopped.Content.ReadAsStringAsync())).ShouldBeTrue();
+        string stopPage = WebUtility.HtmlDecode(await stopped.Content.ReadAsStringAsync());
+        NextAnywayButton().IsMatch(stopPage).ShouldBeTrue();
+        stopPage.ShouldContain($"href=\"{NextEditorAddress}\">Następny tekst →</a>");
         savesAtTheStop.ShouldBe(0);
         translationSystem.Saves.ShouldBe(["Witaj"]);
         LocationOf(posted).ShouldEndWith($"{NextEditorAddress}&previousSaved=true");
@@ -356,8 +360,6 @@ public sealed partial class EditorCatalogEntryPostTests : IClassFixture<Producti
     {
         _factory = factory;
     }
-
-    private static CatalogTextSlotResponse CurrentSlot => Slot(GossipId, RowId);
 
     /// <summary>The page writes one line break before the text, which the browser drops (spec 0018).</summary>
     [GeneratedRegex("""<textarea id="translated"[^>]*>\n(?<text>[^<]*)</textarea>""")]

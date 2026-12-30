@@ -84,6 +84,45 @@ public sealed class EditorCatalogEntryTests : BunitContext
     }
 
     [Theory]
+    [InlineData("Quest", "zadania")]
+    [InlineData("Deed", "czynu")]
+    [InlineData("Item", "wpisu")]
+    public void Render_WhenNeitherTheEntryNorTheNextTextCouldBeRead_NamesTheKindInBothSentences(string kind, string expected)
+    {
+        // Arrange
+        StubRow(Row(Membership() with { Kind = kind, Links = [] }));
+
+        // Act
+        IRenderedComponent<EditorComponent> component = Open($"entry={kind}/1879048439&nextFailed=true");
+
+        // Assert
+        component.FindAll(".status-warning p").Select(line => line.TextContent).ShouldBe(
+        [
+            $"Nie udało się wczytać innych tekstów tego {expected}. Odśwież stronę, aby spróbować ponownie.",
+            $"Nie udało się otworzyć następnego tekstu. Spróbuj jeszcze raz albo wróć do {expected}."
+        ]);
+    }
+
+    /// <summary>An import took the text out of the entry, so the page has no button to press again.</summary>
+    [Theory]
+    [InlineData("Quest", "zadania")]
+    [InlineData("Deed", "czynu")]
+    [InlineData("Item", "wpisu")]
+    public void Render_WhenTheNextTextDidNotOpenAndTheEntryNoLongerUsesThisOne_DoesNotAskToTryAgain(string kind, string expected)
+    {
+        // Arrange
+        StubRow(Row());
+
+        // Act
+        IRenderedComponent<EditorComponent> component = Open($"entry={kind}/1879048439&nextFailed=true");
+
+        // Assert
+        component.Find(".status-warning p").TextContent
+            .ShouldBe($"Nie udało się otworzyć następnego tekstu. Wróć do {expected} i wybierz go tam.");
+        SaveButtonsOf(component).ShouldBe(["Zapisz"]);
+    }
+
+    [Theory]
     [InlineData("ObjectiveProgress", "Komunikat o postępie")]
     [InlineData("Other", "Inny tekst")]
     [InlineData("EndDialog", "Kwestia przy wyjściu z instancji")]
@@ -139,7 +178,11 @@ public sealed class EditorCatalogEntryTests : BunitContext
         IRenderedComponent<EditorComponent> component = Open(EntryState);
 
         // Assert
-        ShouldShowThePlaceWithoutTheSteps(component);
+        component.Find(".catalog-path [aria-current]").TextContent.ShouldBe("Krok 1: Dialog");
+        component.FindAll(".catalog-steps").ShouldBeEmpty();
+        component.Find(".catalog-steps-unavailable p").TextContent
+            .ShouldBe("Nie udało się wczytać innych tekstów tego zadania. Odśwież stronę, aby spróbować ponownie.");
+        SaveButtonsOf(component).ShouldBe(["Zapisz", "Zapisz i następny", "Następny"]);
     }
 
     [Fact]
@@ -152,7 +195,11 @@ public sealed class EditorCatalogEntryTests : BunitContext
         IRenderedComponent<EditorComponent> component = Open(EntryState);
 
         // Assert
-        ShouldShowThePlaceWithoutTheSteps(component);
+        component.Find(".catalog-path [aria-current]").TextContent.ShouldBe("Krok 1: Dialog");
+        component.FindAll(".catalog-steps").ShouldBeEmpty();
+        component.Find(".catalog-steps-unavailable p").TextContent
+            .ShouldBe("Nie udało się wczytać innych tekstów tego zadania. Odśwież stronę, aby spróbować ponownie.");
+        SaveButtonsOf(component).ShouldBe(["Zapisz", "Zapisz i następny", "Następny"]);
         _client.ReceivedCalls().ShouldNotContain(call => call.GetArguments()[0]!.ToString()!.Contains("catalog-entries"));
     }
 
@@ -167,7 +214,11 @@ public sealed class EditorCatalogEntryTests : BunitContext
         IRenderedComponent<EditorComponent> component = Open(EntryState);
 
         // Assert
-        ShouldShowThePlaceWithoutTheSteps(component);
+        component.Find(".catalog-path [aria-current]").TextContent.ShouldBe("Krok 1: Dialog");
+        component.FindAll(".catalog-steps").ShouldBeEmpty();
+        component.Find(".catalog-steps-unavailable p").TextContent
+            .ShouldBe("Nie udało się wczytać innych tekstów tego zadania. Odśwież stronę, aby spróbować ponownie.");
+        SaveButtonsOf(component).ShouldBe(["Zapisz", "Zapisz i następny", "Następny"]);
     }
 
     [Fact]
@@ -200,6 +251,21 @@ public sealed class EditorCatalogEntryTests : BunitContext
         SaveButtonsOf(component).ShouldBe(["Zapisz"]);
     }
 
+    /// <summary>With no path on the page, the panel is the only part that names the place of the text.</summary>
+    [Fact]
+    public void Render_WhenTheEntryDoesNotUseTheText_ShowsThePanelWithItsOnePlace()
+    {
+        // Arrange
+        StubRow(Row(Membership() with { Did = 5, Name = "Another Quest" }));
+
+        // Act
+        IRenderedComponent<EditorComponent> component = Open(EntryState);
+
+        // Assert
+        PlacesOf(component).ShouldBe(["Zadanie: Another Quest → Krok 1: Dialog"]);
+        component.Find(".catalog-places a").GetAttribute("href").ShouldBe("/catalog/Quest/5");
+    }
+
     [Fact]
     public void Render_WhenTheRowDoesNotLoad_KeepsTheWayBackToTheEntry()
     {
@@ -214,7 +280,7 @@ public sealed class EditorCatalogEntryTests : BunitContext
         // Assert
         component.Find(".head-actions a").GetAttribute("href").ShouldBe($"/catalog/Quest/1879048439?{CatalogState}");
         component.Find(".status-warning p").TextContent
-            .ShouldBe("Nie udało się otworzyć następnego tekstu. Spróbuj jeszcze raz albo wróć do zadania.");
+            .ShouldBe("Nie udało się otworzyć następnego tekstu. Wróć do zadania i wybierz go tam.");
         component.Find(".error-message").TextContent.ShouldContain("Nie znaleziono.");
     }
 
@@ -407,15 +473,6 @@ public sealed class EditorCatalogEntryTests : BunitContext
                 [new SameSourceTextItemResponse(NextId, FileId, GossipId + 1, null, TranslationStatus.Untranslated, null)],
                 TotalCount: 1,
                 HasConflictingTranslations: false)));
-
-    private static void ShouldShowThePlaceWithoutTheSteps(IRenderedComponent<EditorComponent> component)
-    {
-        component.Find(".catalog-path [aria-current]").TextContent.ShouldBe("Krok 1: Dialog");
-        component.FindAll(".catalog-steps").ShouldBeEmpty();
-        component.Find(".catalog-steps-unavailable p").TextContent
-            .ShouldBe("Nie udało się wczytać innych tekstów tego zadania. Odśwież stronę, aby spróbować ponownie.");
-        SaveButtonsOf(component).ShouldBe(["Zapisz", "Zapisz i następny", "Następny"]);
-    }
 
     private static string[] SaveButtonsOf(IRenderedComponent<EditorComponent> component) =>
         [.. component.FindAll(".editor-save-actions button").Select(TextOf)];

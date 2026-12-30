@@ -1,9 +1,7 @@
 @page "/catalog"
 @attribute [Authorize]
 @attribute [StreamRendering]
-@using LotroKoniecDev.Frontend.Infrastructure.HttpClients
 @using LotroKoniecDev.TranslationSystem.Contracts.CatalogEntries
-@using LotroKoniecDev.TranslationSystem.Contracts.Common
 @using Microsoft.AspNetCore.Authorization
 @inject CatalogLoader Loader
 
@@ -43,13 +41,7 @@
             <div class="field">
                 <label for="category">Kategoria</label>
                 <div class="select-wrap">
-                    <select id="category" name="@CatalogListQuery.CategoryName">
-                        <option value="">Wszystkie</option>
-                        @foreach (string category in _categories)
-                        {
-                            <option value="@category" selected="@(_query.Category == category)">@category</option>
-                        }
-                    </select>
+                    <CatalogCategorySelect Query="@_query" Categories="@_categories"/>
                     <span class="select-chev" aria-hidden="true">▾</span>
                 </div>
             </div>
@@ -92,24 +84,13 @@
 </section>
 
 <section class="container content-wrap">
-    @if (_finalQuery is null)
-    {
-        <CatalogLoadingLine/>
-    }
-    else
-    {
-        <CatalogList Query="@_finalQuery" CategoriesFailed="@_categoriesFailed"/>
-    }
+    <CatalogResults Query="@_query" Categories="@_categories"/>
 </section>
 
 @code
 {
     private CatalogListQuery _query = CatalogListQuery.From(null, null, null, null, null, null, null);
-    private IReadOnlyCollection<string> _categories = [];
-    private bool _categoriesFailed;
-
-    /// <summary>What the list loads. Null while a category from the address waits for its check.</summary>
-    private CatalogListQuery? _finalQuery;
+    private Task<CatalogCategories> _categories = null!;
 
     [SupplyParameterFromQuery(Name = CatalogListQuery.KindName)]
     private string? Kind { get; set; }
@@ -134,31 +115,17 @@
 
     private bool KnowsTheKind => CatalogKindDisplay.FindKnown(_query.Kind) is not null;
 
-    protected override async Task OnParametersSetAsync()
+    protected override void OnParametersSet()
     {
         _query = CatalogListQuery.From(Kind, Category, Search, Progress, Sort, Page, PageSize);
 
-        // The only option we know before the categories load, or when they do not.
-        _categories = _query.Category is { } chosen ? [chosen] : [];
-
-        // Only a category makes the list wait: one of another kind, left in the form after a change of the kind, must
-        // not reach it.
-        _finalQuery = _query.Category is null ? _query : null;
-
-        ApiResult<CollectionResponse<string>> categories =
-            await Loader.LoadCategoriesAsync(_query.ToCategoriesRequest(), CancellationToken.None);
-        _categoriesFailed = categories.IsFailure;
-        if (categories.IsSuccess)
-        {
-            _categories = categories.Value.Items;
-            if (_query.Category is { } category && !_categories.Contains(category))
-            {
-                _query = _query.WithoutCategory();
-            }
-        }
-
-        _finalQuery = _query;
+        // Started here and never awaited here, so this component draws once. A streamed update replaces the whole
+        // component that changed, and it would wipe what the reader typed into the form meanwhile.
+        _categories = LoadCategoriesAsync(_query);
     }
+
+    private async Task<CatalogCategories> LoadCategoriesAsync(CatalogListQuery query) =>
+        CatalogCategories.From(query, await Loader.LoadCategoriesAsync(query.ToCategoriesRequest(), CancellationToken.None));
 
     /// <summary>Only approved texts count, so a quest with drafts is still "nothing approved" (#367).</summary>
     private static string LabelOf(CatalogEntryProgressFilter progress) => progress switch

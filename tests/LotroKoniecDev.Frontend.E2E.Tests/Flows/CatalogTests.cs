@@ -62,28 +62,40 @@ public sealed class CatalogTests : E2ETestBase
         CspViolations.ShouldBeEmpty();
     }
 
-    [Fact]
-    public async Task What_is_typed_while_the_list_loads_stays_when_the_list_arrives()
+    /// <summary>
+    /// A lock on the texts holds back the list alone, and one on the entries the categories too, as a database that
+    /// wakes up does. No answer that comes later may draw the form again.
+    /// </summary>
+    [Theory]
+    [InlineData("Translations")]
+    [InlineData("CatalogEntries")]
+    public async Task What_is_typed_while_the_page_loads_stays(string heldTable)
     {
-        // Arrange: a lock on the texts holds the list back, and the categories do not need them.
+        // Arrange
         await OpenCatalogAsync();
-        Task held = await Fixture.HoldTheTextsAsync(TimeSpan.FromSeconds(4));
+        await Page.Locator(".results-meta").WaitForAsync(LongWait);
+        Task held = await Fixture.HoldTranslationTableAsync(heldTable, TimeSpan.FromSeconds(4));
 
         // Act
         await Page.GotoAsync(
             $"{Fixture.FrontendBaseUrl}/catalog?search={Fixture.Catalog.Token}",
             new PageGotoOptions { WaitUntil = WaitUntilState.Commit });
-        await Page.Locator("#category option[value=Shire]").WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Attached });
-        bool stillLoading = await Page.Locator(".loading-indicator").IsVisibleAsync();
+        await Page.Locator(".loading-indicator").WaitForAsync(LongWait);
         await Page.GetByLabel("Wyszukaj", new() { Exact = true }).FillAsync("Bree");
         await Page.GetByLabel("Rodzaj", new() { Exact = true }).SelectOptionAsync("Deed");
+        await Page.GetByLabel("Postęp", new() { Exact = true }).SelectOptionAsync("Complete");
+        await Page.GetByLabel("Na stronie", new() { Exact = true }).SelectOptionAsync(PageSize);
+        bool stillLoading = await Page.Locator(".loading-indicator").IsVisibleAsync();
         await Page.GetByText($"Znaleziono: {CatalogSeed.Quests}", new() { Exact = true }).WaitForAsync(LongWait);
+        await Page.Locator("#category option[value=Shire]").WaitForAsync(new() { State = WaitForSelectorState.Attached });
         await held;
 
         // Assert
         stillLoading.ShouldBeTrue();
         (await Page.GetByLabel("Wyszukaj", new() { Exact = true }).InputValueAsync()).ShouldBe("Bree");
         (await Page.GetByLabel("Rodzaj", new() { Exact = true }).InputValueAsync()).ShouldBe("Deed");
+        (await Page.GetByLabel("Postęp", new() { Exact = true }).InputValueAsync()).ShouldBe("Complete");
+        (await Page.GetByLabel("Na stronie", new() { Exact = true }).InputValueAsync()).ShouldBe(PageSize);
     }
 
     [Theory]

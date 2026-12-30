@@ -118,12 +118,12 @@ public sealed class PlaywrightStackFixture : IAsyncLifetime
     internal Task EnsureCatalogSeededAsync() => Catalog.EnsureSeededAsync(AuthApiHostUrl, TmsApiHostUrl, Admin);
 
     /// <summary>
-    /// Locks the table of the texts for this long, so a page that reads them keeps loading. Returns when the lock
-    /// is held, and the inner task ends with it.
+    /// Locks a table of the translation database for this long, so a page that reads it keeps loading. Returns when
+    /// the lock is held, and the inner task ends with it.
     /// </summary>
-    internal async Task<Task> HoldTheTextsAsync(TimeSpan duration)
+    internal async Task<Task> HoldTranslationTableAsync(string tableName, TimeSpan duration)
     {
-        const string table = "translation.\"Translations\"";
+        string table = $"translation.\"{tableName}\"";
         Task held = RunSqlAsync(string.Create(
             CultureInfo.InvariantCulture,
             $"BEGIN; LOCK TABLE {table} IN ACCESS EXCLUSIVE MODE; SELECT pg_sleep({duration.TotalSeconds}); COMMIT;"));
@@ -134,7 +134,9 @@ public sealed class PlaywrightStackFixture : IAsyncLifetime
         {
             if (held.IsCompleted)
             {
-                throw new InvalidOperationException("The lock on the texts ended before anybody saw it.");
+                // Its own error first, when the SQL failed.
+                await held;
+                throw new InvalidOperationException($"The lock on {table} ended before anybody saw it.");
             }
 
             await Task.Delay(TimeSpan.FromMilliseconds(50));

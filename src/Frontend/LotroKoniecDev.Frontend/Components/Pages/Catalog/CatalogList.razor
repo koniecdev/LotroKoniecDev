@@ -5,8 +5,6 @@
 @using LotroKoniecDev.TranslationSystem.Contracts.Hateoas
 @inject CatalogLoader Loader
 
-@* Apart from the page, because a streamed update replaces the whole component that changed. In one component with
-   the form, the arriving list would wipe what the reader typed meanwhile. *@
 @if (_result is null)
 {
     <CatalogLoadingLine/>
@@ -141,14 +139,15 @@ else
 {
     private ApiResult<PaginationResponse<CatalogEntryListItemResponse>>? _result;
 
-    /// <summary>The page draws this component once the query is final, so it loads one list.</summary>
+    /// <summary>Checked already, so this component loads one list.</summary>
     [Parameter, EditorRequired]
     public required CatalogListQuery Query { get; set; }
 
     [Parameter]
     public bool CategoriesFailed { get; set; }
 
-    // Not OnParametersSetAsync: the page draws again when the categories arrive, and that must not load the list twice.
+    // Not OnParametersSetAsync: this component gets its parameters again when the categories answer, and that must not
+    // load the list twice.
     protected override async Task OnInitializedAsync()
     {
         _result = await Loader.LoadEntriesAsync(Query.ToListRequest(), CancellationToken.None);

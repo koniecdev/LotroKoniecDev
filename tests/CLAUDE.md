@@ -444,8 +444,9 @@ save row on a phone at a five-digit count and on the slip stop, six buttons sinc
 their rows once per stack through the import page as the seeded admin, in one shared import
 (`Infrastructure/TranslationRowsSeed.cs`), because an import removes every row it does not carry
 (ADR-0009 §5 amendment). The glossary flow adds a term, stops one save on it, and checks that Back never puts
-an old text next to a newer version (#1369). The catalog flow searches, sorts and turns the page, and the
-page never scrolls sideways (#369). Its quests do not come through a page of the website, which has none for
+an old text next to a newer version (#1369). The catalog flow searches, sorts and turns the page, the
+page never scrolls sideways, and what is typed into its form while it loads stays there: a lock on a table
+(`HoldTranslationTableAsync`) holds the answers back (#369). Its quests do not come through a page of the website, which has none for
 that yet (#1952): `Infrastructure/CatalogSeed.cs` sends a small zip straight to the API with the admin's token.
 An import replaces every quest, so another flow that imports a zip must carry these quests too.
 Topology, local runs and image clean-up: the project's `README.md`.

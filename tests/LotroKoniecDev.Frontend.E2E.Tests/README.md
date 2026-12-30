@@ -206,7 +206,7 @@ One test class per flow, in `Flows/`:
   a term, next to a newer version (#1369).
 - `CatalogTests`: a search, a sort by „Nazwa” in both directions and the second page of `/catalog` work
   together through the address, and the page never scrolls sideways, also with a very long kind typed into the
-  address (#369). Its quests come from
+  address; what is typed into the filter form while the list loads stays when the list arrives (#369). Its quests come from
   `CatalogSeed` (`PlaywrightStackFixture.EnsureCatalogSeededAsync`), which sends a small zip straight to the
   API, because the website has no page for it yet (#1952). An import replaces every quest, so another flow
   that imports a zip must carry these quests too.

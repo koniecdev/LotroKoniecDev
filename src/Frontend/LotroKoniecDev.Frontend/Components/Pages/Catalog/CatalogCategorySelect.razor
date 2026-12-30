@@ -3,14 +3,13 @@
     <option value="">Wszystkie</option>
     @foreach (string category in _options)
     {
-        <option value="@category" selected="@(_chosen == category)">@category</option>
+        <option value="@category" selected="@(Query.Category == category)">@category</option>
     }
 </select>
 
 @code
 {
     private IReadOnlyCollection<string> _options = [];
-    private string? _chosen;
 
     [Parameter, EditorRequired]
     public required CatalogListQuery Query { get; set; }
@@ -20,11 +19,7 @@
 
     protected override async Task OnInitializedAsync()
     {
-        _chosen = Query.Category;
         _options = CatalogCategories.OptionsBeforeTheLoad(Query);
-
-        CatalogCategories categories = await Categories;
-        _chosen = categories.CheckedQuery.Category;
-        _options = categories.Options;
+        _options = (await Categories).Options;
     }
 }

@@ -105,6 +105,14 @@ catalog entry covers.
   against real PostgreSQL, one E2E browser scenario (import → browse → translate a quest
   atomically → bulk approve → artifact contains the rows).
 
+**Known gaps of „Zaznacz gotowe” (#370, found by the plan's check, not a decision of the user):**
+
+- Two rare cases have no mark, so the button ticks them although their Polish was written for an older English: a
+  correction left waiting after the old text was approved again or an older one was put back, and a save from an
+  editor page opened before an import. The translation list marks them no better.
+- An approve cannot be undone by hand: no action of an admin takes an approved text out of the game. Only an import
+  does, when the English changed or disappeared.
+
 ## Out of scope
 
 - **Name slots for kinds whose XML carries no name token.** Quests/deeds emit `rawName`
@@ -378,11 +386,6 @@ catalog entry covers.
   ticks every text that can be approved, except the ones in "Do ponownego sprawdzenia". It loads the page again
   with no script of ours, keeps the ticks made by hand, and never ticks a text that changed after the page was
   drawn.
-  - Two rare cases have no mark, so „Zaznacz gotowe” ticks them although their Polish was written for an older
-    English: a correction left waiting after the old text was approved again or an older one was put back, and a
-    save from an editor page opened before an import. The translation list has the same gap.
-  - No action of an admin takes an approved text out of the game. Only an import does, when the English changed or
-    disappeared.
 - **The first import on production also waits for #1345** (#370). Until a text can be sent back with a reason, a
   text held back after a review looks like any other draft, and „Zaznacz gotowe” ticks it.
 

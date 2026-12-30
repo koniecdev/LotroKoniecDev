@@ -62,7 +62,7 @@
                     int readyCount = approvable.Count(IsReady);
 
                     <div class="bulk-bar">
-                        @* The first submit button is the one Enter presses, so it is the one that writes nothing. *@
+                        @* Enter presses the first submit button, so the one that writes nothing stands first. *@
                         @if (readyCount > 0)
                         {
                             <button type="submit" class="btn btn-ghost btn-sm" name="ApproveAction" value="@TickReadyAction">Zaznacz gotowe (@readyCount)</button>

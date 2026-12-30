@@ -10,7 +10,10 @@ namespace LotroKoniecDev.Frontend.Components.Pages.Catalog;
 /// </summary>
 internal static class CatalogEntryDetailUri
 {
-    /// <param name="kind">Text from the reader's address, so it is escaped into one segment.</param>
+    /// <param name="kind">
+    /// Text from the reader's address, so it is escaped into one segment. Escaping leaves <c>.</c> and <c>..</c> as
+    /// they are, but no address brings them here: Kestrel resolves them before it picks the page.
+    /// </param>
     public static string For(string collectionHref, string kind, int did)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(collectionHref);

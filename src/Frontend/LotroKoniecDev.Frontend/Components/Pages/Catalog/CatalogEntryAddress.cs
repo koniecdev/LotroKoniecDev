@@ -15,7 +15,7 @@ internal static class CatalogEntryAddress
     internal const string ApprovedName = "approved";
     internal const string SkippedName = "skipped";
 
-    /// <summary>The editor's option for the entry its text was opened from. #371 reads it.</summary>
+    /// <summary>The editor's option for the entry its text was opened from. Nothing reads it until #371.</summary>
     internal const string EntryName = "entry";
 
     private static readonly TranslationListQuery WholeList = TranslationListQuery.From(search: null, status: null, page: 1);

@@ -1,0 +1,27 @@
+namespace LotroKoniecDev.Frontend.Components.Pages.Catalog;
+
+/// <summary>
+/// The Polish names of the catalog's kinds. A kind is plain text for a client, and one that is not here shows as
+/// it is (ADR-0086 §7).
+/// </summary>
+internal static class CatalogKindDisplay
+{
+    /// <summary>The kind the API lists when the address names none.</summary>
+    public const string Default = "Quest";
+
+    private const string Deed = "Deed";
+
+    /// <summary>In the order they are shown.</summary>
+    public static IReadOnlyList<string> Kinds { get; } = [Default, Deed];
+
+    /// <summary>Our spelling of a kind we know, because the API matches a kind in any letter case. Else null.</summary>
+    public static string? FindKnown(string kind) =>
+        Kinds.FirstOrDefault(known => string.Equals(known, kind, StringComparison.OrdinalIgnoreCase));
+
+    public static string Label(string kind) => FindKnown(kind) switch
+    {
+        Default => "Zadania",
+        Deed => "Czyny",
+        _ => kind
+    };
+}

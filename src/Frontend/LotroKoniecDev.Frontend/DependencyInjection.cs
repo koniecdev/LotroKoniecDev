@@ -2,6 +2,7 @@ using System.Reflection;
 using FluentValidation;
 using LotroKoniecDev.Frontend.Components.Pages.Account;
 using LotroKoniecDev.Frontend.Components.Pages.AccountAdministration;
+using LotroKoniecDev.Frontend.Components.Pages.Catalog;
 using LotroKoniecDev.Frontend.Components.Pages.Dashboard;
 using LotroKoniecDev.Frontend.Components.Pages.Editor;
 using LotroKoniecDev.Frontend.Components.Pages.GameVersions;
@@ -42,6 +43,7 @@ public static class DependencyInjection
             services.AddSingleton<ImportSummaryRedirect>();
             services.AddScoped<GameVersionsLoader>();
             services.AddScoped<GlossaryLoader>();
+            services.AddScoped<CatalogLoader>();
             services.AddScoped<AccountLoader>();
             services.AddScoped<AccountAdministrationLoader>();
 

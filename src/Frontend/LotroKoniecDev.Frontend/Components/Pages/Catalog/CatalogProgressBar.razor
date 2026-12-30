@@ -1,0 +1,43 @@
+@using System.Globalization
+@using LotroKoniecDev.Frontend.Components.Pages.Translations
+@using LotroKoniecDev.TranslationSystem.Contracts.CatalogEntries
+@using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums
+
+@if (_view.HasTextsToTranslate)
+{
+    <div class="progress" role="progressbar"
+         aria-valuenow="@_view.ApprovedPercent" aria-valuemin="0" aria-valuemax="100"
+         aria-label="Zatwierdzone teksty">
+        <div class="progress-bar" style="width: @_view.ApprovedPercent.ToString(CultureInfo.InvariantCulture)%;"></div>
+    </div>
+    <p class="progress-caption">
+        @TranslationStatusDisplay.Label(TranslationStatus.Approved): <strong>@Progress.Approved</strong> z @Progress.TotalSlots (@_view.ApprovedPercent%)
+    </p>
+}
+else
+{
+    <p class="progress-caption">Brak tekstów do tłumaczenia</p>
+}
+@if (Progress.Draft > 0)
+{
+    <p class="progress-caption">@TranslationStatusDisplay.Label(TranslationStatus.Draft): @Progress.Draft</p>
+}
+@if (Progress.NeedsReview > 0)
+{
+    <p class="progress-caption">@TranslationStatusDisplay.Label(TranslationStatus.NeedsReview): @Progress.NeedsReview</p>
+}
+@if (Progress.MissingSlots > 0)
+{
+    <p class="progress-caption">Brakujące teksty: @Progress.MissingSlots (nie ma ich w naszym eksporcie z gry)</p>
+}
+
+@code
+{
+    private CatalogProgressView _view = null!;
+
+    /// <summary>The bar counts approved texts only, because only those reach the players (spec 0008).</summary>
+    [Parameter, EditorRequired]
+    public required CatalogEntryProgressResponse Progress { get; set; }
+
+    protected override void OnParametersSet() => _view = CatalogProgressView.From(Progress);
+}

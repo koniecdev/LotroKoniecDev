@@ -1,0 +1,322 @@
+@page "/catalog"
+@attribute [Authorize]
+@attribute [StreamRendering]
+@using LotroKoniecDev.Frontend.Infrastructure.Hateoas
+@using LotroKoniecDev.Frontend.Infrastructure.HttpClients
+@using LotroKoniecDev.TranslationSystem.Contracts.CatalogEntries
+@using LotroKoniecDev.TranslationSystem.Contracts.Common
+@using LotroKoniecDev.TranslationSystem.Contracts.Hateoas
+@using Microsoft.AspNetCore.Authorization
+@inject CatalogLoader Loader
+
+<PageTitle>Katalog treści gry — lotro-translator.pl</PageTitle>
+
+<section class="container page-head">
+    <div>
+        <h1>Katalog treści gry</h1>
+        <p class="lede">Zadania i czyny z gry. Przy każdym widać, ile jego tekstów jest już zatwierdzonych.</p>
+    </div>
+</section>
+
+<section class="filter-wrap">
+    <div class="container">
+        <form class="filter" method="get">
+            <div class="field">
+                <label for="search">Wyszukaj</label>
+                <input id="search" name="@CatalogListQuery.SearchName" type="search" value="@_query.Search"
+                       placeholder="Angielska nazwa…" autocomplete="off"/>
+            </div>
+            <div class="field field-kind">
+                <label for="kind">Rodzaj</label>
+                <div class="select-wrap">
+                    <select id="kind" name="@CatalogListQuery.KindName">
+                        @foreach (string kind in CatalogKindDisplay.Kinds)
+                        {
+                            <option value="@kind" selected="@(_query.Kind == kind)">@CatalogKindDisplay.Label(kind)</option>
+                        }
+                        @if (!KnowsTheKind)
+                        {
+                            <option value="@_query.Kind" selected>@_query.Kind</option>
+                        }
+                    </select>
+                    <span class="select-chev" aria-hidden="true">▾</span>
+                </div>
+            </div>
+            <div class="field">
+                <label for="category">Kategoria</label>
+                <div class="select-wrap">
+                    <select id="category" name="@CatalogListQuery.CategoryName">
+                        <option value="">Wszystkie</option>
+                        @foreach (string category in _categories)
+                        {
+                            <option value="@category" selected="@(_query.Category == category)">@category</option>
+                        }
+                    </select>
+                    <span class="select-chev" aria-hidden="true">▾</span>
+                </div>
+            </div>
+            <div class="field field-progress">
+                <label for="progress">Postęp</label>
+                <div class="select-wrap">
+                    <select id="progress" name="@CatalogListQuery.ProgressName">
+                        <option value="">Wszystkie</option>
+                        @foreach (CatalogEntryProgressFilter progress in Enum.GetValues<CatalogEntryProgressFilter>())
+                        {
+                            <option value="@progress" selected="@(_query.Progress == progress)">@LabelOf(progress)</option>
+                        }
+                    </select>
+                    <span class="select-chev" aria-hidden="true">▾</span>
+                </div>
+            </div>
+            <div class="field field-page-size">
+                <label for="pageSize">Na stronie</label>
+                <div class="select-wrap">
+                    <select id="pageSize" name="@CatalogListQuery.PageSizeName">
+                        @foreach (int size in CatalogListQuery.PageSizeOptions)
+                        {
+                            <option value="@size" selected="@(_query.PageSize == size)">@size</option>
+                        }
+                    </select>
+                    <span class="select-chev" aria-hidden="true">▾</span>
+                </div>
+            </div>
+            @* The column headers set the sort. Without this field the form would drop it. *@
+            @if (_query.Sort is { } sort)
+            {
+                <input type="hidden" name="@CatalogListQuery.SortName" value="@sort"/>
+            }
+            <div class="filter-actions">
+                <a class="btn btn-ghost" href="@CatalogListQuery.PagePath">Wyczyść</a>
+                <button type="submit" class="btn btn-primary">Filtruj</button>
+            </div>
+        </form>
+    </div>
+</section>
+
+<section class="container content-wrap">
+    @if (_result is null)
+    {
+        <div class="loading-indicator">
+            <span class="li-spin"></span> Wczytywanie katalogu…
+        </div>
+    }
+    else if (_result.IsFailure)
+    {
+        <div class="error-message" role="alert">
+            <span class="em-ico" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z"/>
+                    <path d="M12 9v4"/><path d="M12 17h.01"/>
+                </svg>
+            </span>
+            <div class="em-body">
+                <ApiProblemAlert Problem="@_result.ProblemDetails"
+                                 Fallback="Nie udało się wczytać katalogu."
+                                 HeadlineClass="t"/>
+            </div>
+        </div>
+    }
+    else
+    {
+        PaginationResponse<CatalogEntryListItemResponse> pageData = _result.Value;
+
+        @if (_categoriesFailed)
+        {
+            <div class="status-message status-warning" role="status">
+                <p>Nie udało się wczytać kategorii.</p>
+            </div>
+        }
+
+        <div class="results-meta">
+            <span class="count">Znaleziono: <strong>@pageData.TotalCount</strong></span>
+            @if (pageData.TotalPages > 0)
+            {
+                <span class="count">Strona @pageData.Page z @pageData.TotalPages</span>
+            }
+        </div>
+
+        @if (pageData.Items.Count == 0)
+        {
+            (string heading, string text) = EmptyListText(pageData.TotalCount);
+
+            <div class="empty">
+                <span class="empty-glyph" aria-hidden="true">
+                    <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                        <circle cx="11" cy="11" r="8"/>
+                        <path d="m21 21-4.3-4.3"/>
+                    </svg>
+                </span>
+                <h2>@heading</h2>
+                <p>@text</p>
+            </div>
+        }
+        else
+        {
+            <div class="table-wrap">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            @SortableHeader("Nazwa", CatalogEntrySortKeys.Name)
+                            @SortableHeader("Kategoria", CatalogEntrySortKeys.Category)
+                            @SortableHeader("Poziom", CatalogEntrySortKeys.Level)
+                            @SortableHeader("Postęp", CatalogEntrySortKeys.Progress)
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (CatalogEntryListItemResponse item in pageData.Items)
+                        {
+                            <tr>
+                                <td class="col-entry-name">@item.Name</td>
+                                <td>@(item.Category ?? CatalogLevelDisplay.None)</td>
+                                <td class="col-num">@CatalogLevelDisplay.Text(item.Level)</td>
+                                <td class="col-entry-progress"><CatalogProgressBar Progress="@item.Progress"/></td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+
+        @* The pager follows the server's links, never the counts (#158). It stands outside the branch above, because
+           a page past the end has no rows but still has the links back (#634). *@
+        @if (pageData.Links.HasLink(Rels.FirstPage)
+             || pageData.Links.HasLink(Rels.PreviousPage)
+             || pageData.Links.HasLink(Rels.NextPage)
+             || pageData.Links.HasLink(Rels.LastPage))
+        {
+            <nav class="pager" aria-label="Stronicowanie">
+                @if (pageData.Links.HasLink(Rels.FirstPage))
+                {
+                    <a class="btn btn-ghost" href="@_query.ToPageRelativeUri(1)" rel="first">« Pierwsza</a>
+                }
+                else
+                {
+                    <span class="btn btn-ghost is-disabled" aria-disabled="true">« Pierwsza</span>
+                }
+
+                @if (pageData.Links.HasLink(Rels.PreviousPage))
+                {
+                    <a class="btn btn-ghost" href="@_query.ToPageRelativeUri(pageData.Page - 1)" rel="prev">← Poprzednia</a>
+                }
+                else
+                {
+                    <span class="btn btn-ghost is-disabled" aria-disabled="true">← Poprzednia</span>
+                }
+
+                <span class="pager-status">@pageData.Page / @pageData.TotalPages</span>
+
+                @if (pageData.Links.HasLink(Rels.NextPage))
+                {
+                    <a class="btn btn-ghost" href="@_query.ToPageRelativeUri(pageData.Page + 1)" rel="next">Następna →</a>
+                }
+                else
+                {
+                    <span class="btn btn-ghost is-disabled" aria-disabled="true">Następna →</span>
+                }
+
+                @if (pageData.Links.HasLink(Rels.LastPage))
+                {
+                    <a class="btn btn-ghost" href="@_query.ToPageRelativeUri(pageData.TotalPages)" rel="last">Ostatnia »</a>
+                }
+                else
+                {
+                    <span class="btn btn-ghost is-disabled" aria-disabled="true">Ostatnia »</span>
+                }
+            </nav>
+        }
+    }
+</section>
+
+@code
+{
+    private CatalogListQuery _query = CatalogListQuery.From(null, null, null, null, null, null, null);
+    private IReadOnlyCollection<string> _categories = [];
+    private bool _categoriesFailed;
+    private ApiResult<PaginationResponse<CatalogEntryListItemResponse>>? _result;
+
+    [SupplyParameterFromQuery(Name = CatalogListQuery.KindName)]
+    private string? Kind { get; set; }
+
+    [SupplyParameterFromQuery(Name = CatalogListQuery.CategoryName)]
+    private string? Category { get; set; }
+
+    [SupplyParameterFromQuery(Name = CatalogListQuery.SearchName)]
+    private string? Search { get; set; }
+
+    [SupplyParameterFromQuery(Name = CatalogListQuery.ProgressName)]
+    private string? Progress { get; set; }
+
+    [SupplyParameterFromQuery(Name = CatalogListQuery.SortName)]
+    private string? Sort { get; set; }
+
+    [SupplyParameterFromQuery(Name = CatalogListQuery.PageName)]
+    private string? Page { get; set; }
+
+    [SupplyParameterFromQuery(Name = CatalogListQuery.PageSizeName)]
+    private string? PageSize { get; set; }
+
+    private bool KnowsTheKind => CatalogKindDisplay.FindKnown(_query.Kind) is not null;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _query = CatalogListQuery.From(Kind, Category, Search, Progress, Sort, Page, PageSize);
+        _categories = CategoryFromTheAddress();
+
+        // First, because a category of another kind, left in the form after a change of the kind, must not reach the list.
+        ApiResult<CollectionResponse<string>> categories =
+            await Loader.LoadCategoriesAsync(_query.ToCategoriesRequest(), CancellationToken.None);
+        _categoriesFailed = categories.IsFailure;
+        if (categories.IsSuccess)
+        {
+            _categories = categories.Value.Items;
+            if (_query.Category is { } category && !_categories.Contains(category))
+            {
+                _query = _query.WithoutCategory();
+            }
+        }
+
+        _result = await Loader.LoadEntriesAsync(_query.ToListRequest(), CancellationToken.None);
+    }
+
+    /// <summary>The only option we know before the categories load, or when they do not.</summary>
+    private IReadOnlyCollection<string> CategoryFromTheAddress() => _query.Category is { } category ? [category] : [];
+
+    private RenderFragment SortableHeader(string label, string sortKey) =>
+        @<th scope="col" aria-sort="@_query.AriaSortOf(sortKey)">
+            <a class="sort-link" href="@_query.ToSortRelativeUri(sortKey)">@label@SortArrow(sortKey)</a>
+        </th>;
+
+    private RenderFragment? SortArrow(string sortKey) => _query.AriaSortOf(sortKey) switch
+    {
+        null => null,
+        CatalogListQuery.Ascending => @<span class="sort-arrow" aria-hidden="true">▲</span>,
+        _ => @<span class="sort-arrow" aria-hidden="true">▼</span>
+    };
+
+    private (string Heading, string Text) EmptyListText(int totalCount)
+    {
+        if (totalCount > 0)
+        {
+            return ("Brak wyników", "Ta lista nie ma tylu stron. Wróć do pierwszej albo ostatniej strony.");
+        }
+
+        if (_query.HasFilters)
+        {
+            return ("Brak wyników", "Żaden wpis nie pasuje do wybranych filtrów.");
+        }
+
+        string kind = CatalogKindDisplay.Label(_query.Kind);
+        return ("Brak danych", KnowsTheKind
+            ? $"Katalog nie ma jeszcze danych dla rodzaju „{kind}”. Pojawią się tutaj, gdy administrator je wczyta."
+            : $"Katalog nie ma danych dla rodzaju „{kind}”.");
+    }
+
+    /// <summary>Only approved texts count, so a quest with drafts is still "nothing approved" (#367).</summary>
+    private static string LabelOf(CatalogEntryProgressFilter progress) => progress switch
+    {
+        CatalogEntryProgressFilter.Untouched => "Nic nie zatwierdzono",
+        CatalogEntryProgressFilter.InProgress => "Częściowo zatwierdzone",
+        CatalogEntryProgressFilter.Complete => "Wszystko zatwierdzone",
+        _ => progress.ToString()
+    };
+}

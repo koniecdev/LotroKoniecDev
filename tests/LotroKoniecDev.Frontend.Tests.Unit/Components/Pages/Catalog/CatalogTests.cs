@@ -1,0 +1,351 @@
+using AngleSharp.Dom;
+using LotroKoniecDev.Frontend.Components.Pages.Catalog;
+using LotroKoniecDev.Frontend.Infrastructure.HttpClients;
+using LotroKoniecDev.Frontend.Infrastructure.HttpClients.TranslationSystemHttpClients;
+using LotroKoniecDev.Frontend.Tests.Unit.Infrastructure.Discovery;
+using LotroKoniecDev.Hateoas.Abstractions;
+using LotroKoniecDev.TranslationSystem.Contracts.CatalogEntries;
+using LotroKoniecDev.TranslationSystem.Contracts.Common;
+using LotroKoniecDev.TranslationSystem.Contracts.Hateoas;
+using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.DependencyInjection;
+using NSubstitute;
+using CatalogComponent = LotroKoniecDev.Frontend.Components.Pages.Catalog.Catalog;
+
+namespace LotroKoniecDev.Frontend.Tests.Unit.Components.Pages.Catalog;
+
+/// <summary>
+/// The page over a stubbed API: the filters, the empty lists and the failed loads. The addresses it writes are in
+/// <see cref="CatalogListQueryTests"/>, and the real answers in the browser flow.
+/// </summary>
+public sealed class CatalogTests : BunitContext
+{
+    private static readonly string EntriesHref = StubDiscoveryCache.HrefFor(Rels.CatalogEntries);
+    private static readonly string CategoriesHref = StubDiscoveryCache.HrefFor(Rels.CatalogCategories);
+
+    private readonly ITranslationSystemClient _client = Substitute.For<ITranslationSystemClient>();
+    private readonly List<string> _askedForEntries = [];
+
+    [Fact]
+    public void Render_AnEntry_ShowsItsNameCategoryLevelAndProgress()
+    {
+        // Arrange
+        StubEntries(Entry("The Bird and Baby", "Shire", level: 7, new CatalogEntryProgressResponse(47, 12, 3, 1, 31, 2)));
+
+        // Act
+        IRenderedComponent<CatalogComponent> component = Open();
+
+        // Assert
+        IElement[] cells = [.. component.FindAll("tbody tr").ShouldHaveSingleItem().QuerySelectorAll("td")];
+        cells.Take(3).Select(cell => cell.TextContent).ShouldBe(["The Bird and Baby", "Shire", "7"]);
+        cells[3].QuerySelector("[role=progressbar]").ShouldNotBeNull().GetAttribute("aria-valuenow").ShouldBe("26");
+        cells[3].QuerySelector(".progress-bar").ShouldNotBeNull().GetAttribute("style").ShouldBe("width: 26%;");
+        cells[3].QuerySelectorAll(".progress-caption").Select(line => line.TextContent.Trim()).ShouldBe(
+        [
+            "Zatwierdzone: 12 z 47 (26%)",
+            "Wersja robocza: 3",
+            "Do ponownego sprawdzenia: 1",
+            "Brakujące teksty: 2 (nie ma ich w naszym eksporcie z gry)"
+        ]);
+    }
+
+    [Fact]
+    public void Render_AnEntryWithNothingToTranslate_ShowsASentenceAndNoBar()
+    {
+        // Arrange
+        StubEntries(Entry("A developer note", category: null, level: null, new CatalogEntryProgressResponse(0, 0, 0, 0, 0, 0)));
+
+        // Act
+        IRenderedComponent<CatalogComponent> component = Open();
+
+        // Assert
+        IElement[] cells = [.. component.Find("tbody tr").QuerySelectorAll("td")];
+        cells.Skip(1).Take(2).Select(cell => cell.TextContent).ShouldBe(["—", "—"]);
+        cells[3].TextContent.Trim().ShouldBe("Brak tekstów do tłumaczenia");
+        cells[3].QuerySelectorAll("[role=progressbar]").ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Render_AnEntryWithNoWaitingOrMissingText_ShowsNoOtherCounter()
+    {
+        // Arrange
+        StubEntries(Entry("Quiet", "Shire", level: 1, new CatalogEntryProgressResponse(2, 0, 0, 0, 2, 0)));
+
+        // Act
+        IRenderedComponent<CatalogComponent> component = Open();
+
+        // Assert
+        component.FindAll("tbody .progress-caption").ShouldHaveSingleItem()
+            .TextContent.Trim().ShouldBe("Zatwierdzone: 0 z 2 (0%)");
+    }
+
+    [Fact]
+    public void Render_TheForm_OffersTheKindsTheirCategoriesAndTheProgress()
+    {
+        // Arrange
+        StubCategories("Bree-land", "Shire");
+        StubEntries(Entry());
+
+        // Act
+        IRenderedComponent<CatalogComponent> component = Open("?category=Shire&progress=InProgress&pageSize=25&search=bird");
+
+        // Assert
+        OptionsOf(component, "kind").ShouldBe(["Quest: Zadania", "Deed: Czyny"]);
+        OptionsOf(component, "category").ShouldBe([": Wszystkie", "Bree-land: Bree-land", "Shire: Shire"]);
+        OptionsOf(component, "progress").ShouldBe(
+        [
+            ": Wszystkie", "Untouched: Nic nie zatwierdzono", "InProgress: Częściowo zatwierdzone",
+            "Complete: Wszystko zatwierdzone"
+        ]);
+        ChosenIn(component, "kind").ShouldBe(["Quest"]);
+        ChosenIn(component, "category").ShouldBe(["Shire"]);
+        ChosenIn(component, "progress").ShouldBe(["InProgress"]);
+        ChosenIn(component, "pageSize").ShouldBe(["25"]);
+        component.Find("#search").GetAttribute("value").ShouldBe("bird");
+        component.FindAll("form[method=get] input[name=sort]").ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Render_ASortedList_KeepsTheSortInTheFormAndMarksItsColumn()
+    {
+        // Arrange
+        StubEntries(Entry());
+
+        // Act
+        IRenderedComponent<CatalogComponent> component = Open("?sort=name:desc");
+
+        // Assert
+        component.Find("form[method=get] input[name=sort]").GetAttribute("value").ShouldBe("name:desc");
+        component.FindAll("thead th").Select(header => header.GetAttribute("aria-sort"))
+            .ShouldBe(["descending", null, null, null]);
+        component.FindAll("thead th").Select(header => header.TextContent.Trim())
+            .ShouldBe(["Nazwa▼", "Kategoria", "Poziom", "Postęp"]);
+        component.FindAll("thead a").Select(link => link.GetAttribute("href")).ShouldBe(
+            ["/catalog?sort=name", "/catalog", "/catalog?sort=level", "/catalog?sort=progress"]);
+    }
+
+    [Fact]
+    public void Render_TheDefaultOrder_MarksTheCategory()
+    {
+        // Arrange
+        StubEntries(Entry());
+
+        // Act
+        IRenderedComponent<CatalogComponent> component = Open();
+
+        // Assert
+        component.FindAll("thead th").Select(header => header.GetAttribute("aria-sort"))
+            .ShouldBe([null, "ascending", null, null]);
+        component.FindAll("thead th")[1].TextContent.Trim().ShouldBe("Kategoria▲");
+    }
+
+    [Fact]
+    public void Render_WithACategoryOfAnotherKind_DropsItFromTheListAndTheForm()
+    {
+        // Arrange
+        StubCategories("Lore", "Slayer");
+        StubEntries(Entry());
+
+        // Act
+        IRenderedComponent<CatalogComponent> component = Open("?kind=Deed&category=Shire&search=axe");
+
+        // Assert
+        _askedForEntries.ShouldBe([$"{EntriesHref}?kind=Deed&search=axe&page=1&pageSize=50"]);
+        ChosenIn(component, "category").ShouldBeEmpty();
+        OptionsOf(component, "category").ShouldBe([": Wszystkie", "Lore: Lore", "Slayer: Slayer"]);
+    }
+
+    [Fact]
+    public void Render_WhenOnlyTheCategoriesFail_ShowsTheListOfTheChosenCategory()
+    {
+        // Arrange
+        FailTheCategories();
+        StubEntries(Entry("The Bird and Baby"));
+
+        // Act
+        IRenderedComponent<CatalogComponent> component = Open("?category=Shire");
+
+        // Assert
+        _askedForEntries.ShouldBe([$"{EntriesHref}?kind=Quest&category=Shire&page=1&pageSize=50"]);
+        component.Find("tbody td").TextContent.ShouldBe("The Bird and Baby");
+        component.Find(".status-warning").TextContent.Trim().ShouldBe("Nie udało się wczytać kategorii.");
+        ChosenIn(component, "category").ShouldBe(["Shire"]);
+    }
+
+    [Fact]
+    public void Render_WhenEverythingLoads_ShowsNoWarning()
+    {
+        // Arrange
+        StubEntries(Entry());
+
+        // Act
+        IRenderedComponent<CatalogComponent> component = Open();
+
+        // Assert
+        component.FindAll(".status-warning, .error-message, .loading-indicator").ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Render_WhenTheListFails_ShowsOneErrorAndNoTable()
+    {
+        // Arrange
+        FailTheCategories();
+        _client
+            .GetApiResultAsync<PaginationResponse<CatalogEntryListItemResponse>>(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(ApiResult.Failure<PaginationResponse<CatalogEntryListItemResponse>>(new ProblemDetails()));
+
+        // Act
+        IRenderedComponent<CatalogComponent> component = Open();
+
+        // Assert
+        component.Find(".error-message[role=alert]").TextContent.ShouldContain("Nie udało się wczytać katalogu.");
+        component.FindAll("table, .empty, .status-warning").ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("", 0, "Brak danych", "Katalog nie ma jeszcze danych dla rodzaju „Zadania”. Pojawią się tutaj, gdy administrator je wczyta.")]
+    [InlineData("?kind=deed&sort=name", 0, "Brak danych", "Katalog nie ma jeszcze danych dla rodzaju „Czyny”. Pojawią się tutaj, gdy administrator je wczyta.")]
+    [InlineData("?category=Shire", 0, "Brak danych", "Katalog nie ma jeszcze danych dla rodzaju „Zadania”. Pojawią się tutaj, gdy administrator je wczyta.")]
+    [InlineData("?kind=Item", 0, "Brak danych", "Katalog nie ma danych dla rodzaju „Item”.")]
+    [InlineData("?search=zzz", 0, "Brak wyników", "Żaden wpis nie pasuje do wybranych filtrów.")]
+    [InlineData("?progress=Complete", 0, "Brak wyników", "Żaden wpis nie pasuje do wybranych filtrów.")]
+    [InlineData("?page=9", 60, "Brak wyników", "Ta lista nie ma tylu stron. Wróć do pierwszej albo ostatniej strony.")]
+    [InlineData("?page=9&search=axe", 60, "Brak wyników", "Ta lista nie ma tylu stron. Wróć do pierwszej albo ostatniej strony.")]
+    public void Render_AnEmptyList_SaysWhy(string query, int totalCount, string heading, string text)
+    {
+        // Arrange
+        StubEntries(new PaginationResponse<CatalogEntryListItemResponse> { Items = [], Page = 1, PageSize = 50, TotalCount = totalCount });
+
+        // Act
+        IRenderedComponent<CatalogComponent> component = Open(query);
+
+        // Assert
+        component.Find(".empty h2").TextContent.ShouldBe(heading);
+        component.Find(".empty p").TextContent.ShouldBe(text);
+        component.FindAll("table").ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Render_AnUnknownKind_StaysChosenInTheForm()
+    {
+        // Arrange
+        StubEntries(new PaginationResponse<CatalogEntryListItemResponse> { Items = [], Page = 1, PageSize = 50, TotalCount = 0 });
+
+        // Act
+        IRenderedComponent<CatalogComponent> component = Open("?kind=Item");
+
+        // Assert
+        OptionsOf(component, "kind").ShouldBe(["Quest: Zadania", "Deed: Czyny", "Item: Item"]);
+        ChosenIn(component, "kind").ShouldBe(["Item"]);
+    }
+
+    [Fact]
+    public void Render_ThePager_FollowsTheServersLinksAndKeepsTheFilters()
+    {
+        // Arrange
+        StubEntries(new PaginationResponse<CatalogEntryListItemResponse>
+        {
+            Items = [Entry()],
+            Page = 2,
+            PageSize = 25,
+            TotalCount = 100,
+            Links = [.. new[] { Rels.FirstPage, Rels.PreviousPage, Rels.NextPage, Rels.LastPage }.Select(rel => new LinkDto("/x", rel, "GET"))]
+        });
+
+        // Act
+        IRenderedComponent<CatalogComponent> component = Open("?search=axe&sort=name&page=2&pageSize=25");
+
+        // Assert
+        component.FindAll(".pager a").Select(link => link.GetAttribute("href")).ShouldBe(
+        [
+            "/catalog?search=axe&sort=name&pageSize=25",
+            "/catalog?search=axe&sort=name&pageSize=25",
+            "/catalog?search=axe&sort=name&page=3&pageSize=25",
+            "/catalog?search=axe&sort=name&page=4&pageSize=25"
+        ]);
+        component.Find(".pager-status").TextContent.ShouldBe("2 / 4");
+        component.FindAll(".results-meta .count").Select(count => count.TextContent).ShouldBe(["Znaleziono: 100", "Strona 2 z 4"]);
+    }
+
+    [Theory]
+    [InlineData(Rels.NextPage, "Następna →")]
+    [InlineData(Rels.PreviousPage, "← Poprzednia")]
+    [InlineData(Rels.FirstPage, "« Pierwsza")]
+    [InlineData(Rels.LastPage, "Ostatnia »")]
+    public void Render_ThePagerWithOneLink_TurnsTheOthersOff(string rel, string onlyLink)
+    {
+        // Arrange
+        StubEntries(new PaginationResponse<CatalogEntryListItemResponse>
+        {
+            Items = [Entry()], Page = 2, PageSize = 50, TotalCount = 150, Links = [new LinkDto("/x", rel, "GET")]
+        });
+
+        // Act
+        IRenderedComponent<CatalogComponent> component = Open("?page=2");
+
+        // Assert
+        component.FindAll(".pager a").ShouldHaveSingleItem().TextContent.ShouldBe(onlyLink);
+        component.FindAll(".pager .is-disabled").Count.ShouldBe(3);
+    }
+
+    [Fact]
+    public void Render_AListOfOnePage_ShowsNoPager()
+    {
+        // Arrange
+        StubEntries(Entry());
+
+        // Act
+        IRenderedComponent<CatalogComponent> component = Open();
+
+        // Assert
+        component.FindAll(".pager").ShouldBeEmpty();
+    }
+
+    public CatalogTests()
+    {
+        StubCategories();
+        Services.AddSingleton(_client);
+        Services.AddSingleton(StubDiscoveryCache.AdvertisingGet(Rels.CatalogEntries, Rels.CatalogCategories));
+        Services.AddScoped<CatalogLoader>();
+    }
+
+    private static CatalogEntryListItemResponse Entry(
+        string name = "The Bird and Baby",
+        string? category = "Shire",
+        int? level = 7,
+        CatalogEntryProgressResponse? progress = null) =>
+        new(1879048439, "Quest", name, category, level, progress ?? new CatalogEntryProgressResponse(1, 0, 0, 0, 1, 0));
+
+    private static string[] OptionsOf(IRenderedComponent<CatalogComponent> component, string selectId) =>
+        [.. component.FindAll($"#{selectId} option").Select(option => $"{option.GetAttribute("value")}: {option.TextContent.Trim()}")];
+
+    private static string?[] ChosenIn(IRenderedComponent<CatalogComponent> component, string selectId) =>
+        [.. component.FindAll($"#{selectId} option[selected]").Select(option => option.GetAttribute("value"))];
+
+    private IRenderedComponent<CatalogComponent> Open(string query = "")
+    {
+        Services.GetRequiredService<NavigationManager>().NavigateTo($"/catalog{query}");
+        return Render<CatalogComponent>();
+    }
+
+    private void StubEntries(CatalogEntryListItemResponse entry) =>
+        StubEntries(new PaginationResponse<CatalogEntryListItemResponse> { Items = [entry], Page = 1, PageSize = 50, TotalCount = 1 });
+
+    private void StubEntries(PaginationResponse<CatalogEntryListItemResponse> page) =>
+        _client
+            .GetApiResultAsync<PaginationResponse<CatalogEntryListItemResponse>>(
+                Arg.Do<string>(_askedForEntries.Add), Arg.Any<CancellationToken>())
+            .Returns(ApiResult.Success(page));
+
+    private void StubCategories(params string[] categories) =>
+        _client
+            .GetApiResultAsync<CollectionResponse<string>>(
+                Arg.Is<string>(address => address.StartsWith(CategoriesHref, StringComparison.Ordinal)), Arg.Any<CancellationToken>())
+            .Returns(ApiResult.Success(new CollectionResponse<string> { Items = categories }));
+
+    private void FailTheCategories() =>
+        _client
+            .GetApiResultAsync<CollectionResponse<string>>(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(ApiResult.Failure<CollectionResponse<string>>(new ProblemDetails()));
+}

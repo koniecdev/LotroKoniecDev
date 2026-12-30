@@ -215,7 +215,7 @@ code {
 
 /* A button's own font style resets the line height, so "Wyloguj" would sit lower than the links. */
 .nav-link {
-    padding: 8px 14px;
+    padding: 8px;
     color: var(--text-mute);
     font-size: 14px;
     font-weight: 500;
@@ -240,8 +240,8 @@ code {
 .nav-link.active::after {
     content: "";
     position: absolute;
-    left: 14px;
-    right: 14px;
+    left: 8px;
+    right: 8px;
     bottom: 2px;
     height: 2px;
     background: var(--accent);
@@ -249,6 +249,7 @@ code {
 }
 
 .nav-link.nav-cta {
+    padding: 8px 14px;
     background: var(--accent);
     color: var(--accent-ink);
     font-weight: 600;
@@ -392,6 +393,14 @@ code {
 
 .filter > .field {
     flex: 1 1 192px;
+}
+
+/* The catalog's kinds and progress filters are short, so the search and the category get the room (#369). The
+   limit is for a kind from a hand-typed address, which can have any length. */
+.filter > .field-kind,
+.filter > .field-progress {
+    flex: 0 0 auto;
+    max-width: 100%;
 }
 
 /* Wide enough for the longest status, "Do ponownego sprawdzenia", so the row wraps before it cuts it. */
@@ -1227,6 +1236,39 @@ main:has(> .home-banner) {
     white-space: nowrap;
 }
 
+/* The catalog list (#369): on a phone the table scrolls sideways, so the name and the bar keep a readable width. */
+.col-entry-name {
+    min-width: 200px;
+}
+
+.col-entry-progress {
+    width: 34%;
+    min-width: 230px;
+}
+
+.col-entry-progress .progress + .progress-caption {
+    margin-top: 6px;
+}
+
+/* Underlined, because nothing else tells that a click on a column header sorts. */
+.sort-link {
+    color: inherit;
+    text-decoration: underline dotted;
+    text-underline-offset: 4px;
+}
+
+.sort-link:hover {
+    color: var(--text);
+    text-decoration-style: solid;
+}
+
+/* An inline block keeps the line of the link out of the arrow. */
+.sort-arrow {
+    display: inline-block;
+    margin-left: 6px;
+    color: var(--accent);
+}
+
 .col-actions {
     width: 1%;
     white-space: nowrap;
@@ -1585,6 +1627,7 @@ main:has(> .home-banner) {
     color: var(--text-mute);
     max-width: 40ch;
     line-height: 1.6;
+    overflow-wrap: anywhere;
 }
 
 /* ───────── Checkbox (SSR, pure CSS) ───────── */
@@ -2094,7 +2137,8 @@ main:has(> .home-banner) {
     gap: 10px;
 }
 
-.risk-note a {
+.risk-note a,
+.foot-data-credit a {
     color: var(--accent-hi);
     text-decoration: underline;
 }

@@ -26,14 +26,47 @@ internal sealed class CatalogSeed
     /// <summary>The GossipId of a quest's name in the real files.</summary>
     internal const int NameGossipId = 228_870_261;
 
+    /// <summary>The quest with a text of every sort its page shows (#370). It has a text file of its own too.</summary>
+    internal const int FullQuestDid = 1_879_900_900;
+
+    internal const int FullQuestFileId = 620_757_900;
+
     private const int DescriptionGossipId = 54_354_734;
     private const int FirstDid = 1_879_900_000;
+    private const int FirstGoalGossipId = 11;
+    private const int FirstDialogGossipId = 12;
+    private const int SecondGoalGossipId = 21;
+    private const int EndDialogGossipId = 31;
+    private const int UnnamedGossipId = 41;
+    private const int UntranslatableGossipId = 42;
     private const string TestClientId = "lotrokoniecdev-test";
 
     private bool _seeded;
 
     /// <summary>In every quest's name, so the flow finds its own quests.</summary>
     public string Token { get; } = $"catlg{Guid.NewGuid():N}"[..13];
+
+    /// <summary>
+    /// In every English text of the full quest. Not <see cref="Token"/>, so the list flow still finds only its own.
+    /// </summary>
+    public string FullQuestToken { get; } = $"fllqs{Guid.NewGuid():N}"[..13];
+
+    /// <summary>
+    /// The rows of the full quest's file. The quest also names a description we have no row for, and does not name
+    /// the last two rows.
+    /// </summary>
+    public IReadOnlyList<(int GossipId, string English)> FullQuestTexts =>
+    [
+        (NameGossipId, $"Quest of {FullQuestToken}"),
+        (FirstGoalGossipId, $"First goal of {FullQuestToken}"),
+        (FirstDialogGossipId, $"First dialog of {FullQuestToken}"),
+        (SecondGoalGossipId, $"Second goal of {FullQuestToken}"),
+        (EndDialogGossipId, $"Last words of {FullQuestToken}"),
+        (UnnamedGossipId, $"Unnamed text of {FullQuestToken}"),
+        (UntranslatableGossipId, "...")
+    ];
+
+    public static int DidOf(int quest) => FirstDid + quest;
 
     public string NameOf(int quest) => string.Create(CultureInfo.InvariantCulture, $"Quest {quest:00} of {Token}");
 
@@ -96,8 +129,20 @@ internal sealed class CatalogSeed
             string description = quest == QuestWithAMissingText ? $"description=\"key:{fileId}:{DescriptionGossipId}\"" : string.Empty;
             xml.AppendLine(
                 CultureInfo.InvariantCulture,
-                $"""<quest id="{FirstDid + quest}" name="{NameOf(quest)}" rawName="key:{fileId}:{NameGossipId}" category="22" level="{quest}" {description}/>""");
+                $"""<quest id="{DidOf(quest)}" name="{NameOf(quest)}" rawName="key:{fileId}:{NameGossipId}" category="22" level="{quest}" {description}/>""");
         }
+
+        xml.AppendLine(
+            CultureInfo.InvariantCulture,
+            $"""
+             <quest id="{FullQuestDid}" name="Quest of {FullQuestToken}" rawName="key:{FullQuestFileId}:{NameGossipId}" category="22" level="30" description="key:{FullQuestFileId}:{DescriptionGossipId}">
+               <objectives>
+                 <objective index="1" text="key:{FullQuestFileId}:{FirstGoalGossipId}"><dialog text="key:{FullQuestFileId}:{FirstDialogGossipId}"/></objective>
+                 <objective index="2" text="key:{FullQuestFileId}:{SecondGoalGossipId}"/>
+               </objectives>
+               <endDialog text="key:{FullQuestFileId}:{EndDialogGossipId}"/>
+             </quest>
+             """);
 
         return xml.Append("</quests>").ToString();
     }

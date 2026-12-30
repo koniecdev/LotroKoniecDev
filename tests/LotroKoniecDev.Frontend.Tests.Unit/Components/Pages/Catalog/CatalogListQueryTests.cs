@@ -143,6 +143,15 @@ public sealed class CatalogListQueryTests
             + "&sort=level%3Adesc&page=4&pageSize=25");
     }
 
+    [Fact]
+    public void EveryLink_WithAKindThePageDoesNotKnow_KeepsIt()
+    {
+        CatalogListQuery query = From(kind: "Item");
+
+        query.ToPageRelativeUri(2).ShouldBe("/catalog?kind=Item&page=2");
+        query.ToSortRelativeUri(CatalogEntrySortKeys.Name).ShouldBe("/catalog?kind=Item&sort=name");
+    }
+
     [Theory]
     [InlineData(null, CatalogEntrySortKeys.Category, "/catalog?sort=category%3Adesc")]
     [InlineData("category:desc", CatalogEntrySortKeys.Category, "/catalog")]

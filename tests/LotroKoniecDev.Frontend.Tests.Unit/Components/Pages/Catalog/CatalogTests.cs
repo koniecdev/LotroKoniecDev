@@ -158,6 +158,37 @@ public sealed class CatalogTests : BunitContext
     }
 
     [Fact]
+    public void Render_WithACategoryInAnotherLetterCase_DropsIt()
+    {
+        // Arrange: the API compares the whole name, so it would find nothing.
+        StubCategories("Shire");
+        StubEntries(Entry());
+
+        // Act
+        IRenderedComponent<CatalogComponent> component = Open("?category=shire");
+
+        // Assert
+        _askedForEntries.ShouldBe([$"{EntriesHref}?kind=Quest&page=1&pageSize=50"]);
+        ChosenIn(component, "category").ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("?kind=Deed")]
+    [InlineData("?kind=deed")]
+    public void Render_AKnownKind_IsChosenInTheForm(string query)
+    {
+        // Arrange
+        StubEntries(Entry());
+
+        // Act
+        IRenderedComponent<CatalogComponent> component = Open(query);
+
+        // Assert
+        ChosenIn(component, "kind").ShouldBe(["Deed"]);
+        OptionsOf(component, "kind").ShouldBe(["Quest: Zadania", "Deed: Czyny"]);
+    }
+
+    [Fact]
     public void Render_WhenOnlyTheCategoriesFail_ShowsTheListOfTheChosenCategory()
     {
         // Arrange

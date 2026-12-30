@@ -107,15 +107,8 @@ public sealed class PlaywrightStackFixture : IAsyncLifetime
     /// <summary>Reached from the host test process over the mapped port.</summary>
     public string MailpitBaseUrl => $"http://localhost:{_mailpit.GetMappedPublicPort(MailpitHttpPort)}";
 
-    private string AuthApiHostUrl => $"http://localhost:{_authApi.GetMappedPublicPort(HttpPort)}";
-
-    private string TmsApiHostUrl => $"http://localhost:{_tmsApi.GetMappedPublicPort(HttpPort)}";
-
     private static string TranslationConnectionString => BuildConnectionString(TranslationDatabaseName);
     private static string AuthConnectionString => BuildConnectionString(AuthDatabaseName);
-
-    /// <summary>From the test process over the mapped ports, because no page of the website uploads a catalog yet (#1952).</summary>
-    internal Task EnsureCatalogSeededAsync() => Catalog.EnsureSeededAsync(AuthApiHostUrl, TmsApiHostUrl, Admin);
 
     /// <summary>
     /// Locks a table of the translation database for this long, so a page that reads it keeps loading. Returns when

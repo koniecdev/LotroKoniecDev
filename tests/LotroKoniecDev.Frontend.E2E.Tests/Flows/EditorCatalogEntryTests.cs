@@ -105,7 +105,7 @@ public sealed class EditorCatalogEntryTests : E2ETestBase
     {
         await AuthActions.LoginAsync(Page, Fixture, Fixture.Admin);
         await Fixture.TranslationRows.EnsureSeededAsync(Page, Fixture.FrontendBaseUrl);
-        await Fixture.EnsureCatalogSeededAsync();
+        await Fixture.Catalog.EnsureSeededAsync(Page, Fixture.FrontendBaseUrl);
     }
 
     /// <summary>A link, or greyed text when there is nowhere to go.</summary>

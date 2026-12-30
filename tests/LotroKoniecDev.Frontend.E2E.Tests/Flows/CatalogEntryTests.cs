@@ -108,7 +108,7 @@ public sealed class CatalogEntryTests : E2ETestBase
     {
         await AuthActions.LoginAsync(Page, Fixture, Fixture.Admin);
         await Fixture.TranslationRows.EnsureSeededAsync(Page, Fixture.FrontendBaseUrl);
-        await Fixture.EnsureCatalogSeededAsync();
+        await Fixture.Catalog.EnsureSeededAsync(Page, Fixture.FrontendBaseUrl);
     }
 
     private ILocator RowOf(string start) =>

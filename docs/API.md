@@ -972,15 +972,32 @@ translation and schedules no rebuild of the players' file.
     { "kind": "Quest", "entries": 15489, "slots": 181408, "matchedSlots": 181000, "danglingSlots": 408 },
     { "kind": "Deed", "entries": 5535, "slots": 36771, "matchedSlots": 36700, "danglingSlots": 71 }
   ],
-  "warnings": [ "deeds.xml: A record with no texts was left out. Count: 3, first id: 1879048195." ]
+  "warnings": [
+    {
+      "code": "CatalogImport.RecordWithoutTexts",
+      "message": "deeds.xml: A record with no texts was left out. Count: 3, first id: 1879048195.",
+      "file": "deeds.xml",
+      "count": 3,
+      "firstDid": 1879048195,
+      "details": []
+    }
+  ]
 }
 ```
 
 - **`matchedSlots`** are the texts that have a live row at the time of the import, also a row with nothing to
   translate. **`danglingSlots`** are the others. Some are normal, because the files and our export can come from
   different game versions.
-- **`warnings`** are notices: records that were left out, categories that kept their number, and texts in a place
-  the import does not know.
+- **`warnings`** are notices, not errors. Each one has a `code`, the whole notice in English and its data, so a client
+  can say it in its own language (#1952). `count` and `firstDid` are `null` only for a missing category list:
+
+| `code` | What it says | `details` |
+|---|---|---|
+| `CatalogImport.CategoryListMissing` | the zip lacks one or both files of a category list, so the categories keep their numbers | the missing files |
+| `CatalogImport.RecordWithoutTexts` | records with no texts were left out | empty |
+| `CatalogImport.RecordWithoutName` | records with no name were left out | empty |
+| `CatalogImport.CategoryWithoutName` | the list has no English name for a category, so it kept its number | empty |
+| `CatalogImport.TextInUnknownPlace` | texts in a place the import does not know were not read. At most 100 such notices per file | the one place |
 
 No file, or a missing, blank or too long label (`CompanionDataset.Label.NullOrEmpty` / `.LongerThanAllowed`) →
 **400**. Every other defect of the upload is a **422**, and nothing changes:

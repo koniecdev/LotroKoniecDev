@@ -891,8 +891,8 @@ texts and their rows come from one SQL statement, because an import gives every 
 **The data of that catalog** comes from one zip of LOTRO Companion files, which an admin sends to
 `POST /api/v1/catalog-entries/import` (#366). Each kind in the zip replaces all entries of that kind, in one
 transaction, and a second import waits for the first. A broken file is refused with its errors, and nothing
-changes. The import never touches a translation. The website has no page for it yet (#1952), so the tables on
-production stay empty until then.
+changes. The import never touches a translation. The admin sends the zip from `/import-export` (#1952), and the
+tables on production stay empty until the first upload there.
 
 **Editing.** The editor page loads one row (`GET /api/v1/translations/{id}` — this one needs a
 login) and shows English and Polish side by side, with every `<--DO_NOT_TOUCH!-->` placeholder
@@ -1281,13 +1281,15 @@ that depends on a script of ours, no per-user server state**. Forms are classic 
 
 Why: the UI is CRUD — lists, filters, an editor form, buttons. Static SSR makes it fast (nothing
 to hydrate), cheap (no live connections), simple (request in, HTML out), and robust (a browser
-refresh is always safe thanks to Post-Redirect-Get). The cost — no rich client-side
+refresh is always safe, mostly thanks to Post-Redirect-Get). The cost — no rich client-side
 interactivity — is acceptable; the one place it shows is "select all pages" features, which are
 out of scope.
 
-The website has one small script file of its own, `wwwroot/js/copy-text.js`, for the copy buttons of
-the translation list (#1683). Such a file is allowed for an extra the page works without: when it does
-not load, the list works as before and shows no copy icon.
+The website has two small script files of its own. `wwwroot/js/copy-text.js` is for the copy buttons of
+the translation list (#1683), and `wwwroot/js/submit-once.js` stops a second send of the catalog upload
+(#1952). Such a file is allowed for an extra the page works without: when they do not load, the list
+works as before and shows no copy icon, and a second click on the upload sends the zip again, which
+writes the same data once more.
 
 This is **enforced**: `scripts/check-ssr-purity.sh` runs in CI and fails the build on
 `@rendermode`, interactive `@on*` handlers, `StateHasChanged`, or an inline `<script>` or handler
@@ -1307,7 +1309,7 @@ writing an ADR first.
 | `/glossary` | logged in | "Glosariusz": the agreed terms with a search; a reviewer and the admin add, change and remove them, and the admin loads a file (spec 0024) |
 | `/glossary/history` | logged in | Every change of the glossary, or of one term with `?entry=`: who, when, before and after |
 | `/game-versions` | logged in | Version list, the highest number first; admin-only register form, a form per row that corrects a wrong number (#722), and guarded per-row delete |
-| `/import-export` | logged in | Download `polish.txt`; admin-only upload of `exported.txt` with an import summary |
+| `/import-export` | logged in | Download `polish.txt`; admin-only upload of `exported.txt` with an import summary; admin-only upload of the zip for the game-content catalog (#1952), which follows the `catalog-import` link of the service document and shows the answer in its own panel: one line per kind and the notices in Polish, or the reason of a refusal |
 | `/account` and its sub-pages | logged in | "Moje konto": account data, data export, password change, e-mail change, account deletion (spec 0009, spec 0013) |
 | `/regulamin`, `/terms` | public | Terms of service (spec 0010) |
 | `/download/polish.txt` | public | The distributed file, served for people |
@@ -1338,11 +1340,13 @@ frontend (`/Account/...` on the auth origin).
   transport failures show friendly messages ("usługa niedostępna", "przekroczono czas") instead of
   stack traces.
 - Forms are plain SSR: `<form method="post" @formname="...">` + antiforgery token + hidden
-  fields, bound via `[SupplyParameterFromForm]`. The one `EditForm` (the import upload) emits its
+  fields, bound via `[SupplyParameterFromForm]`. The `EditForm`s of the file uploads emit their
   own antiforgery token — a manual one there would double it and break the request.
-- Every successful POST ends in **Post-Redirect-Get** with a query flag (`?approved=12`) —
+- A successful POST ends in **Post-Redirect-Get** with a query flag (`?approved=12`) —
   refresh-safe, and the redirected GET fetches fresh HATEOAS links, so the buttons always match
-  the new state.
+  the new state. The one exception is the catalog upload (#1952): its page loads nothing again after it,
+  and a long list of notices does not fit into an address. A refresh there asks the browser's own
+  question first, and a second import writes the same data again.
 - Page logic that deserves tests (progress math, placeholder analysis, list view models) lives in
   **pure C# classes** next to the `.razor` files, unit-tested without a browser.
 

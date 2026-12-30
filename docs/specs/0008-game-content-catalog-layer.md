@@ -10,8 +10,8 @@
   and counts the texts of its own file that Companion does not name, #1895, and the list and its categories
   are for signed-in people only, with their order and their progress filter written out, #367. Amended
   2026-12-30: the progress filter and sort are made fast in #1968, before the first import on production, and the
-  catalog page does not wait for the upload page, #369, and how the page of one entry orders its texts and approves
-  them, #370)
+  catalog page does not wait for the upload page, #369, how the page of one entry orders its texts and approves
+  them, #370, and the upload page with warnings that a client can translate, #1952)
 - **Date:** 2026-07-06
 - **Author:** Artur Koniec (vision) — researched & structured by Claude
 - **Ticket:** epic **#362** (M7-00) + #363–#375 (M7-01…M7-13), #1895 (M7-14), #1952 (M7-16) and #1968
@@ -297,8 +297,11 @@ catalog entry covers.
 - **Import:** `POST /api/v1/catalog-entries/import` — multipart zip + form field `datasetLabel`
   (Admin; `DisableAntiforgery` like the text import; size cap via settings, default 256 MB
   compressed, because a zip of the whole `lotro-data` repo has 110 MB). Response `CatalogImportSummary {
-  DatasetLabel, PerKind: [{ Kind, Entries, Slots, MatchedSlots, DanglingSlots }], Warnings }`. It counts only
-  named texts, because it reports on the uploaded files. Errors: 400 no file, or a missing, blank or too long
+  DatasetLabel, PerKind: [{ Kind, Entries, Slots, MatchedSlots, DanglingSlots }], Warnings: [{ Code, Message,
+  File, Count?, FirstDid?, Details }] }`. It counts only
+  named texts, because it reports on the uploaded files. A warning carries its data and not only an English
+  sentence, because the website shows every one of them in Polish (#1952). ADR-0044 §4 took no such fields for the
+  errors of the text import, whose English stands in a drawer under a Polish headline. Errors: 400 no file, or a missing, blank or too long
   label / 401 / 403 / 413 over the size cap / 422 malformed-or-empty (ProblemDetails). The service document
   carries the link, rel `catalog-import`, for an admin.
 - **List:** `GET /api/v1/catalog-entries?kind=Quest&category=&search=&progress=&sort=&page=&pageSize=`
@@ -325,6 +328,11 @@ catalog entry covers.
   `catalog-entry` link to the entry. One item per slot, so an entry can be there twice. A quest or a deed
   that does not name the text but has it in its own file is there once, with the role `Other`. The answers of a save
   and of a fill of identical rows carry the same list without links, as they carry no links at all.
+- **Upload form:** a second panel on `/import-export`, drawn only when the service document has the link
+  `catalog-import`, also when there is no game version or the version list fails. The answer stands in that panel, with
+  no redirect. The text import redirects because its page loads the version list again (owner decision of
+  2026-10-11 on #933). After a catalog import the page loads nothing again, and the warnings can be too long for an
+  address.
 - **Frontend routes:** `/catalog` (browser), `/catalog/{kind}/{did}` (entry incl. the bulk-approve
   form), editor `?entry=` context. All SSR-pure (forms + GET links only).
 - **Files touched:** none outside the TMS. No `||` format change, no patcher change, no artifact

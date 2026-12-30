@@ -311,8 +311,8 @@ Krótka lista miejsc oznaczonych ⚠️; szczegóły są w podanym wierszu.
 
 Dwa agregaty (ADR-0086, spec 0008): `CatalogEntry` ze swoimi tekstami i `CompanionDataset`, czyli zapis jednego
 importu. Dziś są one, tabele, import pliku zip z `quests.xml` i `deeds.xml` razem z listami kategorii (#366, parser w
-`API/Parsing/Companion/`), odczyt jednego wpisu (#368) oraz lista wpisów z ich kategoriami (#367); strona do wysyłania
-pliku (#1952) i pozostałe odczyty dojdą w kolejnych ticketach epika #362.
+`API/Parsing/Companion/`), strona do wysyłania tego pliku (#1952), odczyt jednego wpisu (#368) oraz lista wpisów z ich
+kategoriami (#367); pozostałe odczyty dojdą w kolejnych ticketach epika #362.
 
 | Value Object | Reguła | Dokładna wartość | Błąd |
 |--------------|--------|------------------|------|

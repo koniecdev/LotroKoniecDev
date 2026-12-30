@@ -195,12 +195,16 @@ public static class HttpClientsDependencyInjectionExtensions
 
     /// <summary>
     /// Names the circuit breaker of a call (#1549), and the call in a log line. Every id is masked, or each row would get a breaker of its
-    /// own. The name goes into the logs, so it holds no value from the query.
+    /// own. The name goes into the logs, so it holds no value from the query. The word before a number is a part of
+    /// the id: a catalog entry is named by its kind and its DID (ADR-0086), and the kind is text from the reader's
+    /// address, so unmasked it would give everyone a way to add breakers without an end.
     /// </summary>
     internal static string EndpointOf(HttpRequestMessage request)
     {
         Uri address = request.RequestUri!;
-        string path = string.Join('/', address.AbsolutePath.Split('/').Select(segment => IsId(segment) ? "{id}" : segment));
+        string[] segments = address.AbsolutePath.Split('/');
+        string path = string.Join('/', segments.Select((segment, index) =>
+            IsId(segment) || IsNumber(segments.ElementAtOrDefault(index + 1)) ? "{id}" : segment));
         string endpoint = $"{request.Method} {path}";
 
         // The next-row read asks the list's address for something else (ADR-0077), so it can fail alone. Another
@@ -212,11 +216,13 @@ public static class HttpClientsDependencyInjectionExtensions
     }
 
     /// <summary>
-    /// An id in an address is a GUID, or a number as spec 0008 plans it. One of another shape needs a case here.
+    /// An id in an address is a GUID, or a number, as in spec 0008. One of another shape needs a case here.
     /// </summary>
-    private static bool IsId(string segment) =>
-        Guid.TryParse(segment, out _)
-        || long.TryParse(segment, NumberStyles.None, CultureInfo.InvariantCulture, out _);
+    private static bool IsId(string segment) => Guid.TryParse(segment, out _) || IsNumber(segment);
+
+    /// <summary>With a sign too: a reader's address can hold a negative number, and it reaches the API as it is.</summary>
+    private static bool IsNumber(string? segment) =>
+        long.TryParse(segment, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out _);
 
     private static void ConfigureResiliencePipeline(ResiliencePipelineBuilder<HttpResponseMessage> pipeline)
     {

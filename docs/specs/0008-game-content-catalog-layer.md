@@ -276,9 +276,9 @@ catalog entry covers.
 - **The state of the catalog list goes along** (#371): category, search, progress, sort, page and page size stay in
   the address from the list to the entry, to the editor and back, under the names the list itself uses. `entry`
   says that they belong to the catalog; without it, `search`, `page` and `pageSize` are the translation list's.
-- When the entry cannot be read, or an import took the text out of it, the place stays on the page and a notice
-  stands instead of the links. A press of a button that goes on then says that the next text did not open. It is
-  never called the last text.
+- When the entry cannot be read, the place stays on the page and a notice stands instead of the links. A press of a
+  button that goes on then says that the next text did not open. So does a press after an import took the text out of
+  the entry. A text is never called the last one when the entry was not read or no longer has it.
 - An `entry` that is not a kind of letters and digits, one `/` and a number counts as absent. An entry that does
   not use the text gives only the way back.
 - **The panel „W katalogu”** lists every place of the text: kind, name, role and step, one line per entry, with a

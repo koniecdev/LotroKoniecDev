@@ -1284,7 +1284,7 @@
 
     /// <summary>
     /// Opens the row after this one, or the page the translator came from after the last row (spec 0018). When the
-    /// next row cannot be read, the translator stays here and can press again.
+    /// next row cannot be read, the translator stays here, and <see cref="NextFailedLine"/> says what to do.
     /// </summary>
     private async Task OpenNextRowAsync(bool saved)
     {

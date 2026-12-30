@@ -175,6 +175,46 @@ public sealed class ListCatalogEntriesTests : IAsyncLifetime
     }
 
     [Theory]
+    [InlineData("?sort=progress", new[] { 2, 1 })]
+    [InlineData("?sort=progress:desc", new[] { 1, 2 })]
+    [InlineData("?progress=Complete", new[] { 1 })]
+    [InlineData("?progress=Untouched", new int[0])]
+    public async Task List_WithAnEntryNobodyCountedYet_ShouldTreatItAsOneWithNoTextToTranslate(string options, int[] expectedDids)
+    {
+        // Arrange: quest 2 stands for one that an import has just added, before the worker counted it. Both are complete.
+        await SeedRowAsync(1, TranslationStatus.Approved, fileId: FileId + 1);
+        await SeedEntryAsync(1, [("Name", null, FileId + 1, 1)]);
+        await ListAsync("?sort=progress");
+        await SeedRowAsync(1, TranslationStatus.Approved, fileId: FileId + 2);
+        await SeedEntryAsync(2, [("Name", null, FileId + 2, 1)]);
+
+        // Act
+        PaginationResponse<CatalogEntryListItemResponse> list = await ListAsync(options);
+
+        // Assert
+        DidsOf(list).ShouldBe(expectedDids);
+    }
+
+    [Theory]
+    [InlineData("?kind=Quest&progress=Untouched", new[] { 1 })]
+    [InlineData("?kind=deed&progress=Complete", new[] { 1 })]
+    [InlineData("?kind=deed&progress=Untouched", new int[0])]
+    public async Task List_WithAQuestAndADeedOfOneDid_ShouldFilterEachByItsOwnProgress(string options, int[] expectedDids)
+    {
+        // Arrange: a DID is unique only inside one kind (ADR-0086).
+        await SeedRowAsync(1, TranslationStatus.Untranslated, fileId: FileId + 1);
+        await SeedRowAsync(1, TranslationStatus.Approved, fileId: FileId + 2);
+        await SeedEntryAsync(1, [("Name", null, FileId + 1, 1)]);
+        await SeedEntryAsync(1, [("Name", null, FileId + 2, 1)], CatalogKind.Deed);
+
+        // Act
+        PaginationResponse<CatalogEntryListItemResponse> list = await ListAsync(options);
+
+        // Assert
+        DidsOf(list).ShouldBe(expectedDids);
+    }
+
+    [Theory]
     [InlineData("progress=")]
     [InlineData("progress=Nope")]
     [InlineData("progress=untouched")]

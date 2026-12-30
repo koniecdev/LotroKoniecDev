@@ -136,4 +136,17 @@ public sealed class CatalogEntryAddressTests
 
         CatalogEntryAddress.Of("Quest", 5).Names(membership).ShouldBe(expected);
     }
+
+    [Fact]
+    public void Names_WithNoMembership_Throws()
+    {
+        Should.Throw<ArgumentNullException>(() => CatalogEntryAddress.Of("Quest", 5).Names(null!))
+            .ParamName.ShouldBe("membership");
+    }
+
+    [Fact]
+    public void Constructor_WithNoList_Throws()
+    {
+        Should.Throw<ArgumentNullException>(() => new CatalogEntryAddress(null!, did: 5)).ParamName.ShouldBe("list");
+    }
 }

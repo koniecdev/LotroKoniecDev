@@ -101,6 +101,32 @@ public sealed partial class EditorCatalogEntryPostTests : IClassFixture<Producti
         translationSystem.Saves.ShouldBeEmpty();
     }
 
+    /// <summary>Only the link „Następny nieprzetłumaczony” passes over a text that has its Polish already.</summary>
+    [Theory]
+    [InlineData("next")]
+    [InlineData("skip")]
+    public async Task Post_WhenTheNextTextIsTranslatedAlready_OpensItAndPassesOverNothing(string saveAction)
+    {
+        // Arrange
+        CatalogTextSlotResponse next = Slot(GossipId + 1, NextRowId);
+        CatalogTextSlotResponse translatedNext = next with
+        {
+            Translation = next.Translation! with { Status = TranslationStatus.Draft }
+        };
+        CatalogTextSlotResponse untranslated = Slot(GossipId + 2, "3f2504e0-4f89-41d3-9a0c-0305e82c3304");
+        StubTranslationSystem translationSystem = new() { Slots = [CurrentSlot, translatedNext, untranslated] };
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(SavePost(antiforgeryToken, StoredText, saveAction));
+
+        // Assert
+        posted.StatusCode.ShouldBe(HttpStatusCode.Redirect);
+        LocationOf(posted).ShouldEndWith(NextEditorAddress);
+    }
+
     [Theory]
     [InlineData("next", "Witaj.", "saved")]
     [InlineData("next", StoredText, "unchanged")]

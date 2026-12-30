@@ -315,6 +315,28 @@ public sealed class EditorCatalogEntryTests : BunitContext
         component.Find(".catalog-path [aria-current]").TextContent.ShouldBe("Krok 1: Dialog");
     }
 
+    /// <summary>Two kinds can share a DID (ADR-0086 §3).</summary>
+    [Fact]
+    public void Render_ATextOfAQuestAndADeedWithTheSameNumber_ListsThemAsTwoEntries()
+    {
+        // Arrange
+        StubRow(Row(
+            Membership(),
+            Membership() with { Kind = "Deed", Name = "Stout-axe Lore", Role = "LoreInfo", ObjectiveIndex = null }));
+
+        // Act
+        IRenderedComponent<EditorComponent> component = Open("");
+
+        // Assert
+        PlacesOf(component).ShouldBe(
+        [
+            "Zadanie: The Bird and Baby → Krok 1: Dialog",
+            "Czyn: Stout-axe Lore → Tekst fabularny"
+        ]);
+        component.FindAll(".catalog-places a").Select(link => link.GetAttribute("href"))
+            .ShouldBe(["/catalog/Quest/1879048439", "/catalog/Deed/1879048439"]);
+    }
+
     [Fact]
     public void Render_ThePanel_StandsBetweenTheTextsAndTheOtherRows()
     {

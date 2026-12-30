@@ -453,6 +453,99 @@ public sealed class ImportCatalogTests : IAsyncLifetime
         (await ReadWholeCatalogAsync()).ShouldBe(before);
     }
 
+    [Fact]
+    public async Task Import_WhenItBringsANewKind_ShouldLeaveFreshPlannerStatisticsOfBothTables()
+    {
+        // Arrange: the statistics know only quests. PostgreSQL counts its own clean-up apart from these numbers.
+        using HttpClient client = AdminClient();
+        await ImportAsync(client, CompanionZip.OfFixtures(CompanionZip.Quests));
+        int entriesAnalyzed = await ReadAnalyzeCountAsync("CatalogEntries");
+        int slotsAnalyzed = await ReadAnalyzeCountAsync("CatalogTextSlots");
+
+        // Act
+        await ImportAsync(client, CompanionZip.OfEveryFixture());
+
+        // Assert: once for all kinds, so its lock starts only after the last one (ADR-0086).
+        (await ReadAnalyzeCountAsync("CatalogEntries"), await ReadAnalyzeCountAsync("CatalogTextSlots"))
+            .ShouldBe((entriesAnalyzed + 1, slotsAnalyzed + 1));
+        (await ReadEstimatedRowsAsync("CatalogEntries"), await ReadEstimatedRowsAsync("CatalogTextSlots"))
+            .ShouldBe((12, 104));
+        (await QueryAsync(
+            """
+            SELECT most_common_vals::text AS "Value" FROM pg_stats
+            WHERE schemaname = 'translation' AND tablename = 'CatalogEntries' AND attname = 'Kind'
+            """)).ShouldBe(["{Quest,Deed}"]);
+    }
+
+    [Fact]
+    public async Task Import_WhenThePlannerStatisticsFail_ShouldKeepTheCatalogFromBefore()
+    {
+        // Arrange
+        using HttpClient firstClient = AdminClient();
+        await ImportAsync(firstClient, CompanionZip.OfEveryFixture());
+        List<string> before = await ReadWholeCatalogAsync();
+        FailTheAnalyze interceptor = new();
+        await using WebApplicationFactory<Program> host = _factory.WithWriteContextInterceptor(interceptor);
+        using HttpClient client = AdminClient(host);
+
+        // Act
+        using HttpResponseMessage response =
+            await client.PostAsync(ImportRoute, Form(CompanionZip.Of((CompanionZip.Quests, QuestsXml(count: 1)))));
+
+        // Assert
+        interceptor.Ran.ShouldBeTrue();
+        response.StatusCode.ShouldBe(HttpStatusCode.InternalServerError);
+        (await ReadWholeCatalogAsync()).ShouldBe(before);
+    }
+
+    [Fact]
+    public async Task Import_WhenItFailsAfterItsStatistics_ShouldRefreshThemFromTheDataThatStayed()
+    {
+        // Arrange: PostgreSQL keeps the number of rows of a rolled-back ANALYZE.
+        using HttpClient firstClient = AdminClient();
+        await ImportAsync(firstClient, CompanionZip.OfEveryFixture());
+        OtherWriteBeforeTheRowIsSaved interceptor = new(
+            SavesTheDataset, _ => throw new InvalidOperationException("The last save failed."));
+        await using WebApplicationFactory<Program> host = _factory.WithWriteContextInterceptor(interceptor);
+        using HttpClient client = AdminClient(host);
+
+        // Act
+        using HttpResponseMessage response =
+            await client.PostAsync(ImportRoute, Form(CompanionZip.Of((CompanionZip.Quests, QuestsXml(count: 1)))));
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.InternalServerError);
+        (await ReadEstimatedRowsAsync("CatalogEntries"), await ReadEstimatedRowsAsync("CatalogTextSlots"))
+            .ShouldBe((12, 104));
+    }
+
+    [Fact]
+    public async Task Import_WhenTheCallerLeavesAfterItsStatistics_ShouldStillRefreshThem()
+    {
+        // Arrange
+        using HttpClient firstClient = AdminClient();
+        await ImportAsync(firstClient, CompanionZip.OfEveryFixture());
+        using CancellationTokenSource caller = new();
+        OtherWriteBeforeTheRowIsSaved interceptor = new(
+            SavesTheDataset,
+            async requestAborted =>
+            {
+                await caller.CancelAsync();
+                await Task.Delay(WaitLimit, requestAborted);
+            });
+        await using WebApplicationFactory<Program> host = _factory.WithWriteContextInterceptor(interceptor);
+        using HttpClient client = AdminClient(host);
+
+        // Act
+        await Should.ThrowAsync<OperationCanceledException>(() => client.PostAsync(
+            ImportRoute, Form(CompanionZip.Of((CompanionZip.Quests, QuestsXml(count: 1)))), caller.Token));
+
+        // Assert: the in-memory server ends the call only after the request is done. No wait here, because PostgreSQL's
+        // own clean-up can repair the numbers in the meantime.
+        (await ReadEstimatedRowsAsync("CatalogEntries"), await ReadEstimatedRowsAsync("CatalogTextSlots"))
+            .ShouldBe((12, 104));
+    }
+
     [Theory]
     [InlineData(true, 1)]
     [InlineData(false, 2)]
@@ -529,11 +622,13 @@ public sealed class ImportCatalogTests : IAsyncLifetime
             .ShouldBeGreaterThanOrEqualTo(otherImportDoneAt);
     }
 
-    [Fact]
-    public async Task Import_ShouldGiveTheWaitForAnotherImportFiveMinutes()
+    [Theory]
+    [InlineData("LOCK TABLE")]
+    [InlineData("ANALYZE")]
+    public async Task Import_ShouldGiveEveryWaitForALockFiveMinutes(string command)
     {
-        // Arrange: the import before this one may take minutes, and a command ends after 30 seconds by default.
-        LockTimeoutRecorder recorder = new();
+        // Arrange: another import or a VACUUM may take minutes, and a command ends after 30 seconds by default.
+        CommandTimeoutRecorder recorder = new(command);
         await using WebApplicationFactory<Program> host = _factory.WithWriteContextInterceptor(recorder);
         using HttpClient client = AdminClient(host);
 
@@ -695,6 +790,24 @@ public sealed class ImportCatalogTests : IAsyncLifetime
 
     private async Task<int> CountAsync(string table) => (await ReadRowsAsync(table)).Count;
 
+    /// <summary>How many times an ANALYZE command read the table. PostgreSQL's own clean-up does not count here.</summary>
+    private async Task<int> ReadAnalyzeCountAsync(string table) =>
+        int.Parse(
+            (await QueryAsync(
+                $"""
+                 SELECT analyze_count::text AS "Value" FROM pg_stat_user_tables
+                 WHERE schemaname = 'translation' AND relname = '{table}'
+                 """)).Single(),
+            CultureInfo.InvariantCulture);
+
+    /// <summary>The number of rows that the query planner expects in the table.</summary>
+    private async Task<int> ReadEstimatedRowsAsync(string table) =>
+        int.Parse(
+            (await QueryAsync(
+                $"""SELECT reltuples::int::text AS "Value" FROM pg_class WHERE oid = 'translation."{table}"'::regclass"""))
+            .Single(),
+            CultureInfo.InvariantCulture);
+
     /// <summary>Every column of every row, the ids included.</summary>
     private async Task<List<string>> ReadWholeCatalogAsync() =>
     [
@@ -755,9 +868,11 @@ public sealed class ImportCatalogTests : IAsyncLifetime
         }
     }
 
-    /// <summary>How long the database may take over the lock, which is where one import waits for another.</summary>
-    private sealed class LockTimeoutRecorder : DbCommandInterceptor
+    /// <summary>How long the database may take over a command that waits for a lock.</summary>
+    private sealed class CommandTimeoutRecorder : DbCommandInterceptor
     {
+        private readonly string _command;
+
         public int? Seconds { get; private set; }
 
         public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
@@ -766,9 +881,34 @@ public sealed class ImportCatalogTests : IAsyncLifetime
             InterceptionResult<int> result,
             CancellationToken cancellationToken = default)
         {
-            if (command.CommandText.Contains("LOCK TABLE", StringComparison.Ordinal))
+            if (command.CommandText.Contains(_command, StringComparison.Ordinal))
             {
                 Seconds = command.CommandTimeout;
+            }
+
+            return base.NonQueryExecutingAsync(command, eventData, result, cancellationToken);
+        }
+
+        public CommandTimeoutRecorder(string command)
+        {
+            _command = command;
+        }
+    }
+
+    private sealed class FailTheAnalyze : DbCommandInterceptor
+    {
+        public bool Ran { get; private set; }
+
+        public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
+            DbCommand command,
+            CommandEventData eventData,
+            InterceptionResult<int> result,
+            CancellationToken cancellationToken = default)
+        {
+            if (command.CommandText.Contains("ANALYZE", StringComparison.Ordinal))
+            {
+                Ran = true;
+                throw new InvalidOperationException("The planner statistics failed.");
             }
 
             return base.NonQueryExecutingAsync(command, eventData, result, cancellationToken);

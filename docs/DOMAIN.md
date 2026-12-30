@@ -242,8 +242,9 @@ nie zmienia.
 `Create(did, kind, name, category, level, texts)` dostaje teksty jako listę `CatalogText` i odmawia pustej.
 Miejsce na liście jest kolejnością, więc kolejność nie może się powtórzyć, a tekst nie może trafić do
 cudzego wpisu. `CatalogTextSlot` (rola, numer celu, `FragmentKey`) to encja w agregacie: tworzy ją tylko
-wpis. `ICatalogEntryRepository` ma tylko to, czego potrzebuje import: dodanie wpisów, usunięcie całego rodzaju i
-liczbę pasujących tekstów. Nie wczytuje wpisu, bo dziś nic go nie zmienia (ADR-0086).
+wpis. `ICatalogEntryRepository` ma tylko to, czego potrzebuje import: dodanie wpisów, usunięcie całego rodzaju,
+liczbę pasujących tekstów i odświeżenie statystyk, z których baza wybiera plan zapytania. Nie wczytuje
+wpisu, bo dziś nic go nie zmienia (ADR-0086).
 
 ### 6. CompanionDataset — zapis jednego importu (spec 0008, ADR-0086)
 

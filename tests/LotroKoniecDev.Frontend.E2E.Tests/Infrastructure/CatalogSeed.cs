@@ -31,6 +31,11 @@ internal sealed class CatalogSeed
 
     internal const int FullQuestFileId = 620_757_900;
 
+    /// <summary>The quest a translator walks through in the editor (#371), with a name too long for one line of a phone.</summary>
+    internal const int WalkQuestDid = 1_879_900_901;
+
+    internal const int WalkQuestFileId = 620_757_901;
+
     private const int DescriptionGossipId = 54_354_734;
     private const int FirstDid = 1_879_900_000;
     private const int FirstGoalGossipId = 11;
@@ -64,6 +69,20 @@ internal sealed class CatalogSeed
         (EndDialogGossipId, $"Last words of {FullQuestToken}"),
         (UnnamedGossipId, $"Unnamed text of {FullQuestToken}"),
         (UntranslatableGossipId, "...")
+    ];
+
+    /// <summary>In every English text of the walked quest.</summary>
+    public string WalkQuestToken { get; } = $"wlkqs{Guid.NewGuid():N}"[..13];
+
+    public string WalkQuestName => $"A quest of {WalkQuestToken} with a name that is far too long for one line on the screen of a phone";
+
+    /// <summary>In the order of the quest. No English ends with a full stop, so the typed Polish has none.</summary>
+    public IReadOnlyList<(int GossipId, string English)> WalkQuestTexts =>
+    [
+        (NameGossipId, WalkQuestName),
+        (FirstGoalGossipId, $"First goal of {WalkQuestToken}"),
+        (FirstDialogGossipId, $"First dialog of {WalkQuestToken}"),
+        (SecondGoalGossipId, $"Second goal of {WalkQuestToken}")
     ];
 
     public static int DidOf(int quest) => FirstDid + quest;
@@ -141,6 +160,16 @@ internal sealed class CatalogSeed
                  <objective index="2" text="key:{FullQuestFileId}:{SecondGoalGossipId}"/>
                </objectives>
                <endDialog text="key:{FullQuestFileId}:{EndDialogGossipId}"/>
+             </quest>
+             """);
+        xml.AppendLine(
+            CultureInfo.InvariantCulture,
+            $"""
+             <quest id="{WalkQuestDid}" name="{WalkQuestName}" rawName="key:{WalkQuestFileId}:{NameGossipId}" category="22" level="31">
+               <objectives>
+                 <objective index="1" text="key:{WalkQuestFileId}:{FirstGoalGossipId}"><dialog text="key:{WalkQuestFileId}:{FirstDialogGossipId}"/></objective>
+                 <objective index="2" text="key:{WalkQuestFileId}:{SecondGoalGossipId}"/>
+               </objectives>
              </quest>
              """);
 

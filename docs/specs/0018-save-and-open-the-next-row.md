@@ -3,7 +3,8 @@
 - **Status:** Implemented
 - **Date:** 2026-11-25
 - **Author:** Claude Opus 5.5, from the owner decisions on #1490
-- **Ticket:** #1490; #1585 (2026-11-27) adds „Następny”, which opens the next row without a save
+- **Ticket:** #1490; #1585 (2026-11-27) adds „Następny”, which opens the next row without a save; #371
+  (2026-12-30) adds the catalog entry as a second place to go on in
 - **Related:** ADR-0077 (the place and `after` contract), #1452 (the list state in the editor's address),
   #1489 (the warnings), #1493 (the list's inline save), #1384 (proposals, which changes the "Tylko moje"
   order), #1569 (a second click in the browser), #1571 (the slip check before the save, which extends
@@ -35,7 +36,8 @@ From the editor, the translator saves a row and lands on the next row of the sam
 - The recovery form, which the editor shows when the row cannot load, keeps only „Zapisz ponownie”.
 - Blocking a second click in the browser: #1569.
 - A „Poprzedni” button: `after` goes forward only, and the owner kept the API as it is (#1585).
-- The catalog's own "next untranslated" (#371, M7).
+- The links to the previous, the next and the next untranslated text of a catalog entry: spec 0008, "Editor
+  integration".
 
 ## Owner decisions
 
@@ -74,6 +76,23 @@ From the body of #1585 (2026-11-27):
   a row to a later place in either default order (a save writes a proposal with the time now, and "Tylko
   moje" shows the newest written first, spec 0014), so a second save of the same row, a save after warnings, „Zatwierdź”
   and then the button, or two posts one after the other all open the same next row.
+- **In a catalog entry** (#371) the editor has no place of the list. The next row is the next text of the entry
+  after this one, read after the save, and the entry's own order decides (spec 0008). A save, an approve or a copy
+  never moves a text in an entry; only an import does. All the rules below hold there too, with these differences:
+  - After the last text the editor opens the entry's page, with „To był ostatni tekst tego zadania.” in the note
+    („czynu” for a deed).
+  - A failed next read says „Nie udało się otworzyć następnego tekstu. Spróbuj jeszcze raz albo wróć do zadania.”
+    An import that took the text out of the entry counts as a failed read, also for a press on a page that was
+    drawn before it.
+  - A page with no button to press again says „Nie udało się otworzyć następnego tekstu. Wróć do zadania i wybierz go
+    tam.” That is a text the entry no longer uses, a row that became read-only, and a row that does not load.
+  - A row that does not load does not say which entries use it. So a press that would only move on („Następny”, or
+    an unchanged text) says that the next text did not open. In the list it still opens the next row, because the
+    place is in the address.
+  - A row opened with „Otwórz” from the panel of rows with the same English keeps the way back to the entry, and
+    shows the buttons when the entry uses that row too. Q2 gave two reasons against them in the list. The first
+    one, no place in the list, does not hold in an entry. The second one does: the row the translator came from can
+    be skipped this way. „Następny nieprzetłumaczony →” finds it again while it has no Polish.
 - **Only „Edytuj” on the list writes a place** into the editor's address, and the editor carries it on
   to the next row it opens. A bare `/editor/{id}`, a row opened with „Otwórz”, and a row opened with
   „Otwórz w edytorze” from the note after an inline save show no button: none of them has a place in a
@@ -123,8 +142,8 @@ From the body of #1585 (2026-11-27):
 - **„Następny”** (#1585) works as „Zapisz i następny” with an unchanged text, whatever the field holds:
   - It never saves: no save request, nothing spent from the save budget, no slip check. The typed text,
     an empty field on an untranslated row included, is dropped.
-  - It shows only where „Zapisz i następny” shows: on a row with a place and a save form. A post of it
-    with no place saves nothing either and shows the row again.
+  - It shows only where „Zapisz i następny” shows: on a row with a save form that has a place in the list or in
+    the entry it was opened from. A post of it with neither saves nothing either and shows the row again.
   - The next row shows no line; after the last row the list shows only „To był ostatni wiersz tej listy.”;
     a failed next read keeps the translator on the row with only the „Nie udało się otworzyć…” line.
   - It stays on the row after „Zapisz”, after „Zatwierdź” and after a failed save.
@@ -155,7 +174,9 @@ From the body of #1585 (2026-11-27):
     are numbered pages without `after`.
 - **Editor addresses:** the list state as in #1452, plus `place`. The new flags are
   `previousSaved=true`, `nextFailed=true`, and on the list `lastRow=saved` or `lastRow=unchanged`. Each is
-  read as text, so a bad value shows the page without the line, and only on a GET.
+  read as text, so a bad value shows the page without the line, and only on a GET. From a catalog entry the
+  address has `entry=<kind>/<did>` and the state of the catalog list instead, and the entry's page gets
+  `lastText=saved` or `lastText=unchanged` (#371).
 
 ## Acceptance criteria
 
@@ -174,7 +195,7 @@ From the body of #1585 (2026-11-27):
 - [ ] „Poprzednie tłumaczenie zapisano.” shows only when this press saved.
 - [ ] A failed next read keeps the translator on the row with the two lines.
 - [ ] No „Zapisz i następny” or „Następny” without a place, after „Otwórz”, after „Otwórz w edytorze”
-      or on a read-only row.
+      or on a read-only row. A text of the catalog entry the editor was opened from has a place there (#371).
 - [ ] „Następny” opens the next row of the same list and saves nothing, with an empty field on an
       untranslated row and with a changed text; a post of it with no place saves nothing either.
 - [ ] After the last row „Następny” returns to the list with only „To był ostatni wiersz tej listy.”, and

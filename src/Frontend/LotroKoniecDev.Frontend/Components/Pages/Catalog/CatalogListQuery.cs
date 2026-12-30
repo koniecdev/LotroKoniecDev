@@ -1,6 +1,8 @@
 using System.Globalization;
+using LotroKoniecDev.Frontend.Infrastructure.PageAddresses;
 using LotroKoniecDev.TranslationSystem.Contracts.CatalogEntries;
 using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.Extensions.Primitives;
 
 namespace LotroKoniecDev.Frontend.Components.Pages.Catalog;
 
@@ -88,6 +90,12 @@ public sealed record CatalogListQuery
     public string ToSortRelativeUri(string sortKey) =>
         ToRelativeUri(SortText(sortKey, descending: sortKey == _sortKey && !_sortsDescending), page: 1);
 
+    /// <summary>
+    /// Adds the list's state to the address of a page opened from it, so that page can lead back to the same list
+    /// (#371). The kind stays out: that address names it already.
+    /// </summary>
+    public string AddStateTo(string uri) => QueryHelpers.AddQueryString(uri, StateParameters(Sort, Page));
+
     /// <summary>The value of <c>aria-sort</c>, or null for a column the list is not sorted by.</summary>
     public string? AriaSortOf(string sortKey) =>
         sortKey != _sortKey ? null : _sortsDescending ? Descending : Ascending;
@@ -114,6 +122,21 @@ public sealed record CatalogListQuery
             ParseNumber(pageSize) is { } size && PageSizeOptions.Contains(size) ? size : DefaultPageSize);
     }
 
+    /// <summary>Reads the state that <see cref="AddStateTo"/> wrote into a page's address.</summary>
+    public static CatalogListQuery FromPageQuery(string kind, string uri)
+    {
+        Dictionary<string, StringValues> query = PageQuery.Read(uri);
+
+        return From(
+            kind,
+            PageQuery.FirstValue(query, CategoryName),
+            PageQuery.FirstValue(query, SearchName),
+            PageQuery.FirstValue(query, ProgressName),
+            PageQuery.FirstValue(query, SortName),
+            PageQuery.FirstValue(query, PageName),
+            PageQuery.FirstValue(query, PageSizeName));
+    }
+
     private CatalogListQuery(
         string kind,
         string? category,
@@ -134,15 +157,22 @@ public sealed record CatalogListQuery
         PageSize = pageSize;
     }
 
-    /// <summary>The one writer of the page's own address. It leaves the defaults out, so the address stays short.</summary>
     private string ToRelativeUri(string? sort, int page)
     {
-        Dictionary<string, string?> parameters = new();
+        string uri = Kind == CatalogKindDisplay.Default
+            ? PagePath
+            : QueryHelpers.AddQueryString(PagePath, KindName, Kind);
 
-        if (Kind != CatalogKindDisplay.Default)
-        {
-            parameters[KindName] = Kind;
-        }
+        return QueryHelpers.AddQueryString(uri, StateParameters(sort, page));
+    }
+
+    /// <summary>
+    /// The one writer of the list's state, so a new field reaches every address. It leaves the defaults out, so an
+    /// address stays short.
+    /// </summary>
+    private Dictionary<string, string?> StateParameters(string? sort, int page)
+    {
+        Dictionary<string, string?> parameters = new();
 
         if (Category is not null)
         {
@@ -174,7 +204,7 @@ public sealed record CatalogListQuery
             parameters[PageSizeName] = PageSize.ToString(CultureInfo.InvariantCulture);
         }
 
-        return QueryHelpers.AddQueryString(PagePath, parameters);
+        return parameters;
     }
 
     private static string? SortText(string sortKey, bool descending) => (sortKey, descending) switch

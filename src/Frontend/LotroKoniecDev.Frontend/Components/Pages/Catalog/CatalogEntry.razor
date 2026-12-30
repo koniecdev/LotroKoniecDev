@@ -25,7 +25,7 @@
         <h1>@Heading</h1>
     </div>
     <div class="head-actions">
-        <a class="btn btn-ghost" href="@CatalogHref">← Katalog</a>
+        <a class="btn btn-ghost" href="@Address.ToCatalogRelativeUri()">← Katalog</a>
     </div>
 </section>
 
@@ -46,6 +46,7 @@
             <CatalogProgressBar Progress="@entry.Progress"/>
         </div>
 
+        @LastTextNote()
         @ApproveOutcome()
 
         @if (canApprove)
@@ -53,10 +54,10 @@
             List<TranslationListItemResponse> approvable = ApprovableRowsOf(entry);
 
             @* autocomplete="off": on Back the browser would put an old tick on a newer text, which nobody read. The
-               form posts to a clean address, so no old note comes back with it. With nothing in it the form stays
+               form posts to an address with no note, so no old one comes back with it. With nothing in it the form stays
                for a second press (#1122), but hidden, or it would leave a gap. *@
             <form method="post" autocomplete="off" @formname="@ApproveFormName" @onsubmit="SubmitAsync"
-                  action="@CatalogEntryAddress.PageOf(entry.Kind, entry.Did)" hidden="@(_sections.ToTranslate.Count == 0)">
+                  action="@Address.ToPageRelativeUri()" hidden="@(_sections.ToTranslate.Count == 0)">
                 <AntiforgeryToken/>
                 @if (approvable.Count > 0)
                 {
@@ -71,12 +72,12 @@
                         <button type="submit" class="btn btn-primary btn-sm">Zatwierdź zaznaczone</button>
                     </div>
                 }
-                @TextsToTranslate(entry, canApprove: true)
+                @TextsToTranslate(canApprove: true)
             </form>
         }
         else
         {
-            @TextsToTranslate(entry, canApprove: false)
+            @TextsToTranslate(canApprove: false)
 
             <PostedFormTarget IsPageForm="@(static formName => formName == ApproveFormName)"/>
         }
@@ -109,6 +110,7 @@
     }
     else if (_result is not null)
     {
+        @LastTextNote()
         @ApproveOutcome()
 
         <div class="error-message" role="alert">
@@ -158,6 +160,9 @@
     /// <summary>The counts the redirect after a good approve carries, read only on a GET.</summary>
     private (int Approved, int Skipped)? _approvedBefore;
 
+    /// <summary>The note after the editor passed the last text (#371), read only on a GET.</summary>
+    private string? _lastTextNote;
+
     [Parameter]
     public string Kind { get; set; } = string.Empty;
 
@@ -170,6 +175,9 @@
 
     [SupplyParameterFromQuery(Name = CatalogEntryAddress.SkippedName)]
     private string? Skipped { get; set; }
+
+    [SupplyParameterFromQuery(Name = CatalogEntryAddress.LastTextName)]
+    private string? LastText { get; set; }
 
     [CascadingParameter]
     private HttpContext? HttpContext { get; set; }
@@ -192,9 +200,14 @@
 
     private string Heading => Entry?.Name ?? UnnamedHeading;
 
-    private string CatalogHref =>
-        CatalogListQuery.From(Entry?.Kind ?? Kind, category: null, search: null, progress: null, sort: null, page: null, pageSize: null)
-            .ToPageRelativeUri(1);
+    private string LastTextSentence => $"To był ostatni tekst tego {CatalogKindDisplay.Genitive(Address.Kind)}.";
+
+    /// <summary>
+    /// The state of the catalog list comes with the page's address (#371). The kind comes from the entry, which has
+    /// the stored spelling.
+    /// </summary>
+    private CatalogEntryAddress Address =>
+        new(CatalogListQuery.FromPageQuery(Entry?.Kind ?? Kind, Navigation.Uri), Did);
 
     protected override async Task OnParametersSetAsync()
     {
@@ -202,8 +215,10 @@
         ApiResult<CatalogEntryDetailResponse> loaded = await Loader.LoadEntryAsync(Kind, Did, CancellationToken.None);
 
         // On a post Blazor looks for the posted form first, and a page without it is a blank 400. So a post keeps
-        // the page and shows the reason there.
-        if (postedFormName is null && loaded.ProblemDetails?.Status == StatusCodes.Status404NotFound)
+        // the page and shows the reason there. A note about a save keeps the page too.
+        if (postedFormName is null
+            && LastText != CatalogEntryAddress.LastTextSavedValue
+            && loaded.ProblemDetails?.Status == StatusCodes.Status404NotFound)
         {
             Navigation.NotFound();
             return;
@@ -214,6 +229,12 @@
         if (postedFormName is null)
         {
             _approvedBefore = ReadCount(Approved) is { } approved ? (approved, ReadCount(Skipped) ?? 0) : null;
+            _lastTextNote = LastText switch
+            {
+                CatalogEntryAddress.LastTextSavedValue => $"Tłumaczenie zapisano. {LastTextSentence}",
+                CatalogEntryAddress.LastTextUnchangedValue => LastTextSentence,
+                _ => null
+            };
         }
         else if (postedFormName == ApproveFormName)
         {
@@ -252,8 +273,7 @@
         if (result.Problem is null)
         {
             // Redirect after post (#321): a reload is a plain GET, and nothing on the fresh page is ticked.
-            Navigation.NavigateTo(
-                CatalogEntryAddress.PageWithApprovalResult(entry.Kind, entry.Did, result.Approved, result.Skipped));
+            Navigation.NavigateTo(Address.ToPageRelativeUriWithApprovalResult(result.Approved, result.Skipped));
             return;
         }
 
@@ -352,6 +372,17 @@
     private static int? ReadCount(string? count) =>
         int.TryParse(count, NumberStyles.None, CultureInfo.InvariantCulture, out int parsed) ? parsed : null;
 
+    /// <summary>Shown in both branches, so a save in the editor is never left without a sign.</summary>
+    private RenderFragment LastTextNote() =>
+        @<text>
+            @if (_lastTextNote is not null)
+            {
+                <div class="status-message status-success last-text-note" role="status">
+                    <p>@_lastTextNote</p>
+                </div>
+            }
+        </text>;
+
     /// <summary>Shown in both branches, so an approve is never left without a sign when the entry does not load.</summary>
     private RenderFragment ApproveOutcome() =>
         @<text>
@@ -389,12 +420,13 @@
             }
         </text>;
 
-    private RenderFragment TextsToTranslate(CatalogEntryDetailResponse entry, bool canApprove) =>
+    private RenderFragment TextsToTranslate(bool canApprove) =>
         @<text>
             @if (_sections.ToTranslate.Count > 0)
             {
                 int columnCount = canApprove ? 7 : 6;
                 HashSet<TranslationId> rowsWithABox = [];
+                CatalogEntryAddress address = Address;
 
                 <div class="table-wrap">
                     <table class="data-table">
@@ -454,7 +486,7 @@
                                             <td class="col-actions">
                                                 @if (item.Links.HasLink(Rels.Upsert))
                                                 {
-                                                    <a class="btn btn-ghost btn-sm" href="@CatalogEntryAddress.EditorOf(item.Id, entry.Kind, entry.Did)">Edytuj</a>
+                                                    <a class="btn btn-ghost btn-sm" href="@address.ToEditorRelativeUri(item.Id)">Edytuj</a>
                                                 }
                                             </td>
                                         </tr>

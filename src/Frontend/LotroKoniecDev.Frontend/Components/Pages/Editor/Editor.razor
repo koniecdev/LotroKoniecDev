@@ -3,12 +3,14 @@
 @using System.Globalization
 @using Microsoft.AspNetCore.Authorization
 @using Microsoft.AspNetCore.Mvc
+@using LotroKoniecDev.Frontend.Components.Pages.Catalog
 @using LotroKoniecDev.Frontend.Components.Pages.Translations
 @using LotroKoniecDev.Frontend.Infrastructure.Errors
 @using LotroKoniecDev.Frontend.Infrastructure.Forms
 @using LotroKoniecDev.Frontend.Infrastructure.Hateoas
 @using LotroKoniecDev.Frontend.Infrastructure.HttpClients
 @using LotroKoniecDev.Hateoas.Abstractions
+@using LotroKoniecDev.TranslationSystem.Contracts.CatalogEntries
 @using LotroKoniecDev.TranslationSystem.Contracts.Common
 @using LotroKoniecDev.TranslationSystem.Contracts.Glossary
 @using LotroKoniecDev.TranslationSystem.Contracts.Hateoas
@@ -31,7 +33,7 @@
         </p>
     </div>
     <div class="head-actions">
-        <a class="btn btn-ghost" href="@_listQuery.ToListRelativeUri()">← Wróć do listy</a>
+        <a class="btn btn-ghost" href="@_origin.ToBackRelativeUri()">@BackLabel</a>
     </div>
 </section>
 
@@ -137,6 +139,11 @@
         // A row with nothing to translate has no stored Polish and takes none, so a warning could only ask for a
         // correction of a refused text (#1421).
         bool showsWarnings = detail.Status is not TranslationStatus.NothingToTranslate;
+
+        @if (OriginEntry is { } originEntry && CurrentPlace is { } currentPlace)
+        {
+            <EditorCatalogTrail Entry="originEntry" Place="currentPlace" Walk="_walk"/>
+        }
 
         <div class="results-meta">
             <span class="count">FileId <strong class="mono"><FileIdLink FileId="detail.FileId"/></strong></span>
@@ -329,7 +336,7 @@
                             <textarea id="translated" name="DraftField" class="editor-textarea mono" rows="8"
                                       maxlength="@DatFormatConstants.MaxTranslatedTextLength"
                                       placeholder="Wpisz tłumaczenie…">@TextareaContent(_draftText ?? shownText)</textarea>
-                            @if (_place is not null)
+                            @if (OffersNext)
                             {
                                 @* What the field showed before any typing, so "Zapisz i następny" can tell an
                                    unchanged text (owner decision of 2026-11-25 on #1490). *@
@@ -337,7 +344,7 @@
                             }
                             <div class="editor-actions editor-save-actions" style="margin-top: 12px;">
                                 <button type="submit" class="btn btn-primary">Zapisz</button>
-                                @if (_place is not null)
+                                @if (OffersNext)
                                 {
                                     <button type="submit" class="btn btn-primary" name="SaveAction" value="@NextSaveAction">Zapisz i następny</button>
                                     <button type="submit" class="btn btn-ghost" name="SaveAction" value="@SkipSaveAction">Następny</button>
@@ -412,6 +419,12 @@
                 </div>
             </section>
         </div>
+
+        @* The trail already names one place of the text, so the panel comes only when there are more. *@
+        @if (detail.Memberships.Count > (CurrentPlace is null ? 0 : 1))
+        {
+            <EditorCatalogPlaces Memberships="detail.Memberships" Origin="OriginEntry"/>
+        }
 
         @if (_sameSourceTextFailed)
         {
@@ -641,10 +654,16 @@
     private bool _restored;
 
     /// <summary>
-    /// The list state the editor's address carries, for every way back to the list (#1452). It has a value
-    /// before the first render, because the page renders once while the row still loads.
+    /// What the editor's address says about where the translator came from, for every way out of the editor (#1452,
+    /// #371). It has a value before the first render, because the page renders once while the row still loads.
     /// </summary>
-    private TranslationListQuery _listQuery = TranslationListQuery.From(null, null, 1);
+    private IEditorOrigin _origin = TranslationListQuery.From(null, null, 1);
+
+    /// <summary>
+    /// The ways to the other texts of <see cref="OriginEntry"/>. Null when the entry could not be read or no longer has
+    /// this text.
+    /// </summary>
+    private CatalogEntryWalk? _walk;
 
     [Parameter]
     public Guid Id { get; set; }
@@ -713,6 +732,41 @@
     [SupplyParameterFromQuery(Name = HistoryPageName)]
     private string? HistoryPage { get; set; }
 
+    private CatalogEntryAddress? OriginEntry => _origin as CatalogEntryAddress;
+
+    /// <summary>
+    /// The text's first place in the entry the editor was opened from. Null for the translation list, and when that
+    /// entry does not use the text.
+    /// </summary>
+    private CatalogEntryMembershipResponse? CurrentPlace =>
+        OriginEntry is { } entry ? _detail?.Memberships.FirstOrDefault(entry.Names) : null;
+
+    /// <summary>
+    /// The page draws the buttons that go on: the row takes a save, and another one can follow it in the list or in the
+    /// entry.
+    /// </summary>
+    private bool OffersNext =>
+        _detail?.Links.HasLink(Rels.Upsert) == true && (_place is not null || CurrentPlace is not null);
+
+    /// <summary>
+    /// Whether a press of those buttons goes on. In an entry it always tries: an import can take the text out of the
+    /// entry after the page was drawn, and then the press must say so instead of doing nothing.
+    /// </summary>
+    private bool PressGoesOn => _place is not null || OriginEntry is not null;
+
+    private string BackLabel => OriginEntry is { } entry
+        ? $"← Wróć do {CatalogKindDisplay.Genitive(entry.Kind)}"
+        : "← Wróć do listy";
+
+    /// <summary>In an entry "try again" shows only next to the buttons, which an import can take away.</summary>
+    private string NextFailedLine => OriginEntry switch
+    {
+        null => "Nie udało się otworzyć następnego wiersza. Spróbuj jeszcze raz albo wróć do listy.",
+        { } entry when OffersNext =>
+            $"Nie udało się otworzyć następnego tekstu. Spróbuj jeszcze raz albo wróć do {CatalogKindDisplay.Genitive(entry.Kind)}.",
+        { } entry => $"Nie udało się otworzyć następnego tekstu. Wróć do {CatalogKindDisplay.Genitive(entry.Kind)} i wybierz go tam."
+    };
+
     /// <summary>The panel offers the fill only while another row to fill exists: an empty one or a draft (ADR-0040 amendment).</summary>
     private LinkDto? FillLink => _sameSourceText?.Links.FindLink(Rels.FillIdentical);
 
@@ -730,9 +784,11 @@
 
     protected override async Task OnParametersSetAsync()
     {
-        _listQuery = TranslationListQuery.FromPageQuery(Navigation.Uri);
+        _origin = CatalogEntryAddress.FromEditorUri(Navigation.Uri) is { } entry
+            ? entry
+            : TranslationListQuery.FromPageQuery(Navigation.Uri);
         _postedFormName = PostedForm.NameOf(HttpContext);
-        _place = string.IsNullOrWhiteSpace(Place) ? null : Place;
+        _place = OriginEntry is not null || string.IsNullOrWhiteSpace(Place) ? null : Place;
         _postedShownText = _postedFormName == SaveFormName ? ShownTextField : null;
         _postedTextTag = _postedFormName == SaveFormName ? TextTagField ?? string.Empty : null;
 
@@ -751,12 +807,13 @@
             _detail = result.Value;
             _loadProblem = null;
 
-            // A post loads the panel and the history in PostAsync, after its write, and only when it stays on
-            // the page. The restore reads the history first: its button and its address live there.
+            // A post loads the panel, the history and the walk in PostAsync, after its write, and only when it stays
+            // on the page. The restore reads the history first: its button and its address live there.
             if (HttpContext is null || !HttpMethods.IsPost(HttpContext.Request.Method))
             {
                 await LoadSameSourceTextAsync(result.Value);
                 await LoadHistoryAsync(result.Value);
+                _walk = await ReadWalkAsync();
             }
             else if (_postedFormName == RestoreFormName)
             {
@@ -771,6 +828,7 @@
             _sameSourceTextFailed = false;
             _history = null;
             _historyFailed = false;
+            _walk = null;
 
             // A save sent while the row cannot be loaded keeps its text, which draws the recovery form.
             if (_postedFormName == SaveFormName)
@@ -790,8 +848,8 @@
         PostAsync(RestoreOrRedirectAsync);
 
     /// <summary>
-    /// Every form of this page posts through here. A good post redirects to a GET that loads the panel and the
-    /// history; a post that stays loads them after its write or its slip stop (#1482). The fill reads the panel,
+    /// Every form of this page posts through here. A good post redirects to a GET that loads the panel, the history and
+    /// the walk; a post that stays loads them after its write or its slip stop (#1482). The fill reads the panel,
     /// and the restore the history, before the write, because their link lives there; that read is the post's
     /// only one, unless the fill's outcome is unknown.
     /// </summary>
@@ -811,6 +869,8 @@
         {
             await LoadHistoryAsync(_detail);
         }
+
+        _walk = await ReadWalkAsync();
     }
 
     /// <returns>
@@ -820,12 +880,12 @@
     private async Task<bool> SaveOrRedirectAsync()
     {
         // First, so "Następny" never reaches the save or any check before it (#1585). The typed text is
-        // dropped, as "Wróć do listy" drops it. Without a place there is no next row, so the row shows again.
+        // dropped, as the way back drops it. With no list and no entry to go on in, the row shows again.
         if (SaveAction == SkipSaveAction)
         {
-            if (_place is { } place)
+            if (PressGoesOn)
             {
-                await OpenNextRowAsync(place, saved: false);
+                await OpenNextRowAsync(saved: false);
             }
             else
             {
@@ -843,12 +903,12 @@
         _saveProblem = null;
         _draftText = DraftField ?? string.Empty;
 
-        // Without a place there is no list to go on in, so "Zapisz i następny" is a plain save. The unchanged
-        // check comes before the slip check, so a correct text with a slip is never a dead end (spec 0018).
-        string? nextRowPlace = SaveAction is NextSaveAction or NextAnywaySaveAction ? _place : null;
-        if (nextRowPlace is not null && IsUnchanged(_draftText))
+        // With no list and no entry to go on in, "Zapisz i następny" is a plain save. The unchanged check comes
+        // before the slip check, so a correct text with a slip is never a dead end (spec 0018).
+        bool opensNextRow = PressGoesOn && SaveAction is NextSaveAction or NextAnywaySaveAction;
+        if (opensNextRow && IsUnchanged(_draftText))
         {
-            await OpenNextRowAsync(nextRowPlace, saved: false);
+            await OpenNextRowAsync(saved: false);
             return true;
         }
 
@@ -856,7 +916,7 @@
         {
             // „Zapisz mimo to” repeats the pressed button (owner decision of 2026-11-25 on #1490).
             _saveStop = SaveStop.SaveSlips;
-            _saveAnywayAction = nextRowPlace is null ? SaveAnywaySaveAction : NextAnywaySaveAction;
+            _saveAnywayAction = opensNextRow ? NextAnywaySaveAction : SaveAnywaySaveAction;
             return false;
         }
 
@@ -874,11 +934,11 @@
         {
             // After the check, slips here mean the English or the glossary changed meanwhile. They keep the
             // translator on the row; „Zapisz mimo to” moves on whatever the slips.
-            if (nextRowPlace is not null
+            if (opensNextRow
                 && (SaveAction == NextAnywaySaveAction
                     || TranslationWarnings.For(result.Value, ShownText(result.Value)).Count == 0))
             {
-                await OpenNextRowAsync(nextRowPlace, saved: true);
+                await OpenNextRowAsync(saved: true);
                 return true;
             }
 
@@ -1175,12 +1235,12 @@
 
     /// <summary>
     /// Redirect after post (#321): a reload is a plain GET, and the fresh load shows the server's new
-    /// links, such as the approve button after a save. It keeps the list state, the place and only its own
+    /// links, such as the approve button after a save. It keeps the origin's state, the place and only its own
     /// flags.
     /// </summary>
     private string EditorUriWithFlags(params ReadOnlySpan<string> flags)
     {
-        string uri = _listQuery.ToEditorRelativeUri(TranslationId.FromValue(Id), _place);
+        string uri = _origin.ToEditorRelativeUri(TranslationId.FromValue(Id), _place);
         foreach (string flag in flags)
         {
             uri = QueryHelpers.AddQueryString(uri, flag, "true");
@@ -1223,15 +1283,12 @@
         && TranslationWarnings.For(detail, typedText).Count > 0;
 
     /// <summary>
-    /// Opens the first row after this row's place, or the list after the last row (spec 0018). The API names
-    /// the page, so "Wróć do listy" on the next row opens the right one. When the rows cannot be read, the
-    /// translator stays here and can press again.
+    /// Opens the row after this one, or the page the translator came from after the last row (spec 0018). When the
+    /// next row cannot be read, the translator stays here, and <see cref="NextFailedLine"/> says what to do.
     /// </summary>
-    private async Task OpenNextRowAsync(string place, bool saved)
+    private async Task OpenNextRowAsync(bool saved)
     {
-        ApiResult<PaginationResponse<TranslationListItemResponse>> rowsAfter =
-            await Loader.LoadRowsAfterAsync(_listQuery, place, CancellationToken.None);
-        if (rowsAfter.IsFailure)
+        if (await FindNextRowAsync() is not { } nextRow)
         {
             Navigation.NavigateTo(saved
                 ? EditorUriWithFlags(SavedFlag, NextFailedFlag)
@@ -1239,16 +1296,60 @@
             return;
         }
 
-        TranslationListQuery nextRowList = _listQuery.AtPage(rowsAfter.Value.Page);
-        if (rowsAfter.Value.Items.FirstOrDefault() is { } nextRow)
+        if (nextRow.Id is not { } nextRowId)
         {
-            string nextRowUri = nextRowList.ToEditorRelativeUri(nextRow.Id, nextRow.Place);
-            Navigation.NavigateTo(saved ? QueryHelpers.AddQueryString(nextRowUri, PreviousSavedFlag, "true") : nextRowUri);
+            Navigation.NavigateTo(nextRow.Origin.ToBackRelativeUriAfterTheLast(saved));
             return;
         }
 
-        Navigation.NavigateTo(nextRowList.ToListRelativeUriWithLastRowNote(saved));
+        string nextRowUri = nextRow.Origin.ToEditorRelativeUri(nextRowId, nextRow.Place);
+        Navigation.NavigateTo(saved ? QueryHelpers.AddQueryString(nextRowUri, PreviousSavedFlag, "true") : nextRowUri);
     }
+
+    /// <summary>Null when the list or the entry cannot be read, or the entry no longer has this text.</summary>
+    private async Task<NextRow?> FindNextRowAsync()
+    {
+        if (_origin is not TranslationListQuery listQuery || _place is not { } place)
+        {
+            return await ReadWalkAsync() is { } walk ? new NextRow(_origin, walk.Next, Place: null) : null;
+        }
+
+        ApiResult<PaginationResponse<TranslationListItemResponse>> rowsAfter =
+            await Loader.LoadRowsAfterAsync(listQuery, place, CancellationToken.None);
+        if (rowsAfter.IsFailure)
+        {
+            return null;
+        }
+
+        TranslationListItemResponse? firstRow = rowsAfter.Value.Items.FirstOrDefault();
+
+        return new NextRow(listQuery.AtPage(rowsAfter.Value.Page), firstRow?.Id, firstRow?.Place);
+    }
+
+    /// <summary>
+    /// The href comes only from the row read on this request: the answer of a save has the places without their links.
+    /// The API answers an ended session as a visitor, with no save link in the whole entry. That answer has no text to
+    /// go to, so it counts as an entry that could not be read, never as "this was the last text".
+    /// </summary>
+    private async Task<CatalogEntryWalk?> ReadWalkAsync()
+    {
+        if (_detail is not { } detail || CurrentPlace?.Links.FindLink(Rels.CatalogEntry)?.Href is not { } entryHref)
+        {
+            return null;
+        }
+
+        ApiResult<CatalogEntryDetailResponse> entry = await Loader.LoadCatalogEntryAsync(entryHref, CancellationToken.None);
+
+        if (entry.IsFailure || detail.Links.HasLink(Rels.Upsert) && !OffersTheSaveOf(entry.Value, detail.Id))
+        {
+            return null;
+        }
+
+        return CatalogEntryWalk.From(entry.Value, detail.FileId, detail.GossipId);
+    }
+
+    private static bool OffersTheSaveOf(CatalogEntryDetailResponse entry, TranslationId id) =>
+        entry.Slots.Any(slot => slot.Translation is { } row && row.Id == id && row.Links.HasLink(Rels.Upsert));
 
     /// <summary>
     /// Its own state, so a failed panel never hides the row (#1347).
@@ -1303,7 +1404,7 @@
     }
 
     /// <summary>
-    /// The page of the history opens at the panel. The address keeps the list state and the place, and drops
+    /// The page of the history opens at the panel. The address keeps the origin's state and the place, and drops
     /// the flags.
     /// </summary>
     private string HistoryPageHref(int page)
@@ -1318,10 +1419,10 @@
     }
 
     /// <summary>
-    /// Another row is a detour from the same list, so it keeps the list state for the way back.
+    /// Another row is a detour from the same list or entry, so it keeps the state for the way back.
     /// </summary>
     private string OtherRowHref(TranslationId id) =>
-        _listQuery.ToEditorRelativeUri(id);
+        _origin.ToEditorRelativeUri(id);
 
     /// <summary>
     /// The list's conflict filter is the uncapped view of these rows. The list's search also finds other rows
@@ -1535,7 +1636,7 @@
             @if (_nextFailed)
             {
                 <div class="status-message status-warning" role="status">
-                    <p>Nie udało się otworzyć następnego wiersza. Spróbuj jeszcze raz albo wróć do listy.</p>
+                    <p>@NextFailedLine</p>
                 </div>
             }
         </text>;
@@ -1560,6 +1661,10 @@
                 </div>
             }
         </text>;
+
+    /// <summary>What the press opens. No id: this text was the last one, and the origin's page opens.</summary>
+    /// <param name="Origin">The list on the page the API names, so the way back from the next row opens the right one.</param>
+    private sealed record NextRow(IEditorOrigin Origin, TranslationId? Id, string? Place);
 
     private enum SaveStop
     {

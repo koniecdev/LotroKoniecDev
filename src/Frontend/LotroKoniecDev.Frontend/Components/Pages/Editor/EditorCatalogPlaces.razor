@@ -1,0 +1,37 @@
+@using LotroKoniecDev.Frontend.Components.Pages.Catalog
+@using LotroKoniecDev.TranslationSystem.Contracts.CatalogEntries
+
+@* Every place where the catalog uses this text, one line per entry (#371). *@
+<section class="panel catalog-places" aria-labelledby="catalog-places-title">
+    <header class="panel-head">
+        <h2 id="catalog-places-title">W katalogu</h2>
+    </header>
+    <div class="panel-body">
+        <ul class="catalog-place-list">
+            @foreach (IGrouping<(string Kind, int Did), CatalogEntryMembershipResponse> entry in Memberships.GroupBy(place => (place.Kind, place.Did)))
+            {
+                <li>
+                    <a href="@AddressOf(entry.First()).ToPageRelativeUri()">@CatalogKindDisplay.EntryTitle(entry.Key.Kind, entry.First().Name)</a>
+                    <span aria-hidden="true">→</span>
+                    <span class="text-dim">@string.Join(", ", entry.Select(place => CatalogTextRoleDisplay.PlaceLabel(place.Role, place.ObjectiveIndex)))</span>
+                </li>
+            }
+        </ul>
+    </div>
+</section>
+
+@code
+{
+    [Parameter, EditorRequired]
+    public required IReadOnlyList<CatalogEntryMembershipResponse> Memberships { get; set; }
+
+    /// <summary>
+    /// The entry the editor was opened from, if any. Its link keeps the state of the catalog list; a link to another
+    /// entry has no list to go back to.
+    /// </summary>
+    [Parameter]
+    public CatalogEntryAddress? Origin { get; set; }
+
+    private CatalogEntryAddress AddressOf(CatalogEntryMembershipResponse place) =>
+        Origin is not null && Origin.Names(place) ? Origin : CatalogEntryAddress.Of(place.Kind, place.Did);
+}

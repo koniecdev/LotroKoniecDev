@@ -214,7 +214,10 @@ One test class per flow, in `Flows/`:
   gotowe” ticks the saved text and „Zatwierdź zaznaczone” approves it; Back never puts an old tick on a newer text;
   and the page never scrolls sideways on a phone (#370). Its quest has a text of every sort the page shows, and a
   token of its own, so `CatalogTests` does not count it.
-- Both list flows, `CatalogTests`, `CatalogEntryTests`, `EditorLayoutTests`, `EditorSaveAndNextTests`, `EditorHistoryTests`, `EditorStaleSaveTests` and `GlossaryTests` get their rows from `TranslationRowsSeed`
+- `EditorCatalogEntryTests`: a whole quest walked in the editor, from a filtered catalog list to its last text and
+  back to the same list; a typed text does not follow a link to another text; and on a phone a long name breaks and
+  the links to the neighbours share a line (#371). Its quest has a token of its own too.
+- Both list flows, `CatalogTests`, `CatalogEntryTests`, `EditorCatalogEntryTests`, `EditorLayoutTests`, `EditorSaveAndNextTests`, `EditorHistoryTests`, `EditorStaleSaveTests` and `GlossaryTests` get their rows from `TranslationRowsSeed`
   (`PlaywrightStackFixture.TranslationRows`):
   the first flow that needs them signs in as the admin the auth host seeds
   (`PlaywrightStackFixture.Admin`), registers a game version and uploads one `exported.txt` built in

@@ -262,12 +262,33 @@ catalog entry covers.
 
 ### Editor integration
 
-- Editor called with `?entry=`, which carries the kind and the DID, renders the catalog breadcrumb
-  ("Quest: The Bird and Baby → Objective 1 dialog"), prev/next slot links in `SortOrder`, and "next
-  untranslated slot in this entry". Without the param, the editor is byte-for-byte today's editor (deep
-  links and the flat list keep working).
-- Translation detail (API + editor page) lists memberships: kind, name, role, link back to the
-  catalog entry page.
+- **`?entry=<kind>/<did>` opens the editor from a catalog entry** (#371). Under the page head the editor shows
+  „Katalog → Zadanie: The Bird and Baby → Krok 1: Dialog” and three links: previous text, next text and next
+  untranslated text of this entry, in the order of the entry's page. A link with no text to open is greyed. The
+  way back leads to the entry's page.
+- **A stop** is a text the caller may save (its `upsert` link). A text that the entry uses twice is one stop, at
+  its first place, or a walk from the second one would never end. A text with nothing to translate is no stop, but it
+  keeps its place in the quest, although the page folds it at its end: an import can leave the open text with nothing
+  to translate, and the walk goes on from there. "Next untranslated" looks after this text first
+  and then from the start. The links drop a typed text without a warning, as „← Wróć do listy” does (#1585).
+- **„Zapisz i następny” and „Następny” go on inside the entry.** After the last text they open the entry's page
+  with „Tłumaczenie zapisano. To był ostatni tekst tego zadania.”, or only the second sentence when nothing was
+  saved. The other rules of these buttons are in spec 0018. The head links stand next to the „Następny” button that
+  the owner chose on #1585, because this spec asks for them; that ruling was about the translation list.
+- **The state of the catalog list goes along** (#371): category, search, progress, sort, page and page size stay in
+  the address from the list to the entry, to the editor and back, under the names the list itself uses. `entry`
+  says that they belong to the catalog; without it, `search`, `page` and `pageSize` are the translation list's.
+- When the entry cannot be read, the place stays on the page and a notice stands instead of the links. A press of a
+  button that goes on then says that the next text did not open. So does a press after an import took the text out of
+  the entry, and one whose session ended meanwhile, because the entry then comes back as for a visitor. A text is
+  never called the last one when the entry was not read or no longer has it.
+- When an import dropped the whole entry before its page could open after a save, the page still says that the text was
+  saved, next to the reason why the entry did not load.
+- An `entry` that is not a kind of letters and digits, one `/` and a number counts as absent. An entry that does
+  not use the text gives only the way back.
+- **The panel „W katalogu”** lists every place of the text: kind, name, role and step, one line per entry, with a
+  link to the entry's page. With `?entry=` it shows only when the text has more places than the one the page
+  already names. Without the param, this panel is the only thing the editor has more than before.
 
 ## Contract
 

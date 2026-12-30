@@ -53,7 +53,7 @@ public sealed class CatalogTests : BunitContext
     }
 
     [Fact]
-    public void Render_TheNameOfAnEntry_LinksToItsPage()
+    public void Render_TheNameOfAnEntry_LinksToItsPageWithTheStateOfTheList()
     {
         // Arrange
         StubEntries(Entry("The Bird and Baby"));
@@ -64,7 +64,7 @@ public sealed class CatalogTests : BunitContext
         // Assert
         IElement link = component.FindAll("tbody a").ShouldHaveSingleItem();
         link.TextContent.ShouldBe("The Bird and Baby");
-        link.GetAttribute("href").ShouldBe("/catalog/Quest/1879048439");
+        link.GetAttribute("href").ShouldBe("/catalog/Quest/1879048439?search=bird&page=2");
     }
 
     [Fact]

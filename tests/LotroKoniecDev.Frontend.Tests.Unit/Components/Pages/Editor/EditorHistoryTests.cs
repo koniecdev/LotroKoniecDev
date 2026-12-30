@@ -206,6 +206,21 @@ public sealed class EditorHistoryTests : BunitContext
         component.Find("section.translation-history").Id.ShouldBe("historia");
     }
 
+    /// <summary>The page of the history and the page of the catalog list are two options of one address (#371).</summary>
+    [Fact]
+    public void Render_FromACatalogEntry_KeepsTheEntryAndTheCatalogListInThePageLinks()
+    {
+        StubRow();
+        StubHistory(
+            HistoryOf(Entry("Stary")) with { Links = [new LinkDto($"{HistoryHref}?page=2", Rels.NextPage, "GET")] });
+        Navigation().NavigateTo($"/editor/{RowId}?entry=Quest/1879048439&category=Shire&page=4");
+
+        IRenderedComponent<EditorComponent> component = RenderEditor();
+
+        component.Find("nav.pager a[rel=next]").GetAttribute("href")
+            .ShouldBe($"/editor/{RowId}?entry=Quest%2F1879048439&category=Shire&page=4&historyPage=2#historia");
+    }
+
     [Fact]
     public void Render_AfterARestore_ShowsTheConfirmation()
     {

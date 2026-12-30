@@ -361,7 +361,9 @@ code {
 }
 
 /* The name of a catalog entry (#370) can be long, so this link may break. */
-.col-entry-name a {
+.col-entry-name a,
+.catalog-path a,
+.catalog-place-list a {
     color: var(--accent-hi);
     text-decoration: underline;
     text-underline-offset: 2px;
@@ -370,7 +372,9 @@ code {
 .guide-links a:hover,
 .page-head .lede a:hover,
 .file-id-link:hover,
-.col-entry-name a:hover {
+.col-entry-name a:hover,
+.catalog-path a:hover,
+.catalog-place-list a:hover {
     color: var(--accent);
 }
 
@@ -1755,6 +1759,55 @@ main:has(> .home-banner) {
     gap: var(--block-gap);
     align-items: start;
     padding-bottom: 8px;
+}
+
+/* An editor opened from a catalog entry (#371): the text's place on the left, the ways to the other texts on the
+   right. When they do not fit one line, the ways go under the place. */
+.catalog-trail {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px 24px;
+}
+
+.catalog-path {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font-size: 14px;
+    color: var(--text-mute);
+    overflow-wrap: anywhere;
+}
+
+/* Inline, so on a phone a long name breaks like text instead of standing on a line of its own. */
+.catalog-path li {
+    display: inline;
+}
+
+.catalog-steps {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+}
+
+.catalog-steps .btn {
+    white-space: nowrap;
+}
+
+.panel.catalog-places {
+    margin-top: 22px;
+}
+
+.catalog-place-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font-size: 14px;
+    overflow-wrap: anywhere;
 }
 
 /* The editor's "other rows with the same text" panel (#1347). pre-wrap, so two Polish texts that differ

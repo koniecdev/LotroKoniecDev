@@ -45,7 +45,7 @@ public sealed class CatalogEntryTests : E2ETestBase
 
         // Assert
         headings.ShouldBe(["Ogólne", "Krok 1", "Krok 2", "Po krokach", "Pozostałe teksty"]);
-        editorAddress.ShouldEndWith($"?entry=Quest%2F{CatalogSeed.FullQuestDid}");
+        editorAddress.ShouldEndWith($"?entry=Quest%2F{CatalogSeed.FullQuestDid}&search={Fixture.Catalog.FullQuestToken}");
         ticked.ShouldBeTrue();
         progressBefore.ShouldBe("Zatwierdzone: 0 z 6 (0%)");
         (await Page.Locator(".entry-progress .progress-caption").First.InnerTextAsync()).ShouldBe("Zatwierdzone: 1 z 6 (17%)");

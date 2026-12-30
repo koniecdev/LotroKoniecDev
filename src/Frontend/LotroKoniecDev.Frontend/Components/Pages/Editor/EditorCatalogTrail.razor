@@ -1,0 +1,61 @@
+@using LotroKoniecDev.Frontend.Components.Pages.Catalog
+@using LotroKoniecDev.TranslationSystem.Contracts.CatalogEntries
+@using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate
+
+@* Where the text stands in the catalog, and the ways to the other texts of its entry (#371). *@
+<div class="catalog-trail">
+    <nav aria-label="Miejsce w katalogu">
+        <ol class="catalog-path">
+            <li><a href="@Entry.ToCatalogRelativeUri()">Katalog</a></li>
+            <li>
+                <span aria-hidden="true">→</span>
+                <a href="@Entry.ToPageRelativeUri()">@CatalogKindDisplay.EntryTitle(Place.Kind, Place.Name)</a>
+            </li>
+            <li>
+                <span aria-hidden="true">→</span>
+                <span aria-current="page">@CatalogTextRoleDisplay.PlaceLabel(Place.Role, Place.ObjectiveIndex)</span>
+            </li>
+        </ol>
+    </nav>
+    @if (Walk is { } walk)
+    {
+        <nav class="catalog-steps" aria-label="Teksty @CatalogKindDisplay.Genitive(Place.Kind)">
+            @Step("← Poprzedni tekst", walk.Previous)
+            @Step("Następny tekst →", walk.Next)
+            @Step("Następny nieprzetłumaczony →", walk.NextUntranslated)
+        </nav>
+    }
+</div>
+@if (Walk is null)
+{
+    <div class="status-message status-warning catalog-steps-unavailable" role="status">
+        <p>Nie udało się wczytać innych tekstów tego @CatalogKindDisplay.Genitive(Place.Kind). Odśwież stronę, aby spróbować ponownie.</p>
+    </div>
+}
+
+@code
+{
+    /// <summary>The entry the editor was opened from, with the state of the catalog list for the way back.</summary>
+    [Parameter, EditorRequired]
+    public required CatalogEntryAddress Entry { get; set; }
+
+    [Parameter, EditorRequired]
+    public required CatalogEntryMembershipResponse Place { get; set; }
+
+    /// <summary>Null when the entry could not be read, or no longer has this text.</summary>
+    [Parameter]
+    public CatalogEntryWalk? Walk { get; set; }
+
+    /// <summary>A step with no text to open is greyed, as in the pager, so the others never change their place.</summary>
+    private RenderFragment Step(string label, TranslationId? text) =>
+        @<text>
+            @if (text is { } id)
+            {
+                <a class="btn btn-ghost btn-sm" href="@Entry.ToEditorRelativeUri(id)">@label</a>
+            }
+            else
+            {
+                <span class="btn btn-ghost btn-sm is-disabled" aria-disabled="true">@label</span>
+            }
+        </text>;
+}

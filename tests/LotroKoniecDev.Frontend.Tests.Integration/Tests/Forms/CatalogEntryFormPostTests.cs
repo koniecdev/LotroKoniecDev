@@ -72,6 +72,44 @@ public sealed partial class CatalogEntryFormPostTests : IClassFixture<Production
     }
 
     [Fact]
+    public async Task Post_FromAFilteredCatalogList_KeepsTheListAndDropsTheOldNotes()
+    {
+        // Arrange
+        const string listState = "category=Shire&search=Bird&page=3";
+        TranslationListItemResponse row = Row();
+        using OneCatalogEntryTranslationSystem translationSystem = new() { Rows = [row] };
+        using WebApplicationFactory<Program> host = translationSystem.CreateHost(_factory);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        EntryForm form = await OpenFormAsync(browser);
+        using HttpRequestMessage approve = form.Approve([row]);
+        approve.RequestUri = new Uri($"{PagePath}?{listState}&lastText=saved", UriKind.Relative);
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(approve);
+
+        // Assert
+        posted.Headers.Location.ShouldNotBeNull().OriginalString.ShouldEndWith($"{PagePath}?{listState}&approved=1&skipped=0");
+    }
+
+    [Fact]
+    public async Task Post_WithTheNoteOfTheLastTextInItsAddress_ShowsNoOldNote()
+    {
+        // Arrange: a hand-made post, since the page's own form posts to an address with no note.
+        using OneCatalogEntryTranslationSystem translationSystem = new() { Rows = [Row()] };
+        using WebApplicationFactory<Program> host = translationSystem.CreateHost(_factory);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        EntryForm form = await OpenFormAsync(browser);
+        using HttpRequestMessage approve = form.Approve([]);
+        approve.RequestUri = new Uri($"{PagePath}?lastText=saved", UriKind.Relative);
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(approve);
+
+        // Assert
+        (await ReadPageAsync(posted)).ShouldNotContain("To był ostatni tekst");
+    }
+
+    [Fact]
     public async Task Post_WhenATickedTextChangedAfterThePageWasDrawn_SendsTheProposalAndTheTimeThePageShowed()
     {
         // Arrange: another person saves a newer text while the admin reads the page. Only the posted values tell the

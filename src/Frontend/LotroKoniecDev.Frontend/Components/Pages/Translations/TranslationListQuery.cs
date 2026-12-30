@@ -1,4 +1,6 @@
 using System.Globalization;
+using LotroKoniecDev.Frontend.Components.Pages.Editor;
+using LotroKoniecDev.Frontend.Infrastructure.PageAddresses;
 using LotroKoniecDev.TranslationSystem.Contracts.Translations;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums;
@@ -13,7 +15,7 @@ namespace LotroKoniecDev.Frontend.Components.Pages.Translations;
 /// list's and the editor's own addresses and reads the state back from them (#1452). Kept apart from the
 /// component so it can be unit-tested without rendering.
 /// </summary>
-internal sealed record TranslationListQuery
+internal sealed record TranslationListQuery : IEditorOrigin
 {
     /// <summary>Must be one of <see cref="PageSizeOptions"/>.</summary>
     internal const int DefaultPageSize = 50;
@@ -26,8 +28,8 @@ internal sealed record TranslationListQuery
 
     /// <summary>
     /// The row's place in the list, in the editor's address (#1490, ADR-0077). "Edytuj" on the list writes
-    /// it, and so does the editor when it opens the next row; only an editor with a place offers "Zapisz i
-    /// następny" and "Następny".
+    /// it, and so does the editor when it opens the next row. An editor opened from the list offers "Zapisz i
+    /// następny" and "Następny" only with a place.
     /// </summary>
     internal const string PlaceName = "place";
 
@@ -210,6 +212,10 @@ internal sealed record TranslationListQuery
         return QueryHelpers.AddQueryString(PagePath, parameters);
     }
 
+    string IEditorOrigin.ToBackRelativeUri() => ToListRelativeUri();
+
+    string IEditorOrigin.ToBackRelativeUriAfterTheLast(bool saved) => ToListRelativeUriWithLastRowNote(saved);
+
     /// <summary>
     /// Where a row's own save form posts (#1493). The fragment opens a refused save or a slip stop at its
     /// row. A bare fragment would post to the site root, because the layout sets <c>&lt;base href="/"&gt;</c>.
@@ -286,19 +292,17 @@ internal sealed record TranslationListQuery
     /// </summary>
     public static TranslationListQuery FromPageQuery(string uri)
     {
-        ArgumentNullException.ThrowIfNull(uri);
-
-        Dictionary<string, StringValues> query = QueryHelpers.ParseQuery(QueryPart(uri));
+        Dictionary<string, StringValues> query = PageQuery.Read(uri);
 
         return new TranslationListQuery(
-            FirstValue(query, SearchName),
-            ParseStatus(FirstValue(query, StatusName)),
-            ParsePage(FirstValue(query, PageName)),
-            ParsePageSize(FirstValue(query, PageSizeName)),
-            ParseConflictsOnly(FirstValue(query, ConflictsOnlyName)),
-            ParseMatch(FirstValue(query, MatchName)),
-            ParseMine(FirstValue(query, MineName)),
-            IsChangeWaiting(FirstValue(query, StatusName)));
+            PageQuery.FirstValue(query, SearchName),
+            ParseStatus(PageQuery.FirstValue(query, StatusName)),
+            ParsePage(PageQuery.FirstValue(query, PageName)),
+            ParsePageSize(PageQuery.FirstValue(query, PageSizeName)),
+            ParseConflictsOnly(PageQuery.FirstValue(query, ConflictsOnlyName)),
+            ParseMatch(PageQuery.FirstValue(query, MatchName)),
+            ParseMine(PageQuery.FirstValue(query, MineName)),
+            IsChangeWaiting(PageQuery.FirstValue(query, StatusName)));
     }
 
     private TranslationListQuery(
@@ -403,24 +407,4 @@ internal sealed record TranslationListQuery
         int.TryParse(pageSize, NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsed)
             ? parsed
             : DefaultPageSize;
-
-    /// <summary>
-    /// The query part of an absolute or a relative address. <see cref="Uri.Query"/> cannot read a relative
-    /// one, and <see cref="QueryHelpers.ParseQuery"/> would keep a fragment.
-    /// </summary>
-    private static string QueryPart(string uri)
-    {
-        int fragmentStart = uri.IndexOf('#', StringComparison.Ordinal);
-        string withoutFragment = fragmentStart < 0 ? uri : uri[..fragmentStart];
-        int queryStart = withoutFragment.IndexOf('?', StringComparison.Ordinal);
-
-        return queryStart < 0 ? string.Empty : withoutFragment[queryStart..];
-    }
-
-    /// <summary>
-    /// The first value of a repeated name, as Blazor's query binding reads it. Joining the values would
-    /// differ from the list: <c>page=2&amp;page=3</c> would read as "2,3", which is no number.
-    /// </summary>
-    private static string? FirstValue(Dictionary<string, StringValues> query, string name) =>
-        query.TryGetValue(name, out StringValues values) && values.Count > 0 ? values[0] : null;
 }

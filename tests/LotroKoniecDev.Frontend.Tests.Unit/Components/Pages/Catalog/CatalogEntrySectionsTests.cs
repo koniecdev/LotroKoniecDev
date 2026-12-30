@@ -75,6 +75,26 @@ public sealed class CatalogEntrySectionsTests
     }
 
     [Fact]
+    public void AllInOrder_GoesSectionAfterSectionAndKeepsAFoldedTextInItsPlace()
+    {
+        // Arrange: step 1 is split, and the page folds two texts with nothing to translate at its end.
+        CatalogTextSlotResponse[] slots =
+        [
+            Slot(0, "Name", status: TranslationStatus.NothingToTranslate),
+            Slot(1, "Objective", step: 1),
+            Slot(2, "Objective", step: 2, TranslationStatus.NothingToTranslate),
+            Slot(3, "ObjectiveDialog", step: 1),
+            Slot(4, "Other")
+        ];
+
+        // Act
+        CatalogEntrySections sections = CatalogEntrySections.From(slots);
+
+        // Assert
+        sections.AllInOrder.Select(slot => slot.SortOrder).ShouldBe([0, 1, 3, 2, 4]);
+    }
+
+    [Fact]
     public void From_ATextWeDoNotHave_StaysAmongTheTextsToTranslate()
     {
         CatalogTextSlotResponse missing = new(0, "Description", null, FileId, 1, Translation: null);

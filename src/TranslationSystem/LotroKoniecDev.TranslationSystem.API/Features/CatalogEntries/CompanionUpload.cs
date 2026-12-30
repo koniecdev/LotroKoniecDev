@@ -1,3 +1,4 @@
+using LotroKoniecDev.TranslationSystem.Contracts.CatalogEntries;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.CatalogEntryAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.CatalogEntryAggregate.Enums;
 
@@ -8,7 +9,7 @@ namespace LotroKoniecDev.TranslationSystem.API.Features.CatalogEntries;
 /// </summary>
 internal sealed record CompanionUpload(
     IReadOnlyList<CompanionKindUpload> Kinds,
-    IReadOnlyList<string> Warnings);
+    IReadOnlyList<CatalogImportWarning> Warnings);
 
 /// <param name="SlotCount">The texts of all entries together.</param>
 internal sealed record CompanionKindUpload(

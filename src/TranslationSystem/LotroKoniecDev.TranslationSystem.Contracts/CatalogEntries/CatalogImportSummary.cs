@@ -8,7 +8,7 @@ namespace LotroKoniecDev.TranslationSystem.Contracts.CatalogEntries;
 public sealed record CatalogImportSummary(
     string DatasetLabel,
     IReadOnlyCollection<CatalogKindImportSummary> PerKind,
-    IReadOnlyCollection<string> Warnings);
+    IReadOnlyCollection<CatalogImportWarning> Warnings);
 
 /// <param name="Kind">Plain text, because a client can meet a kind it does not know (ADR-0086 §7).</param>
 /// <param name="MatchedSlots">Slots whose text is a live translation row at the time of the import.</param>

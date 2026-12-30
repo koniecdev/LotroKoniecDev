@@ -3,6 +3,7 @@ using System.IO.Hashing;
 using LotroKoniecDev.SharedKernel.BuildingBlocks;
 using LotroKoniecDev.SharedKernel.Monads;
 using LotroKoniecDev.TranslationSystem.API.Parsing.Companion;
+using LotroKoniecDev.TranslationSystem.Contracts.CatalogEntries;
 
 namespace LotroKoniecDev.TranslationSystem.API.Features.CatalogEntries;
 
@@ -102,7 +103,7 @@ internal static class CompanionZipReader
         List<CompanionCategoryList> categoryLists = [];
         List<CompanionKindUpload> uploads = [];
         List<string> errors = [];
-        List<string> warnings = [];
+        List<CatalogImportWarning> warnings = [];
         Error? noEntries = null;
 
         // First, because an entry gets its category when it is built. An error here does not stop the data files,
@@ -154,14 +155,14 @@ internal static class CompanionZipReader
             }
 
             errors.AddRange(parseResult.Errors.Select(error => Describe(error, $"{file}: {error.Message}")));
-            string[] fileWarnings = [.. parseResult.Warnings.Select(warning =>
-                $"{file}: {warning.Message} Count: {warning.Count}, first id: {warning.FirstDid}.")];
+            CatalogImportWarning[] fileWarnings = [.. parseResult.Warnings.Select(warning => Describe(warning, file))];
             warnings.AddRange(fileWarnings);
 
             // The domain refuses a kind with no entries too, but with an exception (ADR-0086 §5).
             if (parseResult.Entries.Count is 0)
             {
-                noEntries ??= CatalogImportErrors.NoEntries(file, fileWarnings.Take(MaxShownErrors));
+                noEntries ??= CatalogImportErrors.NoEntries(
+                    file, fileWarnings.Take(MaxShownErrors).Select(warning => warning.Message));
             }
 
             uploads.Add(new CompanionKindUpload(
@@ -240,7 +241,7 @@ internal static class CompanionZipReader
     // Some programs on Windows write a backslash.
     private static string PathOf(ZipArchiveEntry entry) => entry.FullName.Replace('\\', '/');
 
-    private static string DescribeMissingList(KindFiles kind)
+    private static CatalogImportWarning DescribeMissingList(KindFiles kind)
     {
         string listName = kind.RecordMap.CategoryListName;
         List<string> missingFiles = [];
@@ -255,9 +256,23 @@ internal static class CompanionZipReader
             missingFiles.Add(CompanionCategoryListReader.LabelsPathOf(listName));
         }
 
-        return $"{kind.RecordMap.FileName}: The categories keep their numbers, because the zip has no "
-               + $"{string.Join(" and no ", missingFiles)}.";
+        return new CatalogImportWarning(
+            CatalogImportWarningCodes.CategoryListMissing,
+            $"{kind.RecordMap.FileName}: The categories keep their numbers, because the zip has no "
+            + $"{string.Join(" and no ", missingFiles)}.",
+            kind.RecordMap.FileName,
+            Count: null,
+            FirstDid: null,
+            missingFiles);
     }
+
+    private static CatalogImportWarning Describe(CompanionParseWarning warning, string file) =>
+        new(warning.Code,
+            $"{file}: {warning.Message} Count: {warning.Count}, first id: {warning.FirstDid}.",
+            file,
+            warning.Count,
+            warning.FirstDid,
+            warning.UnknownPlace is { } place ? [place] : []);
 
     // The place stands behind the cut, so a long message never hides it.
     private static string Describe(CompanionParseError error, string message)

@@ -1,3 +1,4 @@
+using LotroKoniecDev.TranslationSystem.Contracts.CatalogEntries;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.CatalogEntryAggregate.Entities;
 
 namespace LotroKoniecDev.TranslationSystem.API.Parsing.Companion;
@@ -13,7 +14,14 @@ internal sealed record CompanionParseError(int LineNumber, int? Did, string Mess
 /// Something the parser left out, or a category that kept its number, with how often it happened and the DID of
 /// the first record.
 /// </summary>
-internal sealed record CompanionParseWarning(string Message, int Count, int FirstDid);
+/// <param name="Code">One of <see cref="CatalogImportWarningCodes"/>.</param>
+/// <param name="UnknownPlace">Only for <see cref="CatalogImportWarningCodes.TextInUnknownPlace"/>.</param>
+internal sealed record CompanionParseWarning(
+    string Code,
+    string Message,
+    int Count,
+    int FirstDid,
+    string? UnknownPlace = null);
 
 /// <summary>
 /// One LOTRO Companion file: all of its entries, or the errors that refuse the whole file, never both

@@ -143,7 +143,11 @@ public sealed class ImportCatalogTests : IAsyncLifetime
 
         // Assert
         summary.PerKind.ShouldBe([new CatalogKindImportSummary("Quest", Entries: 1, Slots: 1, MatchedSlots: 0, DanglingSlots: 1)]);
-        summary.Warnings.ShouldHaveSingleItem().ShouldStartWith("quests.xml: The categories keep their numbers");
+        CatalogImportWarning warning = summary.Warnings.ShouldHaveSingleItem();
+        (warning.Code, warning.File, warning.Count, warning.FirstDid)
+            .ShouldBe(("CatalogImport.CategoryListMissing", "quests.xml", null, null));
+        warning.Message.ShouldStartWith("quests.xml: The categories keep their numbers");
+        warning.Details.ShouldBe(["enums/QuestCategory.xml", "labels/en/enum-QuestCategory.xml"]);
         deeds.Count.ShouldBe(4);
         (await ReadRowsAsync("CatalogEntries", "\"Kind\" = 'Deed'")).ShouldBe(deeds);
         (await CountAsync("CatalogEntries"), await CountAsync("CatalogTextSlots")).ShouldBe((5, 34));

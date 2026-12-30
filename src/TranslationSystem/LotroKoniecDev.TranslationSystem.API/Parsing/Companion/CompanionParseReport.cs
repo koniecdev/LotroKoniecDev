@@ -1,3 +1,4 @@
+using LotroKoniecDev.TranslationSystem.Contracts.CatalogEntries;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.CatalogEntryAggregate.Entities;
 
 namespace LotroKoniecDev.TranslationSystem.API.Parsing.Companion;
@@ -32,10 +33,20 @@ internal sealed class CompanionParseReport
         }
     }
 
-    public void CountLeftOutRecord(string reason, int did) => Count(_leftOutRecords, reason, did);
+    public void CountRecordWithoutTexts(int did) =>
+        Count(_leftOutRecords, new CompanionParseWarning(
+            CatalogImportWarningCodes.RecordWithoutTexts, "A record with no texts was left out.", 1, did));
+
+    public void CountRecordWithoutName(int did) =>
+        Count(_leftOutRecords, new CompanionParseWarning(
+            CatalogImportWarningCodes.RecordWithoutName, "A record with no name was left out.", 1, did));
 
     public void CountCategoryWithoutName(int did) =>
-        Count(_categoriesWithoutName, "A category kept its number, because its list gives no English name for it.", did);
+        Count(_categoriesWithoutName, new CompanionParseWarning(
+            CatalogImportWarningCodes.CategoryWithoutName,
+            "A category kept its number, because its list gives no English name for it.",
+            1,
+            did));
 
     public void CountTextInUnknownPlace(string place, int did)
     {
@@ -44,7 +55,8 @@ internal sealed class CompanionParseReport
         // A broken file can hold a million different places, so the ones above the cap are not even kept.
         if (_unknownPlaces.Count < MaxUnknownPlaces || _unknownPlaces.ContainsKey(message))
         {
-            Count(_unknownPlaces, message, did);
+            Count(_unknownPlaces, new CompanionParseWarning(
+                CatalogImportWarningCodes.TextInUnknownPlace, message, 1, did, place));
         }
     }
 
@@ -54,10 +66,10 @@ internal sealed class CompanionParseReport
             : CompanionParseResult.Parsed(
                 entries, [.. _leftOutRecords.Values, .. _categoriesWithoutName.Values, .. _unknownPlaces.Values]);
 
-    private static void Count(OrderedDictionary<string, CompanionParseWarning> warnings, string message, int did)
+    private static void Count(OrderedDictionary<string, CompanionParseWarning> warnings, CompanionParseWarning first)
     {
-        warnings[message] = warnings.TryGetValue(message, out CompanionParseWarning? warning)
+        warnings[first.Message] = warnings.TryGetValue(first.Message, out CompanionParseWarning? warning)
             ? warning with { Count = warning.Count + 1 }
-            : new CompanionParseWarning(message, 1, did);
+            : first;
     }
 }

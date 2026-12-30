@@ -498,6 +498,52 @@ public sealed class ImportCatalogTests : IAsyncLifetime
         (await ReadWholeCatalogAsync()).ShouldBe(before);
     }
 
+    [Fact]
+    public async Task Import_WhenItFailsAfterItsStatistics_ShouldRefreshThemFromTheDataThatStayed()
+    {
+        // Arrange: PostgreSQL keeps the number of rows of a rolled-back ANALYZE.
+        using HttpClient firstClient = AdminClient();
+        await ImportAsync(firstClient, CompanionZip.OfEveryFixture());
+        OtherWriteBeforeTheRowIsSaved interceptor = new(
+            SavesTheDataset, _ => throw new InvalidOperationException("The last save failed."));
+        await using WebApplicationFactory<Program> host = _factory.WithWriteContextInterceptor(interceptor);
+        using HttpClient client = AdminClient(host);
+
+        // Act
+        using HttpResponseMessage response =
+            await client.PostAsync(ImportRoute, Form(CompanionZip.Of((CompanionZip.Quests, QuestsXml(count: 1)))));
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.InternalServerError);
+        (await ReadEstimatedRowsAsync("CatalogEntries"), await ReadEstimatedRowsAsync("CatalogTextSlots"))
+            .ShouldBe((12, 104));
+    }
+
+    [Fact]
+    public async Task Import_WhenTheCallerLeavesAfterItsStatistics_ShouldStillRefreshThem()
+    {
+        // Arrange
+        using HttpClient firstClient = AdminClient();
+        await ImportAsync(firstClient, CompanionZip.OfEveryFixture());
+        using CancellationTokenSource caller = new();
+        OtherWriteBeforeTheRowIsSaved interceptor = new(
+            SavesTheDataset,
+            async requestAborted =>
+            {
+                await caller.CancelAsync();
+                await Task.Delay(WaitLimit, requestAborted);
+            });
+        await using WebApplicationFactory<Program> host = _factory.WithWriteContextInterceptor(interceptor);
+        using HttpClient client = AdminClient(host);
+
+        // Act
+        await Should.ThrowAsync<OperationCanceledException>(() => client.PostAsync(
+            ImportRoute, Form(CompanionZip.Of((CompanionZip.Quests, QuestsXml(count: 1)))), caller.Token));
+
+        // Assert: the caller is gone before the server is done.
+        await WaitUntilTheEstimatedRowsAreAsync(entries: 12, slots: 104);
+    }
+
     [Theory]
     [InlineData(true, 1)]
     [InlineData(false, 2)]
@@ -574,11 +620,13 @@ public sealed class ImportCatalogTests : IAsyncLifetime
             .ShouldBeGreaterThanOrEqualTo(otherImportDoneAt);
     }
 
-    [Fact]
-    public async Task Import_ShouldGiveTheWaitForAnotherImportFiveMinutes()
+    [Theory]
+    [InlineData("LOCK TABLE")]
+    [InlineData("ANALYZE")]
+    public async Task Import_ShouldGiveEveryWaitForALockFiveMinutes(string command)
     {
-        // Arrange: the import before this one may take minutes, and a command ends after 30 seconds by default.
-        LockTimeoutRecorder recorder = new();
+        // Arrange: another import or a VACUUM may take minutes, and a command ends after 30 seconds by default.
+        CommandTimeoutRecorder recorder = new(command);
         await using WebApplicationFactory<Program> host = _factory.WithWriteContextInterceptor(recorder);
         using HttpClient client = AdminClient(host);
 
@@ -738,6 +786,21 @@ public sealed class ImportCatalogTests : IAsyncLifetime
         }
     }
 
+    private async Task WaitUntilTheEstimatedRowsAreAsync(int entries, int slots)
+    {
+        DateTimeOffset deadline = DateTimeOffset.UtcNow + WaitLimit;
+        while (await ReadEstimatedRowsAsync("CatalogEntries") != entries
+               || await ReadEstimatedRowsAsync("CatalogTextSlots") != slots)
+        {
+            if (DateTimeOffset.UtcNow >= deadline)
+            {
+                throw new TimeoutException($"The estimates were not {entries} and {slots} within {WaitLimit}.");
+            }
+
+            await Task.Delay(50);
+        }
+    }
+
     private async Task<int> CountAsync(string table) => (await ReadRowsAsync(table)).Count;
 
     /// <summary>How many times an ANALYZE command read the table. PostgreSQL's own clean-up does not count here.</summary>
@@ -818,9 +881,11 @@ public sealed class ImportCatalogTests : IAsyncLifetime
         }
     }
 
-    /// <summary>How long the database may take over the lock, which is where one import waits for another.</summary>
-    private sealed class LockTimeoutRecorder : DbCommandInterceptor
+    /// <summary>How long the database may take over a command that waits for a lock.</summary>
+    private sealed class CommandTimeoutRecorder : DbCommandInterceptor
     {
+        private readonly string _command;
+
         public int? Seconds { get; private set; }
 
         public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
@@ -829,12 +894,17 @@ public sealed class ImportCatalogTests : IAsyncLifetime
             InterceptionResult<int> result,
             CancellationToken cancellationToken = default)
         {
-            if (command.CommandText.Contains("LOCK TABLE", StringComparison.Ordinal))
+            if (command.CommandText.Contains(_command, StringComparison.Ordinal))
             {
                 Seconds = command.CommandTimeout;
             }
 
             return base.NonQueryExecutingAsync(command, eventData, result, cancellationToken);
+        }
+
+        public CommandTimeoutRecorder(string command)
+        {
+            _command = command;
         }
     }
 

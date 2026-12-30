@@ -73,17 +73,24 @@ by itself only about a minute after a big change. In a trial on the real files, 
 times slower until then, and after an import that brought a new kind one request for the list failed after 124 s.
 Inside the transaction, nobody ever reads the new rows without their statistics.
 
-Not all of these statistics wait for the commit. The ones about the values appear with it, together with the rows.
-The number of rows in a table is written at once, and a rollback does not take it back. So when an import fails after
-this step, PostgreSQL plans with that import's number of rows until the next import or clean-up of the table. We
-accept that: no row of the catalog changes, and a second try with the same files has about the same number. Nobody
-measured the list in that state.
+**A failed import runs `ANALYZE` once more, on the data that stayed.** Not all statistics wait for the commit. The
+ones about the values appear with it, together with the rows. The number of rows in a table is written at once, and
+a rollback does not take it back. So a failed import can leave its own number behind. In a trial, an import of one
+quest and one deed failed at its last save. Then the list of 15,489 quests gave no answer in 32 s, and with the right
+number it took 0.4 to 1.6 s. PostgreSQL repairs the number by itself in about a minute, but not when the failed
+import wrote fewer than about 60 rows to a table.
+
+This second `ANALYZE` is a best effort. If it fails too, the API logs a warning, and the caller still gets the error
+of the import. When the database is gone or the process is killed at that moment, nothing repairs the number before
+the next import.
 
 The step takes a lock on both tables that stops no read and no write. It is held only from this step to the commit.
 A running autovacuum gives way after about a second. A `VACUUM` that somebody runs by hand does not, and neither does
 the one that PostgreSQL forces against transaction id wraparound. The import then waits, 5 minutes at most per try.
 An index built with `CONCURRENTLY` on these tables during an import can end in a deadlock. PostgreSQL then stops one
 of the two: the import, which runs again, or the index build, which fails and leaves an invalid index.
+
+In trials at this size the step took 0.04 s on a PC and 0.3 s on a database held to a quarter of a CPU.
 
 A database user that may not analyze a table gets only a warning, and the import still succeeds. Today the API uses
 the same user as the migrations, and that user owns the tables.
@@ -95,7 +102,7 @@ quests and 5,535 deeds with 218,179 texts, one run each, both kinds replaced):
 |---|---|---|
 | delete + EF insert, 1,000 entries per save | 11.3 s | 32.5 s |
 | delete + `COPY` | 3.5 s | 14.8 s |
-| the import as built, 2,000 rows per save, 798,155 translation rows in the database | 12.7 s | 47.1 s |
+| the import as built before #1966, so with no `ANALYZE`, 2,000 rows per save, 798,155 translation rows in the database | 12.7 s | 47.1 s |
 
 `COPY` is two to three times faster, but it saves seconds once per game update, and the website's upload may take
 5 minutes. For that it needs a writer and two column lists that follow the mapping by hand. ADR-0011 chose `COPY`
@@ -149,7 +156,8 @@ Not taken:
   third import can break the second try.
 - **A lock on `CatalogEntries`:** it would also wait for the cleanup that PostgreSQL runs on that large table, or
   block it, for the whole import. The lock of `ANALYZE` does the same, but only at the end.
-- **`ANALYZE` after the commit** (#1966): the new rows would be there for a moment without their statistics, and a
+- **`ANALYZE` after the commit** (#1966): a failed import would then leave the statistics alone, and a failed
+  `ANALYZE` would not fail the import. But the new rows would be there for a moment without their statistics, and a
   request in that moment can still fail.
 - **An advisory lock:** the same effect, but its number says nothing to a reader.
 - **Refuse a second import while one runs:** spec 0008 says the last commit wins.

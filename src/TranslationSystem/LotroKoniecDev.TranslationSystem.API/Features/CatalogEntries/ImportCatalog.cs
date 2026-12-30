@@ -96,8 +96,17 @@ internal sealed partial class ImportCatalog : IEndpoint
             long readMilliseconds = stopwatch.ElapsedMilliseconds;
 
             stopwatch.Restart();
-            CompanionDataset dataset =
-                await ReplaceKindsAsync(upload, labelResult.Value, provisionResult.Value, cancellationToken);
+            CompanionDataset dataset;
+            try
+            {
+                dataset = await ReplaceKindsAsync(upload, labelResult.Value, provisionResult.Value, cancellationToken);
+            }
+            catch
+            {
+                await RefreshStatisticsAfterAFailureAsync();
+                throw;
+            }
+
             long writeMilliseconds = stopwatch.ElapsedMilliseconds;
 
             LogCatalogImported(_logger, dataset.Id.Value, DescribeCounts(dataset), readMilliseconds, writeMilliseconds);
@@ -175,6 +184,23 @@ internal sealed partial class ImportCatalog : IEndpoint
             return dataset!;
         }
 
+        /// <summary>
+        /// A failed import can leave its own number of rows in the statistics, and the list is then too slow to
+        /// answer (ADR-0086). A best effort, because the caller must get the error of the import itself.
+        /// </summary>
+        private async Task RefreshStatisticsAfterAFailureAsync()
+        {
+            try
+            {
+                // Not the token of the request: a caller who left may be the reason for the failure.
+                await _catalogEntryRepository.RefreshQueryPlannerStatisticsAsync(CancellationToken.None);
+            }
+            catch (Exception exception)
+            {
+                LogPlannerStatisticsNotRefreshed(_logger, exception);
+            }
+        }
+
         private async Task<CompanionKindCounts> ReplaceKindAsync(
             CompanionKindUpload kind,
             CancellationToken cancellationToken)
@@ -225,6 +251,9 @@ internal sealed partial class ImportCatalog : IEndpoint
 
         [LoggerMessage(EventId = EventIds.CatalogImportCompleted, Level = LogLevel.Information, Message = "Catalog import {DatasetId} done ({Counts}): read {ReadMs} ms, write {WriteMs} ms.")]
         private static partial void LogCatalogImported(ILogger logger, Guid datasetId, string counts, long readMs, long writeMs);
+
+        [LoggerMessage(EventId = EventIds.CatalogPlannerStatisticsNotRefreshed, Level = LogLevel.Warning, Message = "A catalog import failed, and the planner statistics of the catalog tables could not be refreshed after it. The list of entries may be too slow to answer until the next import.")]
+        private static partial void LogPlannerStatisticsNotRefreshed(ILogger logger, Exception exception);
     }
 
     public void MapEndpoint(IEndpointRouteBuilder endpointRouteBuilder)

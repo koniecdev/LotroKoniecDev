@@ -9,18 +9,21 @@ using LotroKoniecDev.TranslationSystem.Domain.Aggregates.CatalogEntryAggregate.R
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.CompanionDatasetAggregate.Repositories;
 using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.Abstractions;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslatorAggregate;
-using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Logging;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 
 namespace LotroKoniecDev.TranslationSystem.API.Tests.Unit.Tests.Features.CatalogEntries;
 
 /// <summary>
-/// What stops an import before it opens the transaction, whose first steps lock a table and delete. The write
-/// itself runs against a real database in <c>ImportCatalogTests</c>.
+/// What stops an import before it opens the transaction, whose first steps lock a table and delete, and what the
+/// caller gets when it fails. The write itself runs against a real database in <c>ImportCatalogTests</c>.
 /// </summary>
 public sealed class ImportCatalogHandlerTests
 {
     private readonly IUnitOfWork _unitOfWork = Substitute.For<IUnitOfWork>();
+    private readonly ICatalogEntryRepository _catalogEntryRepository = Substitute.For<ICatalogEntryRepository>();
+    private readonly CapturingLoggerFactory _loggerFactory = new();
 
     [Fact]
     public async Task Handle_WithNoStream_ShouldBeAValidationError()
@@ -86,18 +89,40 @@ public sealed class ImportCatalogHandlerTests
             .ExecuteInTransactionAsync(Arg.Any<Func<CancellationToken, Task>>(), Arg.Any<CancellationToken>());
     }
 
+    [Fact]
+    public async Task Handle_WhenTheStatisticsFailAfterAFailedImport_ShouldThrowTheErrorOfTheImportAndWarn()
+    {
+        // Arrange
+        InvalidOperationException importFailure = new("The import failed.");
+        InvalidOperationException statisticsFailure = new("The statistics failed.");
+        _unitOfWork.ExecuteInTransactionAsync(Arg.Any<Func<CancellationToken, Task>>(), Arg.Any<CancellationToken>())
+            .ThrowsAsync(importFailure);
+        _catalogEntryRepository.RefreshQueryPlannerStatisticsAsync(Arg.Any<CancellationToken>())
+            .ThrowsAsync(statisticsFailure);
+        using MemoryStream zip = new(CompanionZip.OfEveryFixture());
+
+        // Act
+        InvalidOperationException thrown = await Should.ThrowAsync<InvalidOperationException>(
+            () => HandleAsync(new ImportCatalog.Command(zip, "Update 50.4")));
+
+        // Assert
+        thrown.ShouldBeSameAs(importFailure);
+        CapturingLoggerFactory.LogEntry warning = _loggerFactory.Entries.ShouldHaveSingleItem();
+        (warning.EventId.Id, warning.Level, warning.Exception).ShouldBe((1202, LogLevel.Warning, statisticsFailure));
+    }
+
     private async Task<Result<CatalogImportSummary>> HandleAsync(
         ImportCatalog.Command command, Result<TranslatorId>? provisioned = null)
     {
         ImportCatalog.Handler handler = new(
             new ImportCatalog.Validator(),
             new StubTranslatorProvisioner(provisioned ?? Result.Success(TranslatorId.Create())),
-            Substitute.For<ICatalogEntryRepository>(),
+            _catalogEntryRepository,
             Substitute.For<ICompanionDatasetRepository>(),
             _unitOfWork,
             TimeProvider.System,
             Microsoft.Extensions.Options.Options.Create(new CatalogImportSettings()),
-            NullLogger<ImportCatalog.Handler>.Instance);
+            _loggerFactory.CreateLogger<ImportCatalog.Handler>());
 
         return await handler.Handle(command, CancellationToken.None);
     }

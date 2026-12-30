@@ -416,6 +416,22 @@ public sealed class EditorCatalogEntryTests : BunitContext
         component.Find(".catalog-path [aria-current]").TextContent.ShouldBe("Krok 1: Dialog");
     }
 
+    [Theory]
+    [InlineData(Did, "Zadanie: The Bird and Baby → Krok 1: Dialog, Krok 3: Dialog")]
+    [InlineData(5, "Zadanie: The Bird and Baby → Krok 1: Dialog|Zadanie: The Bird and Baby → Krok 3: Dialog")]
+    public void Render_ATextWithOneMorePlaceThanThePathNames_ShowsThePanelWithBoth(int otherDid, string expected)
+    {
+        // Arrange
+        StubRow(Row(Membership(), Membership(step: 3) with { Did = otherDid }));
+        StubEntry(Entry());
+
+        // Act
+        IRenderedComponent<EditorComponent> component = Open(EntryState);
+
+        // Assert
+        PlacesOf(component).ShouldBe(expected.Split('|'));
+    }
+
     /// <summary>Two kinds can share a DID (ADR-0086 §3).</summary>
     [Fact]
     public void Render_ATextOfAQuestAndADeedWithTheSameNumber_ListsThemAsTwoEntries()

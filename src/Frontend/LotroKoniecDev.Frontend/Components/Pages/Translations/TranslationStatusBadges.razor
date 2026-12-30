@@ -1,0 +1,17 @@
+@using LotroKoniecDev.TranslationSystem.Contracts.Translations
+
+<span class="badge @TranslationStatusDisplay.BadgeClass(Item.Status)">
+    <span class="dot"></span>@TranslationStatusDisplay.Label(Item.Status)
+</span>
+@if (TranslationListItemDisplay.HasChangeWaiting(Item))
+{
+    <span class="badge @TranslationStatusDisplay.ChangeWaitingBadgeClass">
+        <span class="dot"></span>@TranslationStatusDisplay.ChangeWaitingLabel
+    </span>
+}
+
+@code
+{
+    [Parameter, EditorRequired]
+    public required TranslationListItemResponse Item { get; set; }
+}

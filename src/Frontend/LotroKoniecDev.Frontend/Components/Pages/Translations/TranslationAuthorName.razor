@@ -1,0 +1,18 @@
+@using LotroKoniecDev.TranslationSystem.Contracts.Translations
+
+@* "—" only where the row has no Polish, as in the Polish column. A text whose author the answer leaves out gets
+   an empty cell, because "—" would say nobody wrote it. CSS cuts a long name; `title` keeps it whole. *@
+@if (string.IsNullOrWhiteSpace(TranslationListItemDisplay.ShownText(Item)))
+{
+    <span class="text-dim">—</span>
+}
+else if (TranslationListItemDisplay.Shown(Item).Author is { } author)
+{
+    <span class="author-name" title="@author.DisplayName">@author.DisplayName</span>
+}
+
+@code
+{
+    [Parameter, EditorRequired]
+    public required TranslationListItemResponse Item { get; set; }
+}

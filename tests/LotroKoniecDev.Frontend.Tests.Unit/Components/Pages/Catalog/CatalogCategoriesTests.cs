@@ -31,6 +31,16 @@ public sealed class CatalogCategoriesTests
         categories.Options.ShouldBe(["Lore"]);
     }
 
+    [Fact]
+    public void From_WithNoCategory_KeepsTheQuery()
+    {
+        CatalogListQuery query = QueryOf(category: null);
+
+        CatalogCategories categories = CatalogCategories.From(query, Loaded("Shire"));
+
+        categories.CheckedQuery.ShouldBe(query);
+    }
+
     [Theory]
     [InlineData("Shire", new[] { "Shire" })]
     [InlineData(null, new string[0])]

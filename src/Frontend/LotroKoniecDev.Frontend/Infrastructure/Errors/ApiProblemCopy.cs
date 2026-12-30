@@ -115,6 +115,15 @@ internal static partial class ApiProblemCopy
     internal const string ConcurrencyConflictCode = "Db.ConcurrencyConflict";
 
     /// <summary>
+    /// The API refused the label of a catalog upload (spec 0008). The page shows this one and
+    /// <see cref="DatasetLabelTooLongCode"/> at the label's field.
+    /// </summary>
+    internal const string DatasetLabelMissingCode = "CompanionDataset.Label.NullOrEmpty";
+
+    /// <inheritdoc cref="DatasetLabelMissingCode"/>
+    internal const string DatasetLabelTooLongCode = "CompanionDataset.Label.LongerThanAllowed";
+
+    /// <summary>
     /// The last resort, for a code with no text here and a status with none either. Reaching it means
     /// <see cref="PolishByErrorCode"/> is missing an entry; <see cref="ReportUnmappedErrorCode"/> logs it.
     /// </summary>
@@ -211,6 +220,30 @@ internal static partial class ApiProblemCopy
                 "Nieznany filtr postępu. Wybierz jeden z filtrów z listy.",
             ["CatalogEntry.NotFound"] =
                 "Tego wpisu nie ma już w katalogu.",
+
+            // ── TMS · catalog import (spec 0008) ───────────────────────────────────────────────
+            [DatasetLabelMissingCode] =
+                "Podaj etykietę danych.",
+            [DatasetLabelTooLongCode] =
+                "Etykieta jest za długa. Może mieć najwyżej 100 znaków.",
+            ["CatalogImport.Validation"] =
+                "Podane dane importu katalogu są nieprawidłowe.",
+            ["CatalogImport.NotAZip"] =
+                "To nie jest plik zip albo zip jest uszkodzony. Katalog został bez zmian.",
+            ["CatalogImport.NoKnownFile"] =
+                "W zipie nie ma żadnego pliku, który import umie odczytać. Katalog został bez zmian.",
+            ["CatalogImport.SameFileTwice"] =
+                "Zip ma ten sam plik więcej niż raz, więc nie wiadomo, który odczytać. Katalog został bez zmian.",
+            ["CatalogImport.UnpackedTooLarge"] =
+                "Pliki z zipa są po rozpakowaniu za duże. Katalog został bez zmian.",
+            ["CatalogImport.DamagedFile"] =
+                "Jednego z plików nie da się rozpakować: zip jest uszkodzony, ma hasło albo nieznaną kompresję. "
+                + "Katalog został bez zmian.",
+            ["CatalogImport.ParseFailed"] =
+                "W plikach z zipa są błędy. Katalog został bez zmian.",
+            ["CatalogImport.NoEntries"] =
+                "Jeden z plików nie daje żadnych wpisów, więc import tylko usunąłby te, które mamy. "
+                + "Katalog został bez zmian.",
 
             // ── TMS · glossary (spec 0024) ─────────────────────────────────────────────────────
             ["GlossaryEntry.NotFound"] =
@@ -391,8 +424,8 @@ internal static partial class ApiProblemCopy
 
     /// <summary>
     /// The mapped codes whose English message carries data the Polish text cannot: a line number, a row
-    /// key, a duplicate fragment key, the removal counters, the place of a glossary entry in its file. Only
-    /// for those is the API wording shown (ADR-0044 §4, #703); elsewhere it only restates the Polish headline.
+    /// key, a duplicate fragment key, the removal counters, the place of a glossary entry in its file, the
+    /// file of a catalog upload with its errors or its limit. Only for those is the API wording shown (ADR-0044 §4, #703); elsewhere it only restates the Polish headline.
     /// <para>
     /// A few other codes carry a runtime message too (the Identity failures behind <c>Auth.*Failed</c>,
     /// the rule names behind <c>*.Validation</c>). Hiding those is the accepted cost, paid back in Polish
@@ -406,7 +439,13 @@ internal static partial class ApiProblemCopy
             "Import.InvalidRow",
             "Import.DuplicateFragmentKey",
             "Import.MassRemovalBlocked",
-            "Glossary.InvalidImportEntry"
+            "Glossary.InvalidImportEntry",
+            "CatalogImport.NoKnownFile",
+            "CatalogImport.SameFileTwice",
+            "CatalogImport.UnpackedTooLarge",
+            "CatalogImport.DamagedFile",
+            "CatalogImport.ParseFailed",
+            "CatalogImport.NoEntries"
         ], StringComparer.Ordinal);
 
     /// <summary>
@@ -535,6 +574,11 @@ internal static partial class ApiProblemCopy
     public static bool IsStaleTextRefusal(ProblemDetails? problem)
         => problem is not null
            && ReadErrorCode(problem) is StaleTextCode or TextTagRequiredCode;
+
+    /// <summary>The label of a catalog upload was refused, so the message belongs to its field.</summary>
+    public static bool IsDatasetLabelRefusal(ProblemDetails? problem)
+        => problem is not null
+           && ReadErrorCode(problem) is DatasetLabelMissingCode or DatasetLabelTooLongCode;
 
     /// <summary>
     /// A stale refusal whose row could not be read again, so the page has no current text to show (#1589).

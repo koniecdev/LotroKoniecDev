@@ -25,8 +25,8 @@ public static class HttpClientsDependencyInjectionExtensions
     internal static readonly TimeSpan DefaultRequestTimeout = TimeSpan.FromSeconds(10);
 
     /// <summary>
-    /// Per attempt, for a multipart upload. It covers sending exported.txt (about 80 MB) plus the API's
-    /// import, which takes minutes (spec 0003). A copy into identical rows gets it too (#1587).
+    /// Per attempt, for a multipart upload. It covers sending exported.txt (about 80 MB) or the catalog zip (up to
+    /// 110 MB) plus the API's import, which takes minutes for the first one (spec 0003). A copy into identical rows gets it too (#1587).
     /// </summary>
     internal static readonly TimeSpan UploadRequestTimeout = TimeSpan.FromMinutes(5);
 

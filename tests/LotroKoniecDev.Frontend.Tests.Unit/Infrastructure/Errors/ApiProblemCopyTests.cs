@@ -141,6 +141,16 @@ public sealed class ApiProblemCopyTests
     [InlineData("Translations.UnknownSearchMatch", 400, "Nieznany sposób dopasowania wyszukiwania. Wybierz „Zawiera”, „Całe słowo” albo „Cały tekst”.")]
     [InlineData("CatalogEntries.UnknownProgress", 400, "Nieznany filtr postępu. Wybierz jeden z filtrów z listy.")]
     [InlineData("CatalogEntry.NotFound", 404, "Tego wpisu nie ma już w katalogu.")]
+    [InlineData("CompanionDataset.Label.NullOrEmpty", 400, "Podaj etykietę danych.")]
+    [InlineData("CompanionDataset.Label.LongerThanAllowed", 400, "Etykieta jest za długa. Może mieć najwyżej 100 znaków.")]
+    [InlineData("CatalogImport.Validation", 400, "Podane dane importu katalogu są nieprawidłowe.")]
+    [InlineData("CatalogImport.NotAZip", 422, "To nie jest plik zip albo zip jest uszkodzony. Katalog został bez zmian.")]
+    [InlineData("CatalogImport.NoKnownFile", 422, "W zipie nie ma żadnego pliku, który import umie odczytać. Katalog został bez zmian.")]
+    [InlineData("CatalogImport.SameFileTwice", 422, "Zip ma ten sam plik więcej niż raz, więc nie wiadomo, który odczytać. Katalog został bez zmian.")]
+    [InlineData("CatalogImport.UnpackedTooLarge", 422, "Pliki z zipa są po rozpakowaniu za duże. Katalog został bez zmian.")]
+    [InlineData("CatalogImport.DamagedFile", 422, "Jednego z plików nie da się rozpakować: zip jest uszkodzony, ma hasło albo nieznaną kompresję. Katalog został bez zmian.")]
+    [InlineData("CatalogImport.ParseFailed", 422, "W plikach z zipa są błędy. Katalog został bez zmian.")]
+    [InlineData("CatalogImport.NoEntries", 422, "Jeden z plików nie daje żadnych wpisów, więc import tylko usunąłby te, które mamy. Katalog został bez zmian.")]
     [InlineData("Auth.InvalidCurrentPassword", 400, "Aktualne hasło jest nieprawidłowe.")]
     [InlineData("Auth.PasswordFoundInBreaches", 400, "To hasło pojawiło się w wyciekach danych, wybierz inne.")]
     [InlineData("Auth.PasswordConfirmationThrottled", 429, "Zbyt wiele prób potwierdzenia hasła. Odczekaj kwadrans i spróbuj ponownie.")]
@@ -189,6 +199,12 @@ public sealed class ApiProblemCopyTests
     [InlineData("Import.DuplicateFragmentKey", "The upload contains more than one row for fragment (620756992, 1001).")]
     [InlineData("Import.MassRemovalBlocked", "The upload would remove 812 of 1000 active row(s) (81%), exceeding the 30% safety threshold.")]
     [InlineData("Glossary.InvalidImportEntry", "Entry 2 ('Bounder'): The polishterm must hold a letter or a digit.")]
+    [InlineData("CatalogImport.NoKnownFile", "The zip has none of the files the import can read: quests.xml, deeds.xml.")]
+    [InlineData("CatalogImport.SameFileTwice", "The zip has quests.xml more than once, so it is not clear which one to read.")]
+    [InlineData("CatalogImport.UnpackedTooLarge", "The files the import reads have more than 134217728 bytes when they are unpacked.")]
+    [InlineData("CatalogImport.DamagedFile", "The zip is damaged, or it uses a password or an unknown compression: quests.xml cannot be unpacked.")]
+    [InlineData("CatalogImport.ParseFailed", "The upload has at least 1 error(s), so nothing was imported. The first ones:\nquests.xml: Broken. (line 2)")]
+    [InlineData("CatalogImport.NoEntries", "deeds.xml gives no entries, so the import would only delete the ones we have.")]
     public void Describe_WhenTheMappedCodesApiMessageCarriesData_KeepsItAsTechnicalDetailOnly(
         string errorCode,
         string apiMessage)
@@ -211,6 +227,8 @@ public sealed class ApiProblemCopyTests
     [InlineData("GameVersionEntity.LotroNotationVersion.AlreadyTaken", 422, "The lotronotationversion value '48.0' is already taken.")]
     [InlineData("Import.EmptyUpload", 422, "The upload contains no translatable rows.")]
     [InlineData("Import.Validation", 400, "'File' must not be empty.")]
+    [InlineData("CompanionDataset.Label.LongerThanAllowed", 400, "The label is longer than 100 characters.")]
+    [InlineData("CatalogImport.NotAZip", 422, "The upload is not a zip file, or the zip is damaged.")]
     [InlineData("Internal.UnhandledException", 500, "An unexpected error occurred.")]
     public void Describe_WhenTheMappedCodesApiMessageOnlyRestatesThePolish_HidesTheTechnicalDetail(
         string errorCode,
@@ -315,6 +333,20 @@ public sealed class ApiProblemCopyTests
 
         ApiProblemCopy.IsStaleTextRefusal(problem).ShouldBe(expected);
         ApiProblemCopy.IsStaleTextRefusal(null).ShouldBeFalse();
+    }
+
+    [Theory]
+    [InlineData("CompanionDataset.Label.NullOrEmpty", true)]
+    [InlineData("CompanionDataset.Label.LongerThanAllowed", true)]
+    [InlineData("CatalogImport.Validation", false)]
+    [InlineData("CatalogImport.NotAZip", false)]
+    [InlineData(null, false)]
+    public void IsDatasetLabelRefusal_IsTrueOnlyForTheTwoCodesOfTheLabel(string? errorCode, bool expected)
+    {
+        ProblemDetails problem = new() { Extensions = { [ApiProblemCopy.ErrorCodeExtensionKey] = errorCode } };
+
+        ApiProblemCopy.IsDatasetLabelRefusal(problem).ShouldBe(expected);
+        ApiProblemCopy.IsDatasetLabelRefusal(null).ShouldBeFalse();
     }
 
     [Fact]

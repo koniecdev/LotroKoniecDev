@@ -678,7 +678,7 @@ public sealed partial class TranslationListInlineSaveTests : IClassFixture<Produ
     [Fact]
     public async Task Get_TheListAsAVisitor_LoadsTheCopyScriptFromOneDeferredFile()
     {
-        // Arrange: the website's one script file of its own, for the copy buttons (#1683).
+        // Arrange: the website's own script file for the copy buttons (#1683).
         StubTranslationSystem translationSystem = new();
         using WebApplicationFactory<Program> host = CreateHost(translationSystem);
         using CookieJarBrowser browser = new(host);

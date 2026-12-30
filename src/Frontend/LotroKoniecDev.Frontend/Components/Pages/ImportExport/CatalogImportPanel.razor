@@ -1,0 +1,179 @@
+@using Microsoft.AspNetCore.Mvc
+@using LotroKoniecDev.Frontend.Infrastructure.Errors
+@using LotroKoniecDev.Frontend.Infrastructure.Forms
+@using LotroKoniecDev.Frontend.Infrastructure.HttpClients
+@using LotroKoniecDev.TranslationSystem.Contracts.CatalogEntries
+@using LotroKoniecDev.TranslationSystem.Contracts.Import
+@inject ImportExportLoader Loader
+
+@* The upload of the LOTRO Companion zip (spec 0008, #1952). It needs no game version, so it has its own link in the
+   service document, which only an admin gets. *@
+
+@if (ImportHref is { } importHref)
+{
+    <section class="panel" id="@PanelId">
+        <header class="panel-head">
+            <h2>Import katalogu treści gry</h2>
+            <span class="panel-aside">Operacja administratora</span>
+        </header>
+        <div class="panel-body">
+            <p class="lede">
+                Wgraj zip z plikami projektu LOTRO Companion: <code class="mono">quests.xml</code> (zadania),
+                <code class="mono">deeds.xml</code> (czyny) i listy kategorii z folderów
+                <code class="mono">enums</code> i <code class="mono">labels/en</code>. Zip z całymi danymi projektu
+                też działa. Import zastąpi wszystkie zadania, gdy w zipie jest plik zadań, i tak samo czyny.
+                Tłumaczeń nie zmienia.
+            </p>
+
+            @if (_summary is not null)
+            {
+                <CatalogImportResult Summary="@_summary"/>
+            }
+            else if (_problem is not null && !_isLabelRefused)
+            {
+                <div class="status-line status-line-block status-down" role="alert">
+                    <span class="dot"></span>
+                    <div class="status-line-body">
+                        <ApiProblemAlert Problem="@_problem" Fallback="@Fallback"/>
+                    </div>
+                </div>
+            }
+
+            @* The action leaves out the query, so the summary of an earlier text import never stands next to this
+               answer (#933), and it opens the answer at this panel. *@
+            <EditForm Model="CatalogInput" OnValidSubmit="@(() => ImportAsync(importHref))" FormName="@FormName"
+                      method="post" action="@FormAction" enctype="multipart/form-data" class="stacked-form"
+                      data-submit-once>
+                <div class="field">
+                    <label for="catalog-label">Etykieta danych</label>
+                    <input id="catalog-label" name="CatalogInput.Label" type="text" required maxlength="@MaxLabelLength"
+                           value="@CatalogInput?.Label" autocomplete="off"
+                           aria-invalid="@(_isLabelRefused ? "true" : null)"
+                           aria-describedby="@(_isLabelRefused ? "catalog-label-error catalog-label-hint" : "catalog-label-hint")"/>
+                    <p id="catalog-label-hint" class="field-hint">Z jakiej wersji gry są pliki, na przykład „Update 50.4”.</p>
+                    @if (_isLabelRefused)
+                    {
+                        <div id="catalog-label-error" class="status-line status-line-block status-down" role="alert">
+                            <span class="dot"></span>
+                            <div class="status-line-body">
+                                <ApiProblemAlert Problem="@_problem" Fallback="@Fallback"/>
+                            </div>
+                        </div>
+                    }
+                </div>
+                <div class="field">
+                    <label for="catalog-file">Plik zip</label>
+                    <input id="catalog-file" name="CatalogInput.File" type="file" required accept=".zip"
+                           aria-describedby="catalog-file-hint"/>
+                    <p id="catalog-file-hint" class="field-hint">Plik może mieć najwyżej @MaxUploadMegabytes MB.</p>
+                </div>
+                <div class="form-actions">
+                    <button type="submit" class="btn btn-primary" data-busy-label="Wgrywanie…">Wgraj katalog</button>
+                </div>
+            </EditForm>
+        </div>
+    </section>
+}
+else
+{
+    <PostedFormTarget IsPageForm="@(static formName => formName == FormName)"/>
+
+    @if (PostedForm.NameOf(HttpContext) == FormName)
+    {
+        @* One text for a service that is down, a session that ended and a role that changed: the page cannot tell
+           them apart. *@
+        <div class="error-message" role="alert" id="@PanelId">
+            <span class="em-ico" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z"/>
+                    <path d="M12 9v4"/><path d="M12 17h.01"/>
+                </svg>
+            </span>
+            <div class="em-body">
+                <p class="t">Niczego nie zaimportowano.</p>
+                <p class="s">
+                    Strona nie może teraz wysłać tego pliku. Odśwież ją, a jeśli sekcja importu katalogu się nie
+                    pokaże, zaloguj się ponownie.
+                </p>
+            </div>
+        </div>
+    }
+}
+
+@code
+{
+    /// <summary>
+    /// It repeats the server's limit, which the Frontend cannot reference. Only a convenience: the server's check
+    /// still decides.
+    /// </summary>
+    private const int MaxLabelLength = 100;
+
+    private const long MaxUploadMegabytes = ImportUploadLimits.MaxUploadBytes / (1024 * 1024);
+    private const string FormName = "catalog-import";
+    private const string PanelId = "catalog-import";
+    private const string FormAction = $"/import-export#{PanelId}";
+    private const string Fallback = "Nie udało się zaimportować katalogu.";
+
+    private CatalogImportSummary? _summary;
+    private ProblemDetails? _problem;
+    private bool _isLabelRefused;
+
+    [CascadingParameter]
+    private HttpContext? HttpContext { get; set; }
+
+    /// <summary>The <c>catalog-import</c> link, or <see langword="null"/> when the API offers this caller none.</summary>
+    [Parameter]
+    public string? ImportHref { get; set; }
+
+    [SupplyParameterFromForm(FormName = FormName)]
+    private CatalogFormModel? CatalogInput { get; set; }
+
+    protected override void OnInitialized()
+    {
+        // A property initializer is rejected for a [SupplyParameterFromForm] model (BL0008).
+        CatalogInput ??= new CatalogFormModel();
+    }
+
+    private async Task ImportAsync(string importHref)
+    {
+        CatalogFormModel input = CatalogInput ?? new CatalogFormModel();
+
+        if (input.File is null || input.File.Length == 0)
+        {
+            _problem = ApiProblemCopy.FrontendAuthored("Wybierz plik zip do wgrania.");
+            return;
+        }
+
+        await using Stream fileStream = input.File.OpenReadStream();
+
+        ApiResult<CatalogImportSummary> result = await Loader.ImportCatalogAsync(
+            importHref,
+            fileStream,
+            input.File.FileName,
+            input.Label ?? string.Empty,
+            CancellationToken.None);
+
+        if (result.IsSuccess)
+        {
+            // No redirect, unlike after a text import (#933): this page loads nothing again after it, and a long
+            // list of warnings does not fit into an address.
+            _summary = result.Value;
+            CatalogInput = new CatalogFormModel();
+            return;
+        }
+
+        _problem = result.ProblemDetails;
+        _isLabelRefused = ApiProblemCopy.IsDatasetLabelRefusal(_problem);
+    }
+
+    /// <summary>
+    /// Static SSR binds an <see cref="IFormFile"/> only as a property of a <c>[SupplyParameterFromForm]</c>
+    /// model, so the inputs are named <c>CatalogInput.&lt;Property&gt;</c>.
+    /// </summary>
+    private sealed class CatalogFormModel
+    {
+        public string? Label { get; set; }
+
+        public IFormFile? File { get; set; }
+    }
+}

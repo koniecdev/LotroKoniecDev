@@ -60,6 +60,7 @@ public sealed partial class FormPostWhileTheLoadFailsTests : IClassFixture<Produ
     }
 
     [Theory]
+    [InlineData("/import-export", "catalog-import", "Import / Eksport")]
     [InlineData("/game-versions", "register-version", "Wersje gry")]
     [InlineData("/game-versions", $"delete-{RowId}", "Wersje gry")]
     [InlineData($"/game-versions?renumber={RowId}", "renumber-version", "Wersje gry")]

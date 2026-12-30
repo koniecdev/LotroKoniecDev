@@ -9,7 +9,7 @@ namespace LotroKoniecDev.Frontend.Components.Pages.Catalog;
 /// back into its links. Every option is read as text, so a value that cannot be read falls back to its default
 /// instead of failing the page (#1356). For the API it only fills the request records.
 /// </summary>
-internal sealed record CatalogListQuery
+public sealed record CatalogListQuery
 {
     /// <summary>Must be one of <see cref="PageSizeOptions"/>.</summary>
     internal const int DefaultPageSize = 50;
@@ -63,14 +63,15 @@ internal sealed record CatalogListQuery
     /// <summary>For the API and the page's address. Null means the default order.</summary>
     public string? Sort => SortText(_sortKey, _sortsDescending);
 
-    public int Page { get; }
+    public int Page { get; private init; }
 
     public int PageSize { get; }
 
     /// <summary>The kind is no filter: the list always shows one.</summary>
     public bool HasFilters => Category is not null || Search is not null || Progress is not null;
 
-    public CatalogListQuery WithoutCategory() => this with { Category = null };
+    /// <summary>Another list, so it starts at the first page.</summary>
+    public CatalogListQuery WithoutCategory() => this with { Category = null, Page = 1 };
 
     public ListCatalogEntriesRequest ToListRequest() =>
         new(Kind, Category, Search, Progress, Sort, Page, PageSize);

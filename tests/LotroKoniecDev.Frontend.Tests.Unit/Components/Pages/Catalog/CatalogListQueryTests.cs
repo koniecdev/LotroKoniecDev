@@ -119,11 +119,11 @@ public sealed class CatalogListQueryTests
     }
 
     [Fact]
-    public void WithoutCategory_KeepsEverythingElse()
+    public void WithoutCategory_StartsAtTheFirstPageAndKeepsTheRest()
     {
         CatalogListQuery query = From("Deed", "Bree-land", "axe", "Complete", "name:desc", "2", "25");
 
-        query.WithoutCategory().ShouldBe(From("Deed", null, "axe", "Complete", "name:desc", "2", "25"));
+        query.WithoutCategory().ShouldBe(From("Deed", null, "axe", "Complete", "name:desc", "1", "25"));
     }
 
     [Fact]

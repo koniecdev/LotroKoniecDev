@@ -62,6 +62,30 @@ public sealed class CatalogTests : E2ETestBase
         CspViolations.ShouldBeEmpty();
     }
 
+    [Fact]
+    public async Task What_is_typed_while_the_list_loads_stays_when_the_list_arrives()
+    {
+        // Arrange: a lock on the texts holds the list back, and the categories do not need them.
+        await OpenCatalogAsync();
+        Task held = await Fixture.HoldTheTextsAsync(TimeSpan.FromSeconds(4));
+
+        // Act
+        await Page.GotoAsync(
+            $"{Fixture.FrontendBaseUrl}/catalog?search={Fixture.Catalog.Token}",
+            new PageGotoOptions { WaitUntil = WaitUntilState.Commit });
+        await Page.Locator("#category option[value=Shire]").WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Attached });
+        bool stillLoading = await Page.Locator(".loading-indicator").IsVisibleAsync();
+        await Page.GetByLabel("Wyszukaj", new() { Exact = true }).FillAsync("Bree");
+        await Page.GetByLabel("Rodzaj", new() { Exact = true }).SelectOptionAsync("Deed");
+        await Page.GetByText($"Znaleziono: {CatalogSeed.Quests}", new() { Exact = true }).WaitForAsync(LongWait);
+        await held;
+
+        // Assert
+        stillLoading.ShouldBeTrue();
+        (await Page.GetByLabel("Wyszukaj", new() { Exact = true }).InputValueAsync()).ShouldBe("Bree");
+        (await Page.GetByLabel("Rodzaj", new() { Exact = true }).InputValueAsync()).ShouldBe("Deed");
+    }
+
     [Theory]
     [InlineData(360)]
     [InlineData(390)]

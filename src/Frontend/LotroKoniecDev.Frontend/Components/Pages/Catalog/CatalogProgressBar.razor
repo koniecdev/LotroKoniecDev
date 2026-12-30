@@ -14,8 +14,9 @@
         @TranslationStatusDisplay.Label(TranslationStatus.Approved): <strong>@Progress.Approved</strong> z @Progress.TotalSlots (@_view.ApprovedPercent%)
     </p>
 }
-else
+else if (Progress.MissingSlots == 0)
 {
+    @* Not next to missing texts: those may well need a translation, once an export brings them. *@
     <p class="progress-caption">Brak tekstów do tłumaczenia</p>
 }
 @if (Progress.Draft > 0)

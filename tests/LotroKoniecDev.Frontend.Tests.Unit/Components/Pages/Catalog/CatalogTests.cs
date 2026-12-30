@@ -68,6 +68,21 @@ public sealed class CatalogTests : BunitContext
     }
 
     [Fact]
+    public void Render_AnEntryWithOnlyMissingTexts_DoesNotSayThatNothingNeedsATranslation()
+    {
+        // Arrange
+        StubEntries(Entry("A quest of the next update", "Shire", level: 5, new CatalogEntryProgressResponse(0, 0, 0, 0, 0, 12)));
+
+        // Act
+        IRenderedComponent<CatalogComponent> component = Open();
+
+        // Assert
+        component.FindAll("tbody .progress-caption").ShouldHaveSingleItem()
+            .TextContent.Trim().ShouldBe("Brakujące teksty: 12 (nie ma ich w naszym eksporcie z gry)");
+        component.FindAll("[role=progressbar]").ShouldBeEmpty();
+    }
+
+    [Fact]
     public void Render_AnEntryWithNoWaitingOrMissingText_ShowsNoOtherCounter()
     {
         // Arrange
@@ -142,14 +157,14 @@ public sealed class CatalogTests : BunitContext
     }
 
     [Fact]
-    public void Render_WithACategoryOfAnotherKind_DropsItFromTheListAndTheForm()
+    public void Render_WithACategoryOfAnotherKind_DropsItAndStartsAtTheFirstPage()
     {
         // Arrange
         StubCategories("Lore", "Slayer");
         StubEntries(Entry());
 
         // Act
-        IRenderedComponent<CatalogComponent> component = Open("?kind=Deed&category=Shire&search=axe");
+        IRenderedComponent<CatalogComponent> component = Open("?kind=Deed&category=Shire&search=axe&page=3");
 
         // Assert
         _askedForEntries.ShouldBe([$"{EntriesHref}?kind=Deed&search=axe&page=1&pageSize=50"]);
@@ -202,6 +217,41 @@ public sealed class CatalogTests : BunitContext
         _askedForEntries.ShouldBe([$"{EntriesHref}?kind=Quest&category=Shire&page=1&pageSize=50"]);
         component.Find("tbody td").TextContent.ShouldBe("The Bird and Baby");
         component.Find(".status-warning").TextContent.Trim().ShouldBe("Nie udało się wczytać kategorii.");
+        ChosenIn(component, "category").ShouldBe(["Shire"]);
+    }
+
+    [Fact]
+    public void Render_WhileTheCategoriesDoNotAnswer_ShowsTheListAndThenAsksForNoOther()
+    {
+        // Arrange
+        TaskCompletionSource<ApiResult<CollectionResponse<string>>> pendingCategories = LeaveTheCategoriesPending();
+        StubEntries(Entry("The Bird and Baby"));
+
+        // Act
+        IRenderedComponent<CatalogComponent> component = Open();
+        string firstCell = component.Find("tbody td").TextContent;
+        pendingCategories.SetResult(ApiResult.Success(new CollectionResponse<string> { Items = ["Shire"] }));
+        component.WaitForAssertion(() => OptionsOf(component, "category").ShouldBe([": Wszystkie", "Shire: Shire"]));
+
+        // Assert
+        firstCell.ShouldBe("The Bird and Baby");
+        component.Find("tbody td").TextContent.ShouldBe("The Bird and Baby");
+        _askedForEntries.ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public void Render_WithACategoryWhileTheCategoriesDoNotAnswer_WaitsWithTheList()
+    {
+        // Arrange: nobody knows yet whether the chosen kind has this category.
+        LeaveTheCategoriesPending();
+        StubEntries(Entry());
+
+        // Act
+        IRenderedComponent<CatalogComponent> component = Open("?category=Shire");
+
+        // Assert
+        _askedForEntries.ShouldBeEmpty();
+        component.Find(".loading-indicator").TextContent.Trim().ShouldBe("Wczytywanie katalogu…");
         ChosenIn(component, "category").ShouldBe(["Shire"]);
     }
 
@@ -530,6 +580,16 @@ public sealed class CatalogTests : BunitContext
             .GetApiResultAsync<CollectionResponse<string>>(
                 Arg.Do<string>(_askedForCategories.Add), Arg.Any<CancellationToken>())
             .Returns(ApiResult.Success(new CollectionResponse<string> { Items = categories }));
+
+    private TaskCompletionSource<ApiResult<CollectionResponse<string>>> LeaveTheCategoriesPending()
+    {
+        TaskCompletionSource<ApiResult<CollectionResponse<string>>> pending = new();
+        _client
+            .GetApiResultAsync<CollectionResponse<string>>(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(pending.Task);
+
+        return pending;
+    }
 
     private void FailTheCategories() =>
         _client

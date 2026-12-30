@@ -117,6 +117,32 @@ public sealed class PlaywrightStackFixture : IAsyncLifetime
     /// <summary>From the test process over the mapped ports, because no page of the website uploads a catalog yet (#1952).</summary>
     internal Task EnsureCatalogSeededAsync() => Catalog.EnsureSeededAsync(AuthApiHostUrl, TmsApiHostUrl, Admin);
 
+    /// <summary>
+    /// Locks the table of the texts for this long, so a page that reads them keeps loading. Returns when the lock
+    /// is held, and the inner task ends with it.
+    /// </summary>
+    internal async Task<Task> HoldTheTextsAsync(TimeSpan duration)
+    {
+        const string table = "translation.\"Translations\"";
+        Task held = RunSqlAsync(string.Create(
+            CultureInfo.InvariantCulture,
+            $"BEGIN; LOCK TABLE {table} IN ACCESS EXCLUSIVE MODE; SELECT pg_sleep({duration.TotalSeconds}); COMMIT;"));
+
+        while (!(await RunSqlAsync(
+            $"SELECT 'held' FROM pg_locks WHERE granted AND mode = 'AccessExclusiveLock' AND relation = '{table}'::regclass;"))
+            .Contains("held", StringComparison.Ordinal))
+        {
+            if (held.IsCompleted)
+            {
+                throw new InvalidOperationException("The lock on the texts ended before anybody saw it.");
+            }
+
+            await Task.Delay(TimeSpan.FromMilliseconds(50));
+        }
+
+        return held;
+    }
+
     public async Task InitializeAsync()
     {
         GenerateCertificate();
@@ -141,6 +167,16 @@ public sealed class PlaywrightStackFixture : IAsyncLifetime
     public PlaywrightStackFixture()
     {
         TranslationRows = new TranslationRowsSeed(Catalog);
+    }
+
+    private async Task<string> RunSqlAsync(string sql)
+    {
+        ExecResult result = await _postgres.ExecAsync(
+            ["psql", "--username", PostgresUser, "--dbname", TranslationDatabaseName, "--tuples-only", "--command", sql]);
+
+        return result.ExitCode == 0
+            ? result.Stdout
+            : throw new InvalidOperationException($"The SQL failed with exit code {result.ExitCode}: {result.Stderr}");
     }
 
     private async Task StartPostgresAsync()

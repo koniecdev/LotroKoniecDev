@@ -1,0 +1,186 @@
+@using LotroKoniecDev.Frontend.Infrastructure.Hateoas
+@using LotroKoniecDev.Frontend.Infrastructure.HttpClients
+@using LotroKoniecDev.TranslationSystem.Contracts.CatalogEntries
+@using LotroKoniecDev.TranslationSystem.Contracts.Common
+@using LotroKoniecDev.TranslationSystem.Contracts.Hateoas
+@inject CatalogLoader Loader
+
+@* Apart from the page, because a streamed update replaces the whole component that changed. In one component with
+   the form, the arriving list would wipe what the reader typed meanwhile. *@
+@if (_result is null)
+{
+    <CatalogLoadingLine/>
+}
+else if (_result.IsFailure)
+{
+    <div class="error-message" role="alert">
+        <span class="em-ico" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z"/>
+                <path d="M12 9v4"/><path d="M12 17h.01"/>
+            </svg>
+        </span>
+        <div class="em-body">
+            <ApiProblemAlert Problem="@_result.ProblemDetails"
+                             Fallback="Nie udało się wczytać katalogu."
+                             HeadlineClass="t"/>
+        </div>
+    </div>
+}
+else
+{
+    PaginationResponse<CatalogEntryListItemResponse> pageData = _result.Value;
+
+    @if (CategoriesFailed)
+    {
+        <div class="status-message status-warning" role="status">
+            <p>Nie udało się wczytać kategorii.</p>
+        </div>
+    }
+
+    <div class="results-meta">
+        <span class="count">Znaleziono: <strong>@pageData.TotalCount</strong></span>
+        @if (pageData.TotalPages > 0)
+        {
+            <span class="count">Strona @pageData.Page z @pageData.TotalPages</span>
+        }
+    </div>
+
+    @if (pageData.Items.Count == 0)
+    {
+        (string heading, string text) = EmptyListText(pageData.TotalCount);
+
+        <div class="empty">
+            <span class="empty-glyph" aria-hidden="true">
+                <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="11" cy="11" r="8"/>
+                    <path d="m21 21-4.3-4.3"/>
+                </svg>
+            </span>
+            <h2>@heading</h2>
+            <p>@text</p>
+        </div>
+    }
+    else
+    {
+        <div class="table-wrap">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        @SortableHeader("Nazwa", CatalogEntrySortKeys.Name)
+                        @SortableHeader("Kategoria", CatalogEntrySortKeys.Category)
+                        @SortableHeader("Poziom", CatalogEntrySortKeys.Level)
+                        @SortableHeader("Postęp", CatalogEntrySortKeys.Progress)
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (CatalogEntryListItemResponse item in pageData.Items)
+                    {
+                        <tr>
+                            <td class="col-entry-name">@item.Name</td>
+                            <td>@(item.Category ?? CatalogLevelDisplay.None)</td>
+                            <td class="col-num">@CatalogLevelDisplay.Text(item.Level)</td>
+                            <td class="col-entry-progress"><CatalogProgressBar Progress="@item.Progress"/></td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+
+    @* The pager follows the server's links, never the counts (#158). It stands outside the branch above, because
+       a page past the end has no rows but still has the links back (#634). *@
+    @if (pageData.Links.HasLink(Rels.FirstPage)
+         || pageData.Links.HasLink(Rels.PreviousPage)
+         || pageData.Links.HasLink(Rels.NextPage)
+         || pageData.Links.HasLink(Rels.LastPage))
+    {
+        <nav class="pager" aria-label="Stronicowanie">
+            @if (pageData.Links.HasLink(Rels.FirstPage))
+            {
+                <a class="btn btn-ghost" href="@Query.ToPageRelativeUri(1)" rel="first">« Pierwsza</a>
+            }
+            else
+            {
+                <span class="btn btn-ghost is-disabled" aria-disabled="true">« Pierwsza</span>
+            }
+
+            @if (pageData.Links.HasLink(Rels.PreviousPage))
+            {
+                <a class="btn btn-ghost" href="@Query.ToPageRelativeUri(pageData.Page - 1)" rel="prev">← Poprzednia</a>
+            }
+            else
+            {
+                <span class="btn btn-ghost is-disabled" aria-disabled="true">← Poprzednia</span>
+            }
+
+            <span class="pager-status">@pageData.Page / @pageData.TotalPages</span>
+
+            @if (pageData.Links.HasLink(Rels.NextPage))
+            {
+                <a class="btn btn-ghost" href="@Query.ToPageRelativeUri(pageData.Page + 1)" rel="next">Następna →</a>
+            }
+            else
+            {
+                <span class="btn btn-ghost is-disabled" aria-disabled="true">Następna →</span>
+            }
+
+            @if (pageData.Links.HasLink(Rels.LastPage))
+            {
+                <a class="btn btn-ghost" href="@Query.ToPageRelativeUri(pageData.TotalPages)" rel="last">Ostatnia »</a>
+            }
+            else
+            {
+                <span class="btn btn-ghost is-disabled" aria-disabled="true">Ostatnia »</span>
+            }
+        </nav>
+    }
+}
+
+@code
+{
+    private ApiResult<PaginationResponse<CatalogEntryListItemResponse>>? _result;
+
+    /// <summary>The page draws this component once the query is final, so it loads one list.</summary>
+    [Parameter, EditorRequired]
+    public required CatalogListQuery Query { get; set; }
+
+    [Parameter]
+    public bool CategoriesFailed { get; set; }
+
+    // Not OnParametersSetAsync: the page draws again when the categories arrive, and that must not load the list twice.
+    protected override async Task OnInitializedAsync()
+    {
+        _result = await Loader.LoadEntriesAsync(Query.ToListRequest(), CancellationToken.None);
+    }
+
+    private RenderFragment SortableHeader(string label, string sortKey) =>
+        @<th scope="col" aria-sort="@Query.AriaSortOf(sortKey)">
+            <a class="sort-link" href="@Query.ToSortRelativeUri(sortKey)">@label@SortArrow(sortKey)</a>
+        </th>;
+
+    private RenderFragment? SortArrow(string sortKey) => Query.AriaSortOf(sortKey) switch
+    {
+        null => null,
+        CatalogListQuery.Ascending => @<span class="sort-arrow" aria-hidden="true">▲</span>,
+        _ => @<span class="sort-arrow" aria-hidden="true">▼</span>
+    };
+
+    private (string Heading, string Text) EmptyListText(int totalCount)
+    {
+        if (totalCount > 0)
+        {
+            return ("Brak wyników", "Ta lista nie ma tylu stron. Wróć do pierwszej albo ostatniej strony.");
+        }
+
+        if (Query.HasFilters)
+        {
+            return ("Brak wyników", "Żaden wpis nie pasuje do wybranych filtrów.");
+        }
+
+        string kind = CatalogKindDisplay.Label(Query.Kind);
+        return ("Brak danych", CatalogKindDisplay.FindKnown(Query.Kind) is not null
+            ? $"Katalog nie ma jeszcze danych dla rodzaju „{kind}”. Pojawią się tutaj, gdy administrator je wczyta."
+            : $"Katalog nie ma danych dla rodzaju „{kind}”.");
+    }
+}

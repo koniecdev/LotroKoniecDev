@@ -438,7 +438,7 @@ catalog entry covers.
   decision and the no-"entity" naming rule.
 - **Knowledge base:** `lotro-companion-data-model.md` committed (2026-07-06).
 
-## Epic cut (M7 — GitHub issues #362–#375, #1895 and #1952)
+## Epic cut (M7 — GitHub issues #362–#375, #1895, #1952 and #1968)
 
 | # | Issue | Ticket | Depends on | Scope |
 |---|---|---|---|---|

@@ -90,6 +90,30 @@ public sealed class CatalogLoaderTests
         handler.LastRequest.ShouldBeNull();
     }
 
+    [Fact]
+    public async Task LoadCategoriesAsync_WithNoRequest_Throws()
+    {
+        StubHttpMessageHandler handler = StubHttpMessageHandler.RespondWith(HttpStatusCode.OK, "{}");
+        CatalogLoader loader = new(StubDiscoveryCache.AdvertisingGet(Rels.CatalogCategories), CreateClient(handler));
+
+        ArgumentNullException exception = await Should.ThrowAsync<ArgumentNullException>(
+            async () => await loader.LoadCategoriesAsync(null!));
+
+        exception.ParamName.ShouldBe("request");
+    }
+
+    [Fact]
+    public async Task LoadEntriesAsync_WithNoRequest_Throws()
+    {
+        StubHttpMessageHandler handler = StubHttpMessageHandler.RespondWith(HttpStatusCode.OK, "{}");
+        CatalogLoader loader = new(StubDiscoveryCache.AdvertisingGet(Rels.CatalogEntries), CreateClient(handler));
+
+        ArgumentNullException exception = await Should.ThrowAsync<ArgumentNullException>(
+            async () => await loader.LoadEntriesAsync(null!));
+
+        exception.ParamName.ShouldBe("request");
+    }
+
     private static string Json<T>(T answer) => JsonSerializer.Serialize(answer, JsonSerializerOptions.Web);
 
     private static TranslationSystemClient CreateClient(StubHttpMessageHandler handler) =>

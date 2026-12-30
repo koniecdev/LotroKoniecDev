@@ -302,6 +302,107 @@ public sealed class CatalogTests : BunitContext
         component.FindAll(".pager").ShouldBeEmpty();
     }
 
+    [Fact]
+    public void Render_TheForm_SendsEachFieldUnderItsOwnOptionName()
+    {
+        // Arrange
+        StubEntries(Entry());
+
+        // Act
+        IRenderedComponent<CatalogComponent> component = Open();
+
+        // Assert
+        component.Find("form[method=get]").QuerySelectorAll("input, select")
+            .Select(field => (field.Id, field.GetAttribute("name")))
+            .ShouldBe(
+            [
+                ("search", "search"), ("kind", "kind"), ("category", "category"), ("progress", "progress"),
+                ("pageSize", "pageSize")
+            ]);
+    }
+
+    [Fact]
+    public void Render_TheClearLink_DropsEveryOption()
+    {
+        // Arrange
+        StubEntries(Entry());
+
+        // Act
+        IRenderedComponent<CatalogComponent> component =
+            Open("?kind=Deed&search=axe&progress=Complete&sort=name&page=2&pageSize=25");
+
+        // Assert
+        IElement clear = component.FindAll("form[method=get] a").ShouldHaveSingleItem();
+        clear.TextContent.ShouldBe("Wyczyść");
+        clear.GetAttribute("href").ShouldBe("/catalog");
+    }
+
+    [Fact]
+    public void Render_WhileTheListIsStillLoading_ShowsTheLoadingLine()
+    {
+        // Arrange: the page renders once before the list arrives.
+        TaskCompletionSource<ApiResult<PaginationResponse<CatalogEntryListItemResponse>>> pendingLoad = new();
+        _client
+            .GetApiResultAsync<PaginationResponse<CatalogEntryListItemResponse>>(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(pendingLoad.Task);
+
+        // Act
+        IRenderedComponent<CatalogComponent> component = Open();
+
+        // Assert
+        component.Find(".loading-indicator").TextContent.Trim().ShouldBe("Wczytywanie katalogu…");
+        component.FindAll("table, .empty, .error-message, .results-meta").ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Render_WhenTheListFailsWithAKnownStatus_ShowsItsReason()
+    {
+        // Arrange
+        _client
+            .GetApiResultAsync<PaginationResponse<CatalogEntryListItemResponse>>(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(ApiResult.Failure<PaginationResponse<CatalogEntryListItemResponse>>(new ProblemDetails { Status = 429 }));
+
+        // Act
+        IRenderedComponent<CatalogComponent> component = Open();
+
+        // Assert
+        component.Find(".error-message .problem-headline").TextContent
+            .ShouldBe("Zbyt wiele żądań. Odczekaj chwilę i spróbuj ponownie.");
+    }
+
+    [Fact]
+    public void Render_AListWithNoEntries_ShowsTheCountAndNoPageNumber()
+    {
+        // Arrange
+        StubEntries(new PaginationResponse<CatalogEntryListItemResponse> { Items = [], Page = 1, PageSize = 50, TotalCount = 0 });
+
+        // Act
+        IRenderedComponent<CatalogComponent> component = Open();
+
+        // Assert
+        component.FindAll(".results-meta .count").ShouldHaveSingleItem().TextContent.ShouldBe("Znaleziono: 0");
+    }
+
+    [Fact]
+    public void Render_ThePagerPastTheSecondPage_GoesBackOnePageOnly()
+    {
+        // Arrange
+        StubEntries(new PaginationResponse<CatalogEntryListItemResponse>
+        {
+            Items = [Entry()],
+            Page = 4,
+            PageSize = 50,
+            TotalCount = 300,
+            Links = [new LinkDto("/x", Rels.PreviousPage, "GET")]
+        });
+
+        // Act
+        IRenderedComponent<CatalogComponent> component = Open("?page=4");
+
+        // Assert
+        component.Find(".pager a[rel=prev]").GetAttribute("href").ShouldBe("/catalog?page=3");
+    }
+
     public CatalogTests()
     {
         StubCategories();

@@ -31,6 +31,12 @@ public sealed class CatalogProgressViewTests
         view.HasTextsToTranslate.ShouldBe(expected);
     }
 
+    [Fact]
+    public void From_WithNoProgress_Throws()
+    {
+        Should.Throw<ArgumentNullException>(() => CatalogProgressView.From(null!)).ParamName.ShouldBe("progress");
+    }
+
     private static CatalogEntryProgressResponse ProgressOf(int approved, int total) =>
         new(total, approved, Draft: 0, NeedsReview: 0, Untranslated: total - approved, MissingSlots: 0);
 }

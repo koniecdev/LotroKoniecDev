@@ -29,11 +29,6 @@ namespace LotroKoniecDev.TranslationSystem.API.Features.Translations;
 /// </summary>
 internal sealed class BulkApproveTranslations : IEndpoint
 {
-    /// <summary>
-    /// The translations list's largest page size: a checkbox selection never covers more than one page.
-    /// </summary>
-    internal const int MaxItems = 100;
-
     internal sealed record Item(TranslationId Id, TranslationProposalId ProposalId, DateTimeOffset UpdatedAt);
 
     internal sealed record Command(IReadOnlyList<Item> Items)
@@ -51,8 +46,8 @@ internal sealed class BulkApproveTranslations : IEndpoint
                 .WithMessage("At least one translation is required.");
 
             RuleFor(command => command.Items)
-                .Must(items => items.Count <= MaxItems)
-                .WithMessage($"A bulk approve carries at most {MaxItems} translations.");
+                .Must(items => items.Count <= BulkApproveTranslationsRequest.MaxItems)
+                .WithMessage($"A bulk approve carries at most {BulkApproveTranslationsRequest.MaxItems} translations.");
 
             RuleForEach(command => command.Items)
                 .Must(item => item.Id != TranslationId.Empty

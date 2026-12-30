@@ -129,6 +129,28 @@ public sealed partial class CatalogImportTests : IClassFixture<ProductionFronten
     }
 
     [Fact]
+    public async Task Post_WithNoLabelField_SendsAnEmptyLabelAndShowsTheRefusalAtItsField()
+    {
+        // Arrange: a browser always sends the field, but anything can post this form.
+        StubTranslationSystem translationSystem = new()
+        {
+            ImportAnswer = Refusal(HttpStatusCode.BadRequest, "CompanionDataset.Label.NullOrEmpty", "English.")
+        };
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync(PagePath);
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(CatalogPost(antiforgeryToken, label: null));
+
+        // Assert
+        posted.StatusCode.ShouldBe(HttpStatusCode.OK);
+        translationSystem.Uploads.ShouldHaveSingleItem().ShouldContain("name=datasetLabel\r\n\r\n\r\n");
+        string page = WebUtility.HtmlDecode(await posted.Content.ReadAsStringAsync());
+        LabelError().Match(page).Value.ShouldContain("Podaj etykietę danych.");
+    }
+
+    [Fact]
     public async Task Post_WhenTheApiFindsTheFileTooLarge_ShowsThatInThePanel()
     {
         // Arrange: the API has a limit of its own, which can be lower than the website's.
@@ -148,6 +170,47 @@ public sealed partial class CatalogImportTests : IClassFixture<ProductionFronten
         string page = WebUtility.HtmlDecode(await posted.Content.ReadAsStringAsync());
         page.ShouldContain("Wysyłany plik jest za duży.");
         page.ShouldNotContain("Zapisano katalog");
+    }
+
+    [Fact]
+    public async Task Post_WhenTheWebsiteHasNoTextForTheAnswer_SaysThatTheImportFailed()
+    {
+        // Arrange: a status with no Polish text of its own, and no body.
+        StubTranslationSystem translationSystem = new()
+        {
+            ImportAnswer = new HttpResponseMessage(HttpStatusCode.InsufficientStorage)
+        };
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync(PagePath);
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(CatalogPost(antiforgeryToken, "Update 50.4"));
+
+        // Assert
+        posted.StatusCode.ShouldBe(HttpStatusCode.OK);
+        string page = WebUtility.HtmlDecode(await posted.Content.ReadAsStringAsync());
+        page.ShouldContain("Nie udało się zaimportować katalogu.");
+    }
+
+    [Fact]
+    public async Task Post_WithAnEmptyFile_AsksForAZipAndSendsNothing()
+    {
+        // Arrange: the browser's own check takes any chosen file, a file of 0 bytes too.
+        StubTranslationSystem translationSystem = new();
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync(PagePath);
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(CatalogPost(antiforgeryToken, "Update 50.4", []));
+
+        // Assert
+        posted.StatusCode.ShouldBe(HttpStatusCode.OK);
+        string page = WebUtility.HtmlDecode(await posted.Content.ReadAsStringAsync());
+        page.ShouldContain("Wybierz plik zip do wgrania.");
+        LabelInput().Match(page).Value.ShouldContain("value=\"Update 50.4\"");
+        translationSystem.Uploads.ShouldBeEmpty();
     }
 
     [Theory]
@@ -176,6 +239,25 @@ public sealed partial class CatalogImportTests : IClassFixture<ProductionFronten
         LabelInput().IsMatch(page).ShouldBeFalse();
         translationSystem.Uploads.ShouldBeEmpty();
         page.Contains("Usługa jest chwilowo niedostępna.", StringComparison.Ordinal).ShouldBe(serviceDocumentFails);
+    }
+
+    [Fact]
+    public async Task Post_OfATextImport_WhenTheServiceDocumentFails_SaysNothingAboutTheCatalog()
+    {
+        // Arrange: the text about the catalog sends the admin to a section they did not use.
+        StubTranslationSystem translationSystem = new() { ServiceDocumentFailure = HttpStatusCode.ServiceUnavailable };
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(StubAnswers.ImportPost(antiforgeryToken, Guid.NewGuid()));
+
+        // Assert
+        posted.StatusCode.ShouldBe(HttpStatusCode.OK);
+        string page = WebUtility.HtmlDecode(await posted.Content.ReadAsStringAsync());
+        page.ShouldContain("Usługa jest chwilowo niedostępna.");
+        page.ShouldNotContain("Niczego nie zaimportowano.");
     }
 
     [Fact]
@@ -214,6 +296,26 @@ public sealed partial class CatalogImportTests : IClassFixture<ProductionFronten
         form.Value.ShouldNotContain("summary");
     }
 
+    [Fact]
+    public async Task Get_ThePage_LoadsTheSubmitOnceScriptFromOneDeferredFile()
+    {
+        // Arrange
+        StubTranslationSystem translationSystem = new();
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+
+        // Act
+        using HttpResponseMessage response = await browser.GetAsync(PagePath);
+        Match tag = SubmitOnceScriptTag().Matches(await response.Content.ReadAsStringAsync()).ShouldHaveSingleItem();
+        using HttpResponseMessage script = await browser.GetAsync($"/{tag.Groups["src"].Value}");
+
+        // Assert
+        tag.Value.ShouldContain(" defer");
+        script.StatusCode.ShouldBe(HttpStatusCode.OK);
+        script.Content.Headers.ContentType.ShouldNotBeNull().MediaType.ShouldBe("text/javascript");
+        (await script.Content.ReadAsStringAsync()).ShouldContain("data-submit-once");
+    }
+
     public CatalogImportTests(ProductionFrontendFactory factory)
     {
         _factory = factory;
@@ -234,23 +336,31 @@ public sealed partial class CatalogImportTests : IClassFixture<ProductionFronten
     [GeneratedRegex("""<form\b[^>]*\bdata-submit-once\b[^>]*>""")]
     private static partial Regex CatalogForm();
 
+    /// <summary>The tag with the file's fingerprint in its name, so a changed file is never read from an old cache.</summary>
+    [GeneratedRegex("""<script\b[^>]*\bsrc="(?<src>js/submit-once\.[a-z0-9]+\.js)"[^>]*>""")]
+    private static partial Regex SubmitOnceScriptTag();
+
     private WebApplicationFactory<Program> CreateHost(StubTranslationSystem translationSystem) =>
         _factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
             services.AddHttpClient(TranslationSystemClientName)
                 .ConfigurePrimaryHttpMessageHandler(() => translationSystem)));
 
-    private static HttpRequestMessage CatalogPost(string antiforgeryToken, string label)
+    private static HttpRequestMessage CatalogPost(string antiforgeryToken, string? label, byte[]? file = null)
     {
-        ByteArrayContent zip = new("zip bytes"u8.ToArray());
+        ByteArrayContent zip = new(file ?? "zip bytes"u8.ToArray());
         zip.Headers.ContentType = new MediaTypeHeaderValue("application/zip");
 
         MultipartFormDataContent content = new()
         {
             { new StringContent("catalog-import"), "_handler" },
             { new StringContent(antiforgeryToken), "__RequestVerificationToken" },
-            { new StringContent(label), "CatalogInput.Label" },
             { zip, "CatalogInput.File", "companion.zip" }
         };
+
+        if (label is not null)
+        {
+            content.Add(new StringContent(label), "CatalogInput.Label");
+        }
 
         return new HttpRequestMessage(HttpMethod.Post, PagePath) { Content = content };
     }

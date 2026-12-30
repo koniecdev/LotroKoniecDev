@@ -95,6 +95,22 @@ public sealed class CatalogImportTests : E2ETestBase
         CspViolations.ShouldBeEmpty();
     }
 
+    [Fact]
+    public async Task A_form_without_the_mark_is_sent_as_often_as_it_is_pressed()
+    {
+        // Arrange: the upload counts as the first submit.
+        await OpenFilledFormAsync();
+        await PressAndCancelTheSubmitAsync();
+        ILocator signOut = Page.GetByRole(AriaRole.Button, new() { Name = Buttons.Logout, Exact = true });
+
+        // Act
+        await signOut.ClickAsync();
+        await signOut.ClickAsync();
+
+        // Assert
+        (await Page.EvaluateAsync<int>("() => window.sentForms")).ShouldBe(3);
+    }
+
     /// <summary>
     /// The browser of this suite keeps no page in its cache, so the test fires the event of a page that comes back
     /// from it.

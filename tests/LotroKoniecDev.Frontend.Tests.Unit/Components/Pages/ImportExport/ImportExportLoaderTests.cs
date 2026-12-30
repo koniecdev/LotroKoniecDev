@@ -300,6 +300,54 @@ public sealed class ImportExportLoaderTests
         result.ProblemDetails!.Status.ShouldBe(422);
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData(" ")]
+    public async Task ImportCatalogAsync_WithNoHref_ThrowsAndSendsNothing(string? importHref)
+    {
+        // Arrange
+        ImportExportLoader loader = CreateLoader(HttpStatusCode.OK, "{}", out StubHttpMessageHandler handler);
+        using MemoryStream zip = new("zip bytes"u8.ToArray());
+
+        // Act
+        ArgumentException exception = await Should.ThrowAsync<ArgumentException>(
+            () => loader.ImportCatalogAsync(importHref!, zip, "lore.zip", "Update 50.4"));
+
+        // Assert
+        exception.ParamName.ShouldBe("importHref");
+        handler.LastRequest.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task ImportCatalogAsync_WithNoFile_Throws()
+    {
+        // Arrange
+        ImportExportLoader loader = CreateLoader(HttpStatusCode.OK, "{}", out _);
+
+        // Act
+        ArgumentNullException exception = await Should.ThrowAsync<ArgumentNullException>(
+            () => loader.ImportCatalogAsync("/advertised/catalog-import", null!, "lore.zip", "Update 50.4"));
+
+        // Assert
+        exception.ParamName.ShouldBe("fileStream");
+    }
+
+    [Fact]
+    public async Task ImportCatalogAsync_WithNullAsTheLabel_Throws()
+    {
+        // Arrange
+        ImportExportLoader loader = CreateLoader(HttpStatusCode.OK, "{}", out _);
+        using MemoryStream zip = new("zip bytes"u8.ToArray());
+
+        // Act
+        ArgumentNullException exception = await Should.ThrowAsync<ArgumentNullException>(
+            () => loader.ImportCatalogAsync("/advertised/catalog-import", zip, "lore.zip", null!));
+
+        // Assert
+        exception.ParamName.ShouldBe("datasetLabel");
+    }
+
     [Fact]
     public async Task DownloadTranslationFileAsync_WhenTheTranslationFileRelIsAdvertised_GetsThatHref()
     {

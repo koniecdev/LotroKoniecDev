@@ -91,6 +91,18 @@ public sealed class CatalogImportWarningDisplayTests
         unknownText.ShouldBe("deeds.xml: serwer przysłał uwagę, której ta strona nie zna.");
     }
 
+    [Fact]
+    public void FindText_WithNoWarning_Throws()
+    {
+        Should.Throw<ArgumentNullException>(() => CatalogImportWarningDisplay.FindText(null!)).ParamName.ShouldBe("warning");
+    }
+
+    [Fact]
+    public void UnknownText_WithNoWarning_Throws()
+    {
+        Should.Throw<ArgumentNullException>(() => CatalogImportWarningDisplay.UnknownText(null!)).ParamName.ShouldBe("warning");
+    }
+
     private static CatalogImportWarning Warning(string code, params string[] details) =>
         new(code, "English.", "deeds.xml", Count: 3, FirstDid: Did, details);
 }

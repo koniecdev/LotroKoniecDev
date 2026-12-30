@@ -415,6 +415,18 @@ public sealed class CompanionZipReaderTests
         error.Message.ShouldStartWith("deeds.xml gives no entries");
     }
 
+    [Fact]
+    public async Task ReadAsync_WithTwoDataFilesThatGiveNoEntries_ShouldNameTheQuests()
+    {
+        // Act: the quests are read first, whatever the order in the zip.
+        Error error = await ReadRefusedAsync(CompanionZip.Of(
+            (CompanionZip.Deeds, "<deeds/>"), (CompanionZip.Quests, "<quests/>")));
+
+        // Assert
+        error.Code.ShouldBe("CatalogImport.NoEntries");
+        error.Message.ShouldStartWith("quests.xml gives no entries");
+    }
+
     [Theory]
     [InlineData(1, 2)]
     [InlineData(10, 11)]

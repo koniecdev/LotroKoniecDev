@@ -64,8 +64,32 @@ public sealed partial class CatalogImportTests : IClassFixture<ProductionFronten
         translationSystem.Calls.Last().ShouldBe($"POST {CatalogImportHref}");
         string upload = translationSystem.Uploads.ShouldHaveSingleItem();
         upload.ShouldContain("name=datasetLabel\r\n\r\nŁotr 50.4\r\n");
-        upload.ShouldContain("name=file; filename=companion.zip");
+        upload.ShouldContain("name=file; filename=catalog.zip");
         upload.ShouldContain("zip bytes");
+    }
+
+    [Theory]
+    [InlineData(" ")]
+    [InlineData("a\\\"b.zip")]
+    [InlineData("zażółć gęślą.zip")]
+    public async Task Post_WhateverTheFileIsCalled_SendsItUnderOurOwnName(string fileName)
+    {
+        // Arrange
+        StubTranslationSystem translationSystem = new()
+        {
+            ImportAnswer = StubAnswers.HateoasJson(new CatalogImportSummary("Update 50.4", [], []))
+        };
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync(PagePath);
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(
+            CatalogPost(antiforgeryToken, "Update 50.4", fileName: fileName));
+
+        // Assert
+        WebUtility.HtmlDecode(await posted.Content.ReadAsStringAsync()).ShouldContain("Zapisano katalog „Update 50.4”.");
+        translationSystem.Uploads.ShouldHaveSingleItem().ShouldContain("name=file; filename=catalog.zip");
     }
 
     [Fact]
@@ -236,6 +260,7 @@ public sealed partial class CatalogImportTests : IClassFixture<ProductionFronten
         string page = WebUtility.HtmlDecode(await posted.Content.ReadAsStringAsync());
         page.ShouldContain("<h1>Import / Eksport</h1>");
         MissingLinkAlert().Match(page).Value.ShouldContain("Niczego nie zaimportowano.");
+        page.ShouldContain("Otwórz „Import / Eksport” jeszcze raz z menu");
         LabelInput().IsMatch(page).ShouldBeFalse();
         translationSystem.Uploads.ShouldBeEmpty();
         page.Contains("Usługa jest chwilowo niedostępna.", StringComparison.Ordinal).ShouldBe(serviceDocumentFails);
@@ -345,16 +370,24 @@ public sealed partial class CatalogImportTests : IClassFixture<ProductionFronten
             services.AddHttpClient(TranslationSystemClientName)
                 .ConfigurePrimaryHttpMessageHandler(() => translationSystem)));
 
-    private static HttpRequestMessage CatalogPost(string antiforgeryToken, string? label, byte[]? file = null)
+    private static HttpRequestMessage CatalogPost(
+        string antiforgeryToken,
+        string? label,
+        byte[]? file = null,
+        string fileName = "companion.zip")
     {
         ByteArrayContent zip = new(file ?? "zip bytes"u8.ToArray());
         zip.Headers.ContentType = new MediaTypeHeaderValue("application/zip");
+
+        // Written by hand, because the content's own Add refuses some of the names a browser sends.
+        zip.Headers.TryAddWithoutValidation(
+            "Content-Disposition", $"form-data; name=\"CatalogInput.File\"; filename=\"{fileName}\"");
 
         MultipartFormDataContent content = new()
         {
             { new StringContent("catalog-import"), "_handler" },
             { new StringContent(antiforgeryToken), "__RequestVerificationToken" },
-            { zip, "CatalogInput.File", "companion.zip" }
+            zip
         };
 
         if (label is not null)

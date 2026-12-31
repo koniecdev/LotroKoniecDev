@@ -92,6 +92,7 @@ public sealed class CatalogImportTests : E2ETestBase
         // Assert
         (await Page.EvaluateAsync<int>("() => window.sentForms")).ShouldBe(1);
         (await SubmitButton.InnerTextAsync()).ShouldBe("Wgrywanie…");
+        (await SubmitButton.GetAttributeAsync("class")).ShouldBe("btn btn-primary is-disabled");
         CspViolations.ShouldBeEmpty();
     }
 

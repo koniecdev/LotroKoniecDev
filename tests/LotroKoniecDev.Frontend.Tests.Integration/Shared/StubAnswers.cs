@@ -29,17 +29,22 @@ public static class StubAnswers
     public static HttpRequestMessage ImportPost(
         string antiforgeryToken,
         Guid gameVersionId,
-        string pageUri = "/import-export")
+        string pageUri = "/import-export",
+        string fileName = "exported.txt")
     {
         ByteArrayContent file = new("1||1||Hello||NULL||NULL||0000000000000000\n"u8.ToArray());
         file.Headers.ContentType = new MediaTypeHeaderValue("text/plain");
+
+        // Written by hand, because the content's own Add refuses some of the names a browser sends.
+        file.Headers.TryAddWithoutValidation(
+            "Content-Disposition", $"form-data; name=\"ImportInput.File\"; filename=\"{fileName}\"");
 
         MultipartFormDataContent content = new()
         {
             { new StringContent("import-export"), "_handler" },
             { new StringContent(antiforgeryToken), "__RequestVerificationToken" },
             { new StringContent(gameVersionId.ToString()), "ImportInput.GameVersionId" },
-            { file, "ImportInput.File", "exported.txt" }
+            file
         };
 
         return new HttpRequestMessage(HttpMethod.Post, pageUri) { Content = content };

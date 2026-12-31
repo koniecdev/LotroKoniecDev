@@ -19,7 +19,7 @@
         <tbody>
             @foreach (CatalogKindImportSummary kind in Summary.PerKind)
             {
-                <tr data-testid="catalog-import-kind">
+                <tr>
                     <td>@CatalogKindDisplay.Label(kind.Kind)</td>
                     <td>@kind.Entries</td>
                     <td>@kind.Slots</td>

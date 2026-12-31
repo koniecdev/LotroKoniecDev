@@ -1342,11 +1342,12 @@ frontend (`/Account/...` on the auth origin).
 - Forms are plain SSR: `<form method="post" @formname="...">` + antiforgery token + hidden
   fields, bound via `[SupplyParameterFromForm]`. The `EditForm`s of the file uploads emit their
   own antiforgery token — a manual one there would double it and break the request.
-- A successful POST ends in **Post-Redirect-Get** with a query flag (`?approved=12`) —
+- Most successful POSTs end in **Post-Redirect-Get** with a query flag (`?approved=12`) —
   refresh-safe, and the redirected GET fetches fresh HATEOAS links, so the buttons always match
-  the new state. The one exception is the catalog upload (#1952): its page loads nothing again after it,
-  and a long list of notices does not fit into an address. A refresh there asks the browser's own
-  question first, and a second import writes the same data again.
+  the new state. A few forms show their answer in place: a new game version, the account's e-mail,
+  password and deletion forms, and the catalog upload (#1952), whose page loads nothing again after it
+  and whose list of notices does not fit into an address. A refresh there asks the browser's own
+  question first, and a second catalog import writes the same data again.
 - Page logic that deserves tests (progress math, placeholder analysis, list view models) lives in
   **pure C# classes** next to the `.razor` files, unit-tested without a browser.
 

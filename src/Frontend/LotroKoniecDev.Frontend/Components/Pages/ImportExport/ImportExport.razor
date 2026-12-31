@@ -348,7 +348,6 @@
         ApiResult<ImportSummary> result = await Loader.ImportAsync(
             importHref,
             fileStream,
-            input.File.FileName,
             input.AllowMassRemoval,
             CancellationToken.None);
 

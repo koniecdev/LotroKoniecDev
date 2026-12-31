@@ -92,8 +92,8 @@ else
             <div class="em-body">
                 <p class="t">Niczego nie zaimportowano.</p>
                 <p class="s">
-                    Strona nie może teraz wysłać tego pliku. Odśwież ją, a jeśli sekcja importu katalogu się nie
-                    pokaże, zaloguj się ponownie.
+                    Strona nie może teraz wysłać tego pliku. Otwórz „Import / Eksport” jeszcze raz z menu, a jeśli
+                    sekcja importu katalogu się nie pokaże, zaloguj się ponownie.
                 </p>
             </div>
         </div>
@@ -149,7 +149,6 @@ else
         ApiResult<CatalogImportSummary> result = await Loader.ImportCatalogAsync(
             importHref,
             fileStream,
-            input.File.FileName,
             input.Label ?? string.Empty,
             CancellationToken.None);
 

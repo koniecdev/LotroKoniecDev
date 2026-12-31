@@ -169,7 +169,7 @@ public sealed class ImportExportLoaderTests
             out StubHttpMessageHandler handler);
         using MemoryStream file = new(Encoding.UTF8.GetBytes("620756992||1001||Witaj||NULL||NULL||1"));
 
-        await loader.ImportAsync(AdvertisedImportHref, file, "exported.txt", allowMassRemoval: false);
+        await loader.ImportAsync(AdvertisedImportHref, file, allowMassRemoval: false);
 
         handler.LastRequest.ShouldNotBeNull();
         handler.LastRequest!.Method.ShouldBe(HttpMethod.Post);
@@ -186,11 +186,11 @@ public sealed class ImportExportLoaderTests
             out StubHttpMessageHandler handler);
         using MemoryStream file = new(Encoding.UTF8.GetBytes("620756992||1001||Witaj||NULL||NULL||1"));
 
-        await loader.ImportAsync(AdvertisedImportHref, file, "exported.txt", allowMassRemoval: false);
+        await loader.ImportAsync(AdvertisedImportHref, file, allowMassRemoval: false);
 
         handler.LastRequestBody.ShouldNotBeNull();
         handler.LastRequestBody!.ShouldContain("name=file");
-        handler.LastRequestBody.ShouldContain("exported.txt");
+        handler.LastRequestBody.ShouldContain("filename=exported.txt");
         handler.LastRequestBody.ShouldContain("620756992||1001||Witaj");
         handler.LastRequestBody.ShouldContain("Content-Type: text/plain");
     }
@@ -204,7 +204,7 @@ public sealed class ImportExportLoaderTests
             out StubHttpMessageHandler handler);
         using MemoryStream file = new(Encoding.UTF8.GetBytes("x"));
 
-        await loader.ImportAsync(AdvertisedImportHref, file, "exported.txt", allowMassRemoval: true);
+        await loader.ImportAsync(AdvertisedImportHref, file, allowMassRemoval: true);
 
         handler.LastRequest!.RequestUri!.Query.ShouldBe("?allowMassRemoval=true");
     }
@@ -219,7 +219,7 @@ public sealed class ImportExportLoaderTests
         using MemoryStream file = new(Encoding.UTF8.GetBytes("x"));
 
         ApiResult<ImportSummary> result =
-            await loader.ImportAsync(AdvertisedImportHref, file, "exported.txt", allowMassRemoval: false);
+            await loader.ImportAsync(AdvertisedImportHref, file, allowMassRemoval: false);
 
         result.IsSuccess.ShouldBeTrue();
         result.Value.Added.ShouldBe(3);
@@ -241,7 +241,7 @@ public sealed class ImportExportLoaderTests
         using MemoryStream file = new(Encoding.UTF8.GetBytes("x"));
 
         ApiResult<ImportSummary> result =
-            await loader.ImportAsync(AdvertisedImportHref, file, "exported.txt", allowMassRemoval: false);
+            await loader.ImportAsync(AdvertisedImportHref, file, allowMassRemoval: false);
 
         result.IsFailure.ShouldBeTrue();
         result.ProblemDetails!.Status.ShouldBe(422);
@@ -261,7 +261,7 @@ public sealed class ImportExportLoaderTests
 
         // Act
         ApiResult<CatalogImportSummary> result =
-            await loader.ImportCatalogAsync("/advertised/catalog-import", zip, "lore.zip", "Łotr 50.4");
+            await loader.ImportCatalogAsync("/advertised/catalog-import", zip, "Łotr 50.4");
 
         // Assert
         handler.LastRequest.ShouldNotBeNull();
@@ -269,7 +269,7 @@ public sealed class ImportExportLoaderTests
         handler.LastRequest.RequestUri!.ToString().ShouldBe($"{BaseUrl.TrimEnd('/')}/advertised/catalog-import");
         handler.LastRequestBody.ShouldNotBeNull();
         handler.LastRequestBody.ShouldContain("name=datasetLabel\r\n\r\nŁotr 50.4\r\n");
-        handler.LastRequestBody.ShouldContain("name=file; filename=lore.zip");
+        handler.LastRequestBody.ShouldContain("name=file; filename=catalog.zip");
         handler.LastRequestBody.ShouldContain("zip bytes");
 
         result.IsSuccess.ShouldBeTrue();
@@ -293,7 +293,7 @@ public sealed class ImportExportLoaderTests
 
         // Act
         ApiResult<CatalogImportSummary> result =
-            await loader.ImportCatalogAsync("/advertised/catalog-import", zip, "lore.zip", "Update 50.4");
+            await loader.ImportCatalogAsync("/advertised/catalog-import", zip, "Update 50.4");
 
         // Assert
         result.IsFailure.ShouldBeTrue();
@@ -312,7 +312,7 @@ public sealed class ImportExportLoaderTests
 
         // Act
         ArgumentException exception = await Should.ThrowAsync<ArgumentException>(
-            () => loader.ImportCatalogAsync(importHref!, zip, "lore.zip", "Update 50.4"));
+            () => loader.ImportCatalogAsync(importHref!, zip, "Update 50.4"));
 
         // Assert
         exception.ParamName.ShouldBe("importHref");
@@ -327,7 +327,7 @@ public sealed class ImportExportLoaderTests
 
         // Act
         ArgumentNullException exception = await Should.ThrowAsync<ArgumentNullException>(
-            () => loader.ImportCatalogAsync("/advertised/catalog-import", null!, "lore.zip", "Update 50.4"));
+            () => loader.ImportCatalogAsync("/advertised/catalog-import", null!, "Update 50.4"));
 
         // Assert
         exception.ParamName.ShouldBe("fileStream");
@@ -342,7 +342,7 @@ public sealed class ImportExportLoaderTests
 
         // Act
         ArgumentNullException exception = await Should.ThrowAsync<ArgumentNullException>(
-            () => loader.ImportCatalogAsync("/advertised/catalog-import", zip, "lore.zip", null!));
+            () => loader.ImportCatalogAsync("/advertised/catalog-import", zip, null!));
 
         // Assert
         exception.ParamName.ShouldBe("datasetLabel");

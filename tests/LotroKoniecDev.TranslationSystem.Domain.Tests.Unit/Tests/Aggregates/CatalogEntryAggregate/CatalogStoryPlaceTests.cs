@@ -46,4 +46,28 @@ public sealed class CatalogStoryPlaceTests
         // Assert
         place.ShouldBeGreaterThan(CatalogStoryPlace.Of("Epic - Vol. X, Interlude: The Last One"));
     }
+
+    /// <summary>The contract of <see cref="IComparable{T}"/>: null stands before every value.</summary>
+    [Fact]
+    public void CompareTo_Null_ShouldComeAfterIt()
+    {
+        // Arrange
+        CatalogStoryPlace first = CatalogStoryPlace.Of("Epic - Vol. I, Prologue");
+
+        // Act
+        int order = first.CompareTo(null);
+
+        // Assert
+        order.ShouldBePositive();
+    }
+
+    [Fact]
+    public void Of_NullName_ShouldThrow()
+    {
+        // Act
+        Action read = () => CatalogStoryPlace.Of(null!);
+
+        // Assert
+        read.ShouldThrow<ArgumentNullException>().ParamName.ShouldBe("name");
+    }
 }

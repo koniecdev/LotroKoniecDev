@@ -246,6 +246,16 @@ public sealed class CatalogListQueryTests
         CatalogListQuery.FromPageQuery("Deed", $"/catalog/Deed/5{addressEnd}").ShouldBe(From("Deed"));
     }
 
+    [Fact]
+    public void Of_WithNoRowOrNoNumbers_Throws()
+    {
+        CatalogCategoryRowResponse zone = new("Shire", null, null, null, [], []);
+        CatalogCategoryNumbersResponse quests = new("Quest", Category: null, Entries: 1, Approved: 0, TotalSlots: 1);
+
+        Should.Throw<ArgumentNullException>(() => CatalogListQuery.Of(null!, quests)).ParamName.ShouldBe("row");
+        Should.Throw<ArgumentNullException>(() => CatalogListQuery.Of(zone, null!)).ParamName.ShouldBe("numbers");
+    }
+
     private static CatalogListQuery From(
         string? kind = null,
         string? category = null,

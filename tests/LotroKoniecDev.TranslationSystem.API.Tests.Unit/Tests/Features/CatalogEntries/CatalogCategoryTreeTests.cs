@@ -236,6 +236,48 @@ public sealed class CatalogCategoryTreeTests
         groups.ShouldBeEmpty();
     }
 
+    [Fact]
+    public void Of_PartWithOnlyDeedsOfALowerLevel_ShouldStillComeAfterThePartsWithQuests()
+    {
+        // Act
+        CatalogCategoryRowResponse zone = ZonesOf(CatalogCategoryTree.Of(
+            [new(Deed, "Newland", 5, 1), new(Quest, "Newland: East", 10, 1)], NothingCounted)).ShouldHaveSingleItem();
+
+        // Assert
+        zone.Parts.Select(part => part.Name).ShouldBe(["East", "Newland"]);
+    }
+
+    [Fact]
+    public void Of_PartsWithTheSameLevel_ShouldGoByTheNameOfThePart()
+    {
+        // Act: by the whole name of the category, "Newland" would come before "Newland: East".
+        CatalogCategoryRowResponse zone = ZonesOf(CatalogCategoryTree.Of(
+            [new(Quest, "Newland", 10, 1), new(Quest, "Newland: East", 10, 1)], NothingCounted)).ShouldHaveSingleItem();
+
+        // Assert
+        zone.Parts.Select(part => part.Name).ShouldBe(["East", "Newland"]);
+    }
+
+    [Fact]
+    public void Of_NullCounts_ShouldThrow()
+    {
+        // Act
+        Action build = () => CatalogCategoryTree.Of(null!, NothingCounted);
+
+        // Assert
+        build.ShouldThrow<ArgumentNullException>().ParamName.ShouldBe("counts");
+    }
+
+    [Fact]
+    public void Of_NullProgress_ShouldThrow()
+    {
+        // Act
+        Action build = () => CatalogCategoryTree.Of([], null!);
+
+        // Assert
+        build.ShouldThrow<ArgumentNullException>().ParamName.ShouldBe("progress");
+    }
+
     private static IReadOnlyList<CatalogCategoryGroupResponse> TreeOfUpdate503() => CatalogCategoryTree.Of(
         [
             .. CatalogCategoriesOfUpdate503.Rows.SelectMany(row => row.Levels.Select(count =>

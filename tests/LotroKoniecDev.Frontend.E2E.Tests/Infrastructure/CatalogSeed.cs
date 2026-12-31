@@ -99,8 +99,8 @@ internal sealed class CatalogSeed
     public string StartPageToken { get; } = $"strtp{Guid.NewGuid():N}"[..13];
 
     /// <summary>
-    /// The entries behind the start page (#1974): a zone with parts, one with an accent, two books of the story and
-    /// deeds. Our lines know every name, so the upload gives no notice.
+    /// The entries behind the start page (#1974): a zone with parts, one with an accent, two books of the story,
+    /// deeds, and a zone whose parts all have other names. The upload gives no notice.
     /// </summary>
     public IReadOnlyList<StartPageEntry> StartPageEntries =>
     [
@@ -115,7 +115,9 @@ internal sealed class CatalogSeed
                 (QuestKind, "Epic - Vol. I, Book 10: The City of the Kings", -1),
                 (DeedKind, "Moria", 60),
                 (DeedKind, "Moria", 60),
-                (DeedKind, "Reputation", 1)
+                (DeedKind, "Reputation", 1),
+                (QuestKind, "Dunland: Bonevales", 70),
+                (QuestKind, "Dunland: Gravenwood", 72)
             }
             .Select((entry, index) => new StartPageEntry(
                 entry.Kind,

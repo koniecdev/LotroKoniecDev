@@ -313,6 +313,22 @@ public sealed class CatalogStartTests : BunitContext
         component.FindAll(".catalog-whole-lists a").Count.ShouldBe(2);
     }
 
+    [Fact]
+    public void Render_WhenTheGroupsFailWithAKnownStatus_ShowsItsReason()
+    {
+        // Arrange
+        _client
+            .GetApiResultAsync<CollectionResponse<CatalogCategoryGroupResponse>>(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(ApiResult.Failure<CollectionResponse<CatalogCategoryGroupResponse>>(new ProblemDetails { Status = 429 }));
+
+        // Act
+        IRenderedComponent<CatalogComponent> component = Open();
+
+        // Assert
+        component.Find(".error-message .problem-headline").TextContent
+            .ShouldBe("Zbyt wiele żądań. Odczekaj chwilę i spróbuj ponownie.");
+    }
+
     public CatalogStartTests()
     {
         _client

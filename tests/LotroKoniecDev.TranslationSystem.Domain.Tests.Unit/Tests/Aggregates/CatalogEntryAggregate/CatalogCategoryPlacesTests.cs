@@ -196,6 +196,26 @@ public sealed class CatalogCategoryPlacesTests
         folded.ShouldBe(expected);
     }
 
+    [Fact]
+    public void Of_NullNames_ShouldThrow()
+    {
+        // Act
+        Action place = () => CatalogCategoryPlaces.Of(null!);
+
+        // Assert
+        place.ShouldThrow<ArgumentNullException>().ParamName.ShouldBe("names");
+    }
+
+    [Fact]
+    public void Fold_NullName_ShouldThrow()
+    {
+        // Act
+        Action fold = () => CatalogCategoryPlaces.Fold(null!);
+
+        // Assert
+        fold.ShouldThrow<ArgumentNullException>().ParamName.ShouldBe("name");
+    }
+
     private static IReadOnlyDictionary<string, CatalogCategoryPlace> PlacesOfUpdate503(params string[] newNames) =>
         CatalogCategoryPlaces.Of([.. CatalogCategoriesOfUpdate503.Rows.Select(row => row.Category), .. newNames]);
 }

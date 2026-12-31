@@ -101,4 +101,14 @@ public sealed class CatalogLevelsTests
         // Assert
         levels.ShouldBeNull();
     }
+
+    [Fact]
+    public void Of_NullEntries_ShouldThrow()
+    {
+        // Act
+        Action read = () => CatalogLevels.Of(null!);
+
+        // Assert
+        read.ShouldThrow<ArgumentNullException>().ParamName.ShouldBe("entriesByLevel");
+    }
 }

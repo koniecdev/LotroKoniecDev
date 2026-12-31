@@ -128,6 +128,26 @@ public sealed class CatalogCategoryNoticesTests
         notices.ShouldBeEmpty();
     }
 
+    [Fact]
+    public void Of_NullUploads_ShouldThrow()
+    {
+        // Act
+        Action read = () => CatalogCategoryNotices.Of(null!, ShireBefore);
+
+        // Assert
+        read.ShouldThrow<ArgumentNullException>().ParamName.ShouldBe("uploads");
+    }
+
+    [Fact]
+    public void Of_NullCategoriesBefore_ShouldThrow()
+    {
+        // Act
+        Action read = () => CatalogCategoryNotices.Of([Upload(CatalogKind.Quest, "Shire")], null!);
+
+        // Assert
+        read.ShouldThrow<ArgumentNullException>().ParamName.ShouldBe("before");
+    }
+
     private static CompanionKindUpload Upload(CatalogKind kind, params string?[] categories) => new(
         kind,
         [.. categories.Select((category, index) => EntryOf(kind, index, category))],

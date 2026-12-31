@@ -95,6 +95,12 @@ public sealed class CatalogDisplayTests
     }
 
     [Fact]
+    public void Levels_OfNoRow_Throws()
+    {
+        Should.Throw<ArgumentNullException>(() => CatalogGroupDisplay.Levels(null!)).ParamName.ShouldBe("row");
+    }
+
+    [Fact]
     public void EntryTitle_PutsTheKindBeforeTheName()
     {
         CatalogKindDisplay.EntryTitle("Quest", "The Bird and Baby").ShouldBe("Zadanie: The Bird and Baby");

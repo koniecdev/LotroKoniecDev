@@ -14,6 +14,7 @@ public sealed class CatalogStartTests : E2ETestBase
 {
     private const string Moria = "Moria";
     private const string Lothlorien = "Lothlórien";
+    private const string Dunland = "Dunland";
     private const string Zones = "Krainy";
     private const string NoSuchName = "Nie ma takiej nazwy. Naciśnij Enter, żeby poszukać zadania.";
 
@@ -60,7 +61,7 @@ public sealed class CatalogStartTests : E2ETestBase
         await Groups.First.WaitForAsync(LongWait);
 
         // Assert
-        ranges.ShouldBe(["Poziom 1–50 · Eriador", "Poziom 51–65 · Moria, Lothlórien, Mirkwood"]);
+        ranges.ShouldBe(["Poziom 1–50 · Eriador", "Poziom 51–65 · Moria, Lothlórien, Mirkwood", "Poziom 66–95 · Dunland, Rohan"]);
         level.ShouldBe("poziom 50–55");
         listAddress.ShouldBe($"{StartPageAddress}?kind=Quest&zone=Moria");
         chosenName.ShouldBe("Moria · zmień");
@@ -139,6 +140,33 @@ public sealed class CatalogStartTests : E2ETestBase
         CspViolations.ShouldBeEmpty();
     }
 
+    /// <summary>No part of Dunland has the name of the zone, so only the zone's own name matches.</summary>
+    [Fact]
+    public async Task Typing_the_name_of_a_zone_keeps_all_its_parts_and_does_not_open_it()
+    {
+        // Arrange
+        await SeedAsync();
+        await OpenTheStartPageAsync();
+
+        // Act
+        await SearchBox.FillAsync("dunland");
+        string[] zones = [.. await VisibleRows.Locator("summary .catalog-name").AllInnerTextsAsync()];
+        string[] ranges = [.. await Page.Locator("[data-catalog-range] h3:visible").AllInnerTextsAsync()];
+        int zonesTheSearchOpened = await Page.Locator("li details[open]").CountAsync();
+
+        // Act: a zone that the reader opened before the search stays open.
+        await SearchBox.FillAsync(string.Empty);
+        await RowOf(Dunland).Locator("summary .catalog-name").ClickAsync();
+        await SearchBox.FillAsync("dunland");
+        string[] parts = [.. await VisibleParts.Locator(".catalog-name").AllInnerTextsAsync()];
+
+        // Assert
+        zones.ShouldBe([Dunland]);
+        ranges.ShouldBe(["Poziom 66–95 · Dunland, Rohan"]);
+        zonesTheSearchOpened.ShouldBe(0);
+        parts.ShouldBe(["Bonevales", "Gravenwood"]);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -162,7 +190,7 @@ public sealed class CatalogStartTests : E2ETestBase
         await Page.GetByText(string.Create(CultureInfo.InvariantCulture, $"Znaleziono: {quests}"), new() { Exact = true }).WaitForAsync(LongWait);
 
         // Assert: without the script every zone and group is there.
-        visibleRows.ShouldBe(withTheScript ? 0 : 3);
+        visibleRows.ShouldBe(withTheScript ? 0 : 4);
         groups.ShouldBe(withTheScript ? [] : [Zones, "Fabuła", "Frakcje"]);
         (await Page.Locator(".chosen-name").InnerTextAsync()).ShouldBe("Wszystkie · zmień");
     }
@@ -206,6 +234,8 @@ public sealed class CatalogStartTests : E2ETestBase
     {
         // Arrange
         await SeedAsync();
+        List<string> errors = [];
+        Page.PageError += (_, error) => errors.Add(error);
         await Page.GotoAsync($"{Fixture.FrontendBaseUrl}/glossary");
         Task held = await Fixture.HoldTranslationTableAsync("CatalogEntries", TimeSpan.FromSeconds(3));
 
@@ -232,6 +262,7 @@ public sealed class CatalogStartTests : E2ETestBase
         saysNothingWasFound.ShouldBeFalse();
         (await SearchBox.InputValueAsync()).ShouldBe("lothlorien");
         (await VisibleRows.Locator(".catalog-name").AllInnerTextsAsync()).ShouldBe([Lothlorien]);
+        errors.ShouldBeEmpty();
     }
 
     [Theory]

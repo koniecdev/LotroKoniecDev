@@ -448,8 +448,8 @@ an old text next to a newer version (#1369). The catalog flow searches, sorts an
 page never scrolls sideways, and what is typed into its form while it loads stays there: a lock on a table
 (`HoldTranslationTableAsync`) holds the answers back (#369). `Infrastructure/CatalogSeed.cs` uploads its quests as a
 small zip through `/import-export`, as the admin. The flow of that upload checks a refusal, the counts, that a
-double click sends the zip once, and that the button works again when the browser or Blazor brings the page back
-(#1952). An import replaces every quest, so another flow that imports a zip must carry these quests too. The flow of one
+double click sends the zip once, and that the button works again after a stopped upload and when the browser or
+Blazor brings the page back (#1952). An import replaces every quest, so another flow that imports a zip must carry these quests too. The flow of one
 quest goes from the list to its page and to the editor and back, ticks the saved text with „Zaznacz gotowe” and
 approves it, and Back never puts an old tick on a newer text (#370). Another quest is walked text by text in the
 editor, from a filtered catalog list and back to the same list, and a typed text does not follow a link to another

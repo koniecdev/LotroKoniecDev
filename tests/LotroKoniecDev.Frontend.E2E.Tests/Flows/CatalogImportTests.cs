@@ -113,6 +113,34 @@ public sealed class CatalogImportTests : E2ETestBase
     }
 
     /// <summary>
+    /// The page presses and stops by itself, because Playwright waits for the answer before it touches a page again.
+    /// </summary>
+    [Fact]
+    public async Task A_stopped_upload_gets_its_button_back_and_keeps_the_chosen_file()
+    {
+        // Arrange
+        await OpenFilledFormAsync();
+        await PostWatch.HoldAnswersAsync(Page, PagePath, AnswerDelay);
+
+        // Act
+        await Page.EvaluateAsync(
+            """
+            () => {
+                const button = document.querySelector('#catalog-import button[type=submit]');
+                setTimeout(() => button.click(), 0);
+                setTimeout(() => { window.busyLabel = button.textContent; window.stop(); }, 500);
+            }
+            """);
+        await Page.WaitForFunctionAsync("() => window.busyLabel !== undefined");
+
+        // Assert
+        (await Page.EvaluateAsync<string>("() => window.busyLabel")).ShouldBe("Wgrywanie…");
+        await ShouldBeReadyToSendAsync();
+        (await Page.Locator("#catalog-file").EvaluateAsync<int>("input => input.files.length")).ShouldBe(1);
+        CspViolations.ShouldBeEmpty();
+    }
+
+    /// <summary>
     /// The browser of this suite keeps no page in its cache, so the test fires the event of a page that comes back
     /// from it.
     /// </summary>

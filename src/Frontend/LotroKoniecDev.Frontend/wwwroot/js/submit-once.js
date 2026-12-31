@@ -25,6 +25,10 @@
         });
     }
 
+    function releaseAll() {
+        document.querySelectorAll('form[' + sentMark + ']').forEach(release);
+    }
+
     // One listener on the document: Blazor replaces the forms when it changes pages in place.
     document.addEventListener('submit', function (event) {
         var form = event.target;
@@ -38,6 +42,10 @@
 
     // Back can bring this page from the browser's cache as it was left, although no request is running any more.
     window.addEventListener('pageshow', function (event) {
-        if (event.persisted) { document.querySelectorAll('form[' + sentMark + ']').forEach(release); }
+        if (event.persisted) { releaseAll(); }
     });
+
+    // The browser's Stop button ends the send and leaves the page open. Only the Navigation API reports that. In a
+    // browser without it the button stays busy until the page is drawn again.
+    if (window.navigation) { window.navigation.addEventListener('navigateerror', releaseAll); }
 })();

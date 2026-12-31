@@ -35,7 +35,8 @@ detail a session needs when it changes the website.
   per page view, and its button shows the words of its `data-busy-label`. It is an extra: without the file a second
   click sends the form again, so the server must stay correct then. Only the catalog upload carries the mark today;
   #1569 adds the other forms. The "sent" state is an attribute on the form, because Blazor removes it when it draws
-  the page again, and a variable would leave a form that looks ready and does nothing.
+  the page again, and a variable would leave a form that looks ready and does nothing. The browser's Stop button
+  ends a send with no event on the form, so the script listens to `navigateerror` of the Navigation API too.
 - **On a streamed page, a component that draws a form before its data came awaits nothing (#369).** A streamed
   update replaces the whole component that changed, and every field in it goes back to the server's value. So
   what the reader typed or chose while the page loaded is lost, and the next press sends the old values. Start

@@ -1,6 +1,6 @@
 # ADR-0087: The Long Session Lives on the Sign-in Server, and the Website Signs a Returning User in Silently
 
-**Status:** Accepted
+**Status:** Accepted (amended 2026-12-31 — see "Amendment: the login route answers Blazor's script too")
 **Date:** 2026-12-24
 **Decision-makers:** Solo maintainer (ticket #1099, owner decisions of 2026-10-11 and 2026-11-16)
 **Related:** Frontend (`Infrastructure/Auth/SilentSignIn/`, `AuthenticationDependencyInjectionExtensions.cs`,
@@ -207,8 +207,41 @@ page change for every visitor to save about ten lines.
 - Tests: `SilentSignInTests` in `Frontend.Tests.Integration` and in `Frontend.E2E.Tests`,
   `SilentSignInMiddlewareTests`, `SignInSessionTests`.
 
+## Amendment: the login route answers Blazor's script too (2026-12-31, #1955)
+
+`/translations` is no longer a public page: only signed-in people see the game's texts. That showed a case this
+ADR had missed. Decision 5 looked at public pages only. On a page that needs a login, the redirect to the
+sign-in runs before the silent sign-in, so its 204 never came into play. The script then followed the redirects
+to the sign-in server with a fetch. On an address with a `#`, such as the place a save in the list ends on
+(`#saved-…`), Back in a tab whose session had ended made it ask again and again, about 100 times. The glossary
+and the editor redirect to such addresses too, so they had the defect before this change.
+
+**The decision.** The login route (`/auth/login` and `/auth/register`, one method) gives the script the same 204,
+with its own address in the header. Every page that needs a login passes through that route, and so does every
+sign-in and sign-up link, so no other place needs to know about the script.
+
+- The script makes one fetch of the page and one of the login route. Then the browser loads the login route in
+  full, and the sign-in server is asked once.
+- A click on "Zaloguj" or "Zarejestruj" used to ask the sign-in server twice, the first time for nothing. Now it
+  asks once, out of the 10 calls a minute that one visitor address has.
+- The 204 comes before the check that answers 503 while the sign-in server is down. So the script gets no error
+  page of its own: the full load shows "Logowanie chwilowo niedostępne", and a reload there still goes on to the
+  wanted page.
+- The address in the header is always the request's own path and query, so it cannot lead to another site.
+- `ScriptNavigation` holds the check of the `Accept` header and the answer. `SilentSignInMiddleware` uses the same
+  code for public pages, which never pass through the login route.
+
+Not taken:
+
+- **The 204 in the cookie handler's redirect event** (`OnRedirectToLogin`). It covers the pages that need a login
+  but not the sign-in links, and it wraps an event of the framework.
+- **The 204 after the 503 check.** Without a copy of the discovery document, the check would run twice for one
+  click.
+- **The silent sign-in before the authorization.** It helps remembered users only.
+- **No `#` in the address after a save.** The page would no longer scroll to the saved row.
+
 ## References
 
 - OpenID Connect Core 1.0, section 3.1.2.1 (`prompt`) and section 3.1.2.6 (`login_required`)
 - ADR-0049 (session revocation), ADR-0062 (session store), ADR-0067 (who checks what), ADR-0074
-- #1014, #1099, #1208, #1578, #1814, #1848, #1849
+- #1014, #1099, #1208, #1578, #1814, #1848, #1849, #1955

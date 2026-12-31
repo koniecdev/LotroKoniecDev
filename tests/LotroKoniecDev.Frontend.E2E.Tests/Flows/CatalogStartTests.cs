@@ -90,7 +90,7 @@ public sealed class CatalogStartTests : E2ETestBase
         await Page.GetByText($"Znaleziono: {CatalogSeed.MoriaDeeds}", new() { Exact = true }).WaitForAsync(LongWait);
 
         // Assert: by level, and the part that has only quests of a higher level stands later.
-        parts.ShouldBe(["The Great Delving", "Silvertine Lodes", Moria]);
+        parts.ShouldBe(["The Great Delving", "Silvertine Lodes", "Durin's Way", Moria]);
         partName.ShouldBe("Moria: The Great Delving · zmień");
         Page.Url.ShouldBe($"{StartPageAddress}?kind=Deed&zone=Moria");
     }
@@ -186,9 +186,14 @@ public sealed class CatalogStartTests : E2ETestBase
         await SearchBox.FillAsync("dunland:");
         string[] onlyTheZone = [.. await Page.Locator(".catalog-name:visible").AllInnerTextsAsync()];
 
+        // Act: with the curly apostrophe that a phone types.
+        await SearchBox.FillAsync("durin\u2019s");
+        string[] fromAPhone = [.. await Page.Locator(".catalog-name:visible").AllInnerTextsAsync()];
+
         // Assert
         wholeName.ShouldBe([Moria, "Silvertine Lodes"]);
         onlyTheZone.ShouldBe([Dunland, "Bonevales", "Gravenwood"]);
+        fromAPhone.ShouldBe([Moria, "Durin's Way"]);
     }
 
     [Fact]

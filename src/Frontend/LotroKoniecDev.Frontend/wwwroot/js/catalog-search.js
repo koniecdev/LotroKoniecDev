@@ -10,9 +10,10 @@
         return text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
     }
 
-    // Without "The" at the start, which the game writes before some zones only: "the shire" means the Shire.
+    // Without "The" at the start, which the game writes before some zones only: "the shire" means the Shire. A phone
+    // types a curly apostrophe, and the names of the game have the straight one.
     function typedText(box) {
-        return fold(box.value).replace(/^the\s+/, '');
+        return fold(box.value).replace(/\u2019/g, "'").replace(/^the\s+/, '');
     }
 
     function hasName(row, text) {

@@ -36,7 +36,7 @@ internal sealed class CatalogSeed
     internal const int WalkQuestFileId = 620_757_901;
 
     /// <summary>The quests of the zone with parts (#1974), and the one of them that the flow opens.</summary>
-    internal const int MoriaQuests = 4;
+    internal const int MoriaQuests = 5;
 
     internal const int MoriaDeeds = 2;
 
@@ -117,7 +117,8 @@ internal sealed class CatalogSeed
                 (DeedKind, "Moria", 60),
                 (DeedKind, "Reputation", 1),
                 (QuestKind, "Dunland: Bonevales", 70),
-                (QuestKind, "Dunland: Gravenwood", 72)
+                (QuestKind, "Dunland: Gravenwood", 72),
+                (QuestKind, "Moria: Durin's Way", 54)
             }
             .Select((entry, index) => new StartPageEntry(
                 entry.Kind,

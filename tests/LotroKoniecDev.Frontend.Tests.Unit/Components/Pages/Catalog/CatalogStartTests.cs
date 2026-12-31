@@ -174,7 +174,7 @@ public sealed class CatalogStartTests : BunitContext
     /// not open, but the search must still find the name.
     /// </summary>
     [Fact]
-    public void Render_AZoneWhosePartsShowNothingNew_DoesNotOpenAndCarriesTheirNamesForTheSearch()
+    public void Render_AZoneWhosePartsShowNothingNew_DoesNotOpenAndCarriesItsCategoriesForTheSearch()
     {
         // Arrange
         StubGroups(new CatalogCategoryGroupResponse(CatalogCategoryGroup.Zones,
@@ -191,7 +191,7 @@ public sealed class CatalogStartTests : BunitContext
 
         // Assert
         component.FindAll("li details").ShouldBeEmpty();
-        component.FindAll("li").ShouldHaveSingleItem().GetAttribute("data-catalog-name").ShouldBe("Isengard|Nan Curunír");
+        component.FindAll("li").ShouldHaveSingleItem().GetAttribute("data-catalog-name").ShouldBe("Isengard|Isengard: Nan Curunír");
     }
 
     [Fact]

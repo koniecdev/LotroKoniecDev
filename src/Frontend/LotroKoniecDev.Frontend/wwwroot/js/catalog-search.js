@@ -2,9 +2,9 @@
 // match. It lives in a file because the CSP sends script-src 'self', which blocks an inline script (#670). Without this
 // file every name is there and Enter still looks for quests.
 (function () {
-    // The state before the search. An attribute and not a variable: when Blazor draws the page again, it takes the
-    // attribute away together with the state.
-    var openMark = 'data-was-open';
+    // On what the search opened, so it closes only that and never what the reader opened. An attribute and not a
+    // variable: when Blazor draws the page again, it takes the attribute away together with the state.
+    var openedMark = 'data-search-opened';
 
     function fold(text) {
         return text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
@@ -19,16 +19,31 @@
         return fold(row.dataset.catalogName).indexOf(text) !== -1;
     }
 
+    // The list writes a part with its zone: "Moria: The Great Delving". Only a typed colon asks for that, or the name
+    // of a zone alone would match all its parts and open it.
+    function hasPartName(zoneRow, part, text) {
+        return hasName(part, text)
+            || (text.indexOf(':') !== -1
+                && fold(zoneRow.dataset.catalogName + ': ' + part.dataset.catalogName).indexOf(text) !== -1);
+    }
+
+    function close(details) {
+        details.open = false;
+        details.removeAttribute(openedMark);
+    }
+
     function openWhen(details, hasMatch) {
-        if (!details.hasAttribute(openMark)) { details.setAttribute(openMark, details.open); }
-        details.open = hasMatch || details.getAttribute(openMark) === 'true';
+        var isOpened = details.hasAttribute(openedMark);
+        if (hasMatch && !details.open && !isOpened) {
+            details.open = true;
+            details.setAttribute(openedMark, '');
+        } else if (!hasMatch && isOpened) {
+            close(details);
+        }
     }
 
     function restore() {
-        document.querySelectorAll('details[' + openMark + ']').forEach(function (details) {
-            details.open = details.getAttribute(openMark) === 'true';
-            details.removeAttribute(openMark);
-        });
+        document.querySelectorAll('details[' + openedMark + ']').forEach(close);
         document.querySelectorAll('[data-catalog-name], [data-catalog-range], [data-catalog-group]')
             .forEach(function (element) { element.hidden = false; });
     }
@@ -40,7 +55,7 @@
         var zone = row.querySelector('details');
         if (zone) {
             var parts = Array.from(zone.querySelectorAll('[data-catalog-name]'));
-            var matching = parts.filter(function (part) { return hasName(part, text); });
+            var matching = parts.filter(function (part) { return hasPartName(row, part, text); });
             parts.forEach(function (part) { part.hidden = !isMatch && matching.indexOf(part) === -1; });
             openWhen(zone, matching.length > 0);
             isMatch = isMatch || matching.length > 0;

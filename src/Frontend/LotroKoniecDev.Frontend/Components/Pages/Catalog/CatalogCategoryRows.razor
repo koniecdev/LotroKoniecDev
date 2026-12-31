@@ -34,7 +34,19 @@
     private static bool Opens(CatalogCategoryRowResponse row) =>
         row.Parts.SelectMany(part => part.Kinds).CountBy(numbers => numbers.Kind).Any(kind => kind.Value > 1);
 
-    /// <summary>A row that does not open also carries the names inside it: "Nan Curunír" finds Isengard.</summary>
+    /// <summary>
+    /// A row that does not open also carries the whole names of its categories: "Nan Curunír" finds Isengard, and so
+    /// does "Isengard: Nan Curunír", as the list writes it.
+    /// </summary>
     private static string SearchedNamesOf(CatalogCategoryRowResponse row) =>
-        Opens(row) ? row.Name : string.Join(NameSeparator, row.Parts.Select(part => part.Name).Prepend(row.Name).Distinct());
+        Opens(row)
+            ? row.Name
+            : string.Join(
+                NameSeparator,
+                row.Parts
+                    .SelectMany(part => part.Kinds)
+                    .Select(numbers => numbers.Category)
+                    .OfType<string>()
+                    .Prepend(row.Name)
+                    .Distinct());
 }

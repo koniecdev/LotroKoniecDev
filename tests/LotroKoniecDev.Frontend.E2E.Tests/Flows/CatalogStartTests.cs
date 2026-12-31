@@ -172,6 +172,54 @@ public sealed class CatalogStartTests : E2ETestBase
         parts.ShouldBe(["Bonevales", "Gravenwood"]);
     }
 
+    /// <summary>The list and the chosen name write a part with its zone, and a reader can paste that.</summary>
+    [Fact]
+    public async Task Typing_the_whole_name_of_a_part_shows_only_that_part()
+    {
+        // Arrange
+        await SeedAsync();
+        await OpenTheStartPageAsync();
+
+        // Act
+        await SearchBox.FillAsync("Moria: Silvertine Lodes");
+        string[] wholeName = [.. await Page.Locator(".catalog-name:visible").AllInnerTextsAsync()];
+        await SearchBox.FillAsync("dunland:");
+        string[] onlyTheZone = [.. await Page.Locator(".catalog-name:visible").AllInnerTextsAsync()];
+
+        // Assert
+        wholeName.ShouldBe([Moria, "Silvertine Lodes"]);
+        onlyTheZone.ShouldBe([Dunland, "Bonevales", "Gravenwood"]);
+    }
+
+    [Fact]
+    public async Task A_zone_opened_or_closed_by_the_reader_during_a_search_stays_that_way()
+    {
+        // Arrange
+        await SeedAsync();
+        await OpenTheStartPageAsync();
+        await SearchBox.FillAsync("dunlan");
+
+        // Act: opened by hand, it stays open for the next letter and after the search.
+        await RowOf(Dunland).Locator("summary .catalog-name").ClickAsync();
+        await SearchBox.FillAsync("dunland");
+        int partsAtTheNextLetter = await VisibleParts.CountAsync();
+        await SearchBox.FillAsync(string.Empty);
+        string[] openAfterTheSearch = [.. await Page.Locator("li details[open] > summary .catalog-name").AllInnerTextsAsync()];
+
+        // Act: the search opened Moria, and the reader closes it.
+        await SearchBox.FillAsync("silver");
+        int partsTheSearchShows = await VisibleParts.CountAsync();
+        await RowOf(Moria).Locator("summary .catalog-name").ClickAsync();
+        await SearchBox.FillAsync("silvertine");
+        int partsAfterTheReaderClosedIt = await VisibleParts.CountAsync();
+
+        // Assert
+        partsAtTheNextLetter.ShouldBe(2);
+        openAfterTheSearch.ShouldBe([Dunland]);
+        partsTheSearchShows.ShouldBe(1);
+        partsAfterTheReaderClosedIt.ShouldBe(0);
+    }
+
     /// <summary>"The" goes from the typed text only as a whole word at its start.</summary>
     [Fact]
     public async Task Typing_the_alone_or_inside_a_name_looks_for_it()
@@ -281,7 +329,7 @@ public sealed class CatalogStartTests : E2ETestBase
         bool saysNothingWasFound = await Page.GetByText(NoSuchName, new() { Exact = true }).IsVisibleAsync();
         bool stillLoading = await Page.Locator(".loading-indicator").IsVisibleAsync();
         await RowOf(Lothlorien).WaitForAsync(LongWait);
-        await Page.WaitForFunctionAsync("() => document.querySelector('[data-was-open]') !== null");
+        await Page.WaitForFunctionAsync("() => document.querySelector('[data-catalog-group][hidden]') !== null");
         await held;
 
         // Assert

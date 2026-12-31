@@ -10,6 +10,7 @@ using LotroKoniecDev.TranslationSystem.API.Hateoas.CatalogEntryAggregateFactorie
 using LotroKoniecDev.TranslationSystem.API.Hateoas.PaginationLinkFactories;
 using LotroKoniecDev.TranslationSystem.Contracts.CatalogEntries;
 using LotroKoniecDev.TranslationSystem.Contracts.Common;
+using LotroKoniecDev.TranslationSystem.Domain.Aggregates.CatalogEntryAggregate.Services;
 using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.ReadDbContexts;
 using LotroKoniecDev.TranslationSystem.ReadModels.Aggregates.CatalogEntryAggregate;
 using Microsoft.EntityFrameworkCore;
@@ -29,6 +30,7 @@ internal sealed class ListCatalogEntries : IEndpoint
     internal sealed record Query(
         string? Kind,
         string? Category,
+        string? Zone,
         string? Search,
         CatalogEntryProgressFilter? Progress,
         string? Sort,
@@ -61,7 +63,7 @@ internal sealed class ListCatalogEntries : IEndpoint
                 return Result.Success(PageOf(query, [], totalCount: 0));
             }
 
-            IQueryable<CatalogEntryReadModel> filtered = Filter(query, kind);
+            IQueryable<CatalogEntryReadModel> filtered = await FilterAsync(query, kind, cancellationToken);
 
             // Only the DIDs, so the counters are read for the entries of the page alone. A DID and a kind still name
             // the entry when an import gives it a new id before the last statement (ADR-0086 §3).
@@ -113,7 +115,10 @@ internal sealed class ListCatalogEntries : IEndpoint
             _progressSnapshot = progressSnapshot;
         }
 
-        private IQueryable<CatalogEntryReadModel> Filter(Query query, string kind)
+        private async Task<IQueryable<CatalogEntryReadModel>> FilterAsync(
+            Query query,
+            string kind,
+            CancellationToken cancellationToken)
         {
             IQueryable<CatalogEntryReadModel> filtered = _readDbContext.CatalogEntries.Where(entry => entry.Kind == kind);
 
@@ -121,6 +126,13 @@ internal sealed class ListCatalogEntries : IEndpoint
             if (category.Length > 0)
             {
                 filtered = filtered.Where(entry => entry.Category == category);
+            }
+
+            string zone = CatalogQueryText.Clean(query.Zone);
+            if (zone.Length > 0)
+            {
+                string[] categoriesOfTheZone = await FindCategoriesOfZoneAsync(zone, cancellationToken);
+                filtered = filtered.Where(entry => categoriesOfTheZone.Contains(entry.Category!));
             }
 
             string search = CatalogQueryText.Clean(query.Search);
@@ -134,6 +146,24 @@ internal sealed class ListCatalogEntries : IEndpoint
         }
 
         /// <summary>
+        /// Of the quests and the deeds together, because the names of the quests help to place the deeds. None for a
+        /// zone we do not have, so its list is empty, like the one of an unknown kind.
+        /// </summary>
+        private async Task<string[]> FindCategoriesOfZoneAsync(string zone, CancellationToken cancellationToken)
+        {
+            List<CatalogCategoryCount> counts = await CatalogCategoryCounts.ReadAsync(_readDbContext, cancellationToken);
+            string[] categories = [.. counts.Select(count => count.Category).Distinct()];
+            IReadOnlyDictionary<string, CatalogCategoryPlace> places = CatalogCategoryPlaces.Of(categories);
+            string foldedZone = CatalogCategoryPlaces.Fold(zone);
+
+            return
+            [
+                .. categories.Where(category =>
+                    places[category].Zone is { } name && CatalogCategoryPlaces.Fold(name) == foldedZone)
+            ];
+        }
+
+        /// <summary>
         /// Reads every filtered entry and adds the held progress in memory (#1968). Counting their texts here would
         /// take up to 4 seconds on a small database.
         /// </summary>
@@ -143,8 +173,7 @@ internal sealed class ListCatalogEntries : IEndpoint
             IQueryable<CatalogEntryReadModel> filtered,
             CancellationToken cancellationToken)
         {
-            IReadOnlyDictionary<(string Kind, int Did), CatalogEntryCounts> held =
-                await _progressSnapshot.GetAsync(cancellationToken);
+            CatalogProgressNumbers held = await _progressSnapshot.GetAsync(cancellationToken);
 
             List<CatalogEntryListRow> rows = await CatalogEntryListOrder.Sort(filtered, query.Sort)
                 .Select(entry => new CatalogEntryListRow(entry.Did, entry.Category, entry.Level, entry.Name))
@@ -160,7 +189,7 @@ internal sealed class ListCatalogEntries : IEndpoint
                     .Select(row => row.Did)
             ];
 
-            CatalogEntryCounts CountsOf(CatalogEntryListRow row) => held.GetValueOrDefault((kind, row.Did));
+            CatalogEntryCounts CountsOf(CatalogEntryListRow row) => held.ByEntry.GetValueOrDefault((kind, row.Did));
         }
 
         private static PaginationResponse<CatalogEntryListItemResponse> PageOf(
@@ -187,6 +216,7 @@ internal sealed class ListCatalogEntries : IEndpoint
                 Query query = new(
                     request.Kind,
                     request.Category,
+                    request.Zone,
                     request.Search,
                     request.Progress,
                     request.Sort,

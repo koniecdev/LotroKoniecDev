@@ -16,6 +16,7 @@ using LotroKoniecDev.TranslationSystem.Domain.Aggregates.CompanionDatasetAggrega
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.CompanionDatasetAggregate.Repositories;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.CompanionDatasetAggregate.ValueObjects;
 using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.Abstractions;
+using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.ReadDbContexts;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslatorAggregate;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
@@ -56,6 +57,7 @@ internal sealed partial class ImportCatalog : IEndpoint
         private readonly ITranslatorProvisioner _translatorProvisioner;
         private readonly ICatalogEntryRepository _catalogEntryRepository;
         private readonly ICompanionDatasetRepository _companionDatasetRepository;
+        private readonly IApplicationReadDbContext _readDbContext;
         private readonly IUnitOfWork _unitOfWork;
         private readonly ICatalogProgressRefreshScheduler _progressRefreshScheduler;
         private readonly TimeProvider _timeProvider;
@@ -98,9 +100,10 @@ internal sealed partial class ImportCatalog : IEndpoint
 
             stopwatch.Restart();
             CompanionDataset dataset;
+            IReadOnlyCollection<CatalogCategoryCount> categoriesBefore;
             try
             {
-                dataset = await ReplaceKindsAsync(upload, labelResult.Value, provisionResult.Value, cancellationToken);
+                (dataset, categoriesBefore) = await ReplaceKindsAsync(upload, labelResult.Value, provisionResult.Value, cancellationToken);
             }
             catch
             {
@@ -122,7 +125,7 @@ internal sealed partial class ImportCatalog : IEndpoint
                 dataset.Label.Value,
                 [.. dataset.PerKind.Select(counts => new CatalogKindImportSummary(
                     counts.Kind.ToString(), counts.Entries, counts.Slots, counts.MatchedSlots, counts.DanglingSlots))],
-                upload.Warnings));
+                [.. upload.Warnings, .. CatalogCategoryNotices.Of(upload.Kinds, categoriesBefore)]));
         }
 
         public Handler(
@@ -130,6 +133,7 @@ internal sealed partial class ImportCatalog : IEndpoint
             ITranslatorProvisioner translatorProvisioner,
             ICatalogEntryRepository catalogEntryRepository,
             ICompanionDatasetRepository companionDatasetRepository,
+            IApplicationReadDbContext readDbContext,
             IUnitOfWork unitOfWork,
             ICatalogProgressRefreshScheduler progressRefreshScheduler,
             TimeProvider timeProvider,
@@ -140,6 +144,7 @@ internal sealed partial class ImportCatalog : IEndpoint
             _translatorProvisioner = translatorProvisioner;
             _catalogEntryRepository = catalogEntryRepository;
             _companionDatasetRepository = companionDatasetRepository;
+            _readDbContext = readDbContext;
             _unitOfWork = unitOfWork;
             _progressRefreshScheduler = progressRefreshScheduler;
             _timeProvider = timeProvider;
@@ -148,15 +153,19 @@ internal sealed partial class ImportCatalog : IEndpoint
         }
 
         /// <summary>
-        /// One transaction. The retrying strategy may run it again from the start, with the same entries.
+        /// One transaction. The retrying strategy may run it again from the start, with the same entries. The second
+        /// value holds the categories of the catalog before the import.
         /// </summary>
-        private async Task<CompanionDataset> ReplaceKindsAsync(
+        private async Task<(CompanionDataset Dataset, IReadOnlyCollection<CatalogCategoryCount> CategoriesBefore)> ReplaceKindsAsync(
             CompanionUpload upload,
             CompanionDatasetLabel label,
             TranslatorId importedById,
             CancellationToken cancellationToken)
         {
             CompanionDataset? dataset = null;
+
+            // Out here like the dataset: when only the answer of a commit was lost, the next attempt reads nothing.
+            IReadOnlyCollection<CatalogCategoryCount> categoriesBefore = [];
 
             await _unitOfWork.ExecuteInTransactionAsync(
                 async transactionToken =>
@@ -176,6 +185,7 @@ internal sealed partial class ImportCatalog : IEndpoint
 
                     // After the lock too: the newest row is the data we have, also when this import had to wait.
                     DateTimeOffset now = _timeProvider.GetUtcNow();
+                    categoriesBefore = await CatalogCategoryCounts.ReadAsync(_readDbContext, transactionToken);
 
                     List<CompanionKindCounts> perKind = [];
                     foreach (CompanionKindUpload kind in upload.Kinds)
@@ -190,7 +200,7 @@ internal sealed partial class ImportCatalog : IEndpoint
                 },
                 cancellationToken);
 
-            return dataset!;
+            return (dataset!, categoriesBefore);
         }
 
         /// <summary>

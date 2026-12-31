@@ -304,7 +304,7 @@ internal static class ApiDependencyInjection
                 IQueryHandler<ListCatalogEntries.Query, Result<PaginationResponse<CatalogEntryListItemResponse>>>,
                 ListCatalogEntries.Handler>();
             services.AddScoped<
-                IQueryHandler<ListCatalogCategories.Query, Result<IReadOnlyList<string>>>,
+                IQueryHandler<ListCatalogCategories.Query, Result<IReadOnlyList<CatalogCategoryGroupResponse>>>,
                 ListCatalogCategories.Handler>();
 
             services.AddOptions<CatalogImportSettings>()

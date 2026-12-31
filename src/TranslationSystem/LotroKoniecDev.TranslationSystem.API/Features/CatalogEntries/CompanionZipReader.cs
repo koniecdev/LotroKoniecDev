@@ -57,6 +57,7 @@ internal static class CompanionZipReader
     private static Result<List<KindFiles>> FindFiles(IReadOnlyCollection<ZipArchiveEntry> entries, long maxUnpackedBytes)
     {
         List<KindFiles> kinds = [];
+        List<string> missingFiles = [];
 
         foreach (ICompanionRecordMap recordMap in CompanionRecordMaps.All)
         {
@@ -82,7 +83,26 @@ internal static class CompanionZipReader
                 return Result.Failure<List<KindFiles>>(CatalogImportErrors.SameFileTwice(repeatedFile));
             }
 
-            kinds.Add(new KindFiles(recordMap, data[0], lists.SingleOrDefault(), labels.SingleOrDefault()));
+            if (lists.Length is 0)
+            {
+                missingFiles.Add(listPath);
+            }
+
+            if (labels.Length is 0)
+            {
+                missingFiles.Add(labelsPath);
+            }
+
+            if (lists is [{ } list] && labels is [{ } names])
+            {
+                kinds.Add(new KindFiles(recordMap, data[0], list, names));
+            }
+        }
+
+        // Without the names every row of the start page would be a number (#1974).
+        if (missingFiles.Count > 0)
+        {
+            return Result.Failure<List<KindFiles>>(CatalogImportErrors.CategoryListMissing(missingFiles));
         }
 
         if (kinds.Count is 0)
@@ -110,12 +130,6 @@ internal static class CompanionZipReader
         // so one answer names the errors of every file.
         foreach (KindFiles kind in kinds)
         {
-            if (kind.List is null || kind.Labels is null)
-            {
-                warnings.Add(DescribeMissingList(kind));
-                continue;
-            }
-
             string listName = kind.RecordMap.CategoryListName;
             CompanionCategoryListResult listResult;
             try
@@ -241,31 +255,6 @@ internal static class CompanionZipReader
     // Some programs on Windows write a backslash.
     private static string PathOf(ZipArchiveEntry entry) => entry.FullName.Replace('\\', '/');
 
-    private static CatalogImportWarning DescribeMissingList(KindFiles kind)
-    {
-        string listName = kind.RecordMap.CategoryListName;
-        List<string> missingFiles = [];
-
-        if (kind.List is null)
-        {
-            missingFiles.Add(CompanionCategoryListReader.ListPathOf(listName));
-        }
-
-        if (kind.Labels is null)
-        {
-            missingFiles.Add(CompanionCategoryListReader.LabelsPathOf(listName));
-        }
-
-        return new CatalogImportWarning(
-            CatalogImportWarningCodes.CategoryListMissing,
-            $"{kind.RecordMap.FileName}: The categories keep their numbers, because the zip has no "
-            + $"{string.Join(" and no ", missingFiles)}.",
-            kind.RecordMap.FileName,
-            Count: null,
-            FirstDid: null,
-            missingFiles);
-    }
-
     private static CatalogImportWarning Describe(CompanionParseWarning warning, string file) =>
         new(warning.Code,
             $"{file}: {warning.Message} Count: {warning.Count}, first id: {warning.FirstDid}.",
@@ -283,14 +272,14 @@ internal static class CompanionZipReader
     }
 
     /// <summary>
-    /// The files of one kind in the zip. The upload may come without the two files of the category list.
+    /// The files of one kind in the zip.
     /// </summary>
     private sealed record KindFiles(
         ICompanionRecordMap RecordMap,
         ZipArchiveEntry Data,
-        ZipArchiveEntry? List,
-        ZipArchiveEntry? Labels)
+        ZipArchiveEntry List,
+        ZipArchiveEntry Labels)
     {
-        public IEnumerable<ZipArchiveEntry> All => new[] { Data, List, Labels }.OfType<ZipArchiveEntry>();
+        public IEnumerable<ZipArchiveEntry> All => [Data, List, Labels];
     }
 }

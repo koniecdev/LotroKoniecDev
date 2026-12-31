@@ -45,6 +45,11 @@
         <Compile Include="..\Shared\NaughtyStringCases.cs" Link="Shared\NaughtyStringCases.cs" />
         <Compile Include="..\Shared\CompanionZip.cs" Link="Shared\CompanionZip.cs" />
         <Compile Include="..\Shared\OlderDigestLineGoldenCase.cs" Link="Shared\OlderDigestLineGoldenCase.cs" />
+        <!-- One copy of the real catalog categories (#1974), shared with the domain unit suite. -->
+        <Compile Include="..\Shared\CatalogCategoriesOfUpdate503.cs" Link="Shared\CatalogCategoriesOfUpdate503.cs" />
+        <Content Include="..\Shared\TestData\catalog-categories-update-50.3.tsv"
+                 Link="TestData\catalog-categories-update-50.3.tsv"
+                 CopyToOutputDirectory="PreserveNewest" />
     </ItemGroup>
 
     <ItemGroup>

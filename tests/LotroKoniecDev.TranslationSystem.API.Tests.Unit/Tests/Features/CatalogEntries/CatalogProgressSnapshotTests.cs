@@ -26,11 +26,10 @@ public sealed class CatalogProgressSnapshotTests
             ("Deed", 2, [TranslationStatus.NothingToTranslate, null])));
 
         // Act
-        IReadOnlyDictionary<(string Kind, int Did), CatalogEntryCounts> held =
-            await snapshot.GetAsync(CancellationToken.None);
+        CatalogProgressNumbers held = await snapshot.GetAsync(CancellationToken.None);
 
         // Assert
-        held.ShouldBe(
+        held.ByEntry.ShouldBe(
             new Dictionary<(string Kind, int Did), CatalogEntryCounts>
             {
                 [("Quest", 1)] = new(Approved: 1, TotalSlots: 4),
@@ -38,6 +37,30 @@ public sealed class CatalogProgressSnapshotTests
                 [("Deed", 2)] = new(Approved: 0, TotalSlots: 0)
             },
             ignoreOrder: true);
+    }
+
+    [Fact]
+    public async Task GetAsync_EntriesWithCategories_ShouldAlsoHoldTheSumOfEachKindAndCategory()
+    {
+        // Arrange: the deed has the same category name as the quests, and one quest has none.
+        CatalogProgressSnapshot snapshot = CatalogProgressTestData.CreateSnapshot(() => CatalogProgressTestData.CatalogOf(
+            ("Quest", 1, "Shire", [TranslationStatus.Approved, TranslationStatus.Draft]),
+            ("Quest", 2, "Shire", [TranslationStatus.Approved, TranslationStatus.Approved, null]),
+            ("Deed", 1, "Shire", [TranslationStatus.Untranslated]),
+            ("Quest", 3, null, [TranslationStatus.Approved])));
+
+        // Act
+        CatalogProgressNumbers held = await snapshot.GetAsync(CancellationToken.None);
+
+        // Assert
+        held.ByCategory.ShouldBe(
+            new Dictionary<(string Kind, string Category), CatalogEntryCounts>
+            {
+                [("Quest", "Shire")] = new(Approved: 3, TotalSlots: 4),
+                [("Deed", "Shire")] = new(Approved: 0, TotalSlots: 1)
+            },
+            ignoreOrder: true);
+        held.ByEntry.Count.ShouldBe(4);
     }
 
     [Theory]
@@ -75,7 +98,7 @@ public sealed class CatalogProgressSnapshotTests
         await snapshot.RefreshAsync(CancellationToken.None);
 
         // Assert
-        (await snapshot.GetAsync(CancellationToken.None)).Keys.ShouldBe([("Quest", 2)]);
+        (await snapshot.GetAsync(CancellationToken.None)).ByEntry.Keys.ShouldBe([("Quest", 2)]);
     }
 
     [Fact]
@@ -93,7 +116,7 @@ public sealed class CatalogProgressSnapshotTests
         await Should.ThrowAsync<InvalidOperationException>(snapshot.RefreshAsync(CancellationToken.None));
 
         // Assert
-        (await snapshot.GetAsync(CancellationToken.None))[("Quest", 1)].Approved.ShouldBe(1);
+        (await snapshot.GetAsync(CancellationToken.None)).ByEntry[("Quest", 1)].Approved.ShouldBe(1);
         counts.ShouldBe(2);
     }
 
@@ -114,7 +137,7 @@ public sealed class CatalogProgressSnapshotTests
         await snapshot.GetAsync(callerLeaves.Token);
 
         // Assert
-        (await snapshot.GetAsync(CancellationToken.None)).ShouldHaveSingleItem();
+        (await snapshot.GetAsync(CancellationToken.None)).ByEntry.ShouldHaveSingleItem();
         counts.ShouldBe(1);
     }
 }

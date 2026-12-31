@@ -24,6 +24,12 @@ internal static class CatalogImportErrors
             $"The zip has {file} more than once, so it is not clear which one to read.",
             TypeOfError.DataConflict);
 
+    /// <param name="missingFiles">Of every kind in the zip, so one answer names them all.</param>
+    public static Error CategoryListMissing(IEnumerable<string> missingFiles)
+        => new("CatalogImport.CategoryListMissing",
+            $"The zip has no complete list of the category names. Missing files: {string.Join(", ", missingFiles)}.",
+            TypeOfError.DataConflict);
+
     public static Error UnpackedTooLarge(long maxUnpackedBytes)
         => new("CatalogImport.UnpackedTooLarge",
             $"The files the import reads have more than {maxUnpackedBytes} bytes when they are unpacked.",

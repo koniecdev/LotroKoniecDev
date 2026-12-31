@@ -79,7 +79,7 @@ public sealed class ImportCatalogHandlerTests
     public async Task Handle_WithAZipThatIsRefused_ShouldReturnThatErrorAndWriteNothing()
     {
         // Arrange
-        using MemoryStream zip = new(CompanionZip.Of((CompanionZip.Quests, "<quests/>")));
+        using MemoryStream zip = new(CompanionZip.OfWithLists((CompanionZip.Quests, "<quests/>")));
 
         // Act
         Result<CatalogImportSummary> result = await HandleAsync(new ImportCatalog.Command(zip, "Update 50.4"));
@@ -152,7 +152,7 @@ public sealed class ImportCatalogHandlerTests
     public async Task Handle_AnImportRefusedBeforeItsWrite_ShouldAskForNoCount()
     {
         // Arrange
-        using MemoryStream zip = new(CompanionZip.Of((CompanionZip.Quests, "<quests/>")));
+        using MemoryStream zip = new(CompanionZip.OfWithLists((CompanionZip.Quests, "<quests/>")));
 
         // Act
         Result<CatalogImportSummary> result = await HandleAsync(new ImportCatalog.Command(zip, "Update 50.4"));
@@ -170,6 +170,7 @@ public sealed class ImportCatalogHandlerTests
             new StubTranslatorProvisioner(provisioned ?? Result.Success(TranslatorId.Create())),
             _catalogEntryRepository,
             Substitute.For<ICompanionDatasetRepository>(),
+            new FakeReadDbContext([]),
             _unitOfWork,
             new RecordingCatalogProgressScheduler(_callOrder),
             TimeProvider.System,

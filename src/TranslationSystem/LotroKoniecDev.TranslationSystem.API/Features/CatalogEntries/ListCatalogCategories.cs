@@ -8,69 +8,64 @@ using LotroKoniecDev.TranslationSystem.API.Hateoas.CatalogEntryAggregateFactorie
 using LotroKoniecDev.TranslationSystem.Contracts.CatalogEntries;
 using LotroKoniecDev.TranslationSystem.Contracts.Common;
 using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.ReadDbContexts;
-using Microsoft.EntityFrameworkCore;
 
 namespace LotroKoniecDev.TranslationSystem.API.Features.CatalogEntries;
 
 /// <summary>
-/// The categories of one kind in alphabetical order, for the filter of the catalog list (spec 0008). An entry with
-/// no category adds none. Only signed-in people may read it, like the list.
+/// The start page of the catalog: every category of the quests and deeds in its zone or group, with its levels, its
+/// entries and its progress (spec 0008). An entry with no category is not in it. Only signed-in people may read it,
+/// like the list.
 /// </summary>
 internal sealed class ListCatalogCategories : IEndpoint
 {
-    internal sealed record Query(string? Kind) : IQuery<Result<IReadOnlyList<string>>>;
+    internal sealed record Query : IQuery<Result<IReadOnlyList<CatalogCategoryGroupResponse>>>;
 
-    internal sealed class Handler : IQueryHandler<Query, Result<IReadOnlyList<string>>>
+    internal sealed class Handler : IQueryHandler<Query, Result<IReadOnlyList<CatalogCategoryGroupResponse>>>
     {
         private readonly IApplicationReadDbContext _readDbContext;
+        private readonly CatalogProgressSnapshot _progressSnapshot;
 
-        public async ValueTask<Result<IReadOnlyList<string>>> Handle(Query query, CancellationToken cancellationToken)
+        public async ValueTask<Result<IReadOnlyList<CatalogCategoryGroupResponse>>> Handle(
+            Query query,
+            CancellationToken cancellationToken)
         {
-            string? kind = await CatalogQueryText.FindStoredKindAsync(_readDbContext, query.Kind, cancellationToken);
-            if (kind is null)
-            {
-                return Result.Success<IReadOnlyList<string>>([]);
-            }
+            // First, because right after a start it waits for a count, and the names must be the newest ones.
+            CatalogProgressNumbers progress = await _progressSnapshot.GetAsync(cancellationToken);
+            List<CatalogCategoryCount> counts = await CatalogCategoryCounts.ReadAsync(_readDbContext, cancellationToken);
 
-            List<string> categories = await _readDbContext.CatalogEntries
-                .Where(entry => entry.Kind == kind && entry.Category != null)
-                .Select(entry => entry.Category!)
-                .Distinct()
-                .OrderBy(category => category)
-                .ToListAsync(cancellationToken);
-
-            return Result.Success<IReadOnlyList<string>>(categories);
+            return Result.Success(CatalogCategoryTree.Of(counts, progress.ByCategory));
         }
 
-        public Handler(IApplicationReadDbContext readDbContext)
+        public Handler(IApplicationReadDbContext readDbContext, CatalogProgressSnapshot progressSnapshot)
         {
             _readDbContext = readDbContext;
+            _progressSnapshot = progressSnapshot;
         }
     }
 
     public void MapEndpoint(IEndpointRouteBuilder endpointRouteBuilder)
     {
         endpointRouteBuilder.MapGet("/api/v1/catalog-entries/categories", async (
-                [AsParameters] ListCatalogCategoriesRequest request,
-                IQueryHandler<Query, Result<IReadOnlyList<string>>> handler,
+                IQueryHandler<Query, Result<IReadOnlyList<CatalogCategoryGroupResponse>>> handler,
                 ICatalogEntryAggregateLinkFactory catalogEntryLinkFactory,
                 CancellationToken cancellationToken) =>
             {
-                Result<IReadOnlyList<string>> result = await handler.Handle(new Query(request.Kind), cancellationToken);
+                Result<IReadOnlyList<CatalogCategoryGroupResponse>> result =
+                    await handler.Handle(new Query(), cancellationToken);
 
                 if (result.IsFailure)
                 {
                     return Results.Problem(result.Error.ToProblemDetails());
                 }
 
-                CollectionResponse<string> response = new() { Items = result.Value };
+                CollectionResponse<CatalogCategoryGroupResponse> response = new() { Items = result.Value };
 
                 return HateoasResults.Ok(response, async collection =>
-                    collection.Links = await catalogEntryLinkFactory.CreateCategoryListLinksAsync(request.Kind));
+                    collection.Links = await catalogEntryLinkFactory.CreateCategoryListLinksAsync());
             })
             .WithName(nameof(ListCatalogCategories))
             .WithTags("CatalogEntries")
             .RequireAuthorization(AuthorizationPolicies.RequireTranslatorRole)
-            .Produces<CollectionResponse<string>>(StatusCodes.Status200OK);
+            .Produces<CollectionResponse<CatalogCategoryGroupResponse>>(StatusCodes.Status200OK);
     }
 }

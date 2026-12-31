@@ -483,7 +483,7 @@ public sealed class TranslationFileRebuildWorkerTests
 
         // Assert
         projector.CallCount.ShouldBe(0);
-        (await catalogProgress.GetAsync(CancellationToken.None))[("Quest", 1)].Approved.ShouldBe(2);
+        (await catalogProgress.GetAsync(CancellationToken.None)).ByEntry[("Quest", 1)].Approved.ShouldBe(2);
     }
 
     [Theory]
@@ -509,7 +509,7 @@ public sealed class TranslationFileRebuildWorkerTests
             if (catalogCounts == 3)
             {
                 heldAfterTheFault =
-                    catalogProgress!.GetAsync(CancellationToken.None).GetAwaiter().GetResult()[("Quest", 1)].Approved;
+                    catalogProgress!.GetAsync(CancellationToken.None).GetAwaiter().GetResult().ByEntry[("Quest", 1)].Approved;
             }
 
             return CatalogProgressTestData.QuestWith(approvedTexts: catalogCounts);
@@ -528,7 +528,7 @@ public sealed class TranslationFileRebuildWorkerTests
         projector.CallCount.ShouldBe(1);
         catalogCounts.ShouldBe(3);
         heldAfterTheFault.ShouldBe(1);
-        (await catalogProgress.GetAsync(CancellationToken.None))[("Quest", 1)].Approved.ShouldBe(3);
+        (await catalogProgress.GetAsync(CancellationToken.None)).ByEntry[("Quest", 1)].Approved.ShouldBe(3);
         CapturingLoggerFactory.LogEntry warning =
             _loggerFactory.Entries.Where(entry => entry.Level >= LogLevel.Warning).ShouldHaveSingleItem();
         warning.Level.ShouldBe(LogLevel.Warning);
@@ -791,7 +791,7 @@ public sealed class TranslationFileRebuildWorkerTests
         worker.Dispose();
 
         // Assert
-        (await catalogProgress.GetAsync(CancellationToken.None))[("Quest", 1)].Approved.ShouldBe(1);
+        (await catalogProgress.GetAsync(CancellationToken.None)).ByEntry[("Quest", 1)].Approved.ShouldBe(1);
         _loggerFactory.Entries.ShouldAllBe(entry => entry.Level < LogLevel.Warning);
     }
 

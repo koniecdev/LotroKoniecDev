@@ -47,12 +47,12 @@ public sealed class QueryOptionContractTests
         new ListCatalogEntriesRequest(
             Kind: "Deed",
             Category: "Lore",
+            Zone: "Ered Luin",
             Search: "Stout-axe",
             Progress: CatalogEntryProgressFilter.InProgress,
             Sort: "level:desc",
             Page: 2,
             PageSize: 25),
-        new ListCatalogCategoriesRequest(Kind: "Deed"),
         new ImportExportedTextsRequest(AllowMassRemoval: true),
         new ListGlossaryEntriesRequest(Search: "Stout-axe", Page: 2, PageSize: 25),
         new ListGlossaryChangesRequest(EntryId: Guid.Parse("3f0c1f8e-6c0a-4f0e-9f61-1f3e3b6f7a10"), Page: 2, PageSize: 25)

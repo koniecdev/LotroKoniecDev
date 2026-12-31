@@ -195,6 +195,6 @@ internal sealed partial class TranslationFileRebuildWorker : BackgroundService
     [LoggerMessage(EventId = EventIds.PublicProgressCountFailed, Level = LogLevel.Warning, Message = "Could not count the home page numbers; re-scheduled for the next debounce window")]
     private static partial void LogPublicProgressCountFailed(ILogger logger, Exception exception);
 
-    [LoggerMessage(EventId = EventIds.CatalogProgressCountFailed, Level = LogLevel.Warning, Message = "Could not count the progress of the catalog entries ({FailuresInARow} failure(s) in a row). The progress filter and sort use the last good numbers. Before the first good count, each of them counts by itself. The next try comes after {PauseSeconds} s and one debounce window, or with the next write that needs it")]
+    [LoggerMessage(EventId = EventIds.CatalogProgressCountFailed, Level = LogLevel.Warning, Message = "Could not count the progress of the catalog entries ({FailuresInARow} failure(s) in a row). The progress filter, the progress sort and the start page use the last good numbers. Before the first good count, each of them counts by itself. The next try comes after {PauseSeconds} s and one debounce window, or with the next write that needs it")]
     private static partial void LogCatalogProgressCountFailed(ILogger logger, Exception exception, int failuresInARow, double pauseSeconds);
 }

@@ -438,10 +438,10 @@ code {
     margin-left: auto;
 }
 
-/* As tall as the fields next to them: the fields have bigger letters, and a button does not take the line height
-   of the page. */
+/* As tall as the fields next to them: one line of their text, which is the size and the line height of the page. The
+   letters of a button are smaller, and it does not take the line height by itself. */
 .filter > .filter-actions > .btn {
-    line-height: 23.25px;
+    line-height: calc(15px * 1.55);
 }
 
 /* A name can have 100 letters, so it gets more room than the search. */

@@ -20,7 +20,7 @@ public sealed class CatalogStartTests : E2ETestBase
 
     private static readonly LocatorWaitForOptions LongWait = new() { Timeout = 30_000 };
 
-    private ILocator SearchBox => Page.GetByLabel("Znajdź krainę, grupę albo zadanie", new() { Exact = true });
+    private ILocator SearchBox => Page.GetByLabel("Znajdź krainę, kategorię albo zadanie", new() { Exact = true });
 
     private ILocator Groups => Page.Locator("[data-catalog-group]");
 
@@ -108,6 +108,10 @@ public sealed class CatalogStartTests : E2ETestBase
         string[] withoutAccent = [.. await VisibleRows.Locator(".catalog-name").AllInnerTextsAsync()];
         int groupsWithAMatch = await Groups.Locator("visible=true").Filter(new() { Has = Page.Locator("summary h2") }).CountAsync();
 
+        // Act: the page says "Shire", and many people say "The Shire".
+        await SearchBox.FillAsync("The Shire");
+        string[] withTheArticle = [.. await VisibleRows.Locator(".catalog-name").AllInnerTextsAsync()];
+
         // Act: a part opens its zone, and the other parts hide.
         await SearchBox.FillAsync("silvertine");
         string[] zoneOfThePart = [.. await VisibleRows.Locator("summary .catalog-name").AllInnerTextsAsync()];
@@ -126,6 +130,7 @@ public sealed class CatalogStartTests : E2ETestBase
 
         // Assert
         withoutAccent.ShouldBe([Lothlorien]);
+        withTheArticle.ShouldBe(["Shire"]);
         groupsWithAMatch.ShouldBe(1);
         zoneOfThePart.ShouldBe([Moria]);
         onlyPart.ShouldBe(["Silvertine Lodes"]);

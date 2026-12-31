@@ -10,6 +10,11 @@
         return text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
     }
 
+    // Without "The" at the start, which the game writes before some zones only: "the shire" means the Shire.
+    function typedText(box) {
+        return fold(box.value).replace(/^the\s+/, '');
+    }
+
     function hasName(row, text) {
         return fold(row.dataset.catalogName).indexOf(text) !== -1;
     }
@@ -62,7 +67,7 @@
         var noName = document.querySelector('[data-catalog-no-name]');
         // Another page, or the names are still loading.
         if (!box || !noName) { return; }
-        var text = fold(box.value);
+        var text = typedText(box);
         if (!text) {
             restore();
             noName.hidden = true;

@@ -4,7 +4,7 @@
     <div class="container">
         <form class="filter" method="get" action="@CatalogListQuery.PagePath">
             <div class="field">
-                <label for="search">Znajdź krainę, grupę albo zadanie</label>
+                <label for="search">Znajdź krainę, kategorię albo zadanie</label>
                 @* js/catalog-search.js hides the names that do not match. Without it, Enter still looks for quests. *@
                 <input id="search" name="@CatalogListQuery.SearchName" type="search" placeholder="Angielska nazwa…"
                        autocomplete="off" data-catalog-search/>
@@ -16,7 +16,7 @@
         <p class="catalog-whole-lists">
             @foreach (string kind in CatalogKindDisplay.Kinds)
             {
-                <a class="inline-link" href="@CatalogListQuery.OfKind(kind).ToPageRelativeUri(1)">@CatalogKindDisplay.WholeListLabel(kind)</a>
+                <a href="@CatalogListQuery.OfKind(kind).ToPageRelativeUri(1)">@CatalogKindDisplay.WholeListLabel(kind)</a>
             }
         </p>
     </div>

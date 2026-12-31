@@ -214,7 +214,8 @@ ADR had missed. Decision 5 looked at public pages only. On a page that needs a l
 sign-in runs before the silent sign-in, so its 204 never came into play. The script then followed the redirects
 to the sign-in server with a fetch. On an address with a `#`, such as the place a save in the list ends on
 (`#saved-…`), Back in a tab whose session had ended made it ask again and again, about 100 times. The glossary
-and the editor redirect to such addresses too, so they had the defect before this change.
+and the editor redirect to such addresses too, so they must have had the defect before this change (read in the
+code, not tried).
 
 **The decision.** The login route (`/auth/login` and `/auth/register`, one method) gives the script the same 204,
 with its own address in the header. Every page that needs a login passes through that route, and so does every

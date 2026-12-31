@@ -267,7 +267,8 @@ in memory, are counted again in the background after an approval and after an im
 
 - The catalog count is the last step of a round. A failed one logs a Warning (event 1406) and keeps the last good
   numbers. It is tried again alone: first with the next debounce window, then after 30 s, and then after twice as
-  long each time, up to an hour. A write that asks for a count never waits for that pause, and a good count ends it.
+  long each time, up to an hour. A write that asks for a count never waits for that pause, and a good count of the
+  worker ends it. A good count that a page view began does not, so one more count can follow it.
 - A failed rebuild is scheduled again without the catalog, so a file that never builds does not repeat this count
   every window.
 - Every good count writes one line with its time (event 1407), also the one a page view begins.
@@ -291,8 +292,9 @@ asked for during a count is built a few seconds later. A count that keeps reachi
 tried four times, so one failed count can hold the file back for about 2 minutes. The home page amendment above says
 that such a rebuild would wait on the same connection anyway. That is not true for a count that is only slow, so this
 is an accepted cost. The growing pause keeps it rare: without it, a count that never succeeds would start again 2 s
-after each failure, hold back every new file and never let the database sleep. Right after a start the wait can be
-longer, because page views count too while nothing is held, one after another, and the worker waits for its turn.
+after each failure, hold back every new file and never let the database sleep. With it, such a count wakes a sleeping
+database once an hour in the end. Right after a start the wait can be longer, because page views count too while
+nothing is held, one after another, and the worker waits for its turn.
 
 **Not chosen**
 

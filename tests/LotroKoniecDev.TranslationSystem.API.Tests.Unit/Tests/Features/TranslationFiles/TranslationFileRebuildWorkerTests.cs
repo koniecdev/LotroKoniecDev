@@ -539,13 +539,15 @@ public sealed class TranslationFileRebuildWorkerTests
     [Fact]
     public async Task ExecuteAsync_WhenTheCatalogCountNeverSucceeds_ShouldWaitLongerAfterEachFailureUpToAnHour()
     {
-        // Arrange: a count that always runs into the time limit must not keep a small database busy.
+        // Arrange: a count that always runs into the time limit must not keep a small database busy. It takes about
+        // 2 minutes, longer than the first pauses, so a pause starts when the count ends.
         int[] pausesInSeconds = [30, 60, 120, 240, 480, 960, 1_920, 3_600, 3_600];
         TimerWatchingTimeProvider clock = new();
         int catalogCounts = 0;
         CatalogProgressSnapshot catalogProgress = CatalogProgressTestData.CreateSnapshot(() =>
         {
             Interlocked.Increment(ref catalogCounts);
+            clock.Advance(TimeSpan.FromMinutes(2));
             throw new TimeoutException("The statement took too long.");
         });
         using TranslationFileRebuildWorker worker =
@@ -640,6 +642,38 @@ public sealed class TranslationFileRebuildWorkerTests
         // Assert
         countsAfterTheSave.ShouldBe(2);
         clock.WakeUps.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WhenTheCountOfAWriteFailsDuringThePause_ShouldStartALongerPause()
+    {
+        // Arrange: two failures plan a retry in 30 s.
+        TimerWatchingTimeProvider clock = new();
+        int catalogCounts = 0;
+        CatalogProgressSnapshot catalogProgress = CatalogProgressTestData.CreateSnapshot(() =>
+        {
+            Interlocked.Increment(ref catalogCounts);
+            throw new TimeoutException("The statement took too long.");
+        });
+        using TranslationFileRebuildWorker worker =
+            CreateWorker(new RecordingProjector(), TimeSpan.Zero, catalogProgress: catalogProgress, timeProvider: clock);
+        _scheduler.ScheduleCatalogCount();
+        await worker.StartAsync(CancellationToken.None);
+        await clock.WaitForNextTimerAsync();
+        clock.Advance(TimeSpan.FromSeconds(20));
+
+        // Act
+        _scheduler.Schedule("pl");
+        await clock.WaitForNextTimerAsync();
+        int countsAfterTheWrite = Volatile.Read(ref catalogCounts);
+        clock.Advance(TimeSpan.FromSeconds(59));
+        int wakeUpsBeforeThePauseEnds = clock.WakeUps;
+        clock.Advance(TimeSpan.FromSeconds(1));
+        await clock.WaitForNextTimerAsync();
+        await worker.StopAsync(CancellationToken.None);
+
+        // Assert
+        (countsAfterTheWrite, wakeUpsBeforeThePauseEnds, catalogCounts).ShouldBe((3, 0, 4));
     }
 
     [Fact]

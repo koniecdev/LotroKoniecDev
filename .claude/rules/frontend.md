@@ -46,9 +46,9 @@ detail a session needs when it changes the website.
   update replaces the whole component that changed, and every field in it goes back to the server's value. So
   what the reader typed or chose while the page loaded is lost, and the next press sends the old values. Give the load
   to a component of its own below the form. `Components/Pages/Catalog/CatalogStart.razor` with `CatalogGroups.razor` is
-  the template. A field that needs the loaded data waits in a small component too, and it offers no change before that. A page that draws its form only
-  after its one load, such as the account pages, cannot lose anything. `/translations` still has the defect
-  (#1949).
+  the template. A field that needs the loaded data waits in a small component too, and it offers no change before that.
+  A page that draws its form only after its one load, such as the account pages, cannot lose anything. `/translations`
+  still has the defect (#1949).
 - `scripts/check-ssr-purity.sh` (+ `.ps1` twin) gates all of it in **both** `pr-verify` and `ci`,
   and its self-test proves the guard still fires. Smoke leg 2 fails if a deployed page serves an
   inline script its own CSP blocks.

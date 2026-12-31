@@ -363,7 +363,10 @@ code {
 /* The name of a catalog entry (#370) can be long, so this link may break. */
 .col-entry-name a,
 .catalog-path a,
-.catalog-place-list a {
+.catalog-place-list a,
+.catalog-whole-lists a,
+.catalog-kind a,
+.chosen-name a {
     color: var(--accent-hi);
     text-decoration: underline;
     text-underline-offset: 2px;
@@ -374,7 +377,10 @@ code {
 .file-id-link:hover,
 .col-entry-name a:hover,
 .catalog-path a:hover,
-.catalog-place-list a:hover {
+.catalog-place-list a:hover,
+.catalog-whole-lists a:hover,
+.catalog-kind a:hover,
+.chosen-name a:hover {
     color: var(--accent);
 }
 
@@ -448,7 +454,8 @@ code {
     min-width: 0;
 }
 
-.field label {
+.field label,
+.field-label {
     font-family: var(--font-mono);
     font-size: 11px;
     letter-spacing: 0.1em;
@@ -1276,6 +1283,127 @@ main:has(> .home-banner) {
     margin-top: 6px;
 }
 
+/* The start page of the catalog (#1974). The name, the levels, the quests and the deeds stand in the same columns in
+   every row, in a part of a zone too, so only its name moves to the right. The script hides rows with `hidden`, and a
+   display on the list item or on the section would show them again. */
+.catalog-whole-lists {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 24px;
+    margin-top: 14px;
+    font-size: 14px;
+}
+
+.catalog-no-name {
+    color: var(--text-mute);
+}
+
+.catalog-range + .catalog-range {
+    margin-top: 10px;
+}
+
+.catalog-range h3 {
+    margin-bottom: 8px;
+    font-size: 14px;
+    font-weight: 700;
+}
+
+.catalog-range h3 span {
+    font-weight: 400;
+    color: var(--text-mute);
+}
+
+.catalog-rows {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.catalog-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1.2fr) 8.5rem minmax(0, 1fr) minmax(0, 1fr);
+    align-items: center;
+    gap: 4px 20px;
+    padding: 8px 0;
+    border-top: 1px solid var(--border);
+    font-size: 14px;
+}
+
+summary.catalog-row {
+    cursor: pointer;
+}
+
+summary.catalog-row::-webkit-details-marker {
+    display: none;
+}
+
+.catalog-name {
+    position: relative;
+    padding-left: 20px;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+summary.catalog-row > .catalog-name::before {
+    content: "▸" / "";
+    position: absolute;
+    left: 0;
+    color: var(--accent);
+}
+
+details[open] > summary.catalog-row > .catalog-name::before {
+    content: "▾" / "";
+}
+
+.catalog-rows .catalog-rows .catalog-name {
+    padding-left: 44px;
+    font-weight: 400;
+}
+
+.catalog-levels {
+    color: var(--text-mute);
+    white-space: nowrap;
+}
+
+/* The link always starts a line, so a second category of one kind never lands next to the first. */
+.catalog-kind {
+    display: grid;
+    grid-template-columns: 7rem minmax(0, 1fr) 2.75rem;
+    align-items: center;
+    gap: 4px 10px;
+}
+
+.catalog-kind a {
+    grid-column: 1;
+    white-space: nowrap;
+}
+
+.catalog-kind .progress {
+    display: block;
+    height: 8px;
+}
+
+.catalog-kind .progress-bar {
+    display: block;
+}
+
+.catalog-percent {
+    text-align: right;
+    color: var(--text-mute);
+    font-feature-settings: "tnum" 1;
+}
+
+/* The chosen name in the filter form of the list stands on the line of the fields. A name can have 100 letters. */
+.chosen-name {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 6px;
+    min-height: 43px;
+    font-size: 14px;
+    overflow-wrap: anywhere;
+}
+
 /* The page of one catalog entry (#370). Its table has one tbody per step, with the step's name in the first row. */
 .entry-progress {
     max-width: 480px;
@@ -1402,21 +1530,26 @@ main:has(> .home-banner) {
     word-break: break-word;
 }
 
-/* The glossary page (spec 0024): the add form opens on a click, and its closed panel has no line under it. */
-.glossary-add > summary {
+/* The glossary's add form (spec 0024) and the groups of the catalog's start page (#1974) open on a click, and a
+   closed panel has no line under its head. */
+.glossary-add > summary,
+.catalog-group > summary {
     cursor: pointer;
 }
 
-.glossary-add:not([open]) > summary {
+.glossary-add:not([open]) > summary,
+.catalog-group:not([open]) > summary {
     border-bottom: none;
 }
 
-.glossary-add > summary > h2::before {
+.glossary-add > summary > h2::before,
+.catalog-group > summary > h2::before {
     content: "+" / "";
     color: var(--accent);
 }
 
-.glossary-add[open] > summary > h2::before {
+.glossary-add[open] > summary > h2::before,
+.catalog-group[open] > summary > h2::before {
     content: "−" / "";
 }
 
@@ -2392,6 +2525,26 @@ main:has(> .home-banner) {
 }
 
 /* ───────── Responsive ───────── */
+/* The columns of the catalog's start page need this width. Below it the numbers stand under the name. */
+@media (max-width: 1100px) {
+    .catalog-row {
+        grid-template-columns: minmax(0, 1fr) auto;
+    }
+
+    .catalog-kind {
+        grid-column: 1 / -1;
+        padding-left: 20px;
+    }
+
+    .catalog-rows .catalog-rows .catalog-kind {
+        padding-left: 44px;
+    }
+
+    .catalog-kind:empty {
+        display: none;
+    }
+}
+
 @media (max-width: 880px) {
     :root {
         --container-px: 20px;

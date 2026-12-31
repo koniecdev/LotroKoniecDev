@@ -9,7 +9,7 @@ namespace LotroKoniecDev.Frontend.Components.Pages.Catalog;
 /// <summary>
 /// The filters, the sort and the page of the catalog list (spec 0008), read from the page's address and written
 /// back into its links. Every option is read as text, so a value that cannot be read falls back to its default
-/// instead of failing the page (#1356). For the API it only fills the request records.
+/// instead of failing the page (#1356). For the API it only fills the request record.
 /// </summary>
 public sealed record CatalogListQuery
 {
@@ -19,6 +19,7 @@ public sealed record CatalogListQuery
     internal const string PagePath = "/catalog";
     internal const string KindName = "kind";
     internal const string CategoryName = "category";
+    internal const string ZoneName = "zone";
     internal const string SearchName = "search";
     internal const string ProgressName = "progress";
     internal const string SortName = "sort";
@@ -55,8 +56,11 @@ public sealed record CatalogListQuery
     /// </summary>
     public string Kind { get; }
 
-    /// <summary>A whole name from the category list.</summary>
-    public string? Category { get; private init; }
+    /// <summary>A whole name from the start page.</summary>
+    public string? Category { get; }
+
+    /// <summary>The name of a zone, which can have more than one category.</summary>
+    public string? Zone { get; }
 
     public string? Search { get; }
 
@@ -65,23 +69,29 @@ public sealed record CatalogListQuery
     /// <summary>For the API and the page's address. Null means the default order.</summary>
     public string? Sort => SortText(_sortKey, _sortsDescending);
 
-    public int Page { get; private init; }
+    public int Page { get; }
 
     public int PageSize { get; }
 
     /// <summary>The kind is no filter: the list always shows one.</summary>
-    public bool HasFilters => Category is not null || Search is not null || Progress is not null;
+    public bool HasFilters => ChosenName is not null || Search is not null || Progress is not null;
 
-    /// <summary>Another list, so it starts at the first page.</summary>
-    public CatalogListQuery WithoutCategory() => this with { Category = null, Page = 1 };
+    /// <summary>What the reader chose on the start page, or null for a whole list. A category says more than its zone.</summary>
+    public string? ChosenName => Category ?? Zone;
 
     public ListCatalogEntriesRequest ToListRequest() =>
-        new(Kind, Category, Search, Progress, Sort, Page, PageSize);
-
-    public ListCatalogCategoriesRequest ToCategoriesRequest() => new(Kind);
+        new(Kind, Category, Zone, Search, Progress, Sort, Page, PageSize);
 
     /// <summary>For the pager: the same list on another page.</summary>
     public string ToPageRelativeUri(int page) => ToRelativeUri(Sort, page);
+
+    /// <summary>
+    /// For „Wyczyść”: the same kind and the same chosen name with nothing else. The way out of a chosen name is the
+    /// link next to it.
+    /// </summary>
+    public string ToClearedRelativeUri() =>
+        From(Kind, Category, Zone, search: null, progress: null, sort: null, page: null, pageSize: null)
+            .ToPageRelativeUri(page: 1);
 
     /// <summary>
     /// For a column header: up on the first click, and the other way when the list is already sorted by it. A new
@@ -100,9 +110,31 @@ public sealed record CatalogListQuery
     public string? AriaSortOf(string sortKey) =>
         sortKey != _sortKey ? null : _sortsDescending ? Descending : Ascending;
 
+    /// <summary>The whole list of one kind.</summary>
+    public static CatalogListQuery OfKind(string kind) =>
+        From(kind, category: null, zone: null, search: null, progress: null, sort: null, page: null, pageSize: null);
+
+    /// <summary>The list behind the numbers of a row of the start page: the whole zone, or the one category.</summary>
+    public static CatalogListQuery Of(CatalogCategoryRowResponse row, CatalogCategoryNumbersResponse numbers)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        ArgumentNullException.ThrowIfNull(numbers);
+
+        return From(
+            numbers.Kind,
+            numbers.Category,
+            zone: numbers.Category is null ? row.Name : null,
+            search: null,
+            progress: null,
+            sort: null,
+            page: null,
+            pageSize: null);
+    }
+
     public static CatalogListQuery From(
         string? kind,
         string? category,
+        string? zone,
         string? search,
         string? progress,
         string? sort,
@@ -114,6 +146,7 @@ public sealed record CatalogListQuery
         return new CatalogListQuery(
             ParseKind(kind),
             TextOrNull(category),
+            TextOrNull(zone),
             TextOrNull(search),
             ParseProgress(progress),
             sortKey,
@@ -130,6 +163,7 @@ public sealed record CatalogListQuery
         return From(
             kind,
             PageQuery.FirstValue(query, CategoryName),
+            PageQuery.FirstValue(query, ZoneName),
             PageQuery.FirstValue(query, SearchName),
             PageQuery.FirstValue(query, ProgressName),
             PageQuery.FirstValue(query, SortName),
@@ -140,6 +174,7 @@ public sealed record CatalogListQuery
     private CatalogListQuery(
         string kind,
         string? category,
+        string? zone,
         string? search,
         CatalogEntryProgressFilter? progress,
         string sortKey,
@@ -149,6 +184,7 @@ public sealed record CatalogListQuery
     {
         Kind = kind;
         Category = category;
+        Zone = zone;
         Search = search;
         Progress = progress;
         _sortKey = sortKey;
@@ -157,14 +193,9 @@ public sealed record CatalogListQuery
         PageSize = pageSize;
     }
 
-    private string ToRelativeUri(string? sort, int page)
-    {
-        string uri = Kind == CatalogKindDisplay.Default
-            ? PagePath
-            : QueryHelpers.AddQueryString(PagePath, KindName, Kind);
-
-        return QueryHelpers.AddQueryString(uri, StateParameters(sort, page));
-    }
+    /// <summary>Always with the kind: the address with no option at all is the start page.</summary>
+    private string ToRelativeUri(string? sort, int page) =>
+        QueryHelpers.AddQueryString(QueryHelpers.AddQueryString(PagePath, KindName, Kind), StateParameters(sort, page));
 
     /// <summary>
     /// The one writer of the list's state, so a new field reaches every address. It leaves the defaults out, so an
@@ -177,6 +208,11 @@ public sealed record CatalogListQuery
         if (Category is not null)
         {
             parameters[CategoryName] = Category;
+        }
+
+        if (Zone is not null)
+        {
+            parameters[ZoneName] = Zone;
         }
 
         if (Search is not null)

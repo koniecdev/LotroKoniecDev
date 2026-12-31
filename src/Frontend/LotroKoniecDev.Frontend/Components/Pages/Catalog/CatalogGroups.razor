@@ -1,0 +1,61 @@
+@using LotroKoniecDev.Frontend.Infrastructure.HttpClients
+@using LotroKoniecDev.TranslationSystem.Contracts.CatalogEntries
+@using LotroKoniecDev.TranslationSystem.Contracts.Common
+@using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.CatalogEntryAggregate.Enums
+@inject CatalogLoader Loader
+
+@if (_result is null)
+{
+    <CatalogLoadingLine/>
+}
+else if (_result.IsFailure)
+{
+    <CatalogLoadFailure Problem="@_result.ProblemDetails" Fallback="Nie udało się wczytać krain i grup."/>
+}
+else if (_result.Value.Items.Count == 0)
+{
+    <CatalogEmpty Heading="Brak danych" Text="Katalog nie ma jeszcze danych. Pojawią się tutaj, gdy administrator je wczyta."/>
+}
+else
+{
+    @* The hidden line stands next to the rows, so js/catalog-search.js cannot show it before they are here. *@
+    <p class="catalog-no-name" role="status" data-catalog-no-name hidden>Nie ma takiej nazwy. Naciśnij Enter, żeby poszukać zadania.</p>
+    @foreach (CatalogCategoryGroupResponse group in _result.Value.Items)
+    {
+        bool hasZones = group.Group is CatalogCategoryGroup.Zones;
+
+        <details class="panel catalog-group" open="@hasZones" data-catalog-group>
+            <summary class="panel-head"><h2>@CatalogGroupDisplay.Label(group.Group)</h2></summary>
+            <div class="panel-body">
+                @if (hasZones)
+                {
+                    @foreach ((CatalogLevelRange? range, IReadOnlyList<CatalogCategoryRowResponse> zones) in ByRange(group.Rows))
+                    {
+                        <section class="catalog-range" data-catalog-range>
+                            <h3>@CatalogGroupDisplay.Label(range)@if (CatalogGroupDisplay.Lands(range) is { } lands) {<span> · @lands</span>}</h3>
+                            <CatalogCategoryRows Rows="@zones"/>
+                        </section>
+                    }
+                }
+                else
+                {
+                    <CatalogCategoryRows Rows="@group.Rows"/>
+                }
+            </div>
+        </details>
+    }
+}
+
+@code
+{
+    private ApiResult<CollectionResponse<CatalogCategoryGroupResponse>>? _result;
+
+    protected override async Task OnInitializedAsync() => _result = await Loader.LoadCategoriesAsync(CancellationToken.None);
+
+    /// <summary>The API sends the zones in the order of the page, so the zones of one range already stand together.</summary>
+    private static IEnumerable<(CatalogLevelRange? Range, IReadOnlyList<CatalogCategoryRowResponse> Zones)> ByRange(
+        IReadOnlyList<CatalogCategoryRowResponse> zones) =>
+        zones.GroupBy(
+            zone => zone.LevelRange,
+            (range, ofTheRange) => (range, (IReadOnlyList<CatalogCategoryRowResponse>)[.. ofTheRange]));
+}

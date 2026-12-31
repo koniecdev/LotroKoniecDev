@@ -17,11 +17,10 @@ public sealed class CatalogListQueryTests
     [Fact]
     public void ToListRequest_WithEveryOption_SendsEachOne()
     {
-        CatalogListQuery query = From("Deed", "Lore", "Stout-axe", "InProgress", "level:desc", "3", "25");
+        CatalogListQuery query = From("Deed", "Lore", "Ered Luin", "Stout-axe", "InProgress", "level:desc", "3", "25");
 
         query.ToListRequest().ShouldBe(new ListCatalogEntriesRequest(
-            "Deed", "Lore", "Stout-axe", CatalogEntryProgressFilter.InProgress, "level:desc", 3, 25));
-        query.ToCategoriesRequest().ShouldBe(new ListCatalogCategoriesRequest("Deed"));
+            "Deed", "Lore", "Ered Luin", "Stout-axe", CatalogEntryProgressFilter.InProgress, "level:desc", 3, 25));
     }
 
     [Theory]
@@ -96,20 +95,32 @@ public sealed class CatalogListQueryTests
     [Fact]
     public void From_BlankTexts_AreNoFilters()
     {
-        CatalogListQuery query = From(category: " ", search: "\t ");
+        CatalogListQuery query = From(category: " ", zone: " ", search: "\t ");
 
         query.Category.ShouldBeNull();
+        query.Zone.ShouldBeNull();
+        query.ChosenName.ShouldBeNull();
         query.Search.ShouldBeNull();
         query.HasFilters.ShouldBeFalse();
     }
 
     [Theory]
-    [InlineData("Lore", null, null)]
-    [InlineData(null, "axe", null)]
-    [InlineData(null, null, "Complete")]
-    public void HasFilters_WithAnyOfTheThree_IsTrue(string? category, string? search, string? progress)
+    [InlineData("Lore", null, null, null)]
+    [InlineData(null, "Shire", null, null)]
+    [InlineData(null, null, "axe", null)]
+    [InlineData(null, null, null, "Complete")]
+    public void HasFilters_WithAnyOfTheFour_IsTrue(string? category, string? zone, string? search, string? progress)
     {
-        From(category: category, search: search, progress: progress).HasFilters.ShouldBeTrue();
+        From(category: category, zone: zone, search: search, progress: progress).HasFilters.ShouldBeTrue();
+    }
+
+    [Theory]
+    [InlineData(null, "Shire", "Shire")]
+    [InlineData("Moria: The Great Delving", null, "Moria: The Great Delving")]
+    [InlineData("Moria: The Great Delving", "Moria", "Moria: The Great Delving")]
+    public void ChosenName_WithACategoryAndAZone_IsTheNarrowerOne(string? category, string? zone, string expected)
+    {
+        From(category: category, zone: zone).ChosenName.ShouldBe(expected);
     }
 
     [Fact]
@@ -119,27 +130,42 @@ public sealed class CatalogListQueryTests
     }
 
     [Fact]
-    public void WithoutCategory_StartsAtTheFirstPageAndKeepsTheRest()
+    public void ToClearedRelativeUri_KeepsTheKindAndTheChosenNameOnly()
     {
-        CatalogListQuery query = From("Deed", "Bree-land", "axe", "Complete", "name:desc", "2", "25");
-
-        query.WithoutCategory().ShouldBe(From("Deed", null, "axe", "Complete", "name:desc", "1", "25"));
+        From("Deed", null, "Shire", "axe", "Complete", "name:desc", "2", "25").ToClearedRelativeUri()
+            .ShouldBe("/catalog?kind=Deed&zone=Shire");
+        From(category: "Mission", search: "axe").ToClearedRelativeUri().ShouldBe("/catalog?kind=Quest&category=Mission");
+        From().ToClearedRelativeUri().ShouldBe("/catalog?kind=Quest");
     }
 
     [Fact]
-    public void ToPageRelativeUri_WithTheDefaults_LeavesThemOut()
+    public void Of_ARowOfTheStartPage_AsksForTheWholeZoneOrForTheOneCategory()
     {
-        From().ToPageRelativeUri(1).ShouldBe("/catalog");
-        From().ToPageRelativeUri(2).ShouldBe("/catalog?page=2");
+        // Arrange: the numbers of a zone name no category.
+        CatalogCategoryRowResponse zone = new("Mûr Ghala", null, null, null, [], []);
+        CatalogCategoryNumbersResponse deeds = new("Deed", Category: null, Entries: 1, Approved: 0, TotalSlots: 1);
+
+        // Act & Assert
+        CatalogListQuery.Of(zone, deeds).ShouldBe(From("Deed", zone: "Mûr Ghala"));
+        CatalogListQuery.Of(zone, deeds with { Category = "Mûr Ghala Bounty" }).ShouldBe(From("Deed", category: "Mûr Ghala Bounty"));
+    }
+
+    /// <summary>An address with no option at all is the start page (#1974), so the kind always stands in it.</summary>
+    [Fact]
+    public void ToPageRelativeUri_WithTheDefaults_LeavesOutEverythingButTheKind()
+    {
+        From().ToPageRelativeUri(1).ShouldBe("/catalog?kind=Quest");
+        From().ToPageRelativeUri(2).ShouldBe("/catalog?kind=Quest&page=2");
+        CatalogListQuery.OfKind("Deed").ToPageRelativeUri(1).ShouldBe("/catalog?kind=Deed");
     }
 
     [Fact]
     public void ToPageRelativeUri_WithEveryOption_KeepsThemAll()
     {
-        CatalogListQuery query = From("Deed", "Łąki & lasy", "Stout axe", "InProgress", "level:desc", "3", "25");
+        CatalogListQuery query = From("Deed", "Łąki & lasy", "Mûr Ghala", "Stout axe", "InProgress", "level:desc", "3", "25");
 
         query.ToPageRelativeUri(4).ShouldBe(
-            "/catalog?kind=Deed&category=%C5%81%C4%85ki%20%26%20lasy&search=Stout%20axe&progress=InProgress"
+            "/catalog?kind=Deed&category=%C5%81%C4%85ki%20%26%20lasy&zone=M%C3%BBr%20Ghala&search=Stout%20axe&progress=InProgress"
             + "&sort=level%3Adesc&page=4&pageSize=25");
     }
 
@@ -153,13 +179,13 @@ public sealed class CatalogListQueryTests
     }
 
     [Theory]
-    [InlineData(null, CatalogEntrySortKeys.Category, "/catalog?sort=category%3Adesc")]
-    [InlineData("category:desc", CatalogEntrySortKeys.Category, "/catalog")]
-    [InlineData(null, CatalogEntrySortKeys.Name, "/catalog?sort=name")]
-    [InlineData("name", CatalogEntrySortKeys.Name, "/catalog?sort=name%3Adesc")]
-    [InlineData("name:desc", CatalogEntrySortKeys.Name, "/catalog?sort=name")]
-    [InlineData("name:desc", CatalogEntrySortKeys.Level, "/catalog?sort=level")]
-    [InlineData("name", CatalogEntrySortKeys.Category, "/catalog")]
+    [InlineData(null, CatalogEntrySortKeys.Category, "/catalog?kind=Quest&sort=category%3Adesc")]
+    [InlineData("category:desc", CatalogEntrySortKeys.Category, "/catalog?kind=Quest")]
+    [InlineData(null, CatalogEntrySortKeys.Name, "/catalog?kind=Quest&sort=name")]
+    [InlineData("name", CatalogEntrySortKeys.Name, "/catalog?kind=Quest&sort=name%3Adesc")]
+    [InlineData("name:desc", CatalogEntrySortKeys.Name, "/catalog?kind=Quest&sort=name")]
+    [InlineData("name:desc", CatalogEntrySortKeys.Level, "/catalog?kind=Quest&sort=level")]
+    [InlineData("name", CatalogEntrySortKeys.Category, "/catalog?kind=Quest")]
     public void ToSortRelativeUri_GoesUpFirstAndThenTheOtherWay(string? sort, string sortKey, string expected)
     {
         From(sort: sort).ToSortRelativeUri(sortKey).ShouldBe(expected);
@@ -168,10 +194,10 @@ public sealed class CatalogListQueryTests
     [Fact]
     public void ToSortRelativeUri_KeepsTheFiltersAndStartsAtTheFirstPage()
     {
-        CatalogListQuery query = From("Deed", "Lore", "axe", "Complete", null, "7", "100");
+        CatalogListQuery query = From("Deed", "Lore", "Shire", "axe", "Complete", null, "7", "100");
 
         query.ToSortRelativeUri(CatalogEntrySortKeys.Progress).ShouldBe(
-            "/catalog?kind=Deed&category=Lore&search=axe&progress=Complete&sort=progress&pageSize=100");
+            "/catalog?kind=Deed&category=Lore&zone=Shire&search=axe&progress=Complete&sort=progress&pageSize=100");
     }
 
     [Theory]
@@ -189,10 +215,10 @@ public sealed class CatalogListQueryTests
     [Fact]
     public void AddStateTo_WithEveryOption_AddsEachOneButTheKind()
     {
-        CatalogListQuery query = From("Deed", "Lore", "Stout-axe & co", "InProgress", "level:desc", "3", "25");
+        CatalogListQuery query = From("Deed", "Lore", "Shire", "Stout-axe & co", "InProgress", "level:desc", "3", "25");
 
         query.AddStateTo("/catalog/Deed/5")
-            .ShouldBe("/catalog/Deed/5?category=Lore&search=Stout-axe%20%26%20co&progress=InProgress&sort=level%3Adesc&page=3&pageSize=25");
+            .ShouldBe("/catalog/Deed/5?category=Lore&zone=Shire&search=Stout-axe%20%26%20co&progress=InProgress&sort=level%3Adesc&page=3&pageSize=25");
     }
 
     [Fact]
@@ -204,7 +230,7 @@ public sealed class CatalogListQueryTests
     [Fact]
     public void FromPageQuery_ReadsBackEveryOptionThatAddStateToWrote()
     {
-        CatalogListQuery query = From("Deed", "Lore", "Stout-axe & co", "InProgress", "level:desc", "3", "25");
+        CatalogListQuery query = From("Deed", "Lore", "Shire", "Stout-axe & co", "InProgress", "level:desc", "3", "25");
 
         CatalogListQuery.FromPageQuery("Deed", query.AddStateTo("https://lotro-translator.pl/catalog/Deed/5")).ShouldBe(query);
     }
@@ -223,10 +249,11 @@ public sealed class CatalogListQueryTests
     private static CatalogListQuery From(
         string? kind = null,
         string? category = null,
+        string? zone = null,
         string? search = null,
         string? progress = null,
         string? sort = null,
         string? page = null,
         string? pageSize = null) =>
-        CatalogListQuery.From(kind, category, search, progress, sort, page, pageSize);
+        CatalogListQuery.From(kind, category, zone, search, progress, sort, page, pageSize);
 }

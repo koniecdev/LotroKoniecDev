@@ -18,22 +18,20 @@ internal sealed class CatalogLoader
     private readonly IDiscoveryCache _discoveryCache;
     private readonly ITranslationSystemClient _client;
 
-    public async Task<ApiResult<CollectionResponse<string>>> LoadCategoriesAsync(
-        ListCatalogCategoriesRequest request,
+    /// <summary>The groups and the zones of the start page.</summary>
+    public async Task<ApiResult<CollectionResponse<CatalogCategoryGroupResponse>>> LoadCategoriesAsync(
         CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(request);
-
         ApiResult<string> href = await _discoveryCache.ResolveTranslationSystemHrefAsync(
             Rels.CatalogCategories,
             cancellationToken);
         if (href.IsFailure)
         {
-            return ApiResult.Failure<CollectionResponse<string>>(href.ProblemDetails!);
+            return ApiResult.Failure<CollectionResponse<CatalogCategoryGroupResponse>>(href.ProblemDetails!);
         }
 
-        return await _client.GetApiResultAsync<CollectionResponse<string>>(
-            QueryHelpers.AddQueryString(href.Value, request.ToQueryParameters()),
+        return await _client.GetApiResultAsync<CollectionResponse<CatalogCategoryGroupResponse>>(
+            href.Value,
             cancellationToken);
     }
 

@@ -17,7 +17,7 @@ public sealed class GameTextPagesVisitorTests : IClassFixture<ProductionFrontend
     [InlineData("/translations?search=%C5%82%C4%85ka%20%26%20las&match=WholeWord&status=Draft&conflictsOnly=true&mine=true&page=2&pageSize=25")]
     [InlineData("/catalog")]
     [InlineData("/catalog/Quest/1879048439")]
-    [InlineData("/catalog?kind=Deed&category=Bree-land&search=%C5%82%C4%85ka%20%26%20las&progress=InProgress&sort=name%3Adesc&page=2&pageSize=25")]
+    [InlineData("/catalog?kind=Deed&category=Bree-land&zone=Bree-land&search=%C5%82%C4%85ka%20%26%20las&progress=InProgress&sort=name%3Adesc&page=2&pageSize=25")]
     public async Task Get_AsAVisitor_GoesToTheSignInWithTheWholeAddress(string address)
     {
         // Arrange

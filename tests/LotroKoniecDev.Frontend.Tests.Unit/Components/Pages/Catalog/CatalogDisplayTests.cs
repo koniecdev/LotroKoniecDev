@@ -1,4 +1,6 @@
 using LotroKoniecDev.Frontend.Components.Pages.Catalog;
+using LotroKoniecDev.TranslationSystem.Contracts.CatalogEntries;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.CatalogEntryAggregate.Enums;
 
 namespace LotroKoniecDev.Frontend.Tests.Unit.Components.Pages.Catalog;
 
@@ -32,6 +34,64 @@ public sealed class CatalogDisplayTests
     public void KindGenitive_CallsAnUnknownKindAnEntry(string kind, string expected)
     {
         CatalogKindDisplay.Genitive(kind).ShouldBe(expected);
+    }
+
+    [Theory]
+    [InlineData("Quest", "Wszystkie zadania")]
+    [InlineData("Deed", "Wszystkie czyny")]
+    public void KindWholeListLabel_NamesTheKind(string kind, string expected)
+    {
+        CatalogKindDisplay.WholeListLabel(kind).ShouldBe(expected);
+    }
+
+    [Theory]
+    [InlineData(CatalogCategoryGroup.Zones, "Krainy")]
+    [InlineData(CatalogCategoryGroup.Story, "Fabuła")]
+    [InlineData(CatalogCategoryGroup.Instances, "Instancje i rajdy")]
+    [InlineData(CatalogCategoryGroup.Missions, "Misje i potyczki")]
+    [InlineData(CatalogCategoryGroup.ClassesAndRaces, "Klasy i rasy")]
+    [InlineData(CatalogCategoryGroup.Factions, "Frakcje")]
+    [InlineData(CatalogCategoryGroup.Crafting, "Rzemiosło")]
+    [InlineData(CatalogCategoryGroup.Festivals, "Festyny")]
+    [InlineData(CatalogCategoryGroup.PvP, "PvP")]
+    [InlineData(CatalogCategoryGroup.Other, "Pozostałe")]
+    public void GroupLabel_HasAPolishNameForEveryGroup(CatalogCategoryGroup group, string expected)
+    {
+        CatalogGroupDisplay.Label(group).ShouldBe(expected);
+    }
+
+    [Theory]
+    [InlineData(CatalogLevelRange.UpTo50, "Poziom 1–50", "Eriador")]
+    [InlineData(CatalogLevelRange.UpTo65, "Poziom 51–65", "Moria, Lothlórien, Mirkwood")]
+    [InlineData(CatalogLevelRange.UpTo95, "Poziom 66–95", "Dunland, Rohan")]
+    [InlineData(CatalogLevelRange.UpTo105, "Poziom 96–105", "Gondor")]
+    [InlineData(CatalogLevelRange.UpTo129, "Poziom 106–129", "Mordor, Dale, Vales of Anduin")]
+    [InlineData(CatalogLevelRange.UpTo139, "Poziom 130–139", "Elderslade, Gundabad")]
+    [InlineData(CatalogLevelRange.From140, "Od poziomu 140", "King's Gondor, Umbar, Harad, Draugardh")]
+    [InlineData(null, "Bez poziomu", null)]
+    public void RangeLabel_HasAPolishNameAndTheLandsForEveryRange(CatalogLevelRange? range, string expected, string? lands)
+    {
+        CatalogGroupDisplay.Label(range).ShouldBe(expected);
+        CatalogGroupDisplay.Lands(range).ShouldBe(lands);
+    }
+
+    /// <summary>A group or a range that joins the enum gets its row above.</summary>
+    [Fact]
+    public void GroupAndRangeLabels_LeaveNoValueWithItsCodeName()
+    {
+        Enum.GetValues<CatalogCategoryGroup>().Where(group => group is not CatalogCategoryGroup.PvP)
+            .ShouldAllBe(group => CatalogGroupDisplay.Label(group) != group.ToString());
+        Enum.GetValues<CatalogLevelRange>()
+            .ShouldAllBe(range => CatalogGroupDisplay.Label(range) != range.ToString() && CatalogGroupDisplay.Lands(range) != null);
+    }
+
+    [Theory]
+    [InlineData(43, 50, "poziom 43–50")]
+    [InlineData(85, 85, "poziom 85")]
+    [InlineData(null, null, null)]
+    public void Levels_OfARow_ShowOneNumberWhenBothAreTheSame(int? lowest, int? highest, string? expected)
+    {
+        CatalogGroupDisplay.Levels(new CatalogCategoryRowResponse("Angmar", null, lowest, highest, [], [])).ShouldBe(expected);
     }
 
     [Fact]

@@ -16,14 +16,15 @@ internal static class CatalogImportWarningDisplay
 
         string? text = warning.Code switch
         {
-            CatalogImportWarningCodes.CategoryListMissing =>
-                $"kategorie zostają numerami, bo w zipie nie ma pliku {string.Join(" ani pliku ", warning.Details)}.",
             CatalogImportWarningCodes.RecordWithoutTexts => $"pominięto wpisy bez tekstów. {HowOften(warning)}",
             CatalogImportWarningCodes.RecordWithoutName => $"pominięto wpisy bez nazwy. {HowOften(warning)}",
             CatalogImportWarningCodes.CategoryWithoutName =>
                 $"wpisy mają numer zamiast kategorii, bo lista kategorii nie ma dla niego nazwy. {HowOften(warning)}",
             CatalogImportWarningCodes.TextInUnknownPlace =>
                 $"nie odczytano tekstów z miejsca „{string.Join(", ", warning.Details)}”, bo import go nie zna. {HowOften(warning)}",
+            CatalogImportWarningCodes.CategoryWithoutGroup =>
+                $"te nazwy nie mają swojej grupy, więc stoją w „Pozostałe”: {string.Join(", ", warning.Details)}.",
+            CatalogImportWarningCodes.NewZone => $"nowe krainy w katalogu: {string.Join(", ", warning.Details)}.",
             _ => null
         };
 

@@ -69,7 +69,7 @@ public sealed class CatalogEntryTests : BunitContext
         component.Find("[role=progressbar]").GetAttribute("aria-valuenow").ShouldBe("26");
         IElement back = component.Find(".head-actions a");
         back.TextContent.ShouldBe("← Katalog");
-        back.GetAttribute("href").ShouldBe("/catalog");
+        back.GetAttribute("href").ShouldBe("/catalog?kind=Quest");
     }
 
     [Fact]
@@ -481,7 +481,7 @@ public sealed class CatalogEntryTests : BunitContext
         IRenderedComponent<CatalogEntryComponent> component = Open(query: $"?{listState}&approved=3&skipped=1&lastText=saved");
 
         // Assert: the notes of the last press stay behind.
-        component.Find(".head-actions a").GetAttribute("href").ShouldBe($"/catalog?{listState}");
+        component.Find(".head-actions a").GetAttribute("href").ShouldBe($"/catalog?kind=Quest&{listState}");
         component.Find("tbody a").GetAttribute("href").ShouldBe($"/editor/{row.Id.Value}?entry=Quest%2F1879048439&{listState}");
         component.Find("form[method=post]").GetAttribute("action").ShouldBe($"{EntryAddress}?{listState}");
     }

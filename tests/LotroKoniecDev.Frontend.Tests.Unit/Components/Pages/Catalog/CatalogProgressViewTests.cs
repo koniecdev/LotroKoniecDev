@@ -32,6 +32,13 @@ public sealed class CatalogProgressViewTests
     }
 
     [Fact]
+    public void From_CountsOfManyEntries_FollowsTheSameRule()
+    {
+        CatalogProgressView.From(approved: 1, totalSlots: 4_100).ShouldBe(CatalogProgressView.From(ProgressOf(1, 4_100)));
+        CatalogProgressView.From(approved: 0, totalSlots: 0).HasTextsToTranslate.ShouldBeFalse();
+    }
+
+    [Fact]
     public void From_WithNoProgress_Throws()
     {
         Should.Throw<ArgumentNullException>(() => CatalogProgressView.From(null!)).ParamName.ShouldBe("progress");

@@ -34,16 +34,18 @@ public sealed class CatalogImportWarningDisplayTests
 
     [Theory]
     [InlineData(
-        new[] { "enums/QuestCategory.xml" },
-        "quests.xml: kategorie zostają numerami, bo w zipie nie ma pliku enums/QuestCategory.xml.")]
+        "CatalogImport.CategoryWithoutGroup",
+        new[] { "A Thing" },
+        "quests.xml: te nazwy nie mają swojej grupy, więc stoją w „Pozostałe”: A Thing.")]
     [InlineData(
-        new[] { "enums/QuestCategory.xml", "labels/en/enum-QuestCategory.xml" },
-        "quests.xml: kategorie zostają numerami, bo w zipie nie ma pliku enums/QuestCategory.xml ani pliku labels/en/enum-QuestCategory.xml.")]
-    public void FindText_ForAMissingCategoryList_NamesEveryMissingFile(string[] missingFiles, string expected)
+        "CatalogImport.CategoryWithoutGroup",
+        new[] { "A Thing", "New Thing" },
+        "quests.xml: te nazwy nie mają swojej grupy, więc stoją w „Pozostałe”: A Thing, New Thing.")]
+    [InlineData("CatalogImport.NewZone", new[] { "Newland", "Far Land" }, "quests.xml: nowe krainy w katalogu: Newland, Far Land.")]
+    public void FindText_ForANoticeAboutNames_NamesEachOne(string code, string[] names, string expected)
     {
         // Arrange
-        CatalogImportWarning warning = new(
-            "CatalogImport.CategoryListMissing", "English.", "quests.xml", Count: null, FirstDid: null, missingFiles);
+        CatalogImportWarning warning = new(code, "English.", "quests.xml", Count: null, FirstDid: null, names);
 
         // Act
         string? text = CatalogImportWarningDisplay.FindText(warning);

@@ -234,6 +234,8 @@ internal static partial class ApiProblemCopy
                 "W zipie nie ma żadnego pliku, który import umie odczytać. Katalog został bez zmian.",
             ["CatalogImport.SameFileTwice"] =
                 "Zip ma ten sam plik więcej niż raz, więc nie wiadomo, który odczytać. Katalog został bez zmian.",
+            ["CatalogImport.CategoryListMissing"] =
+                "W zipie brakuje listy kategorii. Katalog został bez zmian.",
             ["CatalogImport.UnpackedTooLarge"] =
                 "Pliki z zipa są po rozpakowaniu za duże. Katalog został bez zmian.",
             ["CatalogImport.DamagedFile"] =
@@ -443,6 +445,7 @@ internal static partial class ApiProblemCopy
             "Glossary.InvalidImportEntry",
             "CatalogImport.NoKnownFile",
             "CatalogImport.SameFileTwice",
+            "CatalogImport.CategoryListMissing",
             "CatalogImport.UnpackedTooLarge",
             "CatalogImport.DamagedFile",
             "CatalogImport.ParseFailed",

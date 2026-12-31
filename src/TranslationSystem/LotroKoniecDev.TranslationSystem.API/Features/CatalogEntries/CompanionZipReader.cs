@@ -271,9 +271,6 @@ internal static class CompanionZipReader
         return $"{CompanionMessageText.Shorten(message, MaxShownErrorLength)} ({place})";
     }
 
-    /// <summary>
-    /// The files of one kind in the zip.
-    /// </summary>
     private sealed record KindFiles(
         ICompanionRecordMap RecordMap,
         ZipArchiveEntry Data,

@@ -101,10 +101,13 @@ internal static class CatalogCategoryTree
 
     /// <summary>
     /// One row per name. The quests come first, so a name that the deeds spell another way has the quests' spelling.
+    /// A bare number is one row per kind.
     /// </summary>
     private static IEnumerable<Row> NamesOf(IEnumerable<Category> categories, Func<Category, string> nameOf) =>
         categories.GroupBy(
-            category => CatalogCategoryPlaces.Fold(nameOf(category)),
+            category => (
+                CatalogCategoryPlaces.Fold(nameOf(category)),
+                CatalogCategoryPlaces.IsNumber(category.Name) ? category.Kind : null),
             (_, sameName) =>
             {
                 Category[] ofTheName = [.. sameName];

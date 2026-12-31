@@ -43,7 +43,7 @@ internal static class CatalogCategoryNotices
         foreach ((string file, IReadOnlyList<string> names) in uploaded)
         {
             // A category that has only a number has a notice of its own.
-            string[] withoutGroup = [.. names.Where(name => !places[name].IsKnown && !name.All(char.IsAsciiDigit))];
+            string[] withoutGroup = [.. names.Where(name => !places[name].IsKnown && !CatalogCategoryPlaces.IsNumber(name))];
             if (withoutGroup.Length > 0)
             {
                 notices.Add(Describe(

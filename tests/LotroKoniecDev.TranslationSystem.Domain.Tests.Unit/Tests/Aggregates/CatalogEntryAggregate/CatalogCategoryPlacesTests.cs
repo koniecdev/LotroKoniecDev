@@ -59,6 +59,43 @@ public sealed class CatalogCategoryPlacesTests
         place.ShouldBe(new CatalogCategoryPlace(CatalogCategoryGroup.Zones, "Newland", "East: The Old Road", IsKnown: true));
     }
 
+    [Fact]
+    public void Of_SpacesAroundTheColon_ShouldNotGoIntoTheNameOfTheZone()
+    {
+        // Act: a list is asked with the shown name, and every text a caller types is trimmed.
+        IReadOnlyDictionary<string, CatalogCategoryPlace> places = CatalogCategoryPlaces.Of(["Newland : East", "Newland"]);
+
+        // Assert
+        places["Newland : East"].ShouldBe(new CatalogCategoryPlace(CatalogCategoryGroup.Zones, "Newland", "East", IsKnown: true));
+        places["Newland"].Zone.ShouldBe("Newland");
+    }
+
+    [Theory]
+    [InlineData("300", true)]
+    [InlineData("0", true)]
+    [InlineData("", false)]
+    [InlineData("-1", false)]
+    [InlineData("Book 9", false)]
+    [InlineData("٣", false)]
+    public void IsNumber_Name_ShouldBeTrueOnlyForDigits(string name, bool expected)
+    {
+        // Act
+        bool isNumber = CatalogCategoryPlaces.IsNumber(name);
+
+        // Assert
+        isNumber.ShouldBe(expected);
+    }
+
+    [Fact]
+    public void IsNumber_NullName_ShouldThrow()
+    {
+        // Act
+        Action read = () => CatalogCategoryPlaces.IsNumber(null!);
+
+        // Assert
+        read.ShouldThrow<ArgumentNullException>().ParamName.ShouldBe("name");
+    }
+
     [Theory]
     [InlineData("Tirith Rhaw", CatalogCategoryGroup.PvP)]
     [InlineData("tírith rhaw", CatalogCategoryGroup.PvP)]

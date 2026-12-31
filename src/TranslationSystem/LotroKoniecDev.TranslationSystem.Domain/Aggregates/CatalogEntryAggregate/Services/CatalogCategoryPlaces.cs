@@ -59,7 +59,7 @@ public static class CatalogCategoryPlaces
                 continue;
             }
 
-            if (name.Split(PartSeparator, count: 2) is not [{ Length: > 0 } beforeColon, { Length: > 0 } part])
+            if (name.Split(PartSeparator, count: 2, StringSplitOptions.TrimEntries) is not [{ Length: > 0 } beforeColon, { Length: > 0 } part])
             {
                 continue;
             }
@@ -133,6 +133,17 @@ public static class CatalogCategoryPlaces
         string lowerCase = withoutAccents.ToLowerInvariant();
 
         return lowerCase.StartsWith(Article, StringComparison.Ordinal) ? lowerCase[Article.Length..] : lowerCase;
+    }
+
+    /// <summary>
+    /// A category that the game's list gives no name keeps its number, and the same number means another category for
+    /// quests than for deeds (spec 0008).
+    /// </summary>
+    public static bool IsNumber(string name)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+
+        return name.Length > 0 && name.All(char.IsAsciiDigit);
     }
 
     private static KnownPlace? FindKnown(string name)

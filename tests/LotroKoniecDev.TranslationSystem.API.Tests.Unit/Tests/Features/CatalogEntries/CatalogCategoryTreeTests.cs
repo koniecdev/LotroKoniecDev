@@ -251,6 +251,18 @@ public sealed class CatalogCategoryTreeTests
     }
 
     [Fact]
+    public void Of_ANumberThatBothKindsHave_ShouldGiveEachKindARowOfItsOwn()
+    {
+        // Act: the same number is another category in each list of the game (INV-13.11).
+        IReadOnlyList<CatalogCategoryRowResponse> rows = CatalogCategoryTree.Of(
+            [new(Deed, "300", 90, 4), new(Quest, "300", 10, 12)], NothingCounted).ShouldHaveSingleItem().Rows;
+
+        // Assert
+        rows.Select(row => (row.Name, row.LowestLevel, row.Kinds.Single().Kind, row.Kinds.Single().Entries))
+            .ShouldBe([("300", 10, Quest, 12), ("300", 90, Deed, 4)]);
+    }
+
+    [Fact]
     public void Of_AnEmptyCatalog_ShouldHaveNoGroups()
     {
         // Act

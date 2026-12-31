@@ -258,6 +258,8 @@ catalog entry covers.
   5. everything else stands in „Pozostałe”.
 - **Names are compared without accents, letter case and "The" at the start.** The page shows the game's own spelling
   of a zone, and the one of our line only where no category has the zone's name before a colon.
+- **A category that has only a number has a row for each kind**, because the same number is another category for quests
+  than for deeds (INV-13.11).
 - **A place is worked out on every read and never stored** (ADR-0086). It depends on the names of the other kind too,
   and an import can replace one kind alone.
 - **Levels** come from the quests of a row, and from its deeds only when it has no quest. A level below 1 is a code and
@@ -279,7 +281,8 @@ catalog entry covers.
   start page. The other filters keep it. „Wyczyść” clears them and keeps the kind and the chosen name. After a change
   of the kind, a name that the other kind lacks gives an empty list.
 - **The search box** looks for quests by name on Enter. A small script also hides the names that do not match while
-  the reader types; without it every name stays there.
+  the reader types; without it every name stays there. It also finds a part by its whole name, as the list writes it
+  ("Moria: The Great Delving"), and it closes again only the zones and groups that it opened itself.
 - The progress is the held count of the list's filter (ADR-0021), so it can be a few seconds behind an approval. After
   an import a new name shows its entries and no bar until the next count.
 

@@ -132,7 +132,7 @@ public sealed class CatalogProgressRefreshTests : IAsyncLifetime
         await SeedQuestAsync(TranslationStatus.Approved, TranslationStatus.Draft);
         CatalogEntryProgressFilter[] before = await FiltersThatShowAsync(QuestDid);
         const int newDid = QuestDid + 1;
-        byte[] zip = CompanionZip.Of((
+        byte[] zip = CompanionZip.OfWithLists((
             CompanionZip.Quests,
             $"""<quests><quest id="{newDid}" name="The new quest" rawName="key:{FileId}:1"/></quests>"""));
         using MultipartFormDataContent form = new()
@@ -150,6 +150,25 @@ public sealed class CatalogProgressRefreshTests : IAsyncLifetime
         before.ShouldBe([CatalogEntryProgressFilter.InProgress]);
         (await FiltersThatShowAsync(newDid)).ShouldBe([CatalogEntryProgressFilter.InProgress]);
         (await FiltersThatShowAsync(QuestDid)).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task ListCategories_AfterAnApproval_ShouldShowTheNewProgressOnceTheCountEnded()
+    {
+        // Arrange: the start page reads the same held numbers (#1974).
+        Translation[] rows = await SeedQuestAsync(TranslationStatus.Draft, TranslationStatus.Draft);
+        CatalogCategoryNumbersResponse before = await NumbersOfTheZoneAsync();
+
+        // Act
+        HttpResponseMessage response = await AdminClient().PostAsJsonAsync(
+            $"/api/v1/translations/{rows[0].Id.Value}/approve",
+            new ApproveTranslationRequest(rows[0].WaitingProposal!.Id.Value, rows[0].UpdatedAt));
+        await _factory.WaitForArtifactRebuildQuiesceAsync();
+
+        // Assert
+        response.EnsureSuccessStatusCode();
+        before.ShouldBe(new CatalogCategoryNumbersResponse("Quest", Category: null, Entries: 1, Approved: 0, TotalSlots: 2));
+        (await NumbersOfTheZoneAsync()).ShouldBe(before with { Approved = 1 });
     }
 
     [Fact]
@@ -211,6 +230,17 @@ public sealed class CatalogProgressRefreshTests : IAsyncLifetime
             $"{Route}{options}", JsonOptions)).ShouldNotBeNull();
     }
 
+    /// <summary>The numbers of the only zone on the start page.</summary>
+    private async Task<CatalogCategoryNumbersResponse> NumbersOfTheZoneAsync()
+    {
+        using HttpClient client = AdminClient();
+        CollectionResponse<CatalogCategoryGroupResponse> groups =
+            (await client.GetFromJsonAsync<CollectionResponse<CatalogCategoryGroupResponse>>($"{Route}/categories", JsonOptions))
+            .ShouldNotBeNull();
+
+        return groups.Items.Single().Rows.Single().Kinds.Single();
+    }
+
     private async Task<CatalogEntryProgressFilter[]> FiltersThatShowAsync(int did)
     {
         List<CatalogEntryProgressFilter> filters = [];
@@ -238,7 +268,7 @@ public sealed class CatalogProgressRefreshTests : IAsyncLifetime
                 FragmentKey.Create(FileId, index + 1).Value, status, _versionId, _authorId, _approverId, Now));
         }
 
-        await dbContext.SeedCatalogEntryAsync(CatalogKind.Quest, QuestDid, "The old quest", [("Name", null, FileId, 1)]);
+        await dbContext.SeedCatalogEntryAsync(CatalogKind.Quest, QuestDid, "The old quest", [("Name", null, FileId, 1)], category: "Shire");
         return [.. rows];
     }
 }

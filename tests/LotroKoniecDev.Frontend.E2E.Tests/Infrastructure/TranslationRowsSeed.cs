@@ -161,6 +161,8 @@ internal sealed class TranslationRowsSeed
             string.Create(CultureInfo.InvariantCulture, $"{CatalogSeed.FullQuestFileId}||{text.GossipId}||{text.English}||NULL||NULL||1"));
         IEnumerable<string> walkQuestLines = _catalog.WalkQuestTexts.Select(text =>
             string.Create(CultureInfo.InvariantCulture, $"{CatalogSeed.WalkQuestFileId}||{text.GossipId}||{text.English}||NULL||NULL||1"));
+        IEnumerable<string> startPageLines = _catalog.StartPageEntries.Select(entry =>
+            string.Create(CultureInfo.InvariantCulture, $"{entry.FileId}||{CatalogSeed.NameGossipId}||{entry.Name}||NULL||NULL||1"));
         string exported = string.Join(
             '\n',
             wayBackLines
@@ -175,7 +177,8 @@ internal sealed class TranslationRowsSeed
                 .Concat(staleSaveLines)
                 .Concat(catalogLines)
                 .Concat(fullQuestLines)
-                .Concat(walkQuestLines));
+                .Concat(walkQuestLines)
+                .Concat(startPageLines));
 
         await page.GotoAsync($"{frontendBaseUrl}/import-export");
         await page.GetByLabel("Plik exported.txt", new() { Exact = true }).SetInputFilesAsync(new FilePayload

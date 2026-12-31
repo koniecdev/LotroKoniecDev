@@ -27,7 +27,7 @@ public sealed class EditorCatalogEntryTests : E2ETestBase
     {
         // Arrange: from a filtered and sorted list to the quest, and from its first text to the editor.
         await SeedAsync();
-        string listAddress = $"{Fixture.FrontendBaseUrl}/catalog?search={Fixture.Catalog.WalkQuestToken}&sort=level%3Adesc";
+        string listAddress = $"{Fixture.FrontendBaseUrl}/catalog?kind=Quest&search={Fixture.Catalog.WalkQuestToken}&sort=level%3Adesc";
         await Page.GotoAsync(listAddress);
         await Page.GetByRole(AriaRole.Link, new() { Name = Fixture.Catalog.WalkQuestName, Exact = true }).ClickAsync();
         await Page.GetByRole(AriaRole.Link, new() { Name = "Edytuj", Exact = true }).First.ClickAsync();

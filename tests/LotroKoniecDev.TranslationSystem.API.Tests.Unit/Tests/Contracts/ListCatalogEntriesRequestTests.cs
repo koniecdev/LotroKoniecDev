@@ -31,7 +31,7 @@ public sealed class ListCatalogEntriesRequestTests
     public void ToQueryParameters_WithBlankOptions_ShouldWriteOnlyThePaging(string? blank)
     {
         // Arrange
-        ListCatalogEntriesRequest request = new(Kind: blank, Category: blank, Search: blank, Sort: blank);
+        ListCatalogEntriesRequest request = new(Kind: blank, Category: blank, Zone: blank, Search: blank, Sort: blank);
 
         // Act
         IReadOnlyList<KeyValuePair<string, string?>> parameters = request.ToQueryParameters();
@@ -56,6 +56,7 @@ public sealed class ListCatalogEntriesRequestTests
         ListCatalogEntriesRequest request = new(
             Kind: "Deed",
             Category: "Lore",
+            Zone: "Ered Luin",
             Search: " Stout-axe ",
             Progress: progress,
             Sort: "level:desc",
@@ -70,6 +71,7 @@ public sealed class ListCatalogEntriesRequestTests
         [
             new KeyValuePair<string, string?>("kind", "Deed"),
             new KeyValuePair<string, string?>("category", "Lore"),
+            new KeyValuePair<string, string?>("zone", "Ered Luin"),
             new KeyValuePair<string, string?>("search", " Stout-axe "),
             new KeyValuePair<string, string?>("progress", expectedProgress),
             new KeyValuePair<string, string?>("sort", "level:desc"),

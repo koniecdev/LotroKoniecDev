@@ -1,0 +1,52 @@
+@using LotroKoniecDev.TranslationSystem.Contracts.CatalogEntries
+
+@* js/catalog-search.js reads the name of each row from its attribute. *@
+<ul class="catalog-rows">
+    @foreach (CatalogCategoryRowResponse row in Rows)
+    {
+        <li data-catalog-name="@SearchedNamesOf(row)">
+            @if (Opens(row))
+            {
+                <details>
+                    <summary class="catalog-row"><CatalogCategoryCells Row="@row"/></summary>
+                    <CatalogCategoryRows Rows="@row.Parts"/>
+                </details>
+            }
+            else
+            {
+                <div class="catalog-row"><CatalogCategoryCells Row="@row"/></div>
+            }
+        </li>
+    }
+</ul>
+
+@code
+{
+    private const string NameSeparator = "|";
+
+    [Parameter, EditorRequired]
+    public required IReadOnlyList<CatalogCategoryRowResponse> Rows { get; set; }
+
+    /// <summary>
+    /// Only when its parts show other numbers than the zone itself: the quests or the deeds are in more than one
+    /// category.
+    /// </summary>
+    private static bool Opens(CatalogCategoryRowResponse row) =>
+        row.Parts.SelectMany(part => part.Kinds).CountBy(numbers => numbers.Kind).Any(kind => kind.Value > 1);
+
+    /// <summary>
+    /// A row that does not open also carries the whole names of its categories: "Nan Curunír" finds Isengard, and so
+    /// does "Isengard: Nan Curunír", as the list writes it.
+    /// </summary>
+    private static string SearchedNamesOf(CatalogCategoryRowResponse row) =>
+        Opens(row)
+            ? row.Name
+            : string.Join(
+                NameSeparator,
+                row.Parts
+                    .SelectMany(part => part.Kinds)
+                    .Select(numbers => numbers.Category)
+                    .OfType<string>()
+                    .Prepend(row.Name)
+                    .Distinct());
+}

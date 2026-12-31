@@ -30,17 +30,22 @@ internal static class CatalogProgressTestData
     /// One named text per status, and <c>null</c> for a text with no row. Every entry has a file of its own.
     /// </summary>
     public static IApplicationReadDbContext CatalogOf(
-        params (string Kind, int Did, TranslationStatus?[] Texts)[] entries)
+        params (string Kind, int Did, TranslationStatus?[] Texts)[] entries) =>
+        CatalogOf([.. entries.Select(entry => (entry.Kind, entry.Did, (string?)null, entry.Texts))]);
+
+    /// <inheritdoc cref="CatalogOf((string, int, TranslationStatus?[])[])"/>
+    public static IApplicationReadDbContext CatalogOf(
+        params (string Kind, int Did, string? Category, TranslationStatus?[] Texts)[] entries)
     {
         GameVersionId versionId = GameVersionId.Create();
         List<CatalogEntryReadModel> catalogEntries = [];
         List<TranslationReadModel> rows = [];
 
-        foreach ((int index, (string kind, int did, TranslationStatus?[] texts)) in entries.Index())
+        foreach ((int index, (string kind, int did, string? category, TranslationStatus?[] texts)) in entries.Index())
         {
             int fileId = 620756992 + index;
             CatalogEntryId entryId = CatalogEntryId.Create();
-            catalogEntries.Add(new CatalogEntryReadModel(entryId, did, kind, $"{kind} {did}", Category: null, Level: null)
+            catalogEntries.Add(new CatalogEntryReadModel(entryId, did, kind, $"{kind} {did}", category, Level: null)
             {
                 TextSlots =
                 [

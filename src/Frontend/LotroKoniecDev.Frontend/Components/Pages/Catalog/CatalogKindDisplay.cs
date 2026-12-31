@@ -25,6 +25,9 @@ internal static class CatalogKindDisplay
         _ => kind
     };
 
+    /// <summary>The link to the whole list of the kind.</summary>
+    public static string WholeListLabel(string kind) => $"Wszystkie {Label(kind).ToLowerInvariant()}";
+
     /// <summary>The name of one entry of the kind.</summary>
     public static string SingularLabel(string kind) => FindKnown(kind) switch
     {

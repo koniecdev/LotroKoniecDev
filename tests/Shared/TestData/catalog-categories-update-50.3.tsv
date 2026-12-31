@@ -1,0 +1,502 @@
+# kind	category	group	zone	range	entries by level (- = no level)
+Quest	...and the Verses of Victory	Story			160:52
+Quest	Agarnaith Allegiance Quests	Factions			115:16
+Quest	Agoroth, the Narrowdelve	Instances			-2:6 50:5 110:1
+Quest	Allegiance: Durin's Folk	Factions			110:10
+Quest	Allegiance: Hobbits of the Company	Factions			105:1 110:10
+Quest	Allegiance: The Court of Lothlórien	Factions			110:11
+Quest	Allegiance: The Kingdom of Gondor	Factions			110:11
+Quest	Allegiance: The Ledger-keepers	Factions			147:3
+Quest	Allegiance: The Order of the Eagle	Factions			147:3
+Quest	Allegiance: The Zhélruka Clan	Factions			-1:10
+Quest	Amdân Dammul, the Bloody Threshold	Instances			1:5 130:5
+Quest	Angmar	Zones	Angmar	UpTo50	-2:10 1:1 40:4 41:2 42:7 43:30 44:30 45:4 46:2 47:22 48:21 49:20 50:37 60:19
+Quest	Angmar Reborn	Story			140:12
+Quest	Anniversary Event	Festivals			-2:5 -1:98 1:1 10:1
+Quest	Annúminas	Instances			-2:21 39:4
+Quest	Ashes and Stars	Instances			-2:10 100:7
+Quest	Azanulbizar	Zones	Azanulbizar	UpTo139	-2:5 130:75
+Quest	Barad Gúlaran	Instances			50:4
+Quest	Before the Shadow, Afterword	Story			32:1 72:1
+Quest	Before the Shadow, Book 1	Story			8:1 9:1 10:1 11:1 12:1 13:3 14:1 15:2 16:1
+Quest	Before the Shadow, Book 2	Story			17:1 18:1 19:2 20:1 21:1 22:3 23:1
+Quest	Before the Shadow, Book 3	Story			23:2 24:3 25:2 26:1 27:1 28:1 30:2 32:3
+Quest	Before the Shadow, Prologue	Story			1:7 2:14 4:1 6:1 7:3 19:2
+Quest	Beorning	ClassesAndRaces			1:1 5:1 15:2 19:2 30:2 50:4 58:1
+Quest	Blood of Azog	Story			130:11
+Quest	Blood of Azog: Further Studies	Story			130:12
+Quest	Blood of Azog: The Battle of Azanulbizar	Story			130:3
+Quest	Bounder's Bounty	Other			-1:2
+Quest	Brawler	ClassesAndRaces			15:3 30:3 39:1 50:4 58:1
+Quest	Bree-land	Zones	Bree-land	UpTo50	-1:11 3:4 4:1 5:5 6:2 7:3 8:7 9:11 10:7 11:1 12:13 14:28 15:16 16:12 17:11 18:17 19:14 20:22 21:10 22:2 25:4 30:2 35:27
+Quest	Broadacres	Zones	Broadacres	UpTo95	85:4 89:6 90:47 91:31 95:4
+Quest	Brown Lands	Zones	Brown Lands	UpTo95	74:2 75:33
+Quest	Burglar	ClassesAndRaces			15:3 25:2 30:3 39:1 50:4 58:5
+Quest	Captain	ClassesAndRaces			15:2 30:3 39:1 50:4 58:5
+Quest	Cardolan	Zones	Cardolan	UpTo50	15:2 16:8 17:4 18:1 20:23 21:3 22:7 23:12 24:5 25:21 26:3 27:7 28:5 29:1 30:1
+Quest	Carn Dûm	Instances			50:5
+Quest	Caverns of Thrumfall	Instances			-2:4
+Quest	Central Gondor	Zones	Central Gondor	UpTo105	100:1
+Quest	Central Gondor: Dor-en-Ernil	Zones	Central Gondor	UpTo105	100:41
+Quest	Central Gondor: Lower Lebennin	Zones	Central Gondor	UpTo105	100:46
+Quest	Central Gondor: Pelargir	Zones	Central Gondor	UpTo105	100:16
+Quest	Central Gondor: Ringló Vale	Zones	Central Gondor	UpTo105	100:34
+Quest	Champion	ClassesAndRaces			15:2 30:3 39:1 50:4 58:6
+Quest	Craft Events	Crafting			-1:7
+Quest	Craft Events - Cook	Crafting			-1:4
+Quest	Craft Events - Prospector	Crafting			-1:8
+Quest	Crafting	Crafting			-1:3 1:71 5:4 6:3 7:1 10:16 15:5 57:1 65:1
+Quest	Crafting Guild: Cook	Crafting			-1:3
+Quest	Crafting Guild: Jeweller	Crafting			-1:3
+Quest	Crafting Guild: Metalsmith	Crafting			-1:3
+Quest	Crafting Guild: Minas Morgul	Crafting			-1:28
+Quest	Crafting Guild: Scholar	Crafting			-1:3
+Quest	Crafting Guild: Tailor	Crafting			-1:3
+Quest	Crafting Guild: Weaponsmith	Crafting			-1:3
+Quest	Crafting Guild: Woodworker	Crafting			-1:3
+Quest	Crown of Hamât	Zones	Crown of Hamât	From140	150:50
+Quest	Defending the Umbar-môkh	Zones	Umbar-môkh	From140	150:12
+Quest	Delving	Missions			-1:42
+Quest	Discovering the Descendant	Other			5:16 75:1
+Quest	Dor Amarth Allegiance Quests	Factions			115:16
+Quest	Draugardh Bounty	Zones	Draugardh	From140	160:12
+Quest	Draugardh Crafting	Crafting			160:12
+Quest	Draugardh Instances	Instances			-2:15 160:3
+Quest	Draugardh: Heledhris	Zones	Draugardh	From140	160:57
+Quest	Draugardh: Nan Ogol	Zones	Draugardh	From140	160:69
+Quest	Draugardh: Parth Rhavas	Zones	Draugardh	From140	160:60
+Quest	Dungeons of Dol Guldur	Instances			-2:40 -1:2 65:1
+Quest	Dungeons of Isengard	Instances			75:18
+Quest	Dungeons of Lothlórien	Instances			60:24
+Quest	Dungeons of Moria	Instances			60:6
+Quest	Dunland: Bonevales	Zones	Dunland	UpTo95	66:37 67:1
+Quest	Dunland: Carreglyn	Zones	Dunland	UpTo95	71:36
+Quest	Dunland: Dunbog	Zones	Dunland	UpTo95	70:40
+Quest	Dunland: Gravenwood	Zones	Dunland	UpTo95	72:37
+Quest	Dunland: Pren Gwydh	Zones	Dunland	UpTo95	67:32 68:1
+Quest	Dunland: Starkmoor	Zones	Dunland	UpTo95	69:34
+Quest	Dunland: Trum Dreng	Zones	Dunland	UpTo95	65:2 66:36
+Quest	Dwarf	ClassesAndRaces			1:10
+Quest	Dwarf-holds: Ered Mithrin	Zones	Dwarf-holds	UpTo129	117:13 118:30 119:26
+Quest	Dwarf-holds: Reclaiming the Grey	Zones	Dwarf-holds	UpTo129	116:1 118:1 120:5
+Quest	Dwarf-holds: Remnants of the Grey Realm	Zones	Dwarf-holds	UpTo129	120:31
+Quest	Dwarf-holds: The Ironfold	Zones	Dwarf-holds	UpTo129	115:1 116:22 117:18 120:6
+Quest	East Wall	Zones	East Wall	UpTo95	75:1 76:13 77:20
+Quest	Eastern Gondor	Zones	Eastern Gondor	UpTo105	100:1
+Quest	Eastern Gondor: Lossarnach	Zones	Eastern Gondor	UpTo105	100:32
+Quest	Eastern Gondor: Osgiliath	Zones	Eastern Gondor	UpTo105	-2:10 100:14
+Quest	Eastern Gondor: South Ithilien	Zones	Eastern Gondor	UpTo105	100:40
+Quest	Eastern Gondor: Upper Lebennin	Zones	Eastern Gondor	UpTo105	100:30
+Quest	Eastfold	Zones	Eastfold	UpTo95	-1:7 88:35 89:30 90:2
+Quest	Eaves of Fangorn	Zones	Eaves of Fangorn	UpTo95	82:34 83:20
+Quest	Edoras	Zones	Edoras	UpTo95	86:2 87:21
+Quest	Elderslade	Zones	Elderslade	UpTo139	130:88
+Quest	Elderslade: March on Gundabad	Zones	Elderslade	UpTo139	-1:1 130:14
+Quest	Elderslade: The War Effort	Zones	Elderslade	UpTo139	-1:1 130:4
+Quest	Elderslade: The War of Three Peaks	Zones	Elderslade	UpTo139	130:59
+Quest	Elf	ClassesAndRaces			1:10
+Quest	Enedwaith	Zones	Enedwaith	UpTo65	61:15 62:57 63:13 64:23 65:43
+Quest	Entwash Vale	Zones	Entwash Vale	UpTo95	80:43 81:44 82:12
+Quest	Eorlsmead	Zones	Eorlsmead	UpTo95	70:1 71:19 72:14
+Quest	Epic - Vol. I, Book 10: The City of the Kings	Story			50:16
+Quest	Epic - Vol. I, Book 11: Prisoner of the Free Peoples	Story			50:18
+Quest	Epic - Vol. I, Book 12: The Ashen Wastes	Story			50:14
+Quest	Epic - Vol. I, Book 13: Doom of the Last-king	Story			50:19
+Quest	Epic - Vol. I, Book 14: The Ring-forges of Eregion	Story			50:25
+Quest	Epic - Vol. I, Book 15: Daughter of Strife	Story			50:4 51:11 52:3
+Quest	Epic - Vol. I, Book 1: Stirrings in the Darkness	Story			15:8 16:2 18:2 19:1 21:3
+Quest	Epic - Vol. I, Book 2: The Red Maid	Story			22:5 23:4 25:1 27:2 28:2 29:2 30:6 31:1
+Quest	Epic - Vol. I, Book 3: The Council of the North	Story			30:14
+Quest	Epic - Vol. I, Book 4: Chasing Shadows	Story			37:4 38:2 39:1 40:4
+Quest	Epic - Vol. I, Book 5: The Last Refuge	Story			42:2 43:8
+Quest	Epic - Vol. I, Book 6: Fires in the North	Story			44:4 45:2 46:2
+Quest	Epic - Vol. I, Book 7: The Hidden Hope	Story			46:2 47:2 48:3 49:3
+Quest	Epic - Vol. I, Book 8: The Scourge of the North	Story			49:4 50:3
+Quest	Epic - Vol. I, Book 9: The Shores of Evendim	Story			50:12
+Quest	Epic - Vol. I, Prologue	Story			5:5 6:5 7:3 8:4 9:3 10:3 11:7 12:16 14:3 15:1
+Quest	Epic - Vol. II, Book 1: The Walls of Moria	Story			50:39
+Quest	Epic - Vol. II, Book 2: Echoes in the Dark	Story			53:6 54:4
+Quest	Epic - Vol. II, Book 3: The Lord of Moria	Story			50:1 56:5 57:9
+Quest	Epic - Vol. II, Book 4: Fire and Water	Story			58:10 59:4
+Quest	Epic - Vol. II, Book 5: Drums in the Deep	Story			59:12
+Quest	Epic - Vol. II, Book 6: The Shadowy Abyss	Story			60:13
+Quest	Epic - Vol. II, Book 7: Leaves of Lórien	Story			60:14
+Quest	Epic - Vol. II, Book 8: Scourge of Khazad-dûm	Story			60:14
+Quest	Epic - Vol. II, Book 9: Fortress of the Nazgûl	Story			61:14 62:2 63:9 64:5 65:19
+Quest	Epic - Vol. II, Prologue	Story			50:12
+Quest	Epic - Vol. III, Book 10: Snows of Wildermore	Story			85:18
+Quest	Epic - Vol. III, Book 11: The Golden Hall	Story			85:3 86:10
+Quest	Epic - Vol. III, Book 12: War in the Westemnet	Story			88:2 89:4 91:3 92:2 93:2
+Quest	Epic - Vol. III, Book 13: The Battle of the Hornburg	Story			94:3 95:18
+Quest	Epic - Vol. III, Book 14: The Waters of Isengard	Story			95:14
+Quest	Epic - Vol. III, Book 1: Oath of the Rangers	Story			65:13
+Quest	Epic - Vol. III, Book 2: Ride of the Grey Company	Story			65:18
+Quest	Epic - Vol. III, Book 3: Echoes of the Dead	Story			65:16
+Quest	Epic - Vol. III, Book 4: Rise of Isengard	Story			65:1 66:4 67:4 68:19 69:1 70:2 71:2 72:36
+Quest	Epic - Vol. III, Book 5: The Prince of Rohan	Story			75:15
+Quest	Epic - Vol. III, Book 6: Mists of Anduin	Story			75:21
+Quest	Epic - Vol. III, Book 7: A Fellowship Endangered	Story			75:13 76:7
+Quest	Epic - Vol. III, Book 8: Into the Riddermark	Story			76:1 77:3 78:5 79:3 80:4
+Quest	Epic - Vol. III, Book 9: The Third Marshal	Story			81:2 82:3 83:6
+Quest	Epic - Vol. III, Interlude: The Grey Company	Story			85:16
+Quest	Epic - Vol. III, Prologue: Messages from Lórien	Story			65:2
+Quest	Epic - Vol. IV, Book 1: The Road to Gondor	Story			95:6 96:4 97:2 98:2 99:1 100:2
+Quest	Epic - Vol. IV, Book 2: The Dawnless Day	Story			100:11
+Quest	Epic - Vol. IV, Book 3: Voices of the Past	Story			100:14
+Quest	Epic - Vol. IV, Book 4: Siege of the White City	Story			100:28
+Quest	Epic - Vol. IV, Book 5: The Ride of the Rohirrim	Story			101:2 102:2 103:3 104:2
+Quest	Epic - Vol. IV, Book 6: The Battle of the Pelennor Fields	Story			105:13
+Quest	Epic - Vol. IV, Book 7: The Trap	Story			105:12
+Quest	Epic - Vol. IV, Book 8: The Black Gate	Story			80:1 105:9
+Quest	Epic - Vol. IV, Book 9: The Ring of Power	Story			80:1 105:7
+Quest	Epic - Vol. V, Book 1: A Time of Celebration	Story			-1:11
+Quest	Epic Battles - Defence of Rohan	Missions			-1:60 10:1 94:1
+Quest	Epic Battles - War for Gondor	Missions			-1:45
+Quest	Erebor	Zones	Erebor	UpTo129	115:27
+Quest	Ered Luin	Zones	Ered Luin	UpTo50	2:3 3:2 4:4 5:7 6:12 7:14 8:1 9:9 10:11 11:4 12:7 13:4 14:9 15:2 19:4 40:1 46:1 48:1 50:6
+Quest	Eregion	Zones	Eregion	UpTo50	-2:15 48:14 49:27 50:28 51:12 53:2 54:2 57:1 60:22
+Quest	Eryn Lasgalen	Zones	Eryn Lasgalen	UpTo129	114:1 115:43
+Quest	Ettenmoors	PvP			-1:181
+Quest	Ettenmoors Cultivation	PvP			-1:31 1:1
+Quest	Evendim	Zones	Evendim	UpTo50	30:19 31:18 32:31 33:20 34:30 35:24 36:24 37:23 38:30 39:16 40:8 50:3
+Quest	Fangorn	Zones	Fangorn	UpTo95	95:32
+Quest	Far Anórien	Zones	Far Anórien	UpTo105	101:1
+Quest	Far Anórien: Beacon Hills	Zones	Far Anórien	UpTo105	103:20 104:9 105:3
+Quest	Far Anórien: Taur Drúadan	Zones	Far Anórien	UpTo105	101:24 102:10 104:2 105:3
+Quest	Farmers Faire	Festivals			-2:5 -1:76 115:4
+Quest	Festival	Festivals			-2:2 -1:157 1:5 10:11 50:4
+Quest	Fornost	Instances			-2:26 26:6 30:1
+Quest	Forochel	Zones	Forochel	UpTo50	44:11 45:11 46:13 47:32 48:17 49:7 50:4 60:20
+Quest	Frostbluff	Festivals			-2:4 -1:32 1:1 20:1 120:2
+Quest	Gap of Rohan: Heathfells	Zones	Gap of Rohan	UpTo95	74:35
+Quest	Gap of Rohan: Isendale	Zones	Gap of Rohan	UpTo95	73:36
+Quest	Garth Agarwen	Instances			31:1 32:24 33:1 35:2
+Quest	Glimmerdeep	Instances			-2:4
+Quest	Great Barrows	Instances			-2:22 23:1 24:5
+Quest	Grimwood	PvP			-1:15
+Quest	Grothum	PvP			-1:6
+Quest	Guardian	ClassesAndRaces			15:2 30:3 39:1 50:4 58:6
+Quest	Gundabad	Zones	Gundabad	UpTo139	-1:1 130:1 132:2 133:2 134:3 136:2 137:2 138:2 140:4
+Quest	Gundabad Allegiance Quests	Factions			-1:2 140:5
+Quest	Gundabad: Clovengap	Zones	Gundabad	UpTo139	138:40
+Quest	Gundabad: Câr Bronach	Zones	Gundabad	UpTo139	135:29 136:10
+Quest	Gundabad: Deepscrave	Zones	Gundabad	UpTo139	133:30
+Quest	Gundabad: Depths of the Mountain-hold	Instances			-2:17 140:7
+Quest	Gundabad: Gloomingtarn	Zones	Gundabad	UpTo139	137:32
+Quest	Gundabad: Máttugard	Zones	Gundabad	UpTo139	130:2 131:26 132:22
+Quest	Gundabad: Pit of Stonejaws	Zones	Gundabad	UpTo139	134:34
+Quest	Gundabad: Reclaiming the Mountain-hold	Zones	Gundabad	UpTo139	140:28
+Quest	Gundabad: Welkin-lofts	Zones	Gundabad	UpTo139	139:41 140:10
+Quest	Gwathrenost, the Witch-king's Citadel	Instances			-2:5 140:5
+Quest	Harvest Festival	Festivals			-1:57
+Quest	Healing the Ikorbân Valley	Zones	Ikorbân Valley	From140	150:18
+Quest	Helegrod	Instances			-2:20 50:7 95:4
+Quest	Herbalism	Other			105:18
+Quest	High Elf	ClassesAndRaces			1:21 19:2
+Quest	Hoarhallow	PvP			-1:3
+Quest	Hobbit	ClassesAndRaces			1:6
+Quest	Hobnanigans	Festivals			-1:8
+Quest	Housing	Other			-1:3 15:10
+Quest	Human	ClassesAndRaces			1:13
+Quest	Hunter	ClassesAndRaces			15:3 26:1 30:3 36:1 39:1 44:1 48:1 50:4 51:1 58:5
+Quest	Hytbold	Zones	Hytbold	UpTo95	85:227
+Quest	Ikorbân Valley	Zones	Ikorbân Valley	From140	-2:25 150:3
+Quest	Ikorbân Valley Bounty	Zones	Ikorbân Valley	From140	150:8
+Quest	Ikorbân Valley: Ambarûl	Zones	Ikorbân Valley	From140	150:73
+Quest	Ikorbân Valley: Imhûlar	Zones	Ikorbân Valley	From140	150:50
+Quest	Ikorbân Valley: Khûd Zagin	Zones	Ikorbân Valley	From140	1:1 150:65
+Quest	Ikorbân Valley: Urash Dâr	Zones	Ikorbân Valley	From140	150:45
+Quest	Imlad Morgul	Zones	Imlad Morgul	UpTo129	-2:32 130:7
+Quest	Imlad Morgul: Circle of Death	Zones	Imlad Morgul	UpTo129	128:3 129:13
+Quest	Imlad Morgul: Circle of Despair	Zones	Imlad Morgul	UpTo129	127:5 128:2
+Quest	Imlad Morgul: Circle of Madness	Zones	Imlad Morgul	UpTo129	127:18
+Quest	Imlad Morgul: Circle of Sorrow	Zones	Imlad Morgul	UpTo129	126:24
+Quest	Imlad Morgul: Circle of Wrath	Zones	Imlad Morgul	UpTo129	125:18
+Quest	Imlad Morgul: Cirith Ungol	Zones	Imlad Morgul	UpTo129	124:27 125:4
+Quest	Imlad Morgul: Continued Threats	Zones	Imlad Morgul	UpTo129	130:15
+Quest	Imlad Morgul: Minas Morgul	Zones	Imlad Morgul	UpTo129	125:3 126:1 127:3 128:7 129:1 130:1
+Quest	Imlad Morgul: Rath Dúath	Zones	Imlad Morgul	UpTo129	123:27 130:2
+Quest	Imlad Morgul: The Reclamation	Zones	Imlad Morgul	UpTo129	130:25
+Quest	Imlad Morgul: Thuringwath	Zones	Imlad Morgul	UpTo129	129:11 130:1
+Quest	In Their Absence	Instances			-2:31 65:17 75:1
+Quest	Introduction	Story			-1:10 1:14 2:41 3:17 4:13 5:20 7:2 20:1
+Quest	Isendeep Mine	PvP			-1:12
+Quest	Isengard: Nan Curunír	Zones	Isengard	UpTo95	75:34
+Quest	King's Gondor: Blackroot Vale	Zones	King's Gondor	From140	142:19
+Quest	King's Gondor: Dor-en-Ernil	Zones	King's Gondor	From140	141:12
+Quest	King's Gondor: Lamedon	Zones	King's Gondor	From140	141:16
+Quest	King's Gondor: Lossarnach	Zones	King's Gondor	From140	140:23
+Quest	King's Gondor: Lower Lebennin	Zones	King's Gondor	From140	140:18 141:8
+Quest	King's Gondor: Ringló Vale	Zones	King's Gondor	From140	141:18
+Quest	King's Gondor: The Havens of Belfalas	Zones	King's Gondor	From140	142:33
+Quest	King's Gondor: Upper Lebennin	Zones	King's Gondor	From140	140:15
+Quest	Kingstead	Zones	Kingstead	UpTo95	-1:8 85:2 86:34 87:21 88:11
+Quest	Legendary Angmar	Instances			-2:3
+Quest	Legendary Angmar: Annúminas	Instances			-2:3
+Quest	Legendary Angmar: Fornost	Instances			-2:4
+Quest	Legendary Angmar: Great Barrow	Instances			-2:3
+Quest	Legendary Angmar: Helegrod	Instances			-2:4
+Quest	Legendary Isengard	Instances			-2:8 75:1
+Quest	Legendary Mirkwood	Instances			-2:19
+Quest	Legendary Moria	Instances			-2:20
+Quest	Level Up	Other			-1:2 1:313 40:2 50:1 51:1 53:1 60:1 65:8 75:13 115:9 120:1 130:10 140:10
+Quest	Lhingris Allegiance Quests	Factions			115:16
+Quest	Limlight Gorge	Zones	Limlight Gorge	UpTo95	75:21
+Quest	Lone-lands	Zones	Lone-lands	UpTo50	-2:6 1:4 15:2 18:1 20:4 22:17 23:11 24:5 25:20 26:12 27:6 28:5 29:12 30:10 31:4 55:3
+Quest	Lore-master	ClassesAndRaces			15:3 29:4 30:3 39:1 50:4 58:5
+Quest	Lothlórien	Zones	Lothlórien	UpTo65	60:100
+Quest	Lugazag	PvP			-1:19
+Quest	Mariner	ClassesAndRaces			15:3 30:3 39:1 50:4 58:3
+Quest	Midsummer	Festivals			-1:56
+Quest	Midsummer: Gathering Guests	Festivals			-1:14
+Quest	Midsummer: The Banquet	Festivals			-1:9
+Quest	Minas Tirith (After Battle)	Zones	Minas Tirith (After Battle)	UpTo105	1:1 20:1 105:22
+Quest	Minstrel	ClassesAndRaces			15:3 30:3 39:1 50:4 58:5
+Quest	Mirkwood	Zones	Mirkwood	UpTo65	60:2 61:31 62:28 63:27 64:25 65:52
+Quest	Mission	Missions			-1:5 1:344 50:2 150:2 160:1
+Quest	Mission: Anniversary Event	Missions			-1:10
+Quest	Mission: Before the Shadow	Missions			-1:42
+Quest	Mission: Crown of Hamât	Missions			-1:10
+Quest	Mission: Draugardh	Missions			-1:31
+Quest	Mission: Further Adventures	Missions			-1:15 1:15
+Quest	Mission: Gundabad	Missions			-1:37 1:8
+Quest	Mission: Ikorbân Valley	Missions			-1:28
+Quest	Mission: Kharum-ubnâr	Missions			-1:11
+Quest	Mission: Mûr Ghala	Missions			-1:40
+Quest	Mission: Umbar	Missions			-1:12
+Quest	Mission: War of Three Peaks	Missions			-1:87
+Quest	Mission: Wildwood	Missions			-1:10
+Quest	Misty Mountains	Zones	Misty Mountains	UpTo50	40:10 41:3 42:4 43:10 44:6 45:38
+Quest	Mordor	Zones	Mordor	UpTo129	105:1 106:1 110:1 115:10
+Quest	Mordor Besieged	Zones	Mordor Besieged	UpTo129	120:4 121:30 122:23
+Quest	Mordor: Agarnaith	Zones	Mordor	UpTo129	105:1 114:41 115:2
+Quest	Mordor: Dor Amarth	Zones	Mordor	UpTo129	108:25 109:25
+Quest	Mordor: Lhingris	Zones	Mordor	UpTo129	109:1 110:25 111:28
+Quest	Mordor: Scourges of Gorgoroth	Zones	Mordor	UpTo129	115:6
+Quest	Mordor: Stockpiles of Gorgoroth	Zones	Mordor	UpTo129	115:19
+Quest	Mordor: Talath Úrui	Zones	Mordor	UpTo129	112:56 113:27 115:1
+Quest	Mordor: Udûn	Zones	Mordor	UpTo129	105:1 106:19 107:20 108:1
+Quest	Moria	Zones	Moria	UpTo65	50:1 51:1 52:2 53:9 54:4 55:4 56:7 57:17 58:25 60:58
+Quest	Moria: Durin's Way	Zones	Moria	UpTo65	52:1 53:37 54:2 57:1
+Quest	Moria: Foundations of Stone	Zones	Moria	UpTo65	59:16
+Quest	Moria: Nud-melek	Zones	Moria	UpTo65	58:26
+Quest	Moria: Redhorn Lodes	Zones	Moria	UpTo65	55:6 56:40 57:2
+Quest	Moria: Silvertine Lodes	Zones	Moria	UpTo65	52:28
+Quest	Moria: The Dimrill Dale	Zones	Moria	UpTo65	58:1 59:6 60:11
+Quest	Moria: The Flaming Deeps	Zones	Moria	UpTo65	57:25 58:1 59:4
+Quest	Moria: The Great Delving	Zones	Moria	UpTo65	51:34
+Quest	Moria: The Water-works	Zones	Moria	UpTo65	54:31
+Quest	Moria: Zelem-melek	Zones	Moria	UpTo65	51:1 55:35 58:2
+Quest	Mûr Ghala Bounty	Zones	Mûr Ghala	From140	159:4 160:14
+Quest	Mûr Ghala Instances	Instances			-2:19 160:4
+Quest	Mûr Ghala: Adagím	Zones	Mûr Ghala	From140	151:23 152:23 153:2 160:17
+Quest	Mûr Ghala: An Shêru	Zones	Mûr Ghala	From140	156:18 157:12 158:12 160:2
+Quest	Mûr Ghala: Idagâl	Zones	Mûr Ghala	From140	159:23 160:33
+Quest	Mûr Ghala: Kighân	Zones	Mûr Ghala	From140	153:39 154:11 155:22 160:6
+Quest	Mûr Ghala: Pahar Hatokáli	Zones	Mûr Ghala	From140	160:66
+Quest	Neighbour	Other			-1:47 1:49
+Quest	Neighbours	Other			-1:15
+Quest	Norcrofts	Zones	Norcrofts	UpTo95	78:38 79:49 80:12 85:3
+Quest	North Downs	Zones	North Downs	UpTo50	15:1 20:1 24:17 25:32 26:15 27:21 28:20 29:25 30:22 32:4 34:3 35:2 40:1 42:2
+Quest	North Ithilien	Zones	North Ithilien	UpTo105	-1:1 105:62
+Quest	Old Anórien	Zones	Old Anórien	UpTo105	100:1
+Quest	Old Anórien: Minas Tirith	Zones	Old Anórien	UpTo105	100:51
+Quest	Old Anórien: Pelennor	Zones	Old Anórien	UpTo105	100:30
+Quest	Old Anórien: Talath Anor	Zones	Old Anórien	UpTo105	100:33
+Quest	Osgiliath (After Battle)	Zones	Osgiliath (After Battle)	UpTo105	105:13
+Quest	Osgiliath: Court of Anárion	Instances			-1:6
+Quest	Osgiliath: Court of Isildur	Instances			-1:6
+Quest	Osgiliath: Palace of Eldacar	Instances			-1:10
+Quest	Osgiliath: Shrak Mauruk	PvP			-1:10
+Quest	Outer Gondor: Anfalas	Zones	Outer Gondor	From140	143:31
+Quest	Outer Gondor: Pinnath Gelin	Zones	Outer Gondor	From140	144:36
+Quest	Parth Celebrant	Zones	Parth Celebrant	UpTo95	73:32
+Quest	Pelennor (After Battle)	Zones	Pelennor (After Battle)	UpTo105	105:24
+Quest	Raid: The Abyss of Mordath	Instances			115:6
+Quest	Reputation	Factions			10:1 20:3 35:12 38:3 40:1 42:3 45:4 46:8 49:5 160:6
+Quest	Restoring Draugardh	Zones	Draugardh	From140	160:15
+Quest	Restoring Mûr Ghala	Zones	Mûr Ghala	From140	150:4 151:5 152:2 153:3 154:1 155:1 156:4 160:64
+Quest	Restoring the North	Zones	Strongholds of the North	UpTo129	114:1 115:24
+Quest	Return to Carn Dûm: Aiding the Fight	Instances			140:11
+Quest	Return to Carn Dûm: The Battle for Angmar	Instances			140:3
+Quest	Rise of Isengard	Zones	Rise of Isengard	UpTo95	65:1 74:1 75:18
+Quest	River Hobbit	ClassesAndRaces			1:2 5:1
+Quest	Roving Threats	Other			100:42 105:5
+Quest	Rune-keeper	ClassesAndRaces			15:3 30:3 39:1 50:4 58:5
+Quest	Rushgore	Zones	Rushgore	UpTo95	74:33 75:2
+Quest	Sagroth, Lair of Vermin	Instances			-2:6
+Quest	Sant Lhoer, the Poison Gardens	Instances			-2:6
+Quest	Sarch Vorn, the Black Grave	Instances			-2:8
+Quest	Shakalush, the Stair Battle	Instances			1:6
+Quest	Shire	Zones	Shire	UpTo50	1:13 3:1 5:2 6:21 7:12 8:12 9:28 10:38 11:7 12:6 13:3 15:1 19:2 20:1
+Quest	Skirmish	Missions			-2:62 -1:2 1:3 20:2 30:1 45:6 50:8 95:18 140:1
+Quest	Skirmish Assaults	Missions			-1:4
+Quest	Special	Other			-2:1 -1:29 1:10 5:15 10:4 20:4 30:4 40:5 50:1 57:1 60:21 95:1 105:1 160:3
+Quest	Spring Festival	Festivals			-2:8 -1:50 1:1
+Quest	Stonedeans	Zones	Stonedeans	UpTo95	91:11 92:45 93:10
+Quest	Stout-axe	ClassesAndRaces			1:3 3:7 4:1 5:2 19:2
+Quest	Strongholds of the North	Zones	Strongholds of the North	UpTo129	115:1
+Quest	Sutcrofts	Zones	Sutcrofts	UpTo95	83:23 84:47 85:16
+Quest	Swanfleet	Zones	Swanfleet	UpTo50	3:2 4:4 5:13 6:3 7:1 8:5 10:30 12:5 13:2 14:2 15:7 16:1 18:1 19:1 20:1
+Quest	Talath Úrui Allegiance Quests	Factions			115:17
+Quest	Tales of the Kindred	Story			150:43
+Quest	Tales of the Mines of Moria	Story			57:1 59:3 60:1
+Quest	Tales of the Shadows of Angmar	Story			42:1 45:2 50:11
+Quest	Task	Other			1:3 5:1 6:1 8:4 9:6 10:5 11:5 12:6 14:4 15:4 16:2 17:3 18:3 19:2 20:10 21:5 22:4 23:9 24:13 25:11 26:13 27:6 28:10 29:8 30:17 31:4 32:4 33:7 34:5 35:4 36:1 37:4 38:9 39:8 40:6 41:13 42:7 43:9 44:9 45:10 46:11 47:12 48:6 49:4 53:12 57:12 60:10 63:5 65:4 68:1 71:5 75:13 80:21 85:21 95:4 100:26 105:11 115:10 120:9 130:17 140:5 150:24 160:42
+Quest	Thaurisgar, the Vile Apothecary	Instances			-2:6
+Quest	The Angle	Zones	The Angle	UpTo50	40:19 41:7 42:11 44:5 45:8
+Quest	The Anvil of Winterstith	Instances			120:5
+Quest	The Ballad of Bingo Boffin	Story			8:1 9:1 10:2 11:1 12:1 16:1 18:1 19:1 22:1 24:1 26:1 28:1 32:1 34:2 35:1 39:1 40:1 42:1 43:2 45:1 46:1 48:1 49:2 50:1 51:1 53:1 56:1 58:1 60:2 63:1 66:1 68:1 70:1 72:1 75:2 78:2 80:1 82:1 85:1 88:1 90:2 92:1 93:13
+Quest	The Battle of Pelennor	Instances			-2:21 105:9
+Quest	The Black Book of Mordor	Story			106:5 107:26 108:3 109:2 110:2 112:4 114:4 115:24 116:3 117:3 118:3 119:5 120:29 121:6 122:12 123:2 124:3 125:4 126:1 127:2 128:21
+Quest	The Cape of Umbar	Zones	The Cape of Umbar	From140	147:39 148:21 149:28 150:8
+Quest	The Court of Seregost	Instances			-2:5 115:2
+Quest	The Dale-lands	Zones	The Dale-lands	UpTo129	115:57
+Quest	The Dead Marshes	Zones	The Dead Marshes	UpTo105	100:15
+Quest	The Depths of Mâkhda Khorbo	Instances			150:5
+Quest	The Dungeons of Naerband	Instances			-2:5 115:1
+Quest	The Dwarf-holds	Zones	Dwarf-holds	UpTo129	116:1
+Quest	The Fortunes of Umbar Baharbêl	Zones	Umbar Baharbêl	From140	147:3 150:6
+Quest	The Lay of Rust and Rime	Story			115:21
+Quest	The Legacy of Durin and the Trials of the Dwarves	Story			130:38 131:3 132:4 133:7 134:5 135:2 136:3 137:5 138:12 139:12 140:8
+Quest	The North Wold	Zones	The North Wold	UpTo95	75:3 76:18
+Quest	The Rangers' Offensive	Story			22:1 23:1 25:4 29:1 30:4 35:3 40:4 45:4 50:4
+Quest	The Rift of Nûrz Ghâshu	Instances			-2:1 50:10
+Quest	The Road to Erebor	Instances			-2:38 20:1 85:1
+Quest	The Secret Stone Returns	Instances			-2:6 120:12
+Quest	The Shield Isles	Zones	The Shield Isles	From140	145:8 146:47 150:5
+Quest	The Song of Waves and Wind	Story			140:16 141:7 142:8 143:8 144:21 145:14 146:4 147:5 148:13 149:5 150:89 151:8 152:6 153:4 154:6 155:1 156:2 157:5 158:4 159:46 160:5
+Quest	The Wastes	Zones	The Wastes	UpTo105	100:2 105:1
+Quest	The Wastes: Dagorlad	Zones	The Wastes	UpTo105	105:35
+Quest	The Wastes: The Noman-lands	Zones	The Wastes	UpTo105	105:16
+Quest	The Wastes: The Slag-hills	Zones	The Wastes	UpTo105	105:54
+Quest	The Wold	Zones	The Wold	UpTo95	75:3 76:38 77:40
+Quest	Thikil-gundu	Instances			-2:5 120:1
+Quest	Thinglad	Zones	Thinglad	UpTo95	70:28
+Quest	Tol Ascarnen	PvP			-1:27
+Quest	Trollshaws	Zones	Trollshaws	UpTo50	35:30 36:20 37:11 38:26 39:26 40:2 45:3 48:1 50:1 65:2
+Quest	Tírith Rhaw	PvP			-1:23
+Quest	Udûn Allegiance Quests	Factions			115:17
+Quest	Umbar	Instances			-2:29
+Quest	Umbar Baharbêl	Zones	Umbar Baharbêl	From140	148:48 149:6 150:14
+Quest	Umbar Baharbêl: Lower Ward	Zones	Umbar Baharbêl	From140	148:1
+Quest	Umbar-môkh Weekly Quests	Zones	Umbar-môkh	From140	150:1
+Quest	Umbar-môkh: Dil-irmíz, the Berths	Zones	Umbar-môkh	From140	150:8
+Quest	Umbar-môkh: Ilmabiri, the Wells	Zones	Umbar-môkh	From140	150:13
+Quest	Umbar-môkh: Kamrabezûr, the Vaults	Zones	Umbar-môkh	From140	150:16
+Quest	Umbar-môkh: Khabârkhad, the Crypts	Zones	Umbar-môkh	From140	150:7
+Quest	Umbar-môkh: Tâkhdar, the Cellars	Zones	Umbar-môkh	From140	150:9
+Quest	Urugarth	Instances			49:3 50:5
+Quest	Vales of Anduin	Zones	Vales of Anduin	UpTo129	120:23
+Quest	Vales of Anduin: Beorning-lands	Zones	Vales of Anduin	UpTo129	120:24
+Quest	Vales of Anduin: Duskenvale	Zones	Vales of Anduin	UpTo129	120:19
+Quest	Vales of Anduin: Gladden Fields	Zones	Vales of Anduin	UpTo129	120:21
+Quest	Vales of Anduin: Gladdenmere	Zones	Vales of Anduin	UpTo129	-2:4 120:15
+Quest	Vales of Anduin: Laerlad	Zones	Vales of Anduin	UpTo129	120:15
+Quest	Vales of Anduin: Protectors of the Wilderfolk	Zones	Vales of Anduin	UpTo129	120:16
+Quest	Vales of Anduin: Wolf-denes	Zones	Vales of Anduin	UpTo129	120:22
+Quest	Vales of Anduin: Woodsedge	Zones	Vales of Anduin	UpTo129	120:22
+Quest	Wailing Hills	Zones	Wailing Hills	UpTo95	71:17 72:10
+Quest	Warden	ClassesAndRaces			15:3 30:3 39:1 50:4 58:6
+Quest	Wells of Langflood	Zones	Wells of Langflood	UpTo139	130:16
+Quest	Wells of Langflood: Misthallow	Zones	Wells of Langflood	UpTo139	130:45
+Quest	Wells of Langflood: The Floodfells	Zones	Wells of Langflood	UpTo139	130:32
+Quest	West Rohan Resource Instances	Instances			95:9
+Quest	Western Gondor	Zones	Western Gondor	UpTo105	100:3
+Quest	Western Gondor: Belfalas	Zones	Western Gondor	UpTo105	-1:8 98:12 99:33 100:63
+Quest	Western Gondor: Blackroot Vale	Zones	Western Gondor	UpTo105	96:13 97:30
+Quest	Western Gondor: Dol Amroth	Zones	Western Gondor	UpTo105	100:40
+Quest	Western Gondor: Lamedon	Zones	Western Gondor	UpTo105	97:15 98:27 141:1
+Quest	Western Gondor: Tarlang's Crown	Zones	Western Gondor	UpTo105	100:20
+Quest	Westfold	Zones	Westfold	UpTo95	93:33 94:42 95:7
+Quest	Wildermore	Zones	Wildermore	UpTo95	85:4
+Quest	Wildermore: Balewood	Zones	Wildermore	UpTo95	85:44
+Quest	Wildermore: Fallows	Zones	Wildermore	UpTo95	85:35
+Quest	Wildermore: High Knolls	Zones	Wildermore	UpTo95	85:31
+Quest	Wildermore: Rebuilding	Zones	Wildermore	UpTo95	85:53
+Quest	Wildermore: Whitshaws	Zones	Wildermore	UpTo95	85:33
+Quest	Wildermore: Writhendowns	Zones	Wildermore	UpTo95	85:32
+Quest	Wildwood	Zones	Wildwood	UpTo50	-1:1 45:38
+Quest	Wildwood: League of the Axe	Zones	Wildwood	UpTo50	45:15
+Quest	Wildwood: Woodcutter's Brotherhood	Zones	Wildwood	UpTo50	45:19
+Quest	Woe of the Willow	Instances			-2:6 20:3 22:1
+Quest	Wrath and Ruin	Story			105:6
+Quest	Yondershire	Zones	Yondershire	UpTo50	20:64 21:2 22:4 23:5
+Deed	Ambarûl	Zones	Ikorbân Valley	From140	1:1 150:19
+Deed	Angmar	Zones	Angmar	UpTo50	1:1 30:3 40:2 41:6 42:3 43:2 44:1 46:3 47:2 50:2 60:100 100:2
+Deed	Ashes of Osgiliath	Instances			100:14
+Deed	Birding	Other			1:135
+Deed	Blood of Azog	Story			20:3 130:31
+Deed	Bree-land	Zones	Bree-land	UpTo50	1:2 5:8 8:1 9:2 10:2 12:1 14:3 15:10 20:11 45:17
+Deed	Cape of Umbar	Zones	The Cape of Umbar	From140	147:23 150:1
+Deed	Central Gondor	Zones	Central Gondor	UpTo105	100:25
+Deed	Class	ClassesAndRaces			1:232 10:100 15:2 20:82 30:85 35:2 40:56 42:12 44:15 45:1 46:12 50:59 51:1 58:1 60:48
+Deed	Common	Other			85:142 105:2
+Deed	Corsairs of Umbar	Instances			130:3 150:41
+Deed	Draugardh	Zones	Draugardh	From140	160:104
+Deed	Dunland	Zones	Dunland	UpTo95	1:1 75:46
+Deed	Eastern Gondor	Zones	Eastern Gondor	UpTo105	100:29
+Deed	Eastern King's Gondor	Zones	King's Gondor	From140	140:32
+Deed	Eastern Rohan	Zones	Eastern Rohan	UpTo95	75:2 80:42 84:1 85:41
+Deed	Elderslade	Zones	Elderslade	UpTo139	1:10 10:1 130:24
+Deed	Enedwaith	Zones	Enedwaith	UpTo65	1:2 61:17 63:1 64:5 65:2
+Deed	Epic	Story			1:19 5:3 10:1 50:2 55:2 60:9 65:4 75:1 85:4 115:3 130:1 140:1 160:1
+Deed	Ered Luin	Zones	Ered Luin	UpTo50	5:8 7:1 8:1 9:6 10:4 46:6 49:1
+Deed	Eregion	Zones	Eregion	UpTo50	1:1 55:20 60:100 65:1
+Deed	Ettenmoors	PvP			1:5 50:17 85:24 140:4
+Deed	Evendim	Zones	Evendim	UpTo50	28:2 30:9 31:6 36:2 38:2 39:2 40:11 100:2
+Deed	Far Anórien	Zones	Far Anórien	UpTo105	105:23
+Deed	Fishing	Other			1:6
+Deed	Forochel	Zones	Forochel	UpTo50	41:3 44:1 45:4 46:5 47:4 48:3 50:1 60:100 100:2
+Deed	Gorgoroth	Zones	Mordor	UpTo129	1:1 105:1 106:1 115:134
+Deed	Great River	Zones	Great River	UpTo95	75:39
+Deed	Gundabad	Zones	Gundabad	UpTo139	20:7 130:39 140:87
+Deed	Imhûlar	Zones	Ikorbân Valley	From140	150:28
+Deed	Imlad Morgul	Zones	Imlad Morgul	UpTo129	130:38
+Deed	In Their Absence	Instances			1:2 65:38 70:1
+Deed	Khûd Zagin	Zones	Ikorbân Valley	From140	150:19
+Deed	Kingdoms of Harad	Instances			160:33
+Deed	Lone-lands	Zones	Lone-lands	UpTo50	1:1 12:1 14:9 15:3 16:1 17:1 19:6 24:2 25:1 35:2
+Deed	Lothlórien	Zones	Lothlórien	UpTo65	58:19
+Deed	March of the King	Zones	March of the King	UpTo105	100:1 105:23
+Deed	Minas Morgul	Zones	Imlad Morgul	UpTo129	130:77
+Deed	Mines of Moria	Instances			60:71
+Deed	Misty Mountains	Zones	Misty Mountains	UpTo50	34:4 35:3 38:4 40:6 42:1 44:3 45:3 100:2
+Deed	Moria	Zones	Moria	UpTo65	1:2 50:1 51:1 55:59 58:2
+Deed	Mûr Ghala	Zones	Mûr Ghala	From140	150:11 155:1 160:110
+Deed	North Downs	Zones	North Downs	UpTo50	21:2 22:6 23:2 25:4 27:1 28:3 29:1 31:2 32:1 100:2
+Deed	Old Anórien	Zones	Old Anórien	UpTo105	100:35
+Deed	Osgiliath	Instances			85:18 100:1
+Deed	Outer Gondor	Zones	Outer Gondor	From140	140:1 143:22
+Deed	Race & Social	ClassesAndRaces			1:290 5:4 10:32 12:1 13:12 14:1 15:2 17:1 19:8 20:2 25:9 29:10 30:1 32:1 35:12 38:2 40:1 42:1 45:1 50:11 60:4 65:4 75:3 83:1 85:3 95:7 100:4 105:3 114:1 115:7 119:1 120:5 125:2 128:1 129:1 130:1
+Deed	Reputation	Factions			1:449 20:30 40:8 90:9 95:4 100:8 105:19 140:59 150:45 160:15
+Deed	Return to Carn Dûm	Instances			1:32 140:14
+Deed	Rise of Isengard	Zones	Rise of Isengard	UpTo95	1:1 75:43
+Deed	Scourge of Khazad-dûm	Instances			55:1 58:1 60:25
+Deed	Shadows of Angmar	Instances			1:15 20:5 40:8 41:2 48:6 50:28 60:19 65:5 75:8 120:2 130:8 140:1
+Deed	Shire	Zones	Shire	UpTo50	1:2 4:3 5:14 7:1 9:1 10:1 12:1 20:11
+Deed	Skirmish Instances	Missions			1:4 10:4 20:13 25:1 30:2 35:1 40:6 45:57 55:3 60:3 65:3
+Deed	Skirmish Lieutenant	Missions			20:98 55:1
+Deed	Southern Mirkwood	Zones	Mirkwood	UpTo65	5:1 60:2 61:1 65:21 100:2
+Deed	Strongholds of the North	Zones	Strongholds of the North	UpTo129	115:26
+Deed	Swanfleet & Cardolan	Zones	Swanfleet & Cardolan	UpTo50	1:83 50:1 140:3
+Deed	The Battle of Pelennor	Instances			105:37
+Deed	The Dwarf-holds	Zones	Dwarf-holds	UpTo129	120:39
+Deed	The Grey Mountains	Zones	Dwarf-holds	UpTo129	115:31 120:14
+Deed	The Legacy of Morgoth	Instances			1:2 150:36
+Deed	The Mountain-hold	Instances			130:5 140:34
+Deed	The Plateau of Gorgoroth	Instances			115:35
+Deed	The Road to Erebor	Instances			1:1 85:32
+Deed	The Shield Isles	Zones	The Shield Isles	From140	145:19
+Deed	The War of Three Peaks	Instances			130:31
+Deed	The Wastes	Zones	The Wastes	UpTo105	105:34
+Deed	Tower of Dol Guldur	Instances			60:6 65:10 68:2 69:1 70:2
+Deed	Trollshaws	Zones	Trollshaws	UpTo50	1:2 34:4 35:7 37:1 38:6 39:3 45:14
+Deed	Umbar Baharbêl	Zones	Umbar Baharbêl	From140	1:5 140:7 148:5 150:59
+Deed	Urash Dâr	Zones	Ikorbân Valley	From140	150:27
+Deed	Vales of Anduin	Zones	Vales of Anduin	UpTo129	1:1 115:4 120:33
+Deed	Wells of Langflood	Zones	Wells of Langflood	UpTo139	1:2 50:2 130:25
+Deed	Western Gondor	Zones	Western Gondor	UpTo105	1:1 100:34
+Deed	Western King's Gondor	Zones	King's Gondor	From140	140:15 141:12
+Deed	Western Rohan	Zones	Western Rohan	UpTo95	85:36 95:2
+Deed	Wildermore	Zones	Wildermore	UpTo95	85:37

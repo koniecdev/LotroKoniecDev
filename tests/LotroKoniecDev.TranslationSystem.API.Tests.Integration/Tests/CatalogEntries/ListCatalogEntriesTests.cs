@@ -323,6 +323,40 @@ public sealed class ListCatalogEntriesTests : IAsyncLifetime
     }
 
     [Theory]
+    [InlineData("?zone=Moria", new[] { 2, 1 })]
+    [InlineData("?zone=%20the%20M%C3%B3RIA%00", new[] { 2, 1 })]
+    [InlineData("?zone=", new[] { 2, 1, 3, 4 })]
+    [InlineData("?zone=%00", new[] { 2, 1, 3, 4 })]
+    [InlineData("?zone=The%20Great%20Delving", new int[0])]
+    [InlineData("?zone=NoSuchZone", new int[0])]
+    [InlineData("?zone=%EF%BF%BE", new int[0])]
+    [InlineData("?zone=%F0%9F", new int[0])]
+    [InlineData("?zone=Moria&category=Moria", new[] { 2 })]
+    [InlineData("?zone=Moria&category=Shire", new int[0])]
+    [InlineData("?zone=Moria&search=halls", new[] { 1 })]
+    [InlineData("?zone=Moria&sort=progress,name:desc", new[] { 1, 2 })]
+    [InlineData("?zone=Moria&progress=Untouched", new int[0])]
+    [InlineData("?kind=Deed&zone=Moria", new[] { 5, 6 })]
+    [InlineData("?kind=Deed&zone=Shire", new int[0])]
+    public async Task List_WithAZone_ShouldShowTheEntriesOfAllItsCategories(string options, int[] expectedDids)
+    {
+        // Arrange: only the names of the quests say where the second deed belongs.
+        await SeedEntryAsync(1, name: "The Halls", category: "Moria: The Great Delving");
+        await SeedEntryAsync(2, name: "The Gate", category: "Moria");
+        await SeedEntryAsync(3, name: "The Bird and Baby", category: "Shire");
+        await SeedEntryAsync(4, name: "A quest with no category");
+        await SeedEntryAsync(5, kind: CatalogKind.Deed, category: "Moria");
+        await SeedEntryAsync(6, kind: CatalogKind.Deed, category: "The Great Delving");
+
+        // Act
+        PaginationResponse<CatalogEntryListItemResponse> list = await ListAsync(options);
+
+        // Assert
+        DidsOf(list).ShouldBe(expectedDids);
+        list.TotalCount.ShouldBe(expectedDids.Length);
+    }
+
+    [Theory]
     [InlineData("", new[] { 5, 4, 3, 2, 1, 6 })]
     [InlineData("?sort=category", new[] { 5, 4, 3, 2, 1, 6 })]
     [InlineData("?sort=category:desc", new[] { 6, 5, 4, 3, 2, 1 })]
@@ -583,7 +617,7 @@ public sealed class ListCatalogEntriesTests : IAsyncLifetime
         // Act
         JsonNode list = await GetHateoasJsonAsync(
             "?kind=quest&category=Shire&search=bird&progress=Untouched&sort=name:desc&pageSize=1");
-        JsonNode unfiltered = await GetHateoasJsonAsync("?kind=quest&category=Shire&search=bird&sort=name:desc&pageSize=1");
+        JsonNode unfiltered = await GetHateoasJsonAsync("?kind=quest&category=Shire&zone=Shire&search=bird&sort=name:desc&pageSize=1");
 
         // Assert
         list["links"].ShouldNotBeNull().AsArray().Select(link => link.ShouldNotBeNull()["rel"]!.GetValue<string>())
@@ -591,7 +625,7 @@ public sealed class ListCatalogEntriesTests : IAsyncLifetime
         JsonNode next = unfiltered["links"].ShouldNotBeNull().AsArray()
             .Single(link => link!["rel"]!.GetValue<string>() == Rels.NextPage).ShouldNotBeNull();
         new Uri(next["href"]!.GetValue<string>()).PathAndQuery
-            .ShouldBe($"{Route}?kind=quest&category=Shire&search=bird&sort=name%3Adesc&page=2&pageSize=1");
+            .ShouldBe($"{Route}?kind=quest&category=Shire&zone=Shire&search=bird&sort=name%3Adesc&page=2&pageSize=1");
         JsonNode item = unfiltered["items"].ShouldNotBeNull().AsArray().ShouldHaveSingleItem().ShouldNotBeNull();
         JsonNode self = item["links"].ShouldNotBeNull().AsArray().ShouldHaveSingleItem().ShouldNotBeNull();
         new Uri(self["href"]!.GetValue<string>()).AbsolutePath.ShouldBe($"{Route}/Quest/{FirstDid + 1}");

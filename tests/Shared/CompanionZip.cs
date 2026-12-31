@@ -31,12 +31,30 @@ internal static class CompanionZip
         return zip.ToArray();
     }
 
+    /// <summary>
+    /// These files, and an empty category list for every kind in them that has none, because the import refuses a zip
+    /// without one (#1974).
+    /// </summary>
+    public static byte[] OfWithLists(params (string Path, string Content)[] files) => Of([.. files, .. MissingListsOf(files)]);
+
     public static byte[] OfFixtures(params string[] paths) =>
         Of([.. paths.Select(path => (path, FixtureOf(path)))]);
 
     /// <summary>All six files: 8 quests with 71 texts and 4 deeds with 33 texts.</summary>
     public static byte[] OfEveryFixture() =>
         OfFixtures(Quests, Deeds, QuestCategories, QuestCategoryLabels, DeedCategories, DeedCategoryLabels);
+
+    /// <summary>The empty files that <see cref="OfWithLists"/> adds.</summary>
+    public static IEnumerable<(string Path, string Content)> MissingListsOf(params (string Path, string Content)[] files)
+    {
+        (string Data, string List, string Labels)[] kinds =
+            [("quests.xml", QuestCategories, QuestCategoryLabels), ("deeds.xml", DeedCategories, DeedCategoryLabels)];
+
+        return kinds
+            .Where(kind => files.Any(file => file.Path.EndsWith(kind.Data, StringComparison.OrdinalIgnoreCase)))
+            .SelectMany(kind => new[] { (Path: kind.List, Content: "<enum/>"), (Path: kind.Labels, Content: "<labels/>") })
+            .Where(list => files.All(file => file.Path != list.Path));
+    }
 
     public static string FixtureOf(string path)
     {

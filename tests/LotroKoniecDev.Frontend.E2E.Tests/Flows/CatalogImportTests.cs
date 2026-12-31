@@ -50,12 +50,24 @@ public sealed class CatalogImportTests : E2ETestBase
         await SubmitButton.ClickAsync();
         await Saved.WaitForAsync(LongWait);
 
-        // Assert: the small quests name one text each, one of them a second one, and the two others name 6 and 4.
+        // Assert: the small quests name one text each, one of them a second one, and the two others name 6 and 4. The
+        // entries of the start page name one each.
+        int startPageQuests = Fixture.Catalog.StartPageEntries.Count(entry => entry.Kind == "quest");
+        int startPageDeeds = Fixture.Catalog.StartPageEntries.Count(entry => entry.Kind == "deed");
         refusal.ShouldBe("To nie jest plik zip albo zip jest uszkodzony. Katalog został bez zmian.");
         keptLabel.ShouldBe(CatalogSeed.DatasetLabel);
         (await Panel.Locator("tbody tr").AllInnerTextsAsync()).Select(row => row.Split('\t').Select(cell => cell.Trim()))
-            .ShouldHaveSingleItem()
-            .ShouldBe(["Zadania", Number(CatalogSeed.Quests + 2), Number(CatalogSeed.Quests + 11), Number(CatalogSeed.Quests + 9), "2"]);
+            .ShouldBe(
+            [
+                [
+                    "Zadania",
+                    Number(CatalogSeed.Quests + 2 + startPageQuests),
+                    Number(CatalogSeed.Quests + 11 + startPageQuests),
+                    Number(CatalogSeed.Quests + 9 + startPageQuests),
+                    "2"
+                ],
+                ["Czyny", Number(startPageDeeds), Number(startPageDeeds), Number(startPageDeeds), "0"]
+            ]);
         (await Panel.Locator(".notice-list").CountAsync()).ShouldBe(0);
         new Uri(Page.Url).PathAndQuery.ShouldBe(PagePath);
         CspViolations.ShouldBeEmpty();

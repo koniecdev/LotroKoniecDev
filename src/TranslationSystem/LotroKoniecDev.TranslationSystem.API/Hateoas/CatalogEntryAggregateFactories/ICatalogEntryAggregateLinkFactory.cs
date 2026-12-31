@@ -12,6 +12,6 @@ internal interface ICatalogEntryAggregateLinkFactory
     /// </summary>
     ValueTask<List<LinkDto>> CreateMembershipLinksAsync(string kind, int did);
 
-    /// <summary><c>self</c> of the category list, with the kind the caller asked for.</summary>
-    ValueTask<List<LinkDto>> CreateCategoryListLinksAsync(string? kind);
+    /// <summary><c>self</c> of the groups and zones of the start page.</summary>
+    ValueTask<List<LinkDto>> CreateCategoryListLinksAsync();
 }

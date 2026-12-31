@@ -11,30 +11,11 @@
 }
 else if (_result.IsFailure)
 {
-    <div class="error-message" role="alert">
-        <span class="em-ico" aria-hidden="true">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z"/>
-                <path d="M12 9v4"/><path d="M12 17h.01"/>
-            </svg>
-        </span>
-        <div class="em-body">
-            <ApiProblemAlert Problem="@_result.ProblemDetails"
-                             Fallback="Nie udało się wczytać katalogu."
-                             HeadlineClass="t"/>
-        </div>
-    </div>
+    <CatalogLoadFailure Problem="@_result.ProblemDetails" Fallback="Nie udało się wczytać katalogu."/>
 }
 else
 {
     PaginationResponse<CatalogEntryListItemResponse> pageData = _result.Value;
-
-    @if (CategoriesFailed)
-    {
-        <div class="status-message status-warning" role="status">
-            <p>Nie udało się wczytać kategorii.</p>
-        </div>
-    }
 
     <div class="results-meta">
         <span class="count">Znaleziono: <strong>@pageData.TotalCount</strong></span>
@@ -48,16 +29,7 @@ else
     {
         (string heading, string text) = EmptyListText(pageData.TotalCount);
 
-        <div class="empty">
-            <span class="empty-glyph" aria-hidden="true">
-                <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                    <circle cx="11" cy="11" r="8"/>
-                    <path d="m21 21-4.3-4.3"/>
-                </svg>
-            </span>
-            <h2>@heading</h2>
-            <p>@text</p>
-        </div>
+        <CatalogEmpty Heading="@heading" Text="@text"/>
     }
     else
     {
@@ -139,15 +111,9 @@ else
 {
     private ApiResult<PaginationResponse<CatalogEntryListItemResponse>>? _result;
 
-    /// <summary>It never names a category that still waits for its check, so this component loads one list.</summary>
     [Parameter, EditorRequired]
     public required CatalogListQuery Query { get; set; }
 
-    [Parameter]
-    public bool CategoriesFailed { get; set; }
-
-    // Not OnParametersSetAsync: this component gets its parameters again when the categories answer, and that must not
-    // load the list twice.
     protected override async Task OnInitializedAsync()
     {
         _result = await Loader.LoadEntriesAsync(Query.ToListRequest(), CancellationToken.None);

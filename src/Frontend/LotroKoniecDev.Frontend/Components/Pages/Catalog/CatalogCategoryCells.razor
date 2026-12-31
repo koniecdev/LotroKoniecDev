@@ -1,0 +1,33 @@
+@using System.Globalization
+@using LotroKoniecDev.TranslationSystem.Contracts.CatalogEntries
+
+@* The cells of one row of the start page. Only spans and links, because a summary may hold nothing bigger than a
+   heading. *@
+<span class="catalog-name">@Row.Name</span>
+<span class="catalog-levels">@CatalogGroupDisplay.Levels(Row)</span>
+@foreach (string kind in CatalogKindDisplay.Kinds)
+{
+    @* Also when the row has no entry of this kind, so the numbers of all rows stand in columns. *@
+    <span class="catalog-kind">
+        @foreach (CatalogCategoryNumbersResponse numbers in Row.Kinds.Where(numbers => numbers.Kind == kind))
+        {
+            CatalogProgressView progress = CatalogProgressView.From(numbers.Approved, numbers.TotalSlots);
+            string percent = progress.ApprovedPercent.ToString(CultureInfo.InvariantCulture);
+
+            <a href="@CatalogListQuery.Of(Row, numbers).ToPageRelativeUri(1)">@CatalogKindDisplay.Label(numbers.Kind) @numbers.Entries</a>
+            @if (progress.HasTextsToTranslate)
+            {
+                <span class="progress" role="progressbar" aria-label="Zatwierdzone teksty" aria-valuenow="@percent">
+                    <span class="progress-bar" style="width: @percent%"></span>
+                </span>
+                <span class="catalog-percent">@percent%</span>
+            }
+        }
+    </span>
+}
+
+@code
+{
+    [Parameter, EditorRequired]
+    public required CatalogCategoryRowResponse Row { get; set; }
+}

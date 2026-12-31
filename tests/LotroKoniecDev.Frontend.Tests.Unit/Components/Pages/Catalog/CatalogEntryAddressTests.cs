@@ -11,12 +11,12 @@ public sealed class CatalogEntryAddressTests
     private const string SiteOrigin = "https://lotro-translator.pl";
 
     /// <summary>Every list option away from its default, in the order the list writes them.</summary>
-    private const string ListState = "category=Shire&search=Frodo%20%26%20Sam&progress=InProgress&sort=name%3Adesc&page=3&pageSize=25";
+    private const string ListState = "category=Shire&zone=Bree-land&search=Frodo%20%26%20Sam&progress=InProgress&sort=name%3Adesc&page=3&pageSize=25";
 
     private static readonly TranslationId TextId = TranslationId.Create(Guid.Parse(TextGuid));
 
     private static readonly CatalogEntryAddress FromAFilteredList = new(
-        CatalogListQuery.From("Quest", "Shire", "Frodo & Sam", "InProgress", "name:desc", "3", "25"),
+        CatalogListQuery.From("Quest", "Shire", "Bree-land", "Frodo & Sam", "InProgress", "name:desc", "3", "25"),
         did: 1879048195);
 
     [Theory]
@@ -48,13 +48,16 @@ public sealed class CatalogEntryAddressTests
         FromAFilteredList.ToEditorRelativeUri(TextId).ShouldBe($"/editor/{TextGuid}?entry=Quest%2F1879048195&{ListState}");
         FromAFilteredList.ToPageRelativeUriWithApprovalResult(2, 1)
             .ShouldBe($"/catalog/Quest/1879048195?{ListState}&approved=2&skipped=1");
-        FromAFilteredList.ToCatalogRelativeUri().ShouldBe($"/catalog?{ListState}");
+        FromAFilteredList.ToCatalogRelativeUri().ShouldBe($"/catalog?kind=Quest&{ListState}");
     }
 
-    [Fact]
-    public void ToCatalogRelativeUri_ForAnotherKindThanTheDefault_OpensTheListOfThatKind()
+    /// <summary>Never the start page: the reader goes back to a list (#1974).</summary>
+    [Theory]
+    [InlineData("Quest")]
+    [InlineData("Deed")]
+    public void ToCatalogRelativeUri_OfAnEntryAlone_OpensTheWholeListOfItsKind(string kind)
     {
-        CatalogEntryAddress.Of("Deed", 5).ToCatalogRelativeUri().ShouldBe("/catalog?kind=Deed");
+        CatalogEntryAddress.Of(kind, 5).ToCatalogRelativeUri().ShouldBe($"/catalog?kind={kind}");
     }
 
     [Fact]

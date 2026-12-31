@@ -6,8 +6,8 @@ using Microsoft.Playwright;
 namespace LotroKoniecDev.Frontend.E2E.Tests.Infrastructure;
 
 /// <summary>
-/// The quests of the catalog flows, uploaded once per stack through the site as the admin (#1952). An import
-/// replaces every quest, so a flow that imports another zip must carry these quests too.
+/// The quests and the deeds of the catalog flows, uploaded once per stack through the site as the admin (#1952). An
+/// import replaces every quest and deed, so a flow that imports another zip must carry these too.
 /// </summary>
 internal sealed class CatalogSeed
 {
@@ -35,8 +35,20 @@ internal sealed class CatalogSeed
 
     internal const int WalkQuestFileId = 620_757_901;
 
+    /// <summary>The quests of the zone with parts (#1974), and the one of them that the flow opens.</summary>
+    internal const int MoriaQuests = 5;
+
+    internal const int MoriaDeeds = 2;
+
+    private const int FirstStartPageDid = 1_879_900_800;
+    private const int FirstStartPageFileId = 620_757_800;
+    private const string QuestKind = "quest";
+    private const string DeedKind = "deed";
+
     private const int DescriptionGossipId = 54_354_734;
     private const int FirstDid = 1_879_900_000;
+    private const int FirstCategoryCode = 22;
+    private const string PlainCategory = "Shire";
     private const int FirstGoalGossipId = 11;
     private const int FirstDialogGossipId = 12;
     private const int SecondGoalGossipId = 21;
@@ -83,6 +95,40 @@ internal sealed class CatalogSeed
         (SecondGoalGossipId, $"Second goal of {WalkQuestToken}")
     ];
 
+    /// <summary>In the name of every quest and deed of the start page's flows, and in no other one.</summary>
+    public string StartPageToken { get; } = $"strtp{Guid.NewGuid():N}"[..13];
+
+    /// <summary>
+    /// The entries behind the start page (#1974): a zone with parts, one with an accent, two books of the story,
+    /// deeds, and a zone whose parts all have other names. The upload gives no notice.
+    /// </summary>
+    public IReadOnlyList<StartPageEntry> StartPageEntries =>
+    [
+        .. new (string Kind, string Category, int Level)[]
+            {
+                (QuestKind, "Moria: The Great Delving", 50),
+                (QuestKind, "Moria: The Great Delving", 51),
+                (QuestKind, "Moria: Silvertine Lodes", 53),
+                (QuestKind, "Moria", 55),
+                (QuestKind, "Lothlórien", 60),
+                (QuestKind, "Epic - Vol. I, Book 9: The Shores of Evendim", -1),
+                (QuestKind, "Epic - Vol. I, Book 10: The City of the Kings", -1),
+                (DeedKind, "Moria", 60),
+                (DeedKind, "Moria", 60),
+                (DeedKind, "Reputation", 1),
+                (QuestKind, "Dunland: Bonevales", 70),
+                (QuestKind, "Dunland: Gravenwood", 72),
+                (QuestKind, "Moria: Durin's Way", 54)
+            }
+            .Select((entry, index) => new StartPageEntry(
+                entry.Kind,
+                FirstStartPageDid + index,
+                FirstStartPageFileId + index,
+                string.Create(CultureInfo.InvariantCulture, $"Entry {index + 1:00} of {StartPageToken}"),
+                entry.Category,
+                entry.Level))
+    ];
+
     public static int DidOf(int quest) => FirstDid + quest;
 
     public string NameOf(int quest) => string.Create(CultureInfo.InvariantCulture, $"Quest {quest:00} of {Token}");
@@ -115,9 +161,30 @@ internal sealed class CatalogSeed
             MimeType = "application/zip",
             Buffer = CompanionZip.Of(
                 (CompanionZip.Quests, QuestsXml()),
-                (CompanionZip.QuestCategories, """<enum name="QuestCategory"><entry code="22" name="key:620757000:257582277"/></enum>"""),
-                (CompanionZip.QuestCategoryLabels, """<labels locale="en"><label key="key:620757000:257582277" value="Shire"/></labels>"""))
+                (CompanionZip.QuestCategories, CategoryList("QuestCategory", CategoriesOf(QuestKind))),
+                (CompanionZip.QuestCategoryLabels, CategoryLabels(CategoriesOf(QuestKind))),
+                (CompanionZip.Deeds, $"<deeds>{StartPageXml(DeedKind)}</deeds>"),
+                (CompanionZip.DeedCategories, CategoryList("DeedCategory", CategoriesOf(DeedKind))),
+                (CompanionZip.DeedCategoryLabels, CategoryLabels(CategoriesOf(DeedKind))))
         });
+    }
+
+    private static string CategoryList(string name, IReadOnlyList<string> categories) =>
+        $"""<enum name="{name}">{string.Concat(categories.Select((_, index) => $"""<entry code="{FirstCategoryCode + index}" name="key:620757000:{index}"/>"""))}</enum>""";
+
+    private static string CategoryLabels(IReadOnlyList<string> categories) =>
+        $"""<labels locale="en">{string.Concat(categories.Select((category, index) => $"""<label key="key:620757000:{index}" value="{category}"/>"""))}</labels>""";
+
+    /// <summary>The place of a category here gives its number in the files. The Shire is the one of the plain quests.</summary>
+    private string[] CategoriesOf(string kind) =>
+        [.. StartPageEntries.Where(entry => entry.Kind == kind).Select(entry => entry.Category).Prepend(PlainCategory).Distinct()];
+
+    private string StartPageXml(string kind)
+    {
+        string[] categories = CategoriesOf(kind);
+
+        return string.Concat(StartPageEntries.Where(entry => entry.Kind == kind).Select(entry =>
+            $"""<{kind} id="{entry.Did}" name="{entry.Name}" rawName="key:{entry.FileId}:{NameGossipId}" category="{FirstCategoryCode + categories.IndexOf(entry.Category)}" level="{entry.Level}"/>"""));
     }
 
     private string QuestsXml()
@@ -154,6 +221,9 @@ internal sealed class CatalogSeed
              </quest>
              """);
 
-        return xml.Append("</quests>").ToString();
+        return xml.Append(StartPageXml(QuestKind)).Append("</quests>").ToString();
     }
+
+    /// <param name="Kind">The name of its element in the file.</param>
+    internal sealed record StartPageEntry(string Kind, int Did, int FileId, string Name, string Category, int Level);
 }

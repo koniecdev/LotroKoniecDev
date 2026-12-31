@@ -55,7 +55,7 @@ public sealed class EditorCatalogEntryTests : BunitContext
         component.FindAll(".catalog-path li").Select(TextOf)
             .ShouldBe(["Katalog", "→ Zadanie: The Bird and Baby", "→ Krok 1: Dialog"]);
         component.FindAll(".catalog-path a").Select(link => link.GetAttribute("href"))
-            .ShouldBe([$"/catalog?{CatalogState}", $"/catalog/Quest/1879048439?{CatalogState}"]);
+            .ShouldBe([$"/catalog?kind=Quest&{CatalogState}", $"/catalog/Quest/1879048439?{CatalogState}"]);
         component.FindAll(".catalog-steps a").Select(link => (TextOf(link), link.GetAttribute("href"))).ShouldBe(
         [
             ("← Poprzedni tekst", $"/editor/{PreviousId.Value}?{EntryState}"),

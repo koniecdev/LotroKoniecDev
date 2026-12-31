@@ -130,27 +130,90 @@ public sealed class ImportCatalogTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Import_TheSameZipTwice_ShouldKeepTheSameStartPage()
+    {
+        // Arrange
+        const string startPageRoute = "/api/v1/catalog-entries/categories";
+        await SeedRowsAsync(
+            (BirdAndBabyFileId, 228870261, "The Bird and Baby", Removed: false),
+            (BirdAndBabyFileId, 54354734, "Go there", Removed: false));
+        using HttpClient client = AdminClient();
+        await ImportAsync(client, CompanionZip.OfEveryFixture());
+        await _factory.WaitForArtifactRebuildQuiesceAsync();
+        string before = await client.GetStringAsync(startPageRoute);
+
+        // Act
+        await ImportAsync(client, CompanionZip.OfEveryFixture());
+        await _factory.WaitForArtifactRebuildQuiesceAsync();
+
+        // Assert
+        before.ShouldContain("\"name\":\"Shire\"");
+        (await client.GetStringAsync(startPageRoute)).ShouldBe(before);
+    }
+
+    [Fact]
     public async Task Import_OnlyTheQuestFile_ShouldReplaceTheQuestsAndLeaveTheDeedsAsTheyAre()
     {
         // Arrange
         using HttpClient client = AdminClient();
         await ImportAsync(client, CompanionZip.OfEveryFixture());
         List<string> deeds = await ReadRowsAsync("CatalogEntries", "\"Kind\" = 'Deed'");
-        byte[] zip = CompanionZip.Of((CompanionZip.Quests, QuestsXml(count: 1)));
+        byte[] zip = CompanionZip.OfWithLists((CompanionZip.Quests, QuestsXml(count: 1)));
 
         // Act
         CatalogImportSummary summary = await ImportAsync(client, zip);
 
         // Assert
         summary.PerKind.ShouldBe([new CatalogKindImportSummary("Quest", Entries: 1, Slots: 1, MatchedSlots: 0, DanglingSlots: 1)]);
-        CatalogImportWarning warning = summary.Warnings.ShouldHaveSingleItem();
-        (warning.Code, warning.File, warning.Count, warning.FirstDid)
-            .ShouldBe(("CatalogImport.CategoryListMissing", "quests.xml", null, null));
-        warning.Message.ShouldStartWith("quests.xml: The categories keep their numbers");
-        warning.Details.ShouldBe(["enums/QuestCategory.xml", "labels/en/enum-QuestCategory.xml"]);
+        summary.Warnings.ShouldBeEmpty();
         deeds.Count.ShouldBe(4);
         (await ReadRowsAsync("CatalogEntries", "\"Kind\" = 'Deed'")).ShouldBe(deeds);
         (await CountAsync("CatalogEntries"), await CountAsync("CatalogTextSlots")).ShouldBe((5, 34));
+    }
+
+    [Fact]
+    public async Task Import_NamesNoRulePlacesAndNewZones_ShouldTellTheAdminAboutBothOnce()
+    {
+        // Arrange: the fixtures bring zones such as the Shire. The deeds come later, so their place is worked out with
+        // the names of the quests that stay.
+        using HttpClient client = AdminClient();
+        CatalogImportSummary first = await ImportAsync(client, CompanionZip.OfEveryFixture());
+        byte[] quests = ZipWithCategories(CompanionZip.Quests, "Shire", "Newland: East", "A Brand New Thing");
+        byte[] deeds = ZipWithCategories(CompanionZip.Deeds, "Newland", "East");
+
+        // Act
+        CatalogImportSummary second = await ImportAsync(client, quests);
+        CatalogImportSummary third = await ImportAsync(client, quests);
+        CatalogImportSummary onlyDeeds = await ImportAsync(client, deeds);
+
+        // Assert: a name with no group is named after every import, until it gets its line.
+        first.Warnings.ShouldBeEmpty();
+        second.Warnings.Select(warning => (warning.Code, warning.File, warning.Details.Single())).ShouldBe(
+        [
+            ("CatalogImport.CategoryWithoutGroup", "quests.xml", "A Brand New Thing"),
+            ("CatalogImport.NewZone", "quests.xml", "Newland")
+        ]);
+        third.Warnings.Select(warning => warning.Code).ShouldBe(["CatalogImport.CategoryWithoutGroup"]);
+        onlyDeeds.Warnings.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Import_ANewZoneWhenOnlyTheAnswerOfTheCommitIsLost_ShouldStillNameTheZone()
+    {
+        // Arrange: the second attempt finds the first one done. By then the catalog has the zone already.
+        using HttpClient firstClient = AdminClient();
+        await ImportAsync(firstClient, CompanionZip.OfEveryFixture());
+        LoseTheFirstCommit interceptor = new(afterTheCommit: true, SavesTheDataset);
+        await using WebApplicationFactory<Program> host = _factory.WithWriteContextInterceptor(interceptor);
+        using HttpClient client = AdminClient(host);
+
+        // Act
+        CatalogImportSummary summary =
+            await ImportAsync(client, ZipWithCategories(CompanionZip.Quests, "Shire", "Newland: East"));
+
+        // Assert
+        interceptor.Commits.ShouldBe(1);
+        summary.Warnings.ShouldHaveSingleItem().Details.ShouldBe(["Newland"]);
     }
 
     [Fact]
@@ -190,7 +253,7 @@ public sealed class ImportCatalogTests : IAsyncLifetime
         using HttpClient client = AdminClient(host);
 
         // Act
-        await ImportAsync(client, CompanionZip.Of((CompanionZip.Quests, QuestsXml(count: 1_001))));
+        await ImportAsync(client, CompanionZip.OfWithLists((CompanionZip.Quests, QuestsXml(count: 1_001))));
 
         // Assert
         saves.LeftoverEntries.ShouldBe([0, 0]);
@@ -210,7 +273,7 @@ public sealed class ImportCatalogTests : IAsyncLifetime
         using HttpClient client = AdminClient(host);
 
         // Act
-        await ImportAsync(client, CompanionZip.Of((CompanionZip.Quests, $"<quests>{quests}</quests>")));
+        await ImportAsync(client, CompanionZip.OfWithLists((CompanionZip.Quests, $"<quests>{quests}</quests>")));
 
         // Assert
         saves.Texts.ShouldBe([1_800, 1_800, 900]);
@@ -224,7 +287,7 @@ public sealed class ImportCatalogTests : IAsyncLifetime
         using HttpClient client = AdminClient();
 
         // Act
-        await ImportAsync(client, CompanionZip.Of((CompanionZip.Quests, QuestsXml(count: 1_001))));
+        await ImportAsync(client, CompanionZip.OfWithLists((CompanionZip.Quests, QuestsXml(count: 1_001))));
 
         // Assert
         (await CountAsync("CatalogEntries"), await CountAsync("CatalogTextSlots")).ShouldBe((1_001, 1_001));
@@ -236,6 +299,7 @@ public sealed class ImportCatalogTests : IAsyncLifetime
     [InlineData("an empty file", "CatalogImport.NotAZip")]
     [InlineData("no known file", "CatalogImport.NoKnownFile")]
     [InlineData("the same file twice", "CatalogImport.SameFileTwice")]
+    [InlineData("no category list", "CatalogImport.CategoryListMissing")]
     [InlineData("broken XML", "CatalogImport.ParseFailed")]
     [InlineData("a broken text key", "CatalogImport.ParseFailed")]
     [InlineData("the same id twice", "CatalogImport.ParseFailed")]
@@ -254,6 +318,7 @@ public sealed class ImportCatalogTests : IAsyncLifetime
             "no known file" => CompanionZip.Of(("lore/items.xml", "<items/>")),
             "the same file twice" => CompanionZip.Of(
                 (CompanionZip.Quests, QuestsXml(count: 1)), ("backup/quests.xml", QuestsXml(count: 1))),
+            "no category list" => CompanionZip.Of((CompanionZip.Quests, QuestsXml(count: 1))),
             "broken XML" => WithDeeds("<deeds><deed>"),
             "a broken text key" => WithDeeds("""<deeds><deed id="1879048666" name="Lore" rawName="key:1"/></deeds>"""),
             "the same id twice" => WithDeeds(
@@ -276,7 +341,7 @@ public sealed class ImportCatalogTests : IAsyncLifetime
         (await ReadWholeCatalogAsync()).ShouldBe(before);
 
         static byte[] WithDeeds(string deeds) =>
-            CompanionZip.Of((CompanionZip.Quests, QuestsXml(count: 1)), (CompanionZip.Deeds, deeds));
+            CompanionZip.OfWithLists((CompanionZip.Quests, QuestsXml(count: 1)), (CompanionZip.Deeds, deeds));
     }
 
     [Fact]
@@ -414,7 +479,7 @@ public sealed class ImportCatalogTests : IAsyncLifetime
 
         // Act
         using HttpResponseMessage response =
-            await client.PostAsync(ImportRoute, Form(CompanionZip.OfFixtures(CompanionZip.Deeds), $"  {Label} "));
+            await client.PostAsync(ImportRoute, Form(CompanionZip.OfFixtures(CompanionZip.Deeds, CompanionZip.DeedCategories, CompanionZip.DeedCategoryLabels), $"  {Label} "));
 
         // Assert
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
@@ -449,7 +514,7 @@ public sealed class ImportCatalogTests : IAsyncLifetime
 
         // Act
         using HttpResponseMessage response =
-            await client.PostAsync(ImportRoute, Form(CompanionZip.Of((CompanionZip.Quests, QuestsXml(count: 1)))));
+            await client.PostAsync(ImportRoute, Form(CompanionZip.OfWithLists((CompanionZip.Quests, QuestsXml(count: 1)))));
 
         // Assert
         interceptor.Ran.ShouldBeTrue();
@@ -462,7 +527,7 @@ public sealed class ImportCatalogTests : IAsyncLifetime
     {
         // Arrange: the statistics know only quests. PostgreSQL counts its own clean-up apart from these numbers.
         using HttpClient client = AdminClient();
-        await ImportAsync(client, CompanionZip.OfFixtures(CompanionZip.Quests));
+        await ImportAsync(client, CompanionZip.OfFixtures(CompanionZip.Quests, CompanionZip.QuestCategories, CompanionZip.QuestCategoryLabels));
         int entriesAnalyzed = await ReadAnalyzeCountAsync("CatalogEntries");
         int slotsAnalyzed = await ReadAnalyzeCountAsync("CatalogTextSlots");
 
@@ -494,7 +559,7 @@ public sealed class ImportCatalogTests : IAsyncLifetime
 
         // Act
         using HttpResponseMessage response =
-            await client.PostAsync(ImportRoute, Form(CompanionZip.Of((CompanionZip.Quests, QuestsXml(count: 1)))));
+            await client.PostAsync(ImportRoute, Form(CompanionZip.OfWithLists((CompanionZip.Quests, QuestsXml(count: 1)))));
 
         // Assert
         interceptor.Ran.ShouldBeTrue();
@@ -515,7 +580,7 @@ public sealed class ImportCatalogTests : IAsyncLifetime
 
         // Act
         using HttpResponseMessage response =
-            await client.PostAsync(ImportRoute, Form(CompanionZip.Of((CompanionZip.Quests, QuestsXml(count: 1)))));
+            await client.PostAsync(ImportRoute, Form(CompanionZip.OfWithLists((CompanionZip.Quests, QuestsXml(count: 1)))));
 
         // Assert
         response.StatusCode.ShouldBe(HttpStatusCode.InternalServerError);
@@ -542,7 +607,7 @@ public sealed class ImportCatalogTests : IAsyncLifetime
 
         // Act
         await Should.ThrowAsync<OperationCanceledException>(() => client.PostAsync(
-            ImportRoute, Form(CompanionZip.Of((CompanionZip.Quests, QuestsXml(count: 1)))), caller.Token));
+            ImportRoute, Form(CompanionZip.OfWithLists((CompanionZip.Quests, QuestsXml(count: 1)))), caller.Token));
 
         // Assert: the in-memory server ends the call only after the request is done. No wait here, because PostgreSQL's
         // own clean-up can repair the numbers in the meantime.
@@ -637,7 +702,7 @@ public sealed class ImportCatalogTests : IAsyncLifetime
         using HttpClient client = AdminClient(host);
 
         // Act
-        await ImportAsync(client, CompanionZip.OfFixtures(CompanionZip.Deeds));
+        await ImportAsync(client, CompanionZip.OfFixtures(CompanionZip.Deeds, CompanionZip.DeedCategories, CompanionZip.DeedCategoryLabels));
 
         // Assert
         recorder.Seconds.ShouldBe(300);
@@ -657,6 +722,36 @@ public sealed class ImportCatalogTests : IAsyncLifetime
         // Assert
         summaries.ShouldAllBe(summary => summary.PerKind.Sum(kind => kind.Entries) == 12);
         (await CountAsync("CatalogEntries"), await CountAsync("CompanionDatasets")).ShouldBe((12, 2));
+    }
+
+    [Fact]
+    public async Task Import_AZoneThatAnotherImportJustBrought_ShouldNotCallItNew()
+    {
+        // Arrange: the other import holds the lock and has written a deed of the zone that this zip brings too.
+        using HttpClient client = AdminClient();
+        await ImportAsync(client, CompanionZip.OfEveryFixture());
+        await using NpgsqlConnection other = new(GetConnectionString());
+        await other.OpenAsync();
+        await using NpgsqlTransaction otherImport = await other.BeginTransactionAsync();
+        await using NpgsqlCommand write = new(
+            """
+            LOCK TABLE translation."CompanionDatasets" IN SHARE ROW EXCLUSIVE MODE;
+            INSERT INTO translation."CatalogEntries" ("Id", "Did", "Kind", "Name", "Category")
+            VALUES (gen_random_uuid(), 1879999999, 'Deed', 'From the other import', 'Newland: West');
+            """,
+            other,
+            otherImport);
+        await write.ExecuteNonQueryAsync();
+
+        // Act
+        Task<CatalogImportSummary> import =
+            ImportAsync(client, ZipWithCategories(CompanionZip.Quests, "Shire", "Newland: East"));
+        await WaitUntilALockWaitsAsync("ShareRowExclusiveLock");
+        await otherImport.CommitAsync();
+        CatalogImportSummary summary = await import;
+
+        // Assert
+        summary.Warnings.ShouldBeEmpty();
     }
 
     [Fact]
@@ -744,6 +839,22 @@ public sealed class ImportCatalogTests : IAsyncLifetime
     private static string QuestsXml(int count) =>
         $"<quests>{string.Concat(Enumerable.Range(0, count).Select(index =>
             $"""<quest id="{1879048192 + index}" name="Quest {index}" rawName="key:620756992:{index}"/>"""))}</quests>";
+
+    /// <summary>One entry for each category. The number of a category in the list is its place here.</summary>
+    private static byte[] ZipWithCategories(string dataFile, params string[] categories)
+    {
+        (string element, string list, string labels) = dataFile == CompanionZip.Quests
+            ? ("quest", CompanionZip.QuestCategories, CompanionZip.QuestCategoryLabels)
+            : ("deed", CompanionZip.DeedCategories, CompanionZip.DeedCategoryLabels);
+
+        return CompanionZip.Of(
+            (dataFile, $"<{element}s>{Repeat(index =>
+                $"""<{element} id="{1879048192 + index}" name="Entry {index}" category="{index}" rawName="key:620756992:{index}"/>""")}</{element}s>"),
+            (list, $"<enum>{Repeat(index => $"""<entry code="{index}" name="key:9:{index}"/>""")}</enum>"),
+            (labels, $"<labels>{Repeat(index => $"""<label key="key:9:{index}" value="{categories[index - 1]}"/>""")}</labels>"));
+
+        string Repeat(Func<int, string> element) => string.Concat(Enumerable.Range(1, categories.Length).Select(element));
+    }
 
     private async Task SeedRowsAsync(params (int FileId, long GossipId, string Source, bool Removed)[] rows)
     {

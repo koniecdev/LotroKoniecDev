@@ -54,7 +54,7 @@ public sealed class CompanionZipReaderTests
     public async Task ReadAsync_WithTheDataFileInAnyFolder_ShouldFindIt(string path)
     {
         // Act
-        CompanionUpload upload = await ReadGoodAsync(CompanionZip.Of((path, OneQuest)));
+        CompanionUpload upload = await ReadGoodAsync(CompanionZip.OfWithLists((path, OneQuest)));
 
         // Assert
         upload.Kinds.ShouldHaveSingleItem().Entries.ShouldHaveSingleItem().Did.Value.ShouldBe(Did);
@@ -68,7 +68,7 @@ public sealed class CompanionZipReaderTests
     {
         // Act
         CompanionUpload upload = await ReadGoodAsync(
-            CompanionZip.Of((copyPath, "<labels><broken>"), (CompanionZip.Quests, OneQuest)));
+            CompanionZip.OfWithLists((copyPath, "<labels><broken>"), (CompanionZip.Quests, OneQuest)));
 
         // Assert
         upload.Kinds.ShouldHaveSingleItem().Entries.ShouldHaveSingleItem().Did.Value.ShouldBe(Did);
@@ -166,15 +166,11 @@ public sealed class CompanionZipReaderTests
     }
 
     [Theory]
-    [InlineData(
-        false,
-        false,
-        "enums/QuestCategory.xml and no labels/en/enum-QuestCategory.xml",
-        new[] { "enums/QuestCategory.xml", "labels/en/enum-QuestCategory.xml" })]
-    [InlineData(true, false, "labels/en/enum-QuestCategory.xml", new[] { "labels/en/enum-QuestCategory.xml" })]
-    [InlineData(false, true, "enums/QuestCategory.xml", new[] { "enums/QuestCategory.xml" })]
-    public async Task ReadAsync_WithoutAFileOfTheCategoryList_ShouldKeepTheNumberAndWarn(
-        bool hasList, bool hasLabels, string expectedMissing, string[] expectedDetails)
+    [InlineData(false, false, "enums/QuestCategory.xml, labels/en/enum-QuestCategory.xml")]
+    [InlineData(true, false, "labels/en/enum-QuestCategory.xml")]
+    [InlineData(false, true, "enums/QuestCategory.xml")]
+    public async Task ReadAsync_WithoutAFileOfTheCategoryList_ShouldRefuseAndNameIt(
+        bool hasList, bool hasLabels, string expectedMissing)
     {
         // Arrange: the labels of another language are not the English ones.
         List<(string, string)> files =
@@ -190,16 +186,45 @@ public sealed class CompanionZipReaderTests
         }
 
         // Act
-        CompanionUpload upload = await ReadGoodAsync(CompanionZip.Of([.. files]));
+        Error error = await ReadRefusedAsync(CompanionZip.Of([.. files]));
+
+        // Assert
+        (error.Code, error.Type).ShouldBe(("CatalogImport.CategoryListMissing", TypeOfError.DataConflict));
+        error.Message.ShouldBe($"The zip has no complete list of the category names. Missing files: {expectedMissing}.");
+    }
+
+    [Fact]
+    public async Task ReadAsync_WithoutTheListsOfTwoKinds_ShouldNameTheMissingFilesOfBoth()
+    {
+        // Act: the quests are broken too, but nobody reads a file before every list is there.
+        Error error = await ReadRefusedAsync(CompanionZip.Of(
+            (CompanionZip.Quests, "<quests>"), (CompanionZip.QuestCategories, List), (CompanionZip.Deeds, OneDeed)));
+
+        // Assert
+        error.Message.ShouldEndWith(
+            "Missing files: labels/en/enum-QuestCategory.xml, enums/DeedCategory.xml, labels/en/enum-DeedCategory.xml.");
+    }
+
+    [Fact]
+    public async Task ReadAsync_WithOnlyTheDeedsAndTheirList_ShouldNotAskForTheListOfTheQuests()
+    {
+        // Act
+        CompanionUpload upload = await ReadGoodAsync(CompanionZip.Of(
+            (CompanionZip.Deeds, OneDeed), (CompanionZip.DeedCategories, List), (CompanionZip.DeedCategoryLabels, Labels)));
+
+        // Assert
+        upload.Kinds.ShouldHaveSingleItem().Kind.ShouldBe(CatalogKind.Deed);
+    }
+
+    [Fact]
+    public async Task ReadAsync_WithACategoryListThatNamesNothing_ShouldKeepTheNumberAndWarn()
+    {
+        // Act: both files are there, so nothing is missing (spec 0008).
+        CompanionUpload upload = await ReadGoodAsync(CompanionZip.OfWithLists((CompanionZip.Quests, OneQuestInTheShire)));
 
         // Assert
         upload.Kinds[0].Entries[0].Category.ShouldNotBeNull().Value.ShouldBe("22");
-        CatalogImportWarning warning = upload.Warnings.ShouldHaveSingleItem();
-        (warning.Code, warning.File, warning.Count, warning.FirstDid)
-            .ShouldBe(("CatalogImport.CategoryListMissing", "quests.xml", null, null));
-        warning.Message.ShouldBe(
-            $"quests.xml: The categories keep their numbers, because the zip has no {expectedMissing}.");
-        warning.Details.ShouldBe(expectedDetails);
+        upload.Warnings.ShouldHaveSingleItem().Code.ShouldBe("CatalogImport.CategoryWithoutName");
     }
 
     [Fact]
@@ -275,7 +300,9 @@ public sealed class CompanionZipReaderTests
             (CompanionZip.Quests, OneQuest),
             (CompanionZip.QuestCategories, List),
             (CompanionZip.QuestCategoryLabels, Labels),
-            (CompanionZip.Deeds, OneDeed)
+            (CompanionZip.Deeds, OneDeed),
+            (CompanionZip.DeedCategories, List),
+            (CompanionZip.DeedCategoryLabels, Labels)
         ];
         long limit = files.Sum(file => (long)Encoding.UTF8.GetByteCount(file.Item2)) + extraBytes;
         byte[] zip = CompanionZip.Of([.. files, ("lore/items.xml", new string(' ', 10_000))]);
@@ -292,11 +319,12 @@ public sealed class CompanionZipReaderTests
     public async Task ReadAsync_WithAStoredFileThatHidesItsSize_ShouldCountWhatItReallyGives()
     {
         // Arrange: a stored file gives all of its bytes, whatever unpacked size the zip names.
-        byte[] zip = Stored(CompanionZip.Quests, OneQuest);
+        (string, string)[] files = [(CompanionZip.Quests, OneQuest), .. CompanionZip.MissingListsOf((CompanionZip.Quests, OneQuest))];
+        byte[] zip = Stored(files);
         WriteInt32(zip, CompanionZip.Quests, UnpackedSizeOffset, 1);
 
         // Act
-        Result<CompanionUpload> result = await ReadAsync(zip, OneQuest.Length - 1);
+        Result<CompanionUpload> result = await ReadAsync(zip, files.Sum(file => file.Item2.Length) - 1);
 
         // Assert
         result.Error.Code.ShouldBe("CatalogImport.UnpackedTooLarge");
@@ -306,7 +334,7 @@ public sealed class CompanionZipReaderTests
     public async Task ReadAsync_WithAPackedFileThatHidesItsSize_ShouldRefuseTheCutFile()
     {
         // Arrange
-        byte[] zip = CompanionZip.Of((CompanionZip.Quests, OneQuest));
+        byte[] zip = CompanionZip.OfWithLists((CompanionZip.Quests, OneQuest));
         WriteInt32(zip, CompanionZip.Quests, UnpackedSizeOffset, 20);
 
         // Act
@@ -389,7 +417,8 @@ public sealed class CompanionZipReaderTests
     public async Task ReadAsync_WithAStoredFileThatHasAPassword_ShouldNotSayThatItsXmlIsBroken()
     {
         // Arrange: the first flag says that the file is encrypted.
-        byte[] zip = Stored(CompanionZip.Quests, OneQuest);
+        byte[] zip = Stored(
+            [(CompanionZip.Quests, OneQuest), .. CompanionZip.MissingListsOf((CompanionZip.Quests, OneQuest))]);
         zip[HeaderOf(zip, CompanionZip.Quests) + FlagsOffset] |= 1;
 
         // Act
@@ -408,7 +437,7 @@ public sealed class CompanionZipReaderTests
     public async Task ReadAsync_WithADataFileThatGivesNoEntries_ShouldRefuseAndNameIt(string deeds)
     {
         // Act
-        Error error = await ReadRefusedAsync(CompanionZip.Of((CompanionZip.Quests, OneQuest), (CompanionZip.Deeds, deeds)));
+        Error error = await ReadRefusedAsync(CompanionZip.OfWithLists((CompanionZip.Quests, OneQuest), (CompanionZip.Deeds, deeds)));
 
         // Assert
         error.Code.ShouldBe("CatalogImport.NoEntries");
@@ -419,7 +448,7 @@ public sealed class CompanionZipReaderTests
     public async Task ReadAsync_WithTwoDataFilesThatGiveNoEntries_ShouldNameTheQuests()
     {
         // Act: the quests are read first, whatever the order in the zip.
-        Error error = await ReadRefusedAsync(CompanionZip.Of(
+        Error error = await ReadRefusedAsync(CompanionZip.OfWithLists(
             (CompanionZip.Deeds, "<deeds/>"), (CompanionZip.Quests, "<quests/>")));
 
         // Assert
@@ -437,7 +466,7 @@ public sealed class CompanionZipReaderTests
         string places = string.Concat(Enumerable.Range(1, reasons - 1).Select(number => $"<place{number} note=\"key:1:2\"/>"));
 
         // Act
-        Error error = await ReadRefusedAsync(CompanionZip.Of(
+        Error error = await ReadRefusedAsync(CompanionZip.OfWithLists(
             (CompanionZip.Deeds, $"<deeds><deed id=\"{Did}\" name=\"A\">{places}</deed></deeds>")));
 
         // Assert
@@ -451,7 +480,7 @@ public sealed class CompanionZipReaderTests
     public async Task ReadAsync_WithErrorsInEveryFile_ShouldNameEachFileAndPlaceInOneAnswer()
     {
         // Act
-        Error error = await ReadRefusedAsync(CompanionZip.Of(
+        Error error = await ReadRefusedAsync(CompanionZip.OfWithLists(
             (CompanionZip.Quests, $"<quests>\n<quest id=\"{Did}\" name=\"A\" rawName=\"key:1\"/></quests>"),
             (CompanionZip.QuestCategories, "<enum>\n\n<entry></enum>"),
             (CompanionZip.QuestCategoryLabels, Labels),
@@ -478,7 +507,7 @@ public sealed class CompanionZipReaderTests
         string quests = $"<quests>{string.Concat(Enumerable.Range(1, errors).Select(number => $"<quest id=\"bad{number}\"/>"))}</quests>";
 
         // Act
-        Error error = await ReadRefusedAsync(CompanionZip.Of((CompanionZip.Quests, quests)));
+        Error error = await ReadRefusedAsync(CompanionZip.OfWithLists((CompanionZip.Quests, quests)));
 
         // Assert
         string[] lines = error.Message.Split('\n');
@@ -494,7 +523,7 @@ public sealed class CompanionZipReaderTests
         string name = new('a', 5_000);
 
         // Act
-        Error error = await ReadRefusedAsync(CompanionZip.Of((CompanionZip.Quests, $"<quests>\n<{name}></b></quests>")));
+        Error error = await ReadRefusedAsync(CompanionZip.OfWithLists((CompanionZip.Quests, $"<quests>\n<{name}></b></quests>")));
 
         // Assert
         string shown = error.Message.Split('\n')[1];
@@ -507,7 +536,7 @@ public sealed class CompanionZipReaderTests
     public async Task ReadAsync_ShouldLeaveTheStreamOfTheCallerOpen()
     {
         // Arrange
-        using MemoryStream zip = new(CompanionZip.Of((CompanionZip.Quests, OneQuest)));
+        using MemoryStream zip = new(CompanionZip.OfWithLists((CompanionZip.Quests, OneQuest)));
 
         // Act
         await CompanionZipReader.ReadAsync(zip, NoLimit, CancellationToken.None);
@@ -520,7 +549,7 @@ public sealed class CompanionZipReaderTests
     public async Task ReadAsync_WithCancelledToken_ShouldThrow()
     {
         // Arrange
-        using MemoryStream zip = new(CompanionZip.Of((CompanionZip.Quests, OneQuest)));
+        using MemoryStream zip = new(CompanionZip.OfWithLists((CompanionZip.Quests, OneQuest)));
         using CancellationTokenSource source = new();
         await source.CancelAsync();
 
@@ -553,13 +582,16 @@ public sealed class CompanionZipReaderTests
 
     private static async Task<Error> ReadRefusedAsync(byte[] zip) => (await ReadAsync(zip, NoLimit)).Error;
 
-    private static byte[] Stored(string path, string content)
+    private static byte[] Stored((string Path, string Content)[] files)
     {
         using MemoryStream zip = new();
         using (ZipArchive archive = new(zip, ZipArchiveMode.Create, leaveOpen: true))
         {
-            using Stream entry = archive.CreateEntry(path, CompressionLevel.NoCompression).Open();
-            entry.Write(Encoding.UTF8.GetBytes(content));
+            foreach ((string path, string content) in files)
+            {
+                using Stream entry = archive.CreateEntry(path, CompressionLevel.NoCompression).Open();
+                entry.Write(Encoding.UTF8.GetBytes(content));
+            }
         }
 
         return zip.ToArray();

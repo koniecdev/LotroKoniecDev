@@ -3,7 +3,6 @@
 @attribute [StreamRendering]
 @using LotroKoniecDev.TranslationSystem.Contracts.CatalogEntries
 @using Microsoft.AspNetCore.Authorization
-@inject CatalogLoader Loader
 
 <PageTitle>Katalog treści gry — lotro-translator.pl</PageTitle>
 
@@ -14,89 +13,105 @@
     </div>
 </section>
 
-<section class="filter-wrap">
-    <div class="container">
-        <form class="filter" method="get">
-            <div class="field">
-                <label for="search">Wyszukaj</label>
-                <input id="search" name="@CatalogListQuery.SearchName" type="search" value="@_query.Search"
-                       placeholder="Angielska nazwa…" autocomplete="off"/>
-            </div>
-            <div class="field field-kind">
-                <label for="kind">Rodzaj</label>
-                <div class="select-wrap">
-                    <select id="kind" name="@CatalogListQuery.KindName">
-                        @foreach (string kind in CatalogKindDisplay.Kinds)
-                        {
-                            <option value="@kind" selected="@(_query.Kind == kind)">@CatalogKindDisplay.Label(kind)</option>
-                        }
-                        @if (!KnowsTheKind)
-                        {
-                            <option value="@_query.Kind" selected>@_query.Kind</option>
-                        }
-                    </select>
-                    <span class="select-chev" aria-hidden="true">▾</span>
+@* This component awaits nothing, and neither does CatalogStart, so what the reader typed into a form while the page
+   loads stays there: a streamed update replaces the whole component that changed (#369). *@
+@if (IsStartPage)
+{
+    <CatalogStart/>
+}
+else
+{
+    <section class="filter-wrap">
+        <div class="container">
+            <form class="filter" method="get">
+                <div class="field">
+                    <label for="search">Wyszukaj</label>
+                    <input id="search" name="@CatalogListQuery.SearchName" type="search" value="@_query.Search"
+                           placeholder="Angielska nazwa…" autocomplete="off"/>
                 </div>
-            </div>
-            <div class="field">
-                <label for="category">Kategoria</label>
-                <div class="select-wrap">
-                    <CatalogCategorySelect Query="@_query" Categories="@_categories"/>
-                    <span class="select-chev" aria-hidden="true">▾</span>
+                <div class="field field-kind">
+                    <label for="kind">Rodzaj</label>
+                    <div class="select-wrap">
+                        <select id="kind" name="@CatalogListQuery.KindName">
+                            @foreach (string kind in CatalogKindDisplay.Kinds)
+                            {
+                                <option value="@kind" selected="@(_query.Kind == kind)">@CatalogKindDisplay.Label(kind)</option>
+                            }
+                            @if (!KnowsTheKind)
+                            {
+                                <option value="@_query.Kind" selected>@_query.Kind</option>
+                            }
+                        </select>
+                        <span class="select-chev" aria-hidden="true">▾</span>
+                    </div>
                 </div>
-            </div>
-            <div class="field field-progress">
-                <label for="progress">Postęp</label>
-                <div class="select-wrap">
-                    <select id="progress" name="@CatalogListQuery.ProgressName">
-                        <option value="">Wszystkie</option>
-                        @foreach (CatalogEntryProgressFilter progress in Enum.GetValues<CatalogEntryProgressFilter>())
-                        {
-                            <option value="@progress" selected="@(_query.Progress == progress)">@LabelOf(progress)</option>
-                        }
-                    </select>
-                    <span class="select-chev" aria-hidden="true">▾</span>
+                <div class="field field-chosen">
+                    <span class="field-label">Kategoria</span>
+                    <p class="chosen-name">@(_query.ChosenName ?? "Wszystkie") · <a href="@CatalogListQuery.PagePath">zmień</a></p>
                 </div>
-            </div>
-            <div class="field field-page-size">
-                <label for="pageSize">Na stronie</label>
-                <div class="select-wrap">
-                    <select id="pageSize" name="@CatalogListQuery.PageSizeName">
-                        @foreach (int size in CatalogListQuery.PageSizeOptions)
-                        {
-                            <option value="@size" selected="@(_query.PageSize == size)">@size</option>
-                        }
-                    </select>
-                    <span class="select-chev" aria-hidden="true">▾</span>
+                <div class="field field-progress">
+                    <label for="progress">Postęp</label>
+                    <div class="select-wrap">
+                        <select id="progress" name="@CatalogListQuery.ProgressName">
+                            <option value="">Wszystkie</option>
+                            @foreach (CatalogEntryProgressFilter progress in Enum.GetValues<CatalogEntryProgressFilter>())
+                            {
+                                <option value="@progress" selected="@(_query.Progress == progress)">@LabelOf(progress)</option>
+                            }
+                        </select>
+                        <span class="select-chev" aria-hidden="true">▾</span>
+                    </div>
                 </div>
-            </div>
-            @* The column headers set the sort. Without this field the form would drop it. *@
-            @if (_query.Sort is { } sort)
-            {
-                <input type="hidden" name="@CatalogListQuery.SortName" value="@sort"/>
-            }
-            <div class="filter-actions">
-                <a class="btn btn-ghost" href="@CatalogListQuery.PagePath">Wyczyść</a>
-                <button type="submit" class="btn btn-primary">Filtruj</button>
-            </div>
-        </form>
-    </div>
-</section>
+                <div class="field field-page-size">
+                    <label for="pageSize">Na stronie</label>
+                    <div class="select-wrap">
+                        <select id="pageSize" name="@CatalogListQuery.PageSizeName">
+                            @foreach (int size in CatalogListQuery.PageSizeOptions)
+                            {
+                                <option value="@size" selected="@(_query.PageSize == size)">@size</option>
+                            }
+                        </select>
+                        <span class="select-chev" aria-hidden="true">▾</span>
+                    </div>
+                </div>
+                @* What the form has no field for. Without these the next press would drop it. *@
+                @if (_query.Category is { } category)
+                {
+                    <input type="hidden" name="@CatalogListQuery.CategoryName" value="@category"/>
+                }
+                @if (_query.Zone is { } zone)
+                {
+                    <input type="hidden" name="@CatalogListQuery.ZoneName" value="@zone"/>
+                }
+                @if (_query.Sort is { } sort)
+                {
+                    <input type="hidden" name="@CatalogListQuery.SortName" value="@sort"/>
+                }
+                <div class="filter-actions">
+                    <a class="btn btn-ghost" href="@_query.ToClearedRelativeUri()">Wyczyść</a>
+                    <button type="submit" class="btn btn-primary">Filtruj</button>
+                </div>
+            </form>
+        </div>
+    </section>
 
-<section class="container content-wrap">
-    <CatalogResults Query="@_query" Categories="@_categories"/>
-</section>
+    <section class="container content-wrap">
+        <CatalogList Query="@_query"/>
+    </section>
+}
 
 @code
 {
-    private CatalogListQuery _query = CatalogListQuery.From(null, null, null, null, null, null, null);
-    private Task<CatalogCategories> _categories = null!;
+    private CatalogListQuery _query = CatalogListQuery.OfKind(CatalogKindDisplay.Default);
 
     [SupplyParameterFromQuery(Name = CatalogListQuery.KindName)]
     private string? Kind { get; set; }
 
     [SupplyParameterFromQuery(Name = CatalogListQuery.CategoryName)]
     private string? Category { get; set; }
+
+    [SupplyParameterFromQuery(Name = CatalogListQuery.ZoneName)]
+    private string? Zone { get; set; }
 
     [SupplyParameterFromQuery(Name = CatalogListQuery.SearchName)]
     private string? Search { get; set; }
@@ -113,19 +128,17 @@
     [SupplyParameterFromQuery(Name = CatalogListQuery.PageSizeName)]
     private string? PageSize { get; set; }
 
+    /// <summary>
+    /// The address has no option of the list, or only blank ones. The raw texts decide, so an old link with a value
+    /// nobody can read still opens the list.
+    /// </summary>
+    private bool IsStartPage =>
+        new[] { Kind, Category, Zone, Search, Progress, Sort, Page, PageSize }.All(string.IsNullOrWhiteSpace);
+
     private bool KnowsTheKind => CatalogKindDisplay.FindKnown(_query.Kind) is not null;
 
-    protected override void OnParametersSet()
-    {
-        _query = CatalogListQuery.From(Kind, Category, Search, Progress, Sort, Page, PageSize);
-
-        // Started here and never awaited here, so this component draws once. A streamed update replaces the whole
-        // component that changed, and it would wipe what the reader typed into the form meanwhile.
-        _categories = LoadCategoriesAsync(_query);
-    }
-
-    private async Task<CatalogCategories> LoadCategoriesAsync(CatalogListQuery query) =>
-        CatalogCategories.From(query, await Loader.LoadCategoriesAsync(query.ToCategoriesRequest(), CancellationToken.None));
+    protected override void OnParametersSet() =>
+        _query = CatalogListQuery.From(Kind, Category, Zone, Search, Progress, Sort, Page, PageSize);
 
     /// <summary>Only approved texts count, so a quest with drafts is still "nothing approved" (#367).</summary>
     private static string LabelOf(CatalogEntryProgressFilter progress) => progress switch

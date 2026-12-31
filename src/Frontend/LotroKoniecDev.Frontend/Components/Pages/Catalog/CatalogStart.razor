@@ -1,0 +1,27 @@
+@* The start page of the catalog (spec 0008, #1974). It awaits nothing, so what the reader types while the groups load
+   stays in the box: a streamed update replaces only the component that changed. *@
+<section class="filter-wrap">
+    <div class="container">
+        <form class="filter" method="get" action="@CatalogListQuery.PagePath">
+            <div class="field">
+                <label for="search">Znajdź krainę, kategorię albo zadanie</label>
+                @* js/catalog-search.js hides the names that do not match. Without it, Enter still looks for quests. *@
+                <input id="search" name="@CatalogListQuery.SearchName" type="search" placeholder="Angielska nazwa…"
+                       autocomplete="off" data-catalog-search/>
+            </div>
+            <div class="filter-actions">
+                <button type="submit" class="btn btn-primary">Szukaj zadania</button>
+            </div>
+        </form>
+        <p class="catalog-whole-lists">
+            @foreach (string kind in CatalogKindDisplay.Kinds)
+            {
+                <a href="@CatalogListQuery.OfKind(kind).ToPageRelativeUri(1)">@CatalogKindDisplay.WholeListLabel(kind)</a>
+            }
+        </p>
+    </div>
+</section>
+
+<section class="container content-wrap">
+    <CatalogGroups/>
+</section>

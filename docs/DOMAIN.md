@@ -244,7 +244,8 @@ Miejsce na liście jest kolejnością, więc kolejność nie może się powtórz
 cudzego wpisu. `CatalogTextSlot` (rola, numer celu, `FragmentKey`) to encja w agregacie: tworzy ją tylko
 wpis. `ICatalogEntryRepository` ma tylko to, czego potrzebuje import: dodanie wpisów, usunięcie całego rodzaju,
 liczbę pasujących tekstów i odświeżenie statystyk, z których baza wybiera plan zapytania. Nie wczytuje
-wpisu, bo dziś nic go nie zmienia (ADR-0086).
+wpisu, bo dziś nic go nie zmienia (ADR-0086). Kraina i grupa kategorii nie są w agregacie: liczy je przy każdym
+odczycie `CatalogCategoryPlaces` (niżej, w serwisach domenowych).
 
 ### 6. CompanionDataset — zapis jednego importu (spec 0008, ADR-0086)
 
@@ -429,6 +430,21 @@ przywrócony, jeśli był usunięty). `EchoedCount` służy tylko do raportu.
 aktywnych wierszy upload by usunął. Przy pierwszym imporcie nie ma aktywnych wierszy, więc wynosi 0
 i guard truncacji nie zadziała. `HasPolish` (`Draft`/`Approved`/`NeedsReview`) decyduje, czy zmiana
 źródła liczy się jako unieważnienie (`InvalidatedCount`).
+
+### CatalogCategoryPlaces, CatalogLevels, CatalogStoryPlace
+
+`src/TranslationSystem/…Domain/Aggregates/CatalogEntryAggregate/Services/`
+
+Trzy czyste funkcje strony startowej katalogu (spec 0008, #1974). Nic z nich nie trafia do bazy.
+
+- **`CatalogCategoryPlaces.Of(nazwy)`** daje każdej nazwie kategorii jej grupę, krainę i część krainy. Dostaje nazwy
+  questów i deedów razem, bo miejsce jednej nazwy może zależeć od innych. Nazwy wpisane ręcznie są w
+  `CatalogCategoryLines`. `Fold` to postać, w której porównuje się nazwy: bez akcentów, małymi literami, bez „The” na
+  początku.
+- **`CatalogLevels.Of(poziomy)`** daje zakres poziomów od 10. do 90. percentyla i medianę, z której wychodzi przedział
+  krainy. Poziom poniżej 1 to kod gry i się nie liczy.
+- **`CatalogStoryPlace.Of(nazwa)`** czyta tom i księgę z nazwy „Epic - Vol. I, Book 9: …”, żeby księga 9 stała przed
+  księgą 10.
 
 ---
 

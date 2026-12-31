@@ -65,7 +65,7 @@ public sealed class TranslationsFilterLayoutTests : E2ETestBase
         await SignInAsync();
         await OpenTranslationsAsync(width);
 
-        // Act: the row lines its items up at the bottom; the button is a little shorter than a select.
+        // Act: the row lines its items up at the bottom.
         LocatorBoundingBoxResult search = await SearchBox().RequireBoundingBoxAsync();
         LocatorBoundingBoxResult match = await MatchSelect().RequireBoundingBoxAsync();
         LocatorBoundingBoxResult status = await StatusSelect().RequireBoundingBoxAsync();
@@ -76,6 +76,7 @@ public sealed class TranslationsFilterLayoutTests : E2ETestBase
         (match.Y + match.Height).ShouldBe(searchBottom, 1d);
         (status.Y + status.Height).ShouldBe(searchBottom, 1d);
         (filter.Y + filter.Height).ShouldBe(searchBottom, 1d);
+        filter.Height.ShouldBe(search.Height, 1d);
     }
 
     [Fact]

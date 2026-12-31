@@ -9,6 +9,7 @@ using LotroKoniecDev.TranslationSystem.Contracts.CatalogEntries;
 using LotroKoniecDev.TranslationSystem.Contracts.Common;
 using LotroKoniecDev.TranslationSystem.Contracts.Hateoas;
 using LotroKoniecDev.TranslationSystem.Contracts.Translations;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.CatalogEntryAggregate.Enums;
 using Microsoft.AspNetCore.Mvc;
 using NSubstitute;
 
@@ -38,12 +39,12 @@ public sealed class CatalogLoaderTests
 
         // Act
         ApiResult<PaginationResponse<CatalogEntryListItemResponse>> result = await loader.LoadEntriesAsync(
-            new ListCatalogEntriesRequest("Deed", "Lore", "Stout & axe", CatalogEntryProgressFilter.InProgress, "name:desc", 2, 25));
+            new ListCatalogEntriesRequest("Deed", "Lore", "Ered Luin", "Stout & axe", CatalogEntryProgressFilter.InProgress, "name:desc", 2, 25));
 
         // Assert
         handler.LastRequest!.Method.ShouldBe(HttpMethod.Get);
         handler.LastRequest.RequestUri!.AbsoluteUri.ShouldBe(
-            $"{ResolvedEntriesUri}?kind=Deed&category=Lore&search=Stout%20%26%20axe&progress=InProgress"
+            $"{ResolvedEntriesUri}?kind=Deed&category=Lore&zone=Ered%20Luin&search=Stout%20%26%20axe&progress=InProgress"
             + "&sort=name%3Adesc&page=2&pageSize=25");
         CatalogEntryListItemResponse loaded = result.Value.Items.ShouldHaveSingleItem();
         (loaded.Did, loaded.Kind, loaded.Name, loaded.Category, loaded.Level, loaded.Progress)
@@ -51,21 +52,32 @@ public sealed class CatalogLoaderTests
     }
 
     [Fact]
-    public async Task LoadCategoriesAsync_GetsTheAdvertisedHrefWithTheKind()
+    public async Task LoadCategoriesAsync_GetsTheAdvertisedHrefAndReadsTheKeysAsText()
     {
-        // Arrange
+        // Arrange: the API writes the keys of the groups and the level ranges as text.
         StubHttpMessageHandler handler = StubHttpMessageHandler.RespondWith(
-            HttpStatusCode.OK, Json(new CollectionResponse<string> { Items = ["Lore", "Slayer"] }));
+            HttpStatusCode.OK,
+            """
+            {"items":[{"group":"Zones","rows":[{"name":"Moria","levelRange":"UpTo65","lowestLevel":52,"highestLevel":60,
+            "kinds":[{"kind":"Quest","category":null,"entries":438,"approved":12,"totalSlots":4100}],
+            "parts":[{"name":"The Great Delving","levelRange":null,"lowestLevel":50,"highestLevel":52,
+            "kinds":[{"kind":"Quest","category":"Moria: The Great Delving","entries":34,"approved":9,"totalSlots":300}],"parts":[]}]}]}]}
+            """);
         CatalogLoader loader = new(StubDiscoveryCache.AdvertisingGet(Rels.CatalogCategories), CreateClient(handler));
 
         // Act
-        ApiResult<CollectionResponse<string>> result =
-            await loader.LoadCategoriesAsync(new ListCatalogCategoriesRequest("Deed"));
+        ApiResult<CollectionResponse<CatalogCategoryGroupResponse>> result = await loader.LoadCategoriesAsync();
 
         // Assert
         handler.LastRequest!.Method.ShouldBe(HttpMethod.Get);
-        handler.LastRequest.RequestUri!.AbsoluteUri.ShouldBe($"{ResolvedCategoriesUri}?kind=Deed");
-        result.Value.Items.ShouldBe(["Lore", "Slayer"]);
+        handler.LastRequest.RequestUri!.AbsoluteUri.ShouldBe(ResolvedCategoriesUri);
+        CatalogCategoryGroupResponse group = result.Value.Items.ShouldHaveSingleItem();
+        group.Group.ShouldBe(CatalogCategoryGroup.Zones);
+        CatalogCategoryRowResponse zone = group.Rows.ShouldHaveSingleItem();
+        (zone.Name, zone.LevelRange, zone.LowestLevel, zone.HighestLevel).ShouldBe(("Moria", CatalogLevelRange.UpTo65, 52, 60));
+        zone.Kinds.ShouldBe([new CatalogCategoryNumbersResponse("Quest", null, 438, 12, 4100)]);
+        zone.Parts.ShouldHaveSingleItem().Kinds.ShouldBe(
+            [new CatalogCategoryNumbersResponse("Quest", "Moria: The Great Delving", 34, 9, 300)]);
     }
 
     [Fact]
@@ -88,23 +100,11 @@ public sealed class CatalogLoaderTests
         StubHttpMessageHandler handler = StubHttpMessageHandler.RespondWith(HttpStatusCode.OK, "{}");
         CatalogLoader loader = new(StubDiscoveryCache.AdvertisingGet(Rels.CatalogEntries), CreateClient(handler));
 
-        ApiResult<CollectionResponse<string>> result = await loader.LoadCategoriesAsync(new ListCatalogCategoriesRequest());
+        ApiResult<CollectionResponse<CatalogCategoryGroupResponse>> result = await loader.LoadCategoriesAsync();
 
         result.IsFailure.ShouldBeTrue();
         result.ProblemDetails!.Status.ShouldBe(403);
         handler.LastRequest.ShouldBeNull();
-    }
-
-    [Fact]
-    public async Task LoadCategoriesAsync_WithNoRequest_Throws()
-    {
-        StubHttpMessageHandler handler = StubHttpMessageHandler.RespondWith(HttpStatusCode.OK, "{}");
-        CatalogLoader loader = new(StubDiscoveryCache.AdvertisingGet(Rels.CatalogCategories), CreateClient(handler));
-
-        ArgumentNullException exception = await Should.ThrowAsync<ArgumentNullException>(
-            async () => await loader.LoadCategoriesAsync(null!));
-
-        exception.ParamName.ShouldBe("request");
     }
 
     [Fact]

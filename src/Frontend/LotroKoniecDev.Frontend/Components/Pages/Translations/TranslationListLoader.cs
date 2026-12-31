@@ -11,8 +11,8 @@ using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregat
 namespace LotroKoniecDev.Frontend.Components.Pages.Translations;
 
 /// <summary>
-/// The translation list's calls to the TMS. The <c>translations</c> rel is open to anyone, like the page;
-/// the save and the bulk approve need the rels the server gives only to the callers who may use them.
+/// The translation list's calls to the TMS. The save and the bulk approve need the rels the server gives only
+/// to the callers who may use them.
 /// </summary>
 internal sealed class TranslationListLoader
 {

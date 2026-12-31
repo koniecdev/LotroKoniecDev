@@ -145,10 +145,11 @@ One test class per flow, in `Flows/`:
   the big percentage is centred against its text, and the gap between the boxes and between the
   sections is 24 px on a wide screen and 20 px on a phone (#1572); a one-line step is as tall as its
   badge with its text centred on it, a wrapped step keeps its first line there, and on a 360 px phone
-  a visitor's top bar wraps instead of scrolling sideways and the hero jump lands below it (#1575); at
+  the hero jump lands below a visitor's top bar (#1575); at
   320 px, where the Discord pill takes a row of its own, at 360 px with larger text, where the pill wraps
   too, and at 1024 px signed in, where the links take a second row, the hero jump still lands below the
-  bar (#1590).
+  bar (#1590); at 300 px with larger text a visitor's links take two rows instead of scrolling sideways, and
+  the jump lands below that bar too (#1955).
 - `TopBarLayoutTests`: the Discord pill sits at the right end of the logo's row on a 360 px phone and on
   a row of its own at 320 px, the bar never scrolls sideways, and the links take a second row only when
   they do not fit, with "Wyloguj" as tall as the other links (#1590); signed in, that second row still
@@ -166,7 +167,9 @@ One test class per flow, in `Flows/`:
 - `SilentSignInTests`: a user who ticked "Zapamiętaj mnie" is signed in on a public page with no click,
   after the browser was closed, through a link in a tab left open, and on Back to an address with a `#`.
   A user who did not tick it, one who signed out and a visitor who never signed in are not sent to the
-  sign-in server (#1099).
+  sign-in server (#1099). Back to a saved row of the list when both sessions are over opens the sign-in form
+  after one try, a click on "Zaloguj" asks the sign-in server once, and an old link to the list opens the
+  same list, filters included, after the sign-in (#1955).
 - `LostSignInTests`: a sign-in page left open longer than its cookie lives, and an old return address
   opened again with and without a website session: each ends signed in on the wanted page, with one
   password (#1578). The double return on Back has no flow here: Chromium stores no redirect from a site

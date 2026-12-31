@@ -32,12 +32,11 @@ namespace LotroKoniecDev.TranslationSystem.API.Features.Translations;
 /// <summary>
 /// The editor's list (spec 0001), without soft-removed rows; <c>status=NeedsReview</c> is the "needs
 /// retranslation" view. The rows with nothing to translate come back only when <c>status</c> asks for them
-/// (#1421). Anyone may read it (#309), because game texts and their translations are public
-/// by nature; every action still needs a login, so other callers get no action links. A caller with no
-/// user gets no author either (#1543). <c>conflictsOnly</c> keeps the translated rows whose identical
-/// English has two or more different Polish texts (#1347). <c>match</c> picks how the search term must match (#1477).
+/// (#1421). Only signed-in people read it: the texts belong to the game's maker (#1955). <c>conflictsOnly</c> keeps
+/// the translated rows whose identical English has two or more different Polish texts (#1347). <c>match</c> picks how
+/// the search term must match (#1477).
 /// <c>mine</c> keeps the rows whose shown Polish text the caller wrote (the waiting proposal, else the live
-/// one); the caller comes from the token, and a caller with no token or no translator profile gets an empty
+/// one); the caller comes from the token, and a caller with no translator profile gets an empty
 /// page (#1491, spec 0014). <c>changeWaiting</c> keeps the approved rows with a newer waiting proposal
 /// („Poprawka czeka”, spec 0014). <c>after</c> is a row's place: the rows after it come back, with the page
 /// they start on (ADR-0077, #1490).
@@ -47,7 +46,7 @@ internal sealed class ListTranslations : IEndpoint
     /// <summary>
     /// <see cref="ListTranslationsRequest"/> already holds the page limits, and the endpoint is the only
     /// place that builds this query. <see cref="Caller"/> is the token's subject, never a value from the
-    /// address; without one, the items carry no author.
+    /// address. Only <see cref="Mine"/> reads it.
     /// </summary>
     internal sealed record Query(
         string? Search,
@@ -165,10 +164,6 @@ internal sealed class ListTranslations : IEndpoint
 
             int totalCount = await filtered.CountAsync(cancellationToken);
 
-            Expression<Func<TranslationReadModel, TranslationListRow>> toListRow = query.Caller.HasNoValue
-                ? TranslationProjections.ToVisitorListRow
-                : TranslationProjections.ToListRow;
-
             List<TranslationListRow> rows;
             int page;
             if (order is not null && isAfterPlace is not null)
@@ -177,7 +172,7 @@ internal sealed class ListTranslations : IEndpoint
                 int afterCount = await afterPlace.CountAsync(cancellationToken);
                 rows = await order.Sort(afterPlace)
                     .Take(query.PageSize)
-                    .Select(toListRow)
+                    .Select(TranslationProjections.ToListRow)
                     .ToListAsync(cancellationToken);
                 page = PageOfFirstRowAfterPlace(totalCount, afterCount, query.PageSize, rows.Count > 0);
             }
@@ -185,7 +180,7 @@ internal sealed class ListTranslations : IEndpoint
             {
                 rows = await Order(filtered, query.Sort, order)
                     .ApplyPagination(query.Page, query.PageSize)
-                    .Select(toListRow)
+                    .Select(TranslationProjections.ToListRow)
                     .ToListAsync(cancellationToken);
                 page = query.Page;
             }
@@ -421,13 +416,12 @@ internal sealed class ListTranslations : IEndpoint
 
                 PaginationResponse<TranslationListItemResponse> response = result.Value;
                 bool callerIsAdmin = user.IsInRole(AuthConstants.Roles.Admin);
-                bool callerIsTranslator = callerIsAdmin || user.IsInRole(AuthConstants.Roles.Translator);
 
                 return HateoasResults.Ok(response, async paged =>
                 {
                     foreach (TranslationListItemResponse item in paged.Items)
                     {
-                        await translationLinkFactory.AttachListItemLinksAsync(item, callerIsTranslator, callerIsAdmin);
+                        await translationLinkFactory.AttachListItemLinksAsync(item, callerIsAdmin);
                     }
 
                     paged.Links =
@@ -443,7 +437,7 @@ internal sealed class ListTranslations : IEndpoint
             })
             .WithName(nameof(ListTranslations))
             .WithTags("Translations")
-            .AllowAnonymous()
+            .RequireAuthorization(AuthorizationPolicies.RequireTranslatorRole)
             .Produces<PaginationResponse<TranslationListItemResponse>>(StatusCodes.Status200OK)
             .ProducesProblem(StatusCodes.Status400BadRequest);
     }

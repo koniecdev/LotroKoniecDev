@@ -245,5 +245,5 @@ None. The owner answered every question on #1490.
 
 - The wording after an unchanged press (no "zapisano" line) is built from the owner's own sentences
   without the part that would be false.
-- Every caller of the list gets a place, visitors included: it holds only the row's public ids and
-  change time, so it needs no signature.
+- Every caller of the list gets a place: it holds only the row's public ids and change time, so it needs no
+  signature.

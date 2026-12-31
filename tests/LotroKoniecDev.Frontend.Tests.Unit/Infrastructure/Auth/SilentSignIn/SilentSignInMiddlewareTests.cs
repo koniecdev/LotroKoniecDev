@@ -46,6 +46,33 @@ public sealed class SilentSignInMiddlewareTests
         context.Response.Headers["blazor-enhanced-nav-redirect-location"].ToString().ShouldBe("/");
     }
 
+    /// <summary>
+    /// The same last guard for a full page load: the sign-in must come back to a page of this site.
+    /// </summary>
+    [Fact]
+    public async Task InvokeAsync_PageLoadOfAPathThatNamesAnotherSite_AsksTheSignInToComeBackHome()
+    {
+        string? comesBackTo = null;
+        IAuthenticationService authenticationService = Substitute.For<IAuthenticationService>();
+        authenticationService.ChallengeAsync(
+                Arg.Any<HttpContext>(),
+                OpenIdConnectDefaults.AuthenticationScheme,
+                Arg.Do<AuthenticationProperties?>(properties => comesBackTo = properties?.RedirectUri))
+            .Returns(Task.CompletedTask);
+        DefaultHttpContext context = CreatePageRequest("//evil.example/translations");
+        context.RequestServices = new ServiceCollection()
+            .AddSingleton(authenticationService)
+            .BuildServiceProvider();
+        IConfigurationManager<OpenIdConnectConfiguration> workingServer =
+            Substitute.For<IConfigurationManager<OpenIdConnectConfiguration>>();
+        workingServer.GetConfigurationAsync(Arg.Any<CancellationToken>()).Returns(new OpenIdConnectConfiguration());
+        SilentSignInMiddleware middleware = CreateMiddleware(_ => Task.CompletedTask, workingServer, TimeProvider.System);
+
+        await middleware.InvokeAsync(context);
+
+        comesBackTo.ShouldBe("/");
+    }
+
     /// <summary>A sign-in server that hangs must not hold a page that needs no sign-in.</summary>
     [Fact]
     public async Task InvokeAsync_WhenTheDiscoveryDocumentNeverArrives_ShowsThePageExactlyAtTheTimeLimit()

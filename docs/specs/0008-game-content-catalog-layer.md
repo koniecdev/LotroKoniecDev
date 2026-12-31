@@ -84,8 +84,7 @@ catalog entry covers.
   record has a token of its own (the table in `docs/knowledge-base/lotro-companion-data-model.md`).
   Files with no tokens (e.g. `geoAreas.xml` — inline names) are not kinds, and neither are the four
   files whose records have no id of their own.
-- **Read surface** (for signed-in people, #1955. The address of one entry stays open to everybody until that
-  ticket ships):
+- **Read surface** (for signed-in people, #1955):
   `GET /api/v1/catalog-entries` (kind/category/search/progress filters, paged, per-entry progress
   counters), `GET /api/v1/catalog-entries/{kind}/{did}` (ordered slots joined to translation rows, then the other
   texts of the entry's own file),
@@ -283,8 +282,8 @@ catalog entry covers.
   says that they belong to the catalog; without it, `search`, `page` and `pageSize` are the translation list's.
 - When the entry cannot be read, the place stays on the page and a notice stands instead of the links. A press of a
   button that goes on then says that the next text did not open. So does a press after an import took the text out of
-  the entry, and one whose session ended meanwhile, because the entry then comes back as for a visitor. A text is
-  never called the last one when the entry was not read or no longer has it.
+  the entry, and one whose session ended meanwhile. A text is never called the last one when the entry was not read
+  or no longer has it.
 - When an import dropped the whole entry before its page could open after a save, the page still says that the text was
   saved, next to the reason why the entry did not load.
 - An `entry` that is not a kind of letters and digits, one `/` and a number counts as absent. An entry that does
@@ -316,7 +315,7 @@ catalog entry covers.
   Name, Category, Level, Progress, Slots: [ { SortOrder, Role, ObjectiveIndex?, FileId, GossipId,
   Translation?: TranslationListItemResponse } ] }` (`Translation: null` = dangling). `Translation` is the
   item the translation list returns for the same row to the same caller, links included, with `Place: null`.
-  So a caller with no user gets no author (#1543). The entry has `self`, and `bulk-approve` for an admin. 404
+  The entry has `self`, and `bulk-approve` for an admin. 401 with no token, 403 for a service token, 404
   when no entry has this kind and DID. The other texts stand at the end of `Slots` with the role `Other`, no
   `ObjectiveIndex` and a `SortOrder` that goes on, so a client needs no second list.
 - **Progress** counts slots, the `Other` ones too, so a row that two slots of one entry share counts twice.
@@ -461,8 +460,8 @@ catalog entry covers.
   contribution) is Artur's checklist item on the epic issue.
 - **Q5 — Anonymous browsing: replaced on 2026-12-29 (owner decision, #1955).** The answer of July 2026 was
   "yes". Now only signed-in people see the texts and the catalog, because the texts belong to the maker of the
-  game. The list and its categories follow it (#367), and the stats must too (#372). The address of one entry
-  follows in #1955. Writes stay role-gated.
+  game. The list, its categories (#367) and the address of one entry (#1955) follow it, and the stats must too (#372).
+  Writes stay role-gated.
 - **Naming (amendment, same day):** the layer's concept is **CatalogEntry** (tables
   `CatalogEntries`/`CatalogTextSlots`, routes `/api/v1/catalog-entries` + `/catalog`) — the word
   "entity" is banned for the concept to avoid the DDD-Entity misconception (ADR-0086 §9).

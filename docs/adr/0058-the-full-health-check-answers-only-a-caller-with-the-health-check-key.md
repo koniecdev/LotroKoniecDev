@@ -35,7 +35,8 @@ Code facts that shaped this decision:
   `GET /api/v1/progress`, `GET /api/v1/translation-files/{lang}`), and so does the auth API. One call
   every four minutes is enough, and no per-address limit stops that (ADR-0025 says the same). What only
   the full `/health` added was an unlimited fan-out: a database query, an SMTP connection and a broker
-  handshake per call, plus the error text.
+  handshake per call, plus the error text. *(2026-12-31: `GET /api/v1/translations` needs a sign-in since
+  #1955, and `GET /api/v1/progress` answers from memory since #1954.)*
 - The `production` GitHub environment requires a reviewer, so a secret scoped to it would hold every
   scheduled run of the daily ping until someone approved it.
 

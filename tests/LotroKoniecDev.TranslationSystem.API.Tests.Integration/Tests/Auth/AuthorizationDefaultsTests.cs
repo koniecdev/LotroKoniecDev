@@ -82,8 +82,7 @@ public sealed class AuthorizationDefaultsTests
     [InlineData(1200)]
     public async Task GetProtectedResource_WithExpiredToken_ShouldReturn401(int secondsSinceExpiry)
     {
-        // Arrange: game versions, because the translations list is public (#309). Under 300 seconds is
-        // inside JwtBearer's default skew; the TMS allows none (#933, ADR-0049).
+        // Arrange: under 300 seconds is inside JwtBearer's default skew; the TMS allows none (#933, ADR-0049).
         using HttpClient client = _factory.CreateClient();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
             "Bearer",
@@ -236,8 +235,7 @@ public sealed class AuthorizationDefaultsTests
     [Fact]
     public async Task TranslatorGatedEndpoint_WithAServiceToken_ShouldReturn403Not401()
     {
-        // Arrange: a refused token gets 401 here, so 403 proves the service token is accepted. The list
-        // tests then show that an accepted token with no user still gets no author (#1543).
+        // Arrange: a refused token gets 401 here, so 403 proves the service token is accepted.
         using HttpClient client = _factory.CreateClient();
         client.DefaultRequestHeaders.Authorization =
             new AuthenticationHeaderValue("Bearer", TranslationSystemApiFactory.CreateServiceAccessToken());

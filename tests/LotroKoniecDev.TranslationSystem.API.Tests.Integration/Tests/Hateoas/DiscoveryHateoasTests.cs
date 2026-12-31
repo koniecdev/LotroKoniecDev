@@ -21,13 +21,13 @@ public sealed class DiscoveryHateoasTests
     [
         Rels.Self,
         Rels.TranslationFile,
-        Rels.Progress,
-        Rels.Translations
+        Rels.Progress
     ];
 
     /// <summary>On top of the anonymous set.</summary>
     private static readonly string[] TranslatorOnlyRels =
     [
+        Rels.Translations,
         Rels.TranslationStats,
         Rels.GameVersions,
         Rels.Glossary,

@@ -2,9 +2,6 @@ using LotroKoniecDev.Hateoas.Abstractions;
 
 namespace LotroKoniecDev.TranslationSystem.API.Hateoas.CatalogEntryAggregateFactories;
 
-/// <summary>
-/// The address of an entry is public, so every caller gets its links.
-/// </summary>
 internal interface ICatalogEntryAggregateLinkFactory
 {
     /// <summary><c>self</c>.</summary>

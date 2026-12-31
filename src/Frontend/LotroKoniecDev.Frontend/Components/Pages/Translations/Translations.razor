@@ -1,11 +1,10 @@
 @page "/translations"
-@attribute [Authorize(Policy = ReadOnlyForVisitorsPolicy.Name)]
+@attribute [Authorize]
 @attribute [StreamRendering]
 @using System.Globalization
 @using Microsoft.AspNetCore.Authorization
 @using Microsoft.AspNetCore.Mvc
 @using LotroKoniecDev.Frontend.Components.Pages.Editor
-@using LotroKoniecDev.Frontend.Infrastructure.Auth
 @using LotroKoniecDev.Frontend.Infrastructure.Errors
 @using LotroKoniecDev.Frontend.Infrastructure.Forms
 @using LotroKoniecDev.Frontend.Infrastructure.Hateoas
@@ -95,22 +94,18 @@
                     <span>Tylko rozbieżne tłumaczenia</span>
                 </label>
             </div>
-            <AuthorizeView>
-                <Authorized>
-                    @* Only for a signed-in user: "mine" means the rows whose shown Polish text this user wrote (#1491, spec 0014). *@
-                    <div class="field-static field-mine">
-                        <label class="checkbox" title="Wiersze, w których pokazany tekst polski jest Twój; najnowszy na górze">
-                            <input id="mine" name="mine" type="checkbox" value="true" checked="@_query.Mine"/>
-                            <span class="box">
-                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                    <path d="M20 6 9 17l-5-5"/>
-                                </svg>
-                            </span>
-                            <span>Tylko moje</span>
-                        </label>
-                    </div>
-                </Authorized>
-            </AuthorizeView>
+            @* "Mine" means the rows whose shown Polish text this user wrote (#1491, spec 0014). *@
+            <div class="field-static field-mine">
+                <label class="checkbox" title="Wiersze, w których pokazany tekst polski jest Twój; najnowszy na górze">
+                    <input id="mine" name="mine" type="checkbox" value="true" checked="@_query.Mine"/>
+                    <span class="box">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M20 6 9 17l-5-5"/>
+                        </svg>
+                    </span>
+                    <span>Tylko moje</span>
+                </label>
+            </div>
             <div class="filter-actions">
                 <a class="btn btn-ghost" href="/translations">Wyczyść</a>
                 <button type="submit" class="btn btn-primary">Filtruj</button>
@@ -226,7 +221,7 @@
         }
         else
         {
-            int columnCount = (canBulkApprove ? 7 : 6) + (_signedIn ? 1 : 0);
+            int columnCount = canBulkApprove ? 8 : 7;
             TranslationId? rowAbove = null;
 
             @* The table sits outside this form: each row holds its own save form, and HTML drops a form
@@ -260,10 +255,7 @@
                             <th scope="col">Tekst angielski</th>
                             <th scope="col">Tłumaczenie polskie</th>
                             <th scope="col" class="col-status">Status</th>
-                            @if (_signedIn)
-                            {
-                                <th scope="col" class="col-author">Zapisane przez</th>
-                            }
+                            <th scope="col" class="col-author">Zapisane przez</th>
                             <th scope="col" class="col-actions"><span class="visually-hidden">Akcje</span></th>
                         </tr>
                     </thead>
@@ -378,10 +370,7 @@
                                 <td class="col-status">
                                     <TranslationStatusBadges Item="@item"/>
                                 </td>
-                                @if (_signedIn)
-                                {
-                                    <td class="col-author"><TranslationAuthorName Item="@item"/></td>
-                                }
+                                <td class="col-author"><TranslationAuthorName Item="@item"/></td>
                                 <td class="col-actions">
                                     @if (item.Links.HasLink(Rels.Upsert))
                                     {
@@ -503,9 +492,6 @@
 
     private string? _inlineText;
 
-    /// <summary>Read once per request: it shows the author column and lets "Tylko moje" through (#1491, #1544).</summary>
-    private bool _signedIn;
-
     /// <summary>The note and the row mark after a good inline save, read only on a GET.</summary>
     private TranslationId? _savedRow;
 
@@ -543,14 +529,9 @@
     [SupplyParameterFromQuery]
     private string? Match { get; set; }
 
-    /// <summary>
-    /// A string for the same reason as <see cref="ConflictsOnly"/>. A visitor's value is dropped (#1491).
-    /// </summary>
+    /// <summary>A string for the same reason as <see cref="ConflictsOnly"/>.</summary>
     [SupplyParameterFromQuery]
     private string? Mine { get; set; }
-
-    [CascadingParameter]
-    private Task<AuthenticationState>? AuthenticationState { get; set; }
 
     /// <summary>
     /// Set by the redirect after a bulk approve, so the confirmation needs no per-user state on the server
@@ -630,7 +611,6 @@
 
     protected override async Task OnParametersSetAsync()
     {
-        _signedIn = await IsSignedInAsync();
         _query = TranslationListQuery.From(
             Search,
             Status,
@@ -638,7 +618,7 @@
             PageSize,
             TranslationListQuery.ParseConflictsOnly(ConflictsOnly),
             TranslationListQuery.ParseMatch(Match),
-            TranslationListQuery.ParseMine(Mine) && _signedIn);
+            TranslationListQuery.ParseMine(Mine));
 
         string? postedFormName = PostedForm.NameOf(HttpContext);
         _inlineSaveId = InlineSaveIdOf(postedFormName);
@@ -783,17 +763,6 @@
         _inlineStale = stale;
         _inlineCurrentRow = currentRow;
         _inlineRefused = true;
-    }
-
-    private async Task<bool> IsSignedInAsync()
-    {
-        if (AuthenticationState is null)
-        {
-            return false;
-        }
-
-        AuthenticationState state = await AuthenticationState;
-        return state.User.Identity?.IsAuthenticated ?? false;
     }
 
     /// <summary>

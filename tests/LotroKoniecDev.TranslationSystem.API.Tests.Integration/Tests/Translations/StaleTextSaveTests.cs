@@ -242,13 +242,11 @@ public sealed class StaleTextSaveTests : IAsyncLifetime
         // Act
         string inTheDetail = (await ReadAsync(client, id)).TranslatedTextETag;
         string inTheList = await ReadListTagAsync(client);
-        string inTheVisitorsList = await ReadListTagAsync(_factory.CreateClient());
         HttpResponseMessage saved = await client.SaveTranslatedTextAsync(id, "Nowy", inTheList);
         TranslationDetailResponse answer = (await saved.Content.ReadFromJsonAsync<TranslationDetailResponse>(JsonOptions))!;
 
         // Assert
         inTheList.ShouldBe(inTheDetail);
-        inTheVisitorsList.ShouldBe(inTheDetail);
         saved.StatusCode.ShouldBe(HttpStatusCode.OK);
         answer.TranslatedTextETag.ShouldNotBe(inTheDetail);
         answer.TranslatedTextETag.ShouldBe((await ReadAsync(client, id)).TranslatedTextETag);

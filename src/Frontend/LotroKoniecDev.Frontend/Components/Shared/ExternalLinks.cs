@@ -11,8 +11,8 @@ internal static class ExternalLinks
     internal const string TranslationRulesWiki = Repository + "/wiki/Zasady-t%C5%82umaczenia";
 
     /// <summary>
-    /// The wiki's list of agreed names, for a visitor, who cannot open the glossary page, and for the terms still being
-    /// agreed (spec 0024). Nothing checks that the wiki still has a page by this name.
+    /// The wiki's list of names, with the ones still being agreed (spec 0024). Nothing checks that the wiki still has a
+    /// page by this name.
     /// </summary>
     internal const string GlossaryWiki = Repository + "/wiki/S%C5%82ownik";
 

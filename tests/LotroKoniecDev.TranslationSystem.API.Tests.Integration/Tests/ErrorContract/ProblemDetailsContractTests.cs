@@ -146,7 +146,7 @@ public sealed class ProblemDetailsContractTests : IAsyncLifetime
     [Fact]
     public async Task ProtectedEndpoint_WithoutToken_ShouldReturn401AsProblemDetailsWithoutErrorCode()
     {
-        // Arrange: game versions, because the translations list is public (#309).
+        // Arrange
         using HttpClient client = _factory.CreateClient();
 
         // Act

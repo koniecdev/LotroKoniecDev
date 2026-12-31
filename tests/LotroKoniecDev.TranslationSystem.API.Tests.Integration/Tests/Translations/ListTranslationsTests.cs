@@ -985,109 +985,45 @@ public sealed class ListTranslationsTests : IAsyncLifetime
         page.TotalCount.ShouldBe(expectedTotal);
     }
 
-    [Fact]
-    public async Task List_WithoutToken_ShouldServeReadOnlyRows()
-    {
-        // Arrange: the list is public (#309).
-        await SeedAsync(Row(1, "Frodo Baggins", TranslationStatus.Draft));
-
-        // Act
-        HttpResponseMessage response = await _factory.CreateClient().GetAsync("/api/v1/translations");
-        PaginationResponse<TranslationListItemResponse> page =
-            (await response.Content.ReadFromJsonAsync<PaginationResponse<TranslationListItemResponse>>(JsonOptions))!;
-
-        // Assert
-        response.StatusCode.ShouldBe(HttpStatusCode.OK);
-        TranslationListItemResponse item = page.Items.ShouldHaveSingleItem();
-        item.SourceText.ShouldBe("Frodo Baggins");
-        item.TranslatedText.ShouldBe("Polski tekst");
-    }
-
-    [Fact]
-    public async Task List_WithExpiredToken_ShouldServeTheAnonymousReadOnlyView()
-    {
-        // Arrange: on an anonymous endpoint a rejected token is no 401, just an anonymous caller. The
-        // dead-session check fires on pages that need a login.
-        await SeedAsync(Row(1, "Frodo Baggins", TranslationStatus.Draft));
-        HttpClient client = _factory.CreateClient();
-        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
-            "Bearer", TranslationSystemApiFactory.CreateExpiredAccessToken());
-
-        // Act
-        HttpResponseMessage response = await client.GetAsync("/api/v1/translations");
-        PaginationResponse<TranslationListItemResponse> page =
-            (await response.Content.ReadFromJsonAsync<PaginationResponse<TranslationListItemResponse>>(JsonOptions))!;
-
-        // Assert
-        response.StatusCode.ShouldBe(HttpStatusCode.OK);
-        TranslationListItemResponse item = page.Items.ShouldHaveSingleItem();
-        item.Links.ShouldBeEmpty();
-    }
-
     [Theory]
-    [InlineData("none")]
-    [InlineData("expired")]
-    [InlineData("unknown-key")]
-    [InlineData("malformed")]
-    [InlineData("service")]
-    public async Task List_ForACallerWithNoUser_ShouldServeEveryRowWithoutItsAuthor(string tokenKind)
+    [InlineData("none", HttpStatusCode.Unauthorized)]
+    [InlineData("expired", HttpStatusCode.Unauthorized)]
+    [InlineData("unknown-key", HttpStatusCode.Unauthorized)]
+    [InlineData("malformed", HttpStatusCode.Unauthorized)]
+    [InlineData("service", HttpStatusCode.Forbidden)]
+    [InlineData("unknown-role", HttpStatusCode.Forbidden)]
+    [InlineData("translator", HttpStatusCode.OK)]
+    [InlineData("reviewer", HttpStatusCode.OK)]
+    [InlineData("admin", HttpStatusCode.OK)]
+    public async Task List_AsAnyCaller_ShouldAnswerOnlySignedInPeople(string callerKind, HttpStatusCode expectedStatus)
     {
-        // Arrange: the terms share the translation without naming who wrote which part (#1543). The
-        // expired token names the author, and the valid service token names a client, not a user. The
-        // list has no approver field today; the approver checks catch one if it is added later. Rows 2 and 3
-        // carry a proposal to approve, so the body checks cover its author too (#1544).
-        Guid authorSubject = Guid.NewGuid();
-        Guid approverSubject = Guid.NewGuid();
-        TranslatorId authorId = await SeedTranslatorAsync(authorSubject, AuthorName);
-        TranslatorId approverId = await SeedTranslatorAsync(approverSubject, ApproverName);
-        await SeedAsync(
-            Saved(1, "Decayed", "Zgniły", authorId, Now, approvedBy: approverId),
-            WithChangeWaiting(Saved(2, "Rotten", "Zepsuty", authorId, Now, approvedBy: approverId), "Zgniły do cna", authorId),
-            Reworded(Saved(3, "Mouldy", "Spleśniały", authorId, Now, approvedBy: approverId)));
-        HttpClient client = _factory.CreateClient();
-        if (TokenWithNoUser(tokenKind, authorSubject) is { } token)
-        {
-            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
-        }
+        // Arrange: a refused caller must not wake the database (#1955).
+        await SeedAsync(Row(1, "Frodo Baggins", TranslationStatus.Draft));
+        _factory.ReadContextSqlRecorder.Clear();
+        _factory.WriteContextSqlRecorder.Clear();
 
         // Act
-        HttpResponseMessage response = await client.GetAsync("/api/v1/translations");
-        string body = await response.Content.ReadAsStringAsync();
-        PaginationResponse<TranslationListItemResponse> page =
-            JsonSerializer.Deserialize<PaginationResponse<TranslationListItemResponse>>(body, JsonOptions)!;
+        HttpResponseMessage response = await ClientAs(callerKind).GetAsync("/api/v1/translations");
 
         // Assert
-        response.StatusCode.ShouldBe(HttpStatusCode.OK);
-        TranslationListItemResponse[] items = page.Items.ToArray();
-        items.Select(item => item.GossipId).ShouldBe([1L, 2L, 3L]);
-        items[0].TranslatedText.ShouldBe("Zgniły");
-        items.ShouldAllBe(item => item.Submitter == null);
-        items[1].ProposalToApprove.ShouldNotBeNull().Author.ShouldBeNull();
-        items[2].ProposalToApprove.ShouldNotBeNull().Author.ShouldBeNull();
-        body.ShouldNotContain(AuthorName, Case.Insensitive);
-        body.ShouldNotContain(ApproverName, Case.Insensitive);
-        body.ShouldNotContain(authorId.ToString(), Case.Insensitive);
-        body.ShouldNotContain(approverId.ToString(), Case.Insensitive);
-        body.ShouldNotContain(authorSubject.ToString(), Case.Insensitive);
-        body.ShouldNotContain(approverSubject.ToString(), Case.Insensitive);
+        response.StatusCode.ShouldBe(expectedStatus);
+        _factory.ReadContextSqlRecorder.Commands.Concat(_factory.WriteContextSqlRecorder.Commands).Any()
+            .ShouldBe(expectedStatus is HttpStatusCode.OK);
     }
 
     [Theory]
     [InlineData("translator")]
     [InlineData("admin")]
     [InlineData("reviewer")]
-    [InlineData("unknown-role")]
     public async Task List_ForASignedInCallerOfAnyRole_ShouldServeTheAuthor(string callerKind)
     {
         // Arrange: the approver is seeded too, so the row's author cannot be confused with them.
         TranslatorId authorId = await SeedTranslatorAsync(Guid.NewGuid(), AuthorName);
         TranslatorId approverId = await SeedTranslatorAsync(Guid.NewGuid(), ApproverName);
         await SeedAsync(Saved(1, "Decayed", "Zgniły", authorId, Now, approvedBy: approverId));
-        HttpClient client = _factory.CreateClient();
-        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", SignedInToken(callerKind));
 
         // Act
-        HttpResponseMessage response = await client.GetAsync("/api/v1/translations");
+        HttpResponseMessage response = await ClientAs(callerKind).GetAsync("/api/v1/translations");
         PaginationResponse<TranslationListItemResponse> page =
             (await response.Content.ReadFromJsonAsync<PaginationResponse<TranslationListItemResponse>>(JsonOptions))!;
 
@@ -1158,25 +1094,6 @@ public sealed class ListTranslationsTests : IAsyncLifetime
         page.Items.Select(item => item.GossipId).ShouldBe([1L, 2L, 3L], ignoreOrder: true);
         page.Items.Select(item => (item.ProposalToApprove is { } proposal ? proposal.Author : item.Submitter)?.Id)
             .ShouldAllBe(authorId => authorId == callerId);
-    }
-
-    [Fact]
-    public async Task List_WithoutToken_ShouldSupportSearchAndStatusFilter()
-    {
-        // Arrange: the public view keeps search and filters.
-        await SeedAsync(
-            Row(1, "Frodo Baggins", TranslationStatus.Draft),
-            Row(2, "Samwise Gamgee"));
-
-        // Act
-        HttpResponseMessage response = await _factory.CreateClient()
-            .GetAsync("/api/v1/translations?search=Frodo&status=Draft");
-        PaginationResponse<TranslationListItemResponse> page =
-            (await response.Content.ReadFromJsonAsync<PaginationResponse<TranslationListItemResponse>>(JsonOptions))!;
-
-        // Assert
-        response.StatusCode.ShouldBe(HttpStatusCode.OK);
-        page.Items.ShouldHaveSingleItem().GossipId.ShouldBe(1);
     }
 
     [Fact]
@@ -1315,26 +1232,6 @@ public sealed class ListTranslationsTests : IAsyncLifetime
 
         // Assert
         page.Items.ShouldBeEmpty();
-    }
-
-    [Fact]
-    public async Task List_WithoutToken_ShouldSupportTheConflictsOnlyFilter()
-    {
-        // Arrange: the public list keeps every filter (#309).
-        await SeedAsync(
-            Translated(1, "Stout-axe[D]", "Topór wojenny"),
-            Translated(2, "Stout-axe[D]", "Krzepki Topornik"),
-            Translated(3, "Dwarf[D]", "Krasnolud"));
-
-        // Act
-        HttpResponseMessage response = await _factory.CreateClient()
-            .GetAsync("/api/v1/translations?conflictsOnly=true");
-        PaginationResponse<TranslationListItemResponse> page =
-            (await response.Content.ReadFromJsonAsync<PaginationResponse<TranslationListItemResponse>>(JsonOptions))!;
-
-        // Assert
-        response.StatusCode.ShouldBe(HttpStatusCode.OK);
-        page.Items.Select(item => item.GossipId).ShouldBe([1L, 2L]);
     }
 
     [Fact]
@@ -1526,47 +1423,6 @@ public sealed class ListTranslationsTests : IAsyncLifetime
         page.TotalCount.ShouldBe(3);
         page.HasPreviousPage.ShouldBeTrue();
         page.HasNextPage.ShouldBeFalse();
-    }
-
-    [Fact]
-    public async Task List_WithMineAndNoToken_ReturnsAnEmptyPage()
-    {
-        // Arrange: an anonymous caller saved nothing, and the public list never answers 401 (#1491). The
-        // untranslated row has no author, so a filter on a missing caller would list it.
-        await SeedAsync(Translated(1, "Decayed", "Zgniły"), Row(2, "Untouched"));
-
-        // Act
-        HttpResponseMessage response = await _factory.CreateClient().GetAsync("/api/v1/translations?mine=true");
-        PaginationResponse<TranslationListItemResponse> page =
-            (await response.Content.ReadFromJsonAsync<PaginationResponse<TranslationListItemResponse>>(JsonOptions))!;
-
-        // Assert
-        response.StatusCode.ShouldBe(HttpStatusCode.OK);
-        page.Items.ShouldBeEmpty();
-        page.TotalCount.ShouldBe(0);
-    }
-
-    [Fact]
-    public async Task List_WithMineAndAnExpiredToken_ReturnsAnEmptyPageNotTheTokensRows()
-    {
-        // Arrange: the refused token names a caller who saved a row; a refused token is no caller at all.
-        // The untranslated row has no author, so a filter on a missing caller would list it.
-        Guid callerSubject = Guid.NewGuid();
-        TranslatorId callerId = await SeedTranslatorAsync(callerSubject, "Anna");
-        await SeedAsync(Saved(1, "Decayed", "Zgniły", callerId, Now), Row(2, "Untouched"));
-        HttpClient client = _factory.CreateClient();
-        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
-            "Bearer", TranslationSystemApiFactory.CreateExpiredAccessToken(callerSubject));
-
-        // Act
-        HttpResponseMessage response = await client.GetAsync("/api/v1/translations?mine=true");
-        PaginationResponse<TranslationListItemResponse> page =
-            (await response.Content.ReadFromJsonAsync<PaginationResponse<TranslationListItemResponse>>(JsonOptions))!;
-
-        // Assert
-        response.StatusCode.ShouldBe(HttpStatusCode.OK);
-        page.Items.ShouldBeEmpty();
-        page.TotalCount.ShouldBe(0);
     }
 
     [Fact]
@@ -1958,19 +1814,17 @@ public sealed class ListTranslationsTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task List_GivesEveryRowAPlace_ToAVisitorToo_AndNoneUnderASort()
+    public async Task List_GivesEveryRowAPlace_AndNoneUnderASort()
     {
         // Arrange
         await SeedAsync(Row(1, "a"), Row(2, "b"));
 
         // Act
-        HttpResponseMessage visitorResponse = await _factory.CreateClient().GetAsync("/api/v1/translations");
-        PaginationResponse<TranslationListItemResponse> visitorPage =
-            (await visitorResponse.Content.ReadFromJsonAsync<PaginationResponse<TranslationListItemResponse>>(JsonOptions))!;
+        PaginationResponse<TranslationListItemResponse> page = await ListAsync(string.Empty);
         PaginationResponse<TranslationListItemResponse> sortedPage = await ListAsync("?sort=gossipId:desc");
 
         // Assert
-        visitorPage.Items.ShouldAllBe(item => !string.IsNullOrEmpty(item.Place));
+        page.Items.ShouldAllBe(item => !string.IsNullOrEmpty(item.Place));
         sortedPage.Items.ShouldAllBe(item => item.Place == null);
     }
 
@@ -2060,25 +1914,31 @@ public sealed class ListTranslationsTests : IAsyncLifetime
         return cases;
     }
 
-    private static string? TokenWithNoUser(string tokenKind, Guid refusedSubject) => tokenKind switch
+    private HttpClient ClientAs(string callerKind)
     {
-        "none" => null,
-        "expired" => TranslationSystemApiFactory.CreateExpiredAccessToken(refusedSubject),
-        "unknown-key" => TranslationSystemApiFactory.CreateTokenSignedWithUnknownKey(),
-        "malformed" => "not-a-jwt",
-        "service" => TranslationSystemApiFactory.CreateServiceAccessToken(),
-        _ => throw new ArgumentOutOfRangeException(nameof(tokenKind), tokenKind, null)
-    };
+        string? token = callerKind switch
+        {
+            "none" => null,
+            "expired" => TranslationSystemApiFactory.CreateExpiredAccessToken(),
+            "unknown-key" => TranslationSystemApiFactory.CreateTokenSignedWithUnknownKey(),
+            "malformed" => "not-a-jwt",
+            "service" => TranslationSystemApiFactory.CreateServiceAccessToken(),
+            "translator" => TranslationSystemApiFactory.CreateAccessToken(AuthConstants.Roles.Translator),
+            "admin" => TranslationSystemApiFactory.CreateAccessToken(AuthConstants.Roles.Admin),
+            "reviewer" => TranslationSystemApiFactory.CreateAccessTokenWithRoles(
+                Guid.NewGuid(), AuthConstants.Roles.Translator, AuthConstants.Roles.Reviewer),
+            "unknown-role" => TranslationSystemApiFactory.CreateAccessToken("NotARole"),
+            _ => throw new ArgumentOutOfRangeException(nameof(callerKind), callerKind, null)
+        };
 
-    private static string SignedInToken(string callerKind) => callerKind switch
-    {
-        "translator" => TranslationSystemApiFactory.CreateAccessToken(AuthConstants.Roles.Translator),
-        "admin" => TranslationSystemApiFactory.CreateAccessToken(AuthConstants.Roles.Admin),
-        "reviewer" => TranslationSystemApiFactory.CreateAccessTokenWithRoles(
-            Guid.NewGuid(), AuthConstants.Roles.Translator, AuthConstants.Roles.Reviewer),
-        "unknown-role" => TranslationSystemApiFactory.CreateAccessToken("NotARole"),
-        _ => throw new ArgumentOutOfRangeException(nameof(callerKind), callerKind, null)
-    };
+        HttpClient client = _factory.CreateClient();
+        if (token is not null)
+        {
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        }
+
+        return client;
+    }
 
     private async Task<PaginationResponse<TranslationListItemResponse>> ListAsync(string queryString)
     {

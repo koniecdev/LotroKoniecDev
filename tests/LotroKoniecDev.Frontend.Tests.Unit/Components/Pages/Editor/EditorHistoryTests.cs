@@ -271,7 +271,6 @@ public sealed class EditorHistoryTests : BunitContext
         Services.AddSingleton(_client);
         Services.AddSingleton(StubDiscoveryCache.AdvertisingGet(Rels.Translations));
         Services.AddScoped<TranslationEditorLoader>();
-        AddAuthorization().SetAuthorized("Frodo");
     }
 
     private static PaginationResponse<TranslationHistoryEntryResponse> HistoryOf(TranslationHistoryEntryResponse entry) =>

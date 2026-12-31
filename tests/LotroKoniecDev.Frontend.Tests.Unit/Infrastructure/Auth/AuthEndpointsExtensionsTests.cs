@@ -131,6 +131,47 @@ public sealed class AuthEndpointsExtensionsTests
         challenge.Properties.ShouldNotBeNull().GetParameter<string>(OpenIdConnectParameterNames.Prompt).ShouldBeNull();
     }
 
+    /// <summary>
+    /// Blazor's script cannot go through the sign-in server, so it is asked to load this same address in full, also
+    /// while the sign-in server is down: the full load then shows the "login unavailable" page (#1955).
+    /// </summary>
+    [Theory]
+    [InlineData("?returnUrl=%2Ftranslations%3Fsearch%3D%C5%82uk%26page%3D2")]
+    [InlineData("?returnUrl=https%3A%2F%2Fevil.example.com%2Fharvest")]
+    [InlineData("")]
+    public async Task LoginAsync_ForAFetchOfBlazorsScript_AsksForAFullLoadOfItsOwnAddress(string query)
+    {
+        HttpContext context = CreateScriptRequest(AuthenticationDependencyInjectionExtensions.LoginPath, query);
+
+        IResult result = await AuthEndpointsExtensions.LoginAsync(
+            context,
+            "/dashboard",
+            CreateSignInAvailability(FailingDiscovery(new HttpRequestException("Connection refused."))));
+
+        result.ShouldBeOfType<EmptyHttpResult>();
+        context.Response.StatusCode.ShouldBe(StatusCodes.Status204NoContent);
+        context.Response.Headers["blazor-enhanced-nav"].ToString().ShouldBe("allow");
+        context.Response.Headers["blazor-enhanced-nav-redirect-location"].ToString().ShouldBe($"/auth/login{query}");
+        context.Response.Headers.CacheControl.ToString().ShouldBe("no-store");
+    }
+
+    [Fact]
+    public async Task RegisterAsync_ForAFetchOfBlazorsScript_AsksForAFullLoadOfItsOwnAddress()
+    {
+        HttpContext context = CreateScriptRequest(
+            AuthenticationDependencyInjectionExtensions.RegisterPath, "?returnUrl=%2Fdashboard");
+
+        IResult result = await AuthEndpointsExtensions.RegisterAsync(
+            context,
+            "/dashboard",
+            CreateSignInAvailability(CreateReachableConfigurationManager()));
+
+        result.ShouldBeOfType<EmptyHttpResult>();
+        context.Response.StatusCode.ShouldBe(StatusCodes.Status204NoContent);
+        context.Response.Headers["blazor-enhanced-nav-redirect-location"].ToString()
+            .ShouldBe("/auth/register?returnUrl=%2Fdashboard");
+    }
+
     [Theory]
     [MemberData(nameof(AuthorityUnreachableFailures))]
     public async Task RegisterAsync_WhenDiscoveryFetchFails_ReturnsServiceUnavailableInsteadOfRaw500(
@@ -1022,6 +1063,16 @@ public sealed class AuthEndpointsExtensionsTests
             _requests.Add($"{request.RequestUri} token={token}");
             return new HttpResponseMessage(HttpStatusCode.OK);
         }
+    }
+
+    private static DefaultHttpContext CreateScriptRequest(string path, string query)
+    {
+        DefaultHttpContext context = new();
+        context.Request.Method = HttpMethods.Get;
+        context.Request.Path = path;
+        context.Request.QueryString = new QueryString(query);
+        context.Request.Headers.Accept = "text/html; blazor-enhanced-nav=on";
+        return context;
     }
 
     private static HttpContext CreateContextWith(IAuthenticationService authenticationService)

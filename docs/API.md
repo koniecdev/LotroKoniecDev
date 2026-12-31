@@ -103,19 +103,17 @@ endpoint without its own metadata returns **401** to an anonymous caller. Public
 |---|---|---|
 | (fallback) | authenticated user | every endpoint without its own metadata |
 | `RequireAuthenticatedUser` | authenticated user, any role | `GET /api/v1/translators/me/data-export` |
-| `RequireTranslatorRole` | role `Admin` **or** `Translator` | translation detail and stats, game-version reads, translation save, glossary reads, the catalog list and its categories |
+| `RequireTranslatorRole` | role `Admin` **or** `Translator` | the translation list, a translation's detail, the stats, game-version reads, translation save, glossary reads, the catalog list, its categories and one catalog entry |
 | `RequireReviewerRole` | role `Admin` **or** `Reviewer` | add, change and remove a glossary entry (#1369) |
 | `RequireAdminRole` | role `Admin` | approve, bulk approve, register, renumber and delete a game version, import, the catalog import, the glossary's file upload |
 | `ApiScope` / `RequireServiceScope` | `scope` contains `api` / `service` | defined for service paths, used by no endpoint today |
 
-Anonymous by explicit opt-out: the discovery document `GET /` (ADR-0040), `GET /api/v1/translation-files/{lang}`,
-`GET /api/v1/progress`, the **read-only translations list** `GET /api/v1/translations` (#309,
-the data is public game text) and one catalog entry, `GET /api/v1/catalog-entries/{kind}/{did}` (#368). An
-answer to a caller with no user (no token, a refused (for example
-expired) token, or a service token) carries no person's name or id, so the list and the catalog entry have no
-author for such a caller (#1543). Every state change needs a login. On every authenticated request a
-middleware creates the caller's TMS `Translator` profile if it is missing (ADR-0004, amended
-2026-06-24); write handlers also do it before they stamp the author.
+Anonymous by explicit opt-out: the discovery document `GET /` (ADR-0040), `GET /api/v1/translation-files/{lang}`
+and `GET /api/v1/progress`. The game's texts are only for signed-in people (#1955). An answer to a caller with no
+user (no token, a refused (for example expired) token, or a service token) carries no person's name or id (#1543).
+Every state change needs a login. On every authenticated request a middleware creates the caller's TMS
+`Translator` profile if it is missing (ADR-0004, amended 2026-06-24); write handlers also do it before they
+stamp the author.
 
 **Roles** (`AuthConstants.Roles`): `Admin` (approves, imports, registers versions), `Translator`
 (edits Polish) and `Reviewer` (Recenzent, #1488: a trusted translator, always next to `Translator`;
@@ -399,8 +397,7 @@ it never signs anyone in. A confirmed e-mail is **required to sign in**; lockout
 ## 8. TranslationSystem endpoints (`tms-api`)
 
 All routes are under `/api/v1` unless noted. All need a bearer token except `GET /`,
-`GET /translation-files/{lang}`, `GET /progress`, the read-only `GET /translations` list and
-`GET /catalog-entries/{kind}/{did}`.
+`GET /translation-files/{lang}` and `GET /progress`.
 
 ### 8.0 Discovery
 
@@ -409,7 +406,7 @@ All routes are under `/api/v1` unless noted. All need a bearer token except `GET
 | `GET` | `/` | **anonymous** (ADR-0040) | `DiscoveryResponse { name }` + links |
 
 The discovery document lists every entry point that takes no id, filtered by what the caller may
-reach: an anonymous caller gets `self`, `translation-file`, `progress` and `translations`; a logged-in
+reach: an anonymous caller gets `self`, `translation-file` and `progress`; a logged-in
 user also gets the entry points their role allows (§10.1). Clients resolve every path from it by rel
 name (ADR-0041).
 
@@ -455,7 +452,7 @@ same version.
 
 | Method | Route | Policy | Result |
 |---|---|---|---|
-| `GET` | `/api/v1/translations` | **anonymous** (read-only browse, #309; no author without a user, #1543) | **200** `PaginationResponse<TranslationListItemResponse>` · **400** (an option value that does not bind, such as `status=Banana`, `match=foo` or an empty `match=`; a status or match name is case-sensitive. Also a `match` that binds to a number which is not a mode, such as `match=7`, `match=-1` or `match=WholeWord,WholeText` (binding adds the names of a comma list up to 3): `Translations.UnknownSearchMatch`.) |
+| `GET` | `/api/v1/translations` | `RequireTranslatorRole` (#1955) | **200** `PaginationResponse<TranslationListItemResponse>` · **400** (an option value that does not bind, such as `status=Banana`, `match=foo` or an empty `match=`; a status or match name is case-sensitive. Also a `match` that binds to a number which is not a mode, such as `match=7`, `match=-1` or `match=WholeWord,WholeText` (binding adds the names of a comma list up to 3): `Translations.UnknownSearchMatch`.) |
 | `GET` | `/api/v1/translations/stats` | `RequireTranslatorRole` | **200** `TranslationStatsResponse` |
 | `GET` | `/api/v1/translations/{id:guid}` | `RequireTranslatorRole` | **200** `TranslationDetailResponse` · **404** |
 | `GET` | `/api/v1/translations/{id:guid}/same-source-text` | `RequireTranslatorRole` | **200** `SameSourceTextTranslationsResponse` · **404** (unknown row, soft-removed row, or a row with nothing to translate) — see below |
@@ -485,12 +482,10 @@ unknown name, such as the old `lang`, is ignored.
 
 Soft-removed rows are always left out, and rows with nothing to translate come back only with
 `status=NothingToTranslate`. Default order `(FileId, GossipId)`, or newest written first with
-`mine=true`. Anonymous callers get the items without any links. A caller with no user (no token, a
-refused (for example expired) token, or a service token) gets every item with `submitter: null`
-and `proposalToApprove.author: null` (#1543, #1544).
+`mine=true`.
 
-Every item has `place`, an opaque string for `after` (ADR-0077), visitors included; it is `null` when the
-request has a `sort`. Clients copy it and never read it. With `after`, the response's `page` is the page
+Every item has `place`, an opaque string for `after` (ADR-0077); it is `null` when the request has a `sort`.
+Clients copy it and never read it. With `after`, the response's `page` is the page
 that holds the first returned row at that `pageSize` (counted from the rows that are not after the place),
 or the last page that exists (at least 1) when no row follows; `totalCount` is still the size of the whole
 filtered list. The `self` link is the request as sent, `after` included; the first, last, previous and next
@@ -623,8 +618,7 @@ save from the list sends in `If-Match` (#1589); `proposalToApprove` is `{ id, te
 author, outcome }` of the waiting proposal, or of the live one on a "Do ponownego sprawdzenia" row, with
 the `approve` link for an admin. When `proposalToApprove` is set, the website shows its text and its
 `author`, never `submitter`: `submitter` is the author of `translatedText`, and on a row with a live text
-that is the live text, which a waiting change does not replace (#1544). `submitter` is `null` for an untranslated row, and `submitter` and
-`proposalToApprove.author` are `null` on every row for a caller with no user (#1543). Each item's `place` is the opaque value for `after` (ADR-0077); it is `null` on a text of a catalog entry (§8.8). `previousSourceText` is the **old English** kept for review after a
+that is the live text, which a waiting change does not replace (#1544). `submitter` is `null` for an untranslated row. Each item's `place` is the opaque value for `after` (ADR-0077); it is `null` on a text of a catalog entry (§8.8). `previousSourceText` is the **old English** kept for review after a
 game update invalidated the row; it is set from the invalidation until the row is approved again.
 
 **`GET /translations/{id}/same-source-text`** (#1347) — the editor's "other rows with the same text"
@@ -868,7 +862,7 @@ the data in ADR-0090).
 |---|---|---|---|
 | `GET` | `/api/v1/catalog-entries` | `RequireTranslatorRole` | **200** `PaginationResponse<CatalogEntryListItemResponse>` · **400** (a `progress` that does not bind, such as `progress=done`, an empty `progress=` or `progress=untouched`: the name is case-sensitive. Also a `progress` that is not exactly one filter, such as `progress=7` or `progress=Untouched,Complete`: `CatalogEntries.UnknownProgress`.) |
 | `GET` | `/api/v1/catalog-entries/categories` | `RequireTranslatorRole` | **200** `CollectionResponse<string>` |
-| `GET` | `/api/v1/catalog-entries/{kind}/{did:int}` | **anonymous** (no author without a user, #1543) | **200** `CatalogEntryDetailResponse` · **404** `CatalogEntry.NotFound` |
+| `GET` | `/api/v1/catalog-entries/{kind}/{did:int}` | `RequireTranslatorRole` (#1955) | **200** `CatalogEntryDetailResponse` · **404** `CatalogEntry.NotFound` |
 
 One entry is a quest, a deed or another game object with its texts (spec 0008, ADR-0086). `did` is the game's own
 id. Two kinds can share one, so the address of an entry always carries both. `kind` matches in any letter case,
@@ -917,9 +911,11 @@ as every unknown address does.
   "slots": [
     { "sortOrder": 0, "role": "Name", "objectiveIndex": null, "fileId": 620756992, "gossipId": 1,
       "translation": { "id": "0190...", "fileId": 620756992, "gossipId": 1, "sourceText": "The Bird and Baby",
-        "translatedText": "Ptak i Dziecię", "status": "Draft", "submitter": null,
+        "translatedText": "Ptak i Dziecię", "status": "Draft",
+        "submitter": { "id": "0190...", "displayName": "Aragorn" },
         "updatedAt": "2026-06-19T08:30:00+00:00", "place": null,
-        "proposalToApprove": { "id": "0193...", "text": "Ptak i Dziecię", "author": null, "outcome": "Waiting" },
+        "proposalToApprove": { "id": "0193...", "text": "Ptak i Dziecię",
+          "author": { "id": "0190...", "displayName": "Aragorn" }, "outcome": "Waiting" },
         "translatedTextETag": "\"a54253c4cc422ef6\"" } },
     { "sortOrder": 1, "role": "Objective", "objectiveIndex": 1, "fileId": 620756992, "gossipId": 2, "translation": null },
     { "sortOrder": 2, "role": "Other", "objectiveIndex": null, "fileId": 620756992, "gossipId": 3,
@@ -1077,7 +1073,7 @@ Rels on resources and collections:
 
 | rel | Method | Target | Appears when |
 |---|---|---|---|
-| `self` | GET | the resource / list page | always — except on a translation for a caller who is not a translator (every link there needs a login) |
+| `self` | GET | the resource / list page | always |
 | `upsert` | PUT | `/api/v1/translations/{id}/translated-text` | caller is `Translator`/`Admin`, translation not soft-removed and with something to translate (#1421) (the save names its row, so it is not in the service document; #1588) |
 | `approve` | POST | `/api/v1/translations/{id}/approve` | on a proposal (in the detail, in the list and in the history): caller is `Admin` **and** the proposal is the waiting one, an approved one that is not live (a restore, #50), or the live one on a NeedsReview row; the row is not removed (spec 0014). It also appears when the text's placeholder count is wrong, and the approve then answers 400 (#1524) |
 | `history` | GET | `/api/v1/translations/{id}/history` | on every translation, a soft-removed one and one with nothing to translate too; caller is `Translator`/`Admin` (#50) |
@@ -1116,7 +1112,7 @@ is a dead end on a locked account, and a copy of your own data stays a right.
 
 - **Base paths**: `tms-api` domain under `/api/v1`; `auth-api` under `connect/*` + `auth/*`.
 - **Auth**: bearer token on every `tms-api` call except `GET /`, `GET /translation-files/{lang}`,
-  `GET /progress`, the read-only `GET /translations` list, `GET /catalog-entries/{kind}/{did}`, and health.
+  `GET /progress`, and health.
 - **Roles**: `Translator` reads and upserts; `Admin` also approves (single and bulk), imports, and
   registers and deletes versions.
 - **IDs**: bare GUID strings (GUID v7). **Enums**: strings.

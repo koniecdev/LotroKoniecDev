@@ -114,6 +114,13 @@ internal static class AuthEndpointsExtensions
         SignInAvailability signInAvailability,
         string? prompt)
     {
+        // Before the check below, so one click asks the sign-in server once: the full page load comes back here.
+        if (ScriptNavigation.Is(context.Request))
+        {
+            ScriptNavigation.AnswerWithAFullPageLoad(context);
+            return Results.Empty;
+        }
+
         string redirectUri = LocalReturnUrl.Sanitize(returnUrl) ?? "/";
 
         if (!await signInAvailability.CanRedirectToSignInAsync(context.RequestAborted))

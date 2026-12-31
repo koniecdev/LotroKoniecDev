@@ -657,31 +657,12 @@ public sealed partial class TranslationListInlineSaveTests : IClassFixture<Produ
     }
 
     [Fact]
-    public async Task Get_TheListAsAVisitor_ShowsTheList()
-    {
-        // Arrange: the list is the public face of the catalog (#309).
-        StubTranslationSystem translationSystem = new();
-        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
-        using CookieJarBrowser browser = new(host);
-
-        // Act
-        using HttpResponseMessage response = await browser.GetAsync($"/translations?{ListState}");
-
-        // Assert
-        response.StatusCode.ShouldBe(HttpStatusCode.OK);
-        response.Headers.Location.ShouldBeNull();
-        string page = await response.Content.ReadAsStringAsync();
-        page.ShouldContain("<h1>Tłumaczenia</h1>");
-        page.ShouldNotContain("type=\"redirection\"");
-    }
-
-    [Fact]
-    public async Task Get_TheListAsAVisitor_LoadsTheCopyScriptFromOneDeferredFile()
+    public async Task Get_TheList_LoadsTheCopyScriptFromOneDeferredFile()
     {
         // Arrange: the website's own script file for the copy buttons (#1683).
         StubTranslationSystem translationSystem = new();
         using WebApplicationFactory<Program> host = CreateHost(translationSystem);
-        using CookieJarBrowser browser = new(host);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
 
         // Act
         using HttpResponseMessage response = await browser.GetAsync($"/translations?{ListState}");
@@ -696,12 +677,12 @@ public sealed partial class TranslationListInlineSaveTests : IClassFixture<Produ
     }
 
     [Fact]
-    public async Task Get_TheListAsAVisitor_SendsNoInlineScriptAndNoInlineHandler()
+    public async Task Get_TheList_SendsNoInlineScriptAndNoInlineHandler()
     {
         // Arrange: the page's CSP blocks both, and only the browser's console would say so (#670, #1683).
         StubTranslationSystem translationSystem = new();
         using WebApplicationFactory<Program> host = CreateHost(translationSystem);
-        using CookieJarBrowser browser = new(host);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
 
         // Act
         using HttpResponseMessage response = await browser.GetAsync($"/translations?{ListState}");
@@ -1207,7 +1188,7 @@ public sealed partial class TranslationListInlineSaveTests : IClassFixture<Produ
                 // The fresh values differ from the ones a test posts, so a test can tell which were sent.
                 ProposalToApprove = ListOffersBulkApprove
                     ? new TranslationProposalSummaryResponse(
-                        TranslationProposalId.Create(), "Fresh", Author: null, TranslationProposalOutcome.Waiting)
+                        TranslationProposalId.Create(), "Fresh", new TranslatorSummaryResponse(TranslatorId.Create(), "Frodo"), TranslationProposalOutcome.Waiting)
                     {
                         Links = [new LinkDto($"{ListHref.AbsoluteUri}/{id}/approve", Rels.Approve, "POST")]
                     }

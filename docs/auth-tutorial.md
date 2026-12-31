@@ -291,8 +291,7 @@ Role seedowane (`DatabaseSeederExtensions.cs`): **`Admin`** i **`Translator`**.
 | `ApiScope` / `RequireServiceScope` | claim `scope` zawiera `api` / `service` (`HasScope`); dziś żaden endpoint ich nie używa |
 
 Endpointy są **autoryzowane domyślnie** — anonim dostaje 401. Publiczne endpointy mają jawne
-`AllowAnonymous`: dokument usług `GET /`, pobranie pliku, `GET /progress`, lista tłumaczeń, wpis katalogu
-(`GET /catalog-entries/{kind}/{did}`) i health.
+`AllowAnonymous`: dokument usług `GET /`, pobranie pliku, `GET /progress` i health.
 
 ### 7.3 Leniwe, idempotentne prowizjonowanie tłumacza (ADR-0004) — nasza specyfika
 
@@ -379,7 +378,9 @@ zaszyfrowanym cookie sesji (`SaveTokens = true`).
   Najpierw `SignInAvailability` wczytuje discovery document przez configuration manager handlera OIDC.
   Gdy `auth-api` nie odpowiada, a Frontend nie ma jeszcze kopii dokumentu, trasa zwraca 503 i strona
   mówi „Logowanie chwilowo niedostępne" (#311). Z kopią w pamięci użytkownik idzie dalej do
-  `auth-api` (#1208). Tędy przechodzi każda strona wymagająca logowania (#1153).
+  `auth-api` (#1208). Tędy przechodzi każda strona wymagająca logowania (#1153). Skrypt Blazora (kliknięcie albo
+  „Wstecz” w otwartej karcie) dostaje tu 204 (`ScriptNavigation`), zanim cokolwiek pójdzie do `auth-api`, i ładuje
+  tę samą trasę jako całą stronę (#1955).
 - **Ciche logowanie** (`SilentSignInMiddleware`, ADR-0087): kto zaznaczył „Zapamiętaj mnie”, ma na
   Frontendzie cookie `.lotrokoniecdev.remembered-sign-in` (30 dni, bez danych osobowych). `auth-api` mówi
   o tym claimem `remembered_sign_in`, który trafia tylko do ID tokenu. Gdy sesji strony już nie ma,

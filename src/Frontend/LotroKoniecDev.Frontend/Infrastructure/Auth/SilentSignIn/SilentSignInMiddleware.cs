@@ -4,7 +4,6 @@ using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.AspNetCore.Components.Endpoints;
 using Microsoft.AspNetCore.Http.Extensions;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
-using Microsoft.Net.Http.Headers;
 
 namespace LotroKoniecDev.Frontend.Infrastructure.Auth.SilentSignIn;
 
@@ -15,12 +14,6 @@ namespace LotroKoniecDev.Frontend.Infrastructure.Auth.SilentSignIn;
 /// </summary>
 internal sealed partial class SilentSignInMiddleware
 {
-    /// <summary>What Blazor's script sends when it loads the next page without leaving this one.</summary>
-    private const string EnhancedNavigationAccept = "text/html; blazor-enhanced-nav=on";
-
-    private const string EnhancedNavigationHeader = "blazor-enhanced-nav";
-    private const string EnhancedNavigationRedirectHeader = "blazor-enhanced-nav-redirect-location";
-
     /// <summary>A page view waits for this call.</summary>
     internal static readonly TimeSpan DiscoveryTimeLimit = TimeSpan.FromSeconds(2);
 
@@ -43,11 +36,11 @@ internal sealed partial class SilentSignInMiddleware
             return;
         }
 
-        string wantedPage = LocalReturnUrl.Sanitize(context.Request.GetEncodedPathAndQuery()) ?? "/";
-
-        if (IsEnhancedNavigation(context.Request))
+        // A fetch from a script does not carry the sign-in server's cookie, so the silent sign-in needs a page
+        // load of its own.
+        if (ScriptNavigation.Is(context.Request))
         {
-            AnswerWithAFullPageLoad(context.Response, wantedPage);
+            ScriptNavigation.AnswerWithAFullPageLoad(context);
             return;
         }
 
@@ -65,7 +58,7 @@ internal sealed partial class SilentSignInMiddleware
 
         OpenIdConnectChallengeProperties properties = new()
         {
-            RedirectUri = wantedPage,
+            RedirectUri = LocalReturnUrl.Sanitize(context.Request.GetEncodedPathAndQuery()) ?? "/",
             Prompt = OpenIdConnectPrompt.None
         };
         SilentSignInMark.AddTo(properties);
@@ -90,23 +83,6 @@ internal sealed partial class SilentSignInMiddleware
         && RememberedSignInCookie.IsSet(context)
         && context.GetEndpoint()?.Metadata.GetMetadata<ComponentTypeMetadata>() is not null
         && !SkippedPaths.Any(path => context.Request.Path.StartsWithSegments(path));
-
-    /// <summary>The same exact check the framework makes.</summary>
-    private static bool IsEnhancedNavigation(HttpRequest request) =>
-        request.Headers.Accept is [EnhancedNavigationAccept];
-
-    /// <summary>
-    /// A fetch from a script does not carry the sign-in server's cookie, so the silent sign-in needs a page
-    /// load of its own. These are the headers the framework sends when a page redirects to another site.
-    /// Without them the script never stops on an address with a "#" in it.
-    /// </summary>
-    private static void AnswerWithAFullPageLoad(HttpResponse response, string wantedPage)
-    {
-        response.StatusCode = StatusCodes.Status204NoContent;
-        response.Headers[EnhancedNavigationHeader] = "allow";
-        response.Headers[EnhancedNavigationRedirectHeader] = wantedPage;
-        response.Headers[HeaderNames.CacheControl] = "no-store";
-    }
 
     /// <summary>
     /// With no copy of the discovery document the challenge cannot build its redirect (#1153). The limit is

@@ -608,14 +608,14 @@ public sealed class CatalogEntryTests : BunitContext
             ChangedAt)
         {
             Links = [new LinkDto("https://tms.example/api/v1/translations/1/translated-text", Rels.Upsert, "PUT")],
-            ProposalToApprove = canApprove ? Proposal(polish!, author) : null
+            ProposalToApprove = canApprove ? Proposal(polish!, author ?? "Frodo") : null
         };
 
-    private static TranslationProposalSummaryResponse Proposal(string text, string? author) =>
+    private static TranslationProposalSummaryResponse Proposal(string text, string author) =>
         new(
             TranslationProposalId.Create(),
             text,
-            author is null ? null : new TranslatorSummaryResponse(TranslatorId.Create(), author),
+            new TranslatorSummaryResponse(TranslatorId.Create(), author),
             TranslationProposalOutcome.Waiting)
         {
             Links = [new LinkDto("https://tms.example/api/v1/translations/1/approve", Rels.Approve, "POST")]

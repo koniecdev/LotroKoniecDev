@@ -8,11 +8,12 @@ namespace LotroKoniecDev.Frontend.E2E.Tests.Flows;
 /// <summary>
 /// The cookie notice in a real browser: it closes with no request, so nothing on the page is lost, and it
 /// shows on the first page only (#1339). On a phone-sized screen it stays at the bottom edge and leaves the
-/// footer's legal links reachable (#672). No account needed.
+/// footer's legal links reachable (#672).
 /// </summary>
 public sealed class CookieConsentBannerTests : E2ETestBase
 {
     private const string NoticeLabel = "Informacja o plikach cookie";
+    private const string NoticeCookieName = ".lotrokoniecdev.cookie-consent";
     private const string CloseButtonName = "Rozumiem";
     private const string SearchLabel = "Wyszukaj";
     private const string TypedSearch = "Mithril";
@@ -34,9 +35,11 @@ public sealed class CookieConsentBannerTests : E2ETestBase
     [InlineData(true)]
     public async Task Closing_the_notice_sends_no_request_and_keeps_what_the_visitor_typed(bool javaScriptEnabled)
     {
-        // Arrange
+        // Arrange: only pages behind the sign-in have a text field, and the sign-in already showed the notice once.
         await using IBrowserContext context = await NewDesktopContextAsync(javaScriptEnabled);
         IPage page = await context.NewPageAsync();
+        await AuthActions.LoginAsync(page, Fixture, Fixture.Admin);
+        await context.ClearCookiesAsync(new() { Name = NoticeCookieName });
         await page.GotoAsync($"{Fixture.FrontendBaseUrl}/translations");
         ILocator notice = page.GetByRole(AriaRole.Dialog, new() { Name = NoticeLabel });
         await notice.WaitForAsync();

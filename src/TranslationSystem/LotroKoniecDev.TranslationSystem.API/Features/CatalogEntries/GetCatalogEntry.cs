@@ -1,11 +1,9 @@
-using System.Linq.Expressions;
 using System.Security.Claims;
 using LotroKoniecDev.Hateoas.ContentNegotiation;
 using LotroKoniecDev.SharedKernel.Authorization;
 using LotroKoniecDev.SharedKernel.Messaging;
 using LotroKoniecDev.SharedKernel.Monads;
-using LotroKoniecDev.SharedKernel.StronglyTypedIds;
-using LotroKoniecDev.TranslationSystem.API.Auth.CurrentUserAccessing;
+using LotroKoniecDev.TranslationSystem.API.Auth;
 using LotroKoniecDev.TranslationSystem.API.Common;
 using LotroKoniecDev.TranslationSystem.API.Extensions;
 using LotroKoniecDev.TranslationSystem.API.Features.Translations;
@@ -15,24 +13,21 @@ using LotroKoniecDev.TranslationSystem.Contracts.CatalogEntries;
 using LotroKoniecDev.TranslationSystem.Contracts.Translations;
 using LotroKoniecDev.TranslationSystem.Domain.Core.Errors;
 using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.ReadDbContexts;
-using LotroKoniecDev.TranslationSystem.ReadModels.Aggregates.TranslationAggregate;
 using Microsoft.EntityFrameworkCore;
 
 namespace LotroKoniecDev.TranslationSystem.API.Features.CatalogEntries;
 
 /// <summary>
 /// One catalog entry with its texts in order, each joined to its live translation row by the game's key
-/// (spec 0008). The texts of its own file that it does not name come last (#1895). Anyone may read it, like the
-/// translation list. A caller with no user gets no author (#1543).
+/// (spec 0008). The texts of its own file that it does not name come last (#1895). Only signed-in people read it, like
+/// the translation list (#1955).
 /// </summary>
 internal sealed class GetCatalogEntry : IEndpoint
 {
     /// <summary>
     /// <see cref="Kind"/> is text from the address, never parsed into the domain's enum (ADR-0086 §7).
-    /// <see cref="Caller"/> is the token's subject. Without one, the slots carry no author.
     /// </summary>
-    internal sealed record Query(string Kind, int Did, ValueMaybe<IdentityId> Caller)
-        : IQuery<Result<CatalogEntryDetailResponse>>;
+    internal sealed record Query(string Kind, int Did) : IQuery<Result<CatalogEntryDetailResponse>>;
 
     internal sealed class Handler : IQueryHandler<Query, Result<CatalogEntryDetailResponse>>
     {
@@ -41,9 +36,6 @@ internal sealed class GetCatalogEntry : IEndpoint
         public async ValueTask<Result<CatalogEntryDetailResponse>> Handle(Query query, CancellationToken cancellationToken)
         {
             string kind = query.Kind.ToLowerInvariant();
-            Expression<Func<TranslationReadModel, TranslationListRow>> toListRow = query.Caller.HasNoValue
-                ? TranslationProjections.ToVisitorListRow
-                : TranslationProjections.ToListRow;
 
             // The entry and its named texts are one statement, because the entry ids change on every import: with
             // two, an import in between gives an entry with no texts (ADR-0086 §3). The rows stay a list, although a
@@ -70,7 +62,7 @@ internal sealed class GetCatalogEntry : IEndpoint
                                 .Where(translation => translation.FileId == slot.FileId
                                                       && translation.GossipId == slot.GossipId
                                                       && translation.RemovedInVersion == null)
-                                .Select(toListRow)
+                                .Select(TranslationProjections.ToListRow)
                                 .ToList()))
                         .ToList()))
                 .FirstOrDefaultAsync(cancellationToken);
@@ -86,7 +78,7 @@ internal sealed class GetCatalogEntry : IEndpoint
                 .Where(other => other.Entry.Did == entry.Did && other.Entry.Kind == entry.Kind)
                 .OrderBy(other => other.Translation.GossipId)
                 .Select(other => other.Translation)
-                .Select(toListRow)
+                .Select(TranslationProjections.ToListRow)
                 .ToListAsync(cancellationToken);
 
             // When that import names fewer texts, a text of the first statement is also in the second.
@@ -150,11 +142,10 @@ internal sealed class GetCatalogEntry : IEndpoint
                 IQueryHandler<Query, Result<CatalogEntryDetailResponse>> handler,
                 ICatalogEntryAggregateLinkFactory catalogEntryLinkFactory,
                 ITranslationAggregateLinkFactory translationLinkFactory,
-                ICurrentUserAccessor currentUserAccessor,
                 ClaimsPrincipal user,
                 CancellationToken cancellationToken) =>
             {
-                Query query = new(kind, did, currentUserAccessor.MaybeIdentityId);
+                Query query = new(kind, did);
 
                 Result<CatalogEntryDetailResponse> result = await handler.Handle(query, cancellationToken);
 
@@ -164,14 +155,13 @@ internal sealed class GetCatalogEntry : IEndpoint
                 }
 
                 bool callerIsAdmin = user.IsInRole(AuthConstants.Roles.Admin);
-                bool callerIsTranslator = callerIsAdmin || user.IsInRole(AuthConstants.Roles.Translator);
 
                 return HateoasResults.Ok(result.Value, async entry =>
                 {
                     foreach (TranslationListItemResponse item in
                              entry.Slots.Select(slot => slot.Translation).OfType<TranslationListItemResponse>())
                     {
-                        await translationLinkFactory.AttachListItemLinksAsync(item, callerIsTranslator, callerIsAdmin);
+                        await translationLinkFactory.AttachListItemLinksAsync(item, callerIsAdmin);
                     }
 
                     entry.Links =
@@ -183,7 +173,7 @@ internal sealed class GetCatalogEntry : IEndpoint
             })
             .WithName(nameof(GetCatalogEntry))
             .WithTags("CatalogEntries")
-            .AllowAnonymous()
+            .RequireAuthorization(AuthorizationPolicies.RequireTranslatorRole)
             .Produces<CatalogEntryDetailResponse>(StatusCodes.Status200OK)
             .ProducesProblem(StatusCodes.Status404NotFound);
     }

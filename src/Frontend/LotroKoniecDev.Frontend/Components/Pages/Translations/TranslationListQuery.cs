@@ -82,10 +82,7 @@ internal sealed record TranslationListQuery : IEditorOrigin
     /// <summary>How <see cref="Search"/> must match: anywhere, as a whole word or as the whole text (#1477).</summary>
     public TranslationSearchMatch Match { get; }
 
-    /// <summary>
-    /// Only the rows whose current Polish text the signed-in user saved (#1491). The page turns it off for a
-    /// visitor, so a visitor's list never sends it.
-    /// </summary>
+    /// <summary>Only the rows whose current Polish text the signed-in user saved (#1491).</summary>
     public bool Mine { get; }
 
     /// <summary>

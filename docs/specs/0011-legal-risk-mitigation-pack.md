@@ -57,7 +57,7 @@ plan therefore optimizes for step (1): reduce objectionable surface, respond ins
 |---|---|---|---|
 | E1 | `datexport.dll` (Turbine proprietary) + MSVC runtimes committed to the **public** repo | `src/Patcher/LotroKoniecDev.Infrastructure.Windows/*.dll` | highest-value takedown target; precedent says tolerated |
 | E2 | Verbatim **English** game text (one full quest dialog) + real PL quest translation | `translations/polish.txt`, `docs/knowledge-base/update-48.0/polish-pre-48.txt`, `…48.7/polish-pre-48.7.txt` | small volume, but literal copyrighted text in a public repo |
-| E3 | Full EN corpus **publicly browsable without login** | `ListTranslations` is `AllowAnonymous`, and anyone may read the `/translations` page (`ReadOnlyForVisitorsPolicy` since #1493); `GetCatalogEntry` (#368) shows the same texts per quest | "making available" of the full text corpus — the largest content exposure by volume |
+| E3 | Full EN corpus **publicly browsable without login** | `ListTranslations` is `AllowAnonymous`, and anyone may read the `/translations` page (`ReadOnlyForVisitorsPolicy` since #1493); `GetCatalogEntry` (#368) shows the same texts per quest | "making available" of the full text corpus — the largest content exposure by volume. **Closed on 2026-12-31 (#1955):** both need a sign-in |
 | E4 | README says "Open-source" but repo has **no LICENSE file**; no third-party notices | `README.md` §"License & disclaimer" | inconsistency; unclear code/content boundaries |
 | E5 | No non-affiliation/trademark line in the web footer (only inside ToS §1.2) | `MainLayout.razor` footer | standard-practice gap, trivial fix |
 | E6 | No ToS clause on rightsholder IP / takedown compliance | `Terms.razor` | posture gap — the "cooperative stance" is undocumented |
@@ -186,7 +186,7 @@ the public repo or platform hands a rightsholder an easy, high-value grievance.
       codes and all existing patcher tests unchanged. (#478)
 - [x] `docs/legal/takedown-playbook.md` exists with the 48 h acknowledge flow + reply template.
       (#479)
-- [x] Q2's conscious accept (public EN corpus stays anonymous) and Q4's no-outreach stance are
+- [x] Q2's conscious accept (public EN corpus stays anonymous; replaced by #1955, see Q2) and Q4's no-outreach stance are
       recorded here and require no code change; nothing in this pack touches endpoint auth.
 - [x] Zero warnings; existing tests green with assertions untouched.
 
@@ -197,8 +197,8 @@ the public repo or platform hands a rightsholder an easy, high-value grievance.
 - *Does the published `polish.txt` contain English source text?* No — content field carries the
   Polish text only (format digest in `CLAUDE.md`; `GetTranslationFile` serves the pre-built
   PL artifact).
-- *Is the EN corpus public?* Yes — `ListTranslations.cs:193` `.AllowAnonymous()` +
-  `Translations.razor`, which anyone may read (`ReadOnlyForVisitorsPolicy` since #1493).
+- *Is the EN corpus public?* It was — `ListTranslations.cs:193` `.AllowAnonymous()` +
+  `Translations.razor`, which anyone could read. Not since #1955 (2026-12-31): both need a sign-in.
 - *Do peer projects redistribute `datexport.dll` publicly?* Yes — Endevir repos and DATUnpacker
   mirrors, for 9–15 years, no takedowns found.
 - *Documented bans for translation patches?* None found (searched 2026-07-12).
@@ -210,6 +210,7 @@ the public repo or platform hands a rightsholder an easy, high-value grievance.
 - **Q2 — public EN corpus browsing:** **keep anonymous for now — no change in this pack.**
   Conscious accept of exposure E3; owner will revisit (likely login-gate) at his own call
   later. Nothing to implement now.
+  **Replaced by the owner decision of 2026-12-29 (#1955):** only signed-in people see the texts.
 - **Q3 — code license:** **MIT** for our code; game-content and `datexport.dll` carve-outs in
   LICENSE preamble note + THIRD-PARTY-NOTICES.
 - **Q4 — proactive SSG outreach:** **no — silence for now.** Not asking preserves the good-faith

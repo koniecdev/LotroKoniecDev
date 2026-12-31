@@ -166,7 +166,42 @@ public sealed class HomeTests : BunitContext
         app.TextContent.ShouldBe("Pobierz aplikację");
         component.FindAll("a[download]").ShouldBeEmpty();
         component.FindAll($"a[href='{ImportExportEndpointsExtensions.DownloadPath}']").ShouldBeEmpty();
-        component.FindAll("a[href='/translations']").ShouldNotBeEmpty();
+    }
+
+    [Fact]
+    public void Render_WhenAnonymous_OffersTheDownloadFirstAndNoWayToTheTexts()
+    {
+        // Only signed-in people see the texts (#1955).
+        AddAuthorization().SetNotAuthorized();
+        StubProgress(ApiResult.Success(new PublicProgressResponse(0, 0, 0, null)));
+
+        IRenderedComponent<HomeComponent> component = RenderHome();
+
+        IReadOnlyList<IElement> heroButtons = component.FindAll(".hero-actions a");
+        heroButtons.Select(button => button.TextContent.Trim()).ShouldBe(["Pobierz spolszczenie", "Dołącz jako tłumacz"]);
+        heroButtons.Select(button => button.ClassList.Contains("btn-primary")).ShouldBe([true, false]);
+        heroButtons[0].GetAttribute("href").ShouldBe("#dla-graczy");
+        component.FindAll("#dla-tlumaczy .editor-actions a").Select(button => button.TextContent.Trim())
+            .ShouldBe(["Zarejestruj się"]);
+        component.FindAll("#dla-tlumaczy .steps li")[0].TextContent.ShouldContain("dostępna po zalogowaniu");
+        component.FindAll("a[href^='/translations']").ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Render_WhenAuthenticated_KeepsBothButtonsToTheList()
+    {
+        AddAuthorization().SetAuthorized("Frodo");
+        StubProgress(ApiResult.Success(new PublicProgressResponse(0, 0, 0, null)));
+
+        IRenderedComponent<HomeComponent> component = RenderHome();
+
+        IReadOnlyList<IElement> heroButtons = component.FindAll(".hero-actions a");
+        heroButtons.Select(button => button.TextContent.Trim())
+            .ShouldBe(["Przeglądaj tłumaczenia", "Pobierz spolszczenie", "Przejdź do panelu"]);
+        heroButtons.Select(button => button.ClassList.Contains("btn-primary")).ShouldBe([true, false, false]);
+        component.FindAll("#dla-tlumaczy .editor-actions a").Select(button => button.TextContent.Trim())
+            .ShouldBe(["Otwórz panel tłumacza", "Zobacz listę tekstów"]);
+        component.FindAll("a[href='/translations']").Count.ShouldBe(2);
     }
 
     [Fact]

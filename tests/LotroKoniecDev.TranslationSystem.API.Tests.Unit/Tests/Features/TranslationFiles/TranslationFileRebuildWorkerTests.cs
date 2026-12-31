@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Text.RegularExpressions;
 using LotroKoniecDev.Tests.Shared;
 using LotroKoniecDev.TranslationSystem.API.Features.CatalogEntries;
 using LotroKoniecDev.TranslationSystem.API.Features.Progress;
@@ -568,7 +569,16 @@ public sealed class TranslationFileRebuildWorkerTests
         // Assert: the first retry has no pause, so two counts come before the first timer.
         beforeEachRetry.ShouldBe([.. pausesInSeconds.Select((_, retry) => (retry + 2, retry))]);
         catalogCounts.ShouldBe(pausesInSeconds.Length + 2);
-        _loggerFactory.Entries.Count(entry => entry.EventId.Id == EventIds.CatalogProgressCountFailed).ShouldBe(catalogCounts);
+        string[] warnings =
+        [
+            .. _loggerFactory.Entries
+                .Where(entry => entry.EventId.Id == EventIds.CatalogProgressCountFailed)
+                .Select(entry => entry.Message)
+        ];
+        warnings.Length.ShouldBe(catalogCounts);
+        warnings.Take(4).Select(message => Regex.Match(message, @"\((\d+) failure.* after (\d+) s ").Groups)
+            .Select(groups => (groups[1].Value, groups[2].Value))
+            .ShouldBe([("1", "0"), ("2", "30"), ("3", "60"), ("4", "120")]);
     }
 
     [Fact]
@@ -630,6 +640,43 @@ public sealed class TranslationFileRebuildWorkerTests
         // Assert
         countsAfterTheSave.ShouldBe(2);
         clock.WakeUps.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WhenTheRetryComesDueDuringARound_ShouldCountRightAfterThatRound()
+    {
+        // Arrange: a save starts the third round before the retry is due, and its home page count ends after that time.
+        TimerWatchingTimeProvider clock = new();
+        int homePageCounts = 0;
+        PublicProgressSnapshot publicProgress = PublicProgressTestData.CreateSnapshot(() =>
+        {
+            if (++homePageCounts == 3)
+            {
+                clock.Advance(TimeSpan.FromSeconds(31));
+            }
+
+            return PublicProgressTestData.CatalogOf(approvedRows: 1);
+        });
+        int catalogCounts = 0;
+        CatalogProgressSnapshot catalogProgress = CatalogProgressTestData.CreateSnapshot(() =>
+            Interlocked.Increment(ref catalogCounts) < 3
+                ? throw new TimeoutException("The statement took too long.")
+                : CatalogProgressTestData.QuestWith(approvedTexts: catalogCounts));
+        using TranslationFileRebuildWorker worker =
+            CreateWorker(new RecordingProjector(), TimeSpan.Zero, publicProgress, catalogProgress, clock);
+        _scheduler.ScheduleCatalogCount();
+        await worker.StartAsync(CancellationToken.None);
+        await clock.WaitForNextTimerAsync();
+
+        // Act
+        _scheduler.ScheduleRefresh();
+        bool countedAgain = await WaitForAsync(() => Volatile.Read(ref catalogCounts) == 3);
+        await worker.StopAsync(CancellationToken.None);
+
+        // Assert
+        countedAgain.ShouldBeTrue();
+        homePageCounts.ShouldBe(4);
+        clock.WakeUps.ShouldBe(0);
     }
 
     [Fact]

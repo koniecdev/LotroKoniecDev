@@ -24,6 +24,7 @@ public sealed class ImportCatalogHandlerTests
     private readonly IUnitOfWork _unitOfWork = Substitute.For<IUnitOfWork>();
     private readonly ICatalogEntryRepository _catalogEntryRepository = Substitute.For<ICatalogEntryRepository>();
     private readonly CapturingLoggerFactory _loggerFactory = new();
+    private readonly List<string> _callOrder = [];
 
     [Fact]
     public async Task Handle_WithNoStream_ShouldBeAValidationError()
@@ -111,6 +112,56 @@ public sealed class ImportCatalogHandlerTests
         (warning.EventId.Id, warning.Level, warning.Exception).ShouldBe((1202, LogLevel.Warning, statisticsFailure));
     }
 
+    [Fact]
+    public async Task Handle_AGoodImport_ShouldAskForANewCountOfTheProgressAfterTheCommit()
+    {
+        // Arrange
+        _unitOfWork.ExecuteInTransactionAsync(Arg.Any<Func<CancellationToken, Task>>(), Arg.Any<CancellationToken>())
+            .Returns(async call =>
+            {
+                await call.Arg<Func<CancellationToken, Task>>()(CancellationToken.None);
+                _callOrder.Add("commit");
+            });
+        using MemoryStream zip = new(CompanionZip.OfEveryFixture());
+
+        // Act
+        Result<CatalogImportSummary> result = await HandleAsync(new ImportCatalog.Command(zip, "Update 50.4"));
+
+        // Assert
+        result.IsSuccess.ShouldBeTrue();
+        _callOrder.ShouldBe(["commit", nameof(ICatalogProgressRefreshScheduler.ScheduleCatalogCount)]);
+    }
+
+    [Fact]
+    public async Task Handle_AFailedImport_ShouldAskForANewCountToo()
+    {
+        // Arrange: the commit can have landed and only its answer was lost, so the catalog may be the new one.
+        _unitOfWork.ExecuteInTransactionAsync(Arg.Any<Func<CancellationToken, Task>>(), Arg.Any<CancellationToken>())
+            .ThrowsAsync(new InvalidOperationException("The import failed."));
+        using MemoryStream zip = new(CompanionZip.OfEveryFixture());
+
+        // Act
+        await Should.ThrowAsync<InvalidOperationException>(
+            () => HandleAsync(new ImportCatalog.Command(zip, "Update 50.4")));
+
+        // Assert
+        _callOrder.ShouldBe([nameof(ICatalogProgressRefreshScheduler.ScheduleCatalogCount)]);
+    }
+
+    [Fact]
+    public async Task Handle_AnImportRefusedBeforeItsWrite_ShouldAskForNoCount()
+    {
+        // Arrange
+        using MemoryStream zip = new(CompanionZip.Of((CompanionZip.Quests, "<quests/>")));
+
+        // Act
+        Result<CatalogImportSummary> result = await HandleAsync(new ImportCatalog.Command(zip, "Update 50.4"));
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        _callOrder.ShouldBeEmpty();
+    }
+
     private async Task<Result<CatalogImportSummary>> HandleAsync(
         ImportCatalog.Command command, Result<TranslatorId>? provisioned = null)
     {
@@ -120,6 +171,7 @@ public sealed class ImportCatalogHandlerTests
             _catalogEntryRepository,
             Substitute.For<ICompanionDatasetRepository>(),
             _unitOfWork,
+            new RecordingCatalogProgressScheduler(_callOrder),
             TimeProvider.System,
             Microsoft.Extensions.Options.Options.Create(new CatalogImportSettings()),
             _loggerFactory.CreateLogger<ImportCatalog.Handler>());

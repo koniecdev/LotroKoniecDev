@@ -97,7 +97,8 @@ mutation score drops below it. It is a calibrated starting point; adjust it in t
 - **Microsoft.Extensions.TimeProvider.Testing**: `FakeTimeProvider`, for code that waits on a
   `TimeProvider` timer, which a substitute cannot fire. Used for the response-time floor (ADR-0059)
   and the timed jobs (#948) in `AuthSystem.API.Tests.Unit`; for the broker consumers' pauses in both
-  API unit suites (#1223, through the linked `tests/Shared/TimerWatchingTimeProvider`); as
+  API unit suites (#1223, through the linked `tests/Shared/TimerWatchingTimeProvider`), and for the rebuild
+  worker's pause after a failed count of the catalog in the TMS one (#1968); as
   OpenIddict's stopped clock in `AuthSystem.API.Tests.Integration` (#1014); for the sign-out
   revoke's time limit (#964) and the silent sign-in's wait for the discovery document (#1099) in
   `Frontend.Tests.Unit`; for the access token's refresh time in

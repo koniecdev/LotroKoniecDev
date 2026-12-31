@@ -896,9 +896,11 @@ is a 404.
 - A level code (`-1`, `-2`) and a missing level come after the real levels in both directions of `level`. In the
   same way an entry with no category comes after every category.
 - `progress` sorts by approved / total. An entry with no text to translate counts as 0.
-- **A `progress` filter or sort is slower.** It counts the texts of every entry that the other filters leave, and
-  a normal page counts only its own. On a PC with 791,000 rows a normal page took about 30 ms, and a `progress`
-  filter over all 15,489 quests about 0.3 s (#367).
+- **A `progress` filter or sort can be a few seconds behind an approval or an import.** It reads counts that the API
+  holds in memory and counts again in the background (#1968). The numbers in `progress` are always counted live, so
+  for a moment an entry under `progress=InProgress` can have every text approved. After an import, a new entry is in
+  none of the three filters until that count ends. Right after a start of the API the first such request waits for
+  the count: about 6 seconds on a quarter of a CPU.
 - **Links:** `self` on each entry, and the page links on the list.
 
 **The categories** (`GET /catalog-entries/categories?kind=`) are the names for the `category` option, each once and

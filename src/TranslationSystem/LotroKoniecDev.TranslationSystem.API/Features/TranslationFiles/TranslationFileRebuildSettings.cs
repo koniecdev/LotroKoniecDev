@@ -2,8 +2,8 @@ namespace LotroKoniecDev.TranslationSystem.API.Features.TranslationFiles;
 
 /// <summary>
 /// The debounce window turns several approves within a few seconds into one rebuild (PERF-04,
-/// ADR-0021). It is also how far the artifact can lag a commit, plus the rebuild itself. Zero turns the
-/// wait off.
+/// ADR-0021). It is also how far the artifact can lag a commit, plus the rebuild itself and the counts of a
+/// round that is still running. Zero turns the wait off.
 /// </summary>
 internal sealed class TranslationFileRebuildSettings
 {

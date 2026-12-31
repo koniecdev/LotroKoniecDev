@@ -26,7 +26,7 @@ namespace LotroKoniecDev.TranslationSystem.API.Features.CatalogEntries;
 /// <summary>
 /// Imports a zip of LOTRO Companion files into the catalog (spec 0008, ADR-0086). Each kind in the zip replaces
 /// all entries of that kind, and every other kind keeps its data. All of it lands or none of it does. It never
-/// touches a translation, so it schedules no rebuild of the players' file.
+/// touches a translation, so it schedules no rebuild of the players' file, only a new count of the progress (#1968).
 /// </summary>
 internal sealed partial class ImportCatalog : IEndpoint
 {
@@ -57,6 +57,7 @@ internal sealed partial class ImportCatalog : IEndpoint
         private readonly ICatalogEntryRepository _catalogEntryRepository;
         private readonly ICompanionDatasetRepository _companionDatasetRepository;
         private readonly IUnitOfWork _unitOfWork;
+        private readonly ICatalogProgressRefreshScheduler _progressRefreshScheduler;
         private readonly TimeProvider _timeProvider;
         private readonly CatalogImportSettings _settings;
         private readonly ILogger<Handler> _logger;
@@ -106,6 +107,12 @@ internal sealed partial class ImportCatalog : IEndpoint
                 await RefreshStatisticsAfterAFailureAsync();
                 throw;
             }
+            finally
+            {
+                // After a failure too: the commit can have landed and only its answer was lost. A good commit is
+                // followed at once, with no await in between (ADR-0021).
+                _progressRefreshScheduler.ScheduleCatalogCount();
+            }
 
             long writeMilliseconds = stopwatch.ElapsedMilliseconds;
 
@@ -124,6 +131,7 @@ internal sealed partial class ImportCatalog : IEndpoint
             ICatalogEntryRepository catalogEntryRepository,
             ICompanionDatasetRepository companionDatasetRepository,
             IUnitOfWork unitOfWork,
+            ICatalogProgressRefreshScheduler progressRefreshScheduler,
             TimeProvider timeProvider,
             IOptions<CatalogImportSettings> settings,
             ILogger<Handler> logger)
@@ -133,6 +141,7 @@ internal sealed partial class ImportCatalog : IEndpoint
             _catalogEntryRepository = catalogEntryRepository;
             _companionDatasetRepository = companionDatasetRepository;
             _unitOfWork = unitOfWork;
+            _progressRefreshScheduler = progressRefreshScheduler;
             _timeProvider = timeProvider;
             _settings = settings.Value;
             _logger = logger;

@@ -876,10 +876,12 @@ index.
 **The list of quests.** `GET /api/v1/catalog-entries` (spec 0008, #367) lists the entries of one kind, quests by
 default, with filters for the category, a part of the name and the progress. Only signed-in people get it (#1955).
 Each entry shows how many of its texts are approved. The numbers come from one grouped SQL query. A normal page
-runs it for its own entries only. A filter or a sort by progress first runs it once for the whole filtered list,
-because the database must know every number before it can pick a page: about 0.3 s for all quests on a PC with
-791,000 rows, and 2.5 to 4 s on a quarter of a CPU, like production. #1968 makes that fast, before the first import
-on production. `GET /api/v1/catalog-entries/categories` gives the names for the category filter.
+runs it for its own entries only. A filter or a sort by progress must know the numbers of every entry before it can
+pick a page, and to count them takes 3 to 6 s on a quarter of a CPU, like production. So the API holds the approved
+count and the total of every entry in memory (`CatalogProgressSnapshot`, #1968), and the worker of Part 5.6 counts
+them again. The query then reads all filtered entries in the asked order, and the API adds the progress in memory.
+The filter can be a few seconds behind an approval. The bars never are.
+`GET /api/v1/catalog-entries/categories` gives the names for the category filter.
 
 **One quest at a time.** `GET /api/v1/catalog-entries/{kind}/{did}` (spec 0008, #368) is open to everybody until
 #1955 ships. It returns one catalog entry, such as a quest, with the texts that LOTRO Companion names for it, in
@@ -1028,7 +1030,8 @@ a *shadow* property: the domain class knows nothing about it.
 Every write that changes what players get (import, approve, bulk approve) does **not** rebuild the
 file inline. It drops a signal into an in-process queue and returns. A save never changes what players get
 (spec 0014), so it never asks for a rebuild. A save, a copy into identical rows and a corrected version number
-(#722) drop a second kind of signal, one that only asks for step 4 (#1954). A background worker:
+(#722) drop a second kind of signal, one that only asks for step 4 (#1954). A catalog import drops a third kind, for
+steps 4 and 5 (#1968). A background worker:
 
 1. waits a short **debounce window** (default 2 seconds) and collects everything that arrived —
    20 approve clicks in a row cause **one** rebuild;
@@ -1040,7 +1043,12 @@ file inline. It drops a signal into an in-process queue and returns. A save neve
 4. counts the **home page numbers** once and holds them in memory, with no time limit. The database is awake
    at that moment, and a visitor never has to wake it. When this count fails, the last good numbers stay, a
    Warning says so and only the count is scheduled again;
-5. when a rebuild fails, logs and **schedules it again**, so the file always catches up. Step 4 runs anyway.
+5. counts the **progress of every catalog entry** and holds it in memory too, for the progress filter and sort of the
+   catalog list. Only after a signal of the first or the third kind, because a save never changes these numbers and
+   this count takes seconds. When it fails, the last good numbers stay and only this count is repeated, with a pause
+   that grows from 30 seconds to an hour;
+6. when a rebuild fails, logs and **schedules it again**, so the file always catches up. Steps 4 and 5 run anyway,
+   and the repeat skips step 5.
 
 Why (ADR-0021): an inline rebuild paid a full scan + serialize + hash on every approve, under a
 process-wide lock. Trade-offs accepted: the file is *eventually consistent* (a download a second

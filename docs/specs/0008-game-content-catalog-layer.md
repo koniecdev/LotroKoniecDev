@@ -253,9 +253,12 @@ catalog entry covers.
   distributed artifact. Draft and NeedsReview appear as secondary counters, never in the bar.
   The other texts of an entry count here like its named ones (#1895).
 - Progress counters are computed on read, and every one of them counts the other texts too, from the one shared
-  query `CatalogEntryTexts.OthersIn` (ADR-0086). A normal page counts only its own entries, so its cost is
-  bounded by page size × slots/entry. **A `progress` filter or sort counts every entry that the other filters
-  leave**, once per request, and then the entries of the page like any other request (#367). The coverage **stats** endpoint aggregates by kind+category. If the
+  query `CatalogEntryTexts.OthersIn` (ADR-0086). Every page counts only its own entries, so its cost is
+  bounded by page size × slots/entry. **A `progress` filter or sort reads counts that the API holds in memory**
+  (#1968, ADR-0021). They are counted again in the background after an approval, a text import, a catalog import and
+  a start, never after a save. So the filter can be a few seconds behind an approval, and an entry can stand under
+  `InProgress` for a moment with a full bar. A new entry is in none of the three filters until the first count after
+  its import. The coverage **stats** endpoint aggregates by kind+category. If the
   landing/stats query ever proves hot, caching follows the #354 pattern — not built now (YAGNI).
 - Only signed-in people browse the catalog (Q5 as replaced below). A link appears only for a caller who may
   follow it (ADR-0040).
@@ -408,8 +411,8 @@ catalog entry covers.
 
 ### Business decisions — resolved by the user, 2026-12-30
 
-- **The progress filter and sort are made fast in a ticket of their own** (#1968, asked in #369). The server will
-  hold the finished counts in memory and count them again in the background after an approval and after an
+- **The progress filter and sort are made fast in a ticket of their own** (#1968, asked in #369). The server
+  holds the finished counts in memory and counts them again in the background after an approval and after an
   import, so the filter can be a few seconds behind an approval. That ticket is done before the first import on
   production.
 - **The catalog page does not wait for the upload page** (#369, #1952). Until the first import on production, the

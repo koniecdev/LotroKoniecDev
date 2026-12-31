@@ -19,7 +19,7 @@ public sealed class TranslationFileRebuildSchedulerTests
     }
 
     [Fact]
-    public void Schedule_ShouldEnqueueSignalAndTrackItAsPending()
+    public void Schedule_ShouldEnqueueASignalForTheFileAndTheCatalogAndTrackItAsPending()
     {
         // Arrange
         TranslationFileRebuildScheduler scheduler = new();
@@ -29,12 +29,12 @@ public sealed class TranslationFileRebuildSchedulerTests
 
         // Assert
         scheduler.PendingCount.ShouldBe(1);
-        scheduler.Reader.TryRead(out string? language).ShouldBeTrue();
-        language.ShouldBe("pl");
+        scheduler.Reader.TryRead(out RebuildWorkerSignal signal).ShouldBeTrue();
+        signal.ShouldBe(new RebuildWorkerSignal("pl", CountsCatalog: true));
     }
 
     [Fact]
-    public void ScheduleRefresh_ShouldEnqueueASignalThatNamesNoLanguageAndTrackItAsPending()
+    public void ScheduleRefresh_ShouldEnqueueASignalWithNoFileAndNoCatalogAndTrackItAsPending()
     {
         // Arrange
         TranslationFileRebuildScheduler scheduler = new();
@@ -44,8 +44,23 @@ public sealed class TranslationFileRebuildSchedulerTests
 
         // Assert
         scheduler.PendingCount.ShouldBe(1);
-        scheduler.Reader.TryRead(out string? language).ShouldBeTrue();
-        language.ShouldBeNull();
+        scheduler.Reader.TryRead(out RebuildWorkerSignal signal).ShouldBeTrue();
+        signal.ShouldBe(new RebuildWorkerSignal(Language: null, CountsCatalog: false));
+    }
+
+    [Fact]
+    public void ScheduleCatalogCount_ShouldEnqueueASignalForTheCatalogOnlyAndTrackItAsPending()
+    {
+        // Arrange
+        TranslationFileRebuildScheduler scheduler = new();
+
+        // Act
+        scheduler.ScheduleCatalogCount();
+
+        // Assert
+        scheduler.PendingCount.ShouldBe(1);
+        scheduler.Reader.TryRead(out RebuildWorkerSignal signal).ShouldBeTrue();
+        signal.ShouldBe(new RebuildWorkerSignal(Language: null, CountsCatalog: true));
     }
 
     [Fact]

@@ -31,11 +31,6 @@ public sealed class OneTimeLinkDoubleClickTests : E2ETestBase
     private const string ResetPasswordPath = "/Account/ResetPassword";
 
     /// <summary>
-    /// A person's double click. Operating systems accept up to about 500 ms between the two clicks.
-    /// </summary>
-    private const int SecondClickDelayMs = 200;
-
-    /// <summary>
     /// Long enough that the first request is still open when the second click lands.
     /// </summary>
     private static readonly TimeSpan AnswerDelay = TimeSpan.FromSeconds(2);
@@ -60,7 +55,7 @@ public sealed class OneTimeLinkDoubleClickTests : E2ETestBase
         PostWatch posts = await PostWatch.HoldAnswersAsync(Page, ConfirmEmailChangePath, AnswerDelay);
 
         // Act
-        await ClickTwiceLikeAPersonAsync(Page.GetByTestId("confirm-email-change-submit"));
+        await Page.GetByTestId("confirm-email-change-submit").ClickTwiceLikeAPersonAsync();
         await Page.GetByTestId("confirm-email-change-success")
             .Or(Page.GetByRole(AriaRole.Alert))
             .First
@@ -91,7 +86,7 @@ public sealed class OneTimeLinkDoubleClickTests : E2ETestBase
         PostWatch posts = await PostWatch.HoldAnswersAsync(Page, RevertEmailChangePath, AnswerDelay);
 
         // Act
-        await ClickTwiceLikeAPersonAsync(Page.GetByTestId("revert-email-change-submit"));
+        await Page.GetByTestId("revert-email-change-submit").ClickTwiceLikeAPersonAsync();
         await Page.GetByTestId("reset-password-submit")
             .Or(Page.GetByRole(AriaRole.Alert))
             .First
@@ -116,7 +111,7 @@ public sealed class OneTimeLinkDoubleClickTests : E2ETestBase
         PostWatch posts = await PostWatch.HoldAnswersAsync(Page, CancelDeletionPath, AnswerDelay);
 
         // Act
-        await ClickTwiceLikeAPersonAsync(Page.GetByTestId("cancel-deletion-submit"));
+        await Page.GetByTestId("cancel-deletion-submit").ClickTwiceLikeAPersonAsync();
         await Page.GetByTestId("reset-password-submit")
             .Or(Page.GetByRole(AriaRole.Alert))
             .First
@@ -148,7 +143,7 @@ public sealed class OneTimeLinkDoubleClickTests : E2ETestBase
         PostWatch posts = await PostWatch.HoldAnswersAsync(Page, ResetPasswordPath, AnswerDelay);
 
         // Act
-        await ClickTwiceLikeAPersonAsync(Page.GetByTestId("reset-password-submit"));
+        await Page.GetByTestId("reset-password-submit").ClickTwiceLikeAPersonAsync();
         await Page.GetByTestId("reset-password-success")
             .Or(Page.GetByRole(AriaRole.Alert))
             .First
@@ -169,22 +164,5 @@ public sealed class OneTimeLinkDoubleClickTests : E2ETestBase
         await AuthActions.ConfirmEmailAsync(Page, Fixture, user);
         await AuthActions.LoginAsync(Page, Fixture, user);
         return user;
-    }
-
-    /// <summary>
-    /// Not DblClickAsync: the browser folds its two clicks into one request, so the test would pass without
-    /// the fix.
-    /// </summary>
-    private async Task ClickTwiceLikeAPersonAsync(ILocator button)
-    {
-        await button.ScrollIntoViewIfNeededAsync();
-        LocatorBoundingBoxResult box = await button.BoundingBoxAsync()
-            ?? throw new InvalidOperationException("The button to double-click is not visible.");
-        float x = box.X + box.Width / 2;
-        float y = box.Y + box.Height / 2;
-
-        await Page.Mouse.ClickAsync(x, y);
-        await Page.WaitForTimeoutAsync(SecondClickDelayMs);
-        await Page.Mouse.ClickAsync(x, y);
     }
 }

@@ -9,6 +9,7 @@ using LotroKoniecDev.Frontend.Infrastructure.HttpClients.TranslationSystemHttpCl
 using LotroKoniecDev.Frontend.Tests.Unit.Infrastructure.Discovery;
 using LotroKoniecDev.Frontend.Tests.Unit.Infrastructure.HttpClients;
 using LotroKoniecDev.Hateoas.Abstractions;
+using LotroKoniecDev.TranslationSystem.Contracts.CatalogEntries;
 using LotroKoniecDev.TranslationSystem.Contracts.Common;
 using LotroKoniecDev.TranslationSystem.Contracts.GameVersions;
 using LotroKoniecDev.TranslationSystem.Contracts.Hateoas;
@@ -168,7 +169,7 @@ public sealed class ImportExportLoaderTests
             out StubHttpMessageHandler handler);
         using MemoryStream file = new(Encoding.UTF8.GetBytes("620756992||1001||Witaj||NULL||NULL||1"));
 
-        await loader.ImportAsync(AdvertisedImportHref, file, "exported.txt", allowMassRemoval: false);
+        await loader.ImportAsync(AdvertisedImportHref, file, allowMassRemoval: false);
 
         handler.LastRequest.ShouldNotBeNull();
         handler.LastRequest!.Method.ShouldBe(HttpMethod.Post);
@@ -185,11 +186,11 @@ public sealed class ImportExportLoaderTests
             out StubHttpMessageHandler handler);
         using MemoryStream file = new(Encoding.UTF8.GetBytes("620756992||1001||Witaj||NULL||NULL||1"));
 
-        await loader.ImportAsync(AdvertisedImportHref, file, "exported.txt", allowMassRemoval: false);
+        await loader.ImportAsync(AdvertisedImportHref, file, allowMassRemoval: false);
 
         handler.LastRequestBody.ShouldNotBeNull();
         handler.LastRequestBody!.ShouldContain("name=file");
-        handler.LastRequestBody.ShouldContain("exported.txt");
+        handler.LastRequestBody.ShouldContain("filename=exported.txt");
         handler.LastRequestBody.ShouldContain("620756992||1001||Witaj");
         handler.LastRequestBody.ShouldContain("Content-Type: text/plain");
     }
@@ -203,7 +204,7 @@ public sealed class ImportExportLoaderTests
             out StubHttpMessageHandler handler);
         using MemoryStream file = new(Encoding.UTF8.GetBytes("x"));
 
-        await loader.ImportAsync(AdvertisedImportHref, file, "exported.txt", allowMassRemoval: true);
+        await loader.ImportAsync(AdvertisedImportHref, file, allowMassRemoval: true);
 
         handler.LastRequest!.RequestUri!.Query.ShouldBe("?allowMassRemoval=true");
     }
@@ -218,7 +219,7 @@ public sealed class ImportExportLoaderTests
         using MemoryStream file = new(Encoding.UTF8.GetBytes("x"));
 
         ApiResult<ImportSummary> result =
-            await loader.ImportAsync(AdvertisedImportHref, file, "exported.txt", allowMassRemoval: false);
+            await loader.ImportAsync(AdvertisedImportHref, file, allowMassRemoval: false);
 
         result.IsSuccess.ShouldBeTrue();
         result.Value.Added.ShouldBe(3);
@@ -240,10 +241,111 @@ public sealed class ImportExportLoaderTests
         using MemoryStream file = new(Encoding.UTF8.GetBytes("x"));
 
         ApiResult<ImportSummary> result =
-            await loader.ImportAsync(AdvertisedImportHref, file, "exported.txt", allowMassRemoval: false);
+            await loader.ImportAsync(AdvertisedImportHref, file, allowMassRemoval: false);
 
         result.IsFailure.ShouldBeTrue();
         result.ProblemDetails!.Status.ShouldBe(422);
+    }
+
+    [Fact]
+    public async Task ImportCatalogAsync_WhenGivenTheHref_PostsTheZipAndTheLabelToItAndReadsTheWholeSummary()
+    {
+        // Arrange
+        CatalogImportSummary summary = new(
+            "Update 50.4",
+            [new CatalogKindImportSummary("Quest", Entries: 11, Slots: 25, MatchedSlots: 23, DanglingSlots: 2)],
+            [new CatalogImportWarning("CatalogImport.TextInUnknownPlace", "English.", "quests.xml", 3, 1879048195, ["@note"])]);
+        ImportExportLoader loader = CreateLoader(
+            HttpStatusCode.OK, JsonSerializer.Serialize(summary, ApiJsonOptions), out StubHttpMessageHandler handler);
+        using MemoryStream zip = new("zip bytes"u8.ToArray());
+
+        // Act
+        ApiResult<CatalogImportSummary> result =
+            await loader.ImportCatalogAsync("/advertised/catalog-import", zip, "Łotr 50.4");
+
+        // Assert
+        handler.LastRequest.ShouldNotBeNull();
+        handler.LastRequest.Method.ShouldBe(HttpMethod.Post);
+        handler.LastRequest.RequestUri!.ToString().ShouldBe($"{BaseUrl.TrimEnd('/')}/advertised/catalog-import");
+        handler.LastRequestBody.ShouldNotBeNull();
+        handler.LastRequestBody.ShouldContain("name=datasetLabel\r\n\r\nŁotr 50.4\r\n");
+        handler.LastRequestBody.ShouldContain("name=file; filename=catalog.zip");
+        handler.LastRequestBody.ShouldContain("zip bytes");
+
+        result.IsSuccess.ShouldBeTrue();
+        result.Value.DatasetLabel.ShouldBe("Update 50.4");
+        result.Value.PerKind.ShouldBe(summary.PerKind);
+        CatalogImportWarning warning = result.Value.Warnings.ShouldHaveSingleItem();
+        (warning.Code, warning.Message, warning.File, warning.Count, warning.FirstDid)
+            .ShouldBe(("CatalogImport.TextInUnknownPlace", "English.", "quests.xml", 3, 1879048195));
+        warning.Details.ShouldBe(["@note"]);
+    }
+
+    [Fact]
+    public async Task ImportCatalogAsync_WhenTheApiRefusesTheZip_ReturnsItsProblem()
+    {
+        // Arrange
+        ImportExportLoader loader = CreateLoader(
+            HttpStatusCode.UnprocessableEntity,
+            """{ "title": "Data Conflict", "status": 422, "errorCode": "CatalogImport.NotAZip" }""",
+            out _);
+        using MemoryStream zip = new("no zip"u8.ToArray());
+
+        // Act
+        ApiResult<CatalogImportSummary> result =
+            await loader.ImportCatalogAsync("/advertised/catalog-import", zip, "Update 50.4");
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        result.ProblemDetails!.Status.ShouldBe(422);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData(" ")]
+    public async Task ImportCatalogAsync_WithNoHref_ThrowsAndSendsNothing(string? importHref)
+    {
+        // Arrange
+        ImportExportLoader loader = CreateLoader(HttpStatusCode.OK, "{}", out StubHttpMessageHandler handler);
+        using MemoryStream zip = new("zip bytes"u8.ToArray());
+
+        // Act
+        ArgumentException exception = await Should.ThrowAsync<ArgumentException>(
+            () => loader.ImportCatalogAsync(importHref!, zip, "Update 50.4"));
+
+        // Assert
+        exception.ParamName.ShouldBe("importHref");
+        handler.LastRequest.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task ImportCatalogAsync_WithNoFile_Throws()
+    {
+        // Arrange
+        ImportExportLoader loader = CreateLoader(HttpStatusCode.OK, "{}", out _);
+
+        // Act
+        ArgumentNullException exception = await Should.ThrowAsync<ArgumentNullException>(
+            () => loader.ImportCatalogAsync("/advertised/catalog-import", null!, "Update 50.4"));
+
+        // Assert
+        exception.ParamName.ShouldBe("fileStream");
+    }
+
+    [Fact]
+    public async Task ImportCatalogAsync_WithNullAsTheLabel_Throws()
+    {
+        // Arrange
+        ImportExportLoader loader = CreateLoader(HttpStatusCode.OK, "{}", out _);
+        using MemoryStream zip = new("zip bytes"u8.ToArray());
+
+        // Act
+        ArgumentNullException exception = await Should.ThrowAsync<ArgumentNullException>(
+            () => loader.ImportCatalogAsync("/advertised/catalog-import", zip, null!));
+
+        // Assert
+        exception.ParamName.ShouldBe("datasetLabel");
     }
 
     [Fact]

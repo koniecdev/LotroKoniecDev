@@ -133,7 +133,14 @@ public sealed class CompanionFileParserDeedTests
         // Assert
         TextsOf(result.Entries.ShouldHaveSingleItem()).ShouldBe(["Name - 620767446/228870261"]);
         result.Warnings.ShouldBe(
-            [new CompanionParseWarning($"Text at '{place}' was not read, because this place is unknown.", 1, Did)]);
+        [
+            new CompanionParseWarning(
+                "CatalogImport.TextInUnknownPlace",
+                $"Text at '{place}' was not read, because this place is unknown.",
+                1,
+                Did,
+                place)
+        ]);
     }
 
     [Fact]

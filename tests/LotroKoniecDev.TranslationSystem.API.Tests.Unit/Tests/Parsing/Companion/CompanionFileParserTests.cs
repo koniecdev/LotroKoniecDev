@@ -612,7 +612,8 @@ public sealed class CompanionFileParserTests
 
         // Assert
         result.Entries.ShouldHaveSingleItem().Did.Value.ShouldBe(OtherDid + 1);
-        result.Warnings.ShouldBe([new CompanionParseWarning("A record with no texts was left out.", 2, Did)]);
+        result.Warnings.ShouldBe([new CompanionParseWarning(
+            "CatalogImport.RecordWithoutTexts", "A record with no texts was left out.", 2, Did)]);
     }
 
     [Theory]
@@ -627,7 +628,8 @@ public sealed class CompanionFileParserTests
 
         // Assert
         result.Entries.ShouldHaveSingleItem().Did.Value.ShouldBe(OtherDid);
-        result.Warnings.ShouldBe([new CompanionParseWarning("A record with no name was left out.", 1, Did)]);
+        result.Warnings.ShouldBe([new CompanionParseWarning(
+            "CatalogImport.RecordWithoutName", "A record with no name was left out.", 1, Did)]);
     }
 
     [Fact]
@@ -646,8 +648,18 @@ public sealed class CompanionFileParserTests
         result.Entries.SelectMany(TextsOf).ShouldBe(["Name - 620767095/228870261", "Name - 620767095/228870261"]);
         result.Warnings.ShouldBe(
         [
-            new CompanionParseWarning("Text at 'reward/@note' was not read, because this place is unknown.", 2, Did),
-            new CompanionParseWarning("Text at 'objectives/objective/@loreOverride' was not read, because this place is unknown.", 1, OtherDid)
+            new CompanionParseWarning(
+                "CatalogImport.TextInUnknownPlace",
+                "Text at 'reward/@note' was not read, because this place is unknown.",
+                2,
+                Did,
+                "reward/@note"),
+            new CompanionParseWarning(
+                "CatalogImport.TextInUnknownPlace",
+                "Text at 'objectives/objective/@loreOverride' was not read, because this place is unknown.",
+                1,
+                OtherDid,
+                "objectives/objective/@loreOverride")
         ]);
     }
 
@@ -693,8 +705,9 @@ public sealed class CompanionFileParserTests
         CompanionParseResult result = await ParseAsync($"<quests>{Quest(Did, $"<a {new string('b', 500)}=\"key:1:2\"/>")}</quests>");
 
         // Assert
-        result.Warnings.ShouldHaveSingleItem().Message.ShouldBe(
-            $"Text at 'a/@{new string('b', 97)}…' was not read, because this place is unknown.");
+        CompanionParseWarning warning = result.Warnings.ShouldHaveSingleItem();
+        warning.Message.ShouldBe($"Text at 'a/@{new string('b', 97)}…' was not read, because this place is unknown.");
+        warning.UnknownPlace.ShouldBe($"a/@{new string('b', 97)}…");
     }
 
     [Fact]

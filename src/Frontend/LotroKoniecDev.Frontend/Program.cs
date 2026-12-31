@@ -152,9 +152,10 @@ try
         options.Preload = true;
     });
 
-    // The body limit is what every form needs; ImportUploadSizeMiddleware raises it for the game export. The
-    // multipart limit covers one part of a form and is 128 MB by default, too close to the export's 80 MB, so
-    // it takes the shared upload size (spec 0003). The body limit is the lower one on every other page.
+    // The body limit is what every form needs; ImportUploadSizeMiddleware raises it for the two imports. The
+    // multipart limit covers one part of a form and is 128 MB by default, too close to the export's 80 MB and to
+    // the 110 MB of a whole Companion zip, so it takes the shared upload size (spec 0003). The body limit is the
+    // lower one on every other page.
     builder.WebHost.ConfigureKestrel(kestrelOptions =>
         kestrelOptions.Limits.MaxRequestBodySize = FormBodyLimits.MaxBytes);
     builder.Services.Configure<FormOptions>(formOptions =>

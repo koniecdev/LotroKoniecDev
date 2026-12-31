@@ -130,6 +130,26 @@ public sealed partial class ImportRedirectTests : IClassFixture<ProductionFronte
     }
 
     [Fact]
+    public async Task Post_WhenTheFileIsCalledOneSpace_ImportsIt()
+    {
+        // Arrange
+        StubTranslationSystem translationSystem = new(ImportAnswer.Accepted(new ImportSummary(1, 0, 0, 0, 0, 0, [])));
+        StubSignInServer signInServer = new(_signingKey);
+        using WebApplicationFactory<Program> host = CreateHost(signInServer, translationSystem);
+        using CookieJarBrowser browser = new(host);
+        await SignInAsync(browser, signInServer);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/import-export");
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(
+            StubAnswers.ImportPost(antiforgeryToken, GameVersion.Value, fileName: " "));
+
+        // Assert
+        posted.StatusCode.ShouldBe(HttpStatusCode.Redirect);
+        translationSystem.ImportedInto.ShouldBe([GameVersion.Value]);
+    }
+
+    [Fact]
     public async Task Post_WhenTheImportIsRefused_ShowsTheProblemWithoutARedirectOrASecondListLoad()
     {
         // Arrange: a refused import keeps the list loaded at the start of the request (#933).

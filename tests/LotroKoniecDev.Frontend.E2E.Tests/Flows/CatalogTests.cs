@@ -152,7 +152,7 @@ public sealed class CatalogTests : E2ETestBase
     {
         await AuthActions.LoginAsync(Page, Fixture, Fixture.Admin);
         await Fixture.TranslationRows.EnsureSeededAsync(Page, Fixture.FrontendBaseUrl);
-        await Fixture.EnsureCatalogSeededAsync();
+        await Fixture.Catalog.EnsureSeededAsync(Page, Fixture.FrontendBaseUrl);
         await Page.GetByRole(AriaRole.Link, new() { Name = "Katalog", Exact = true }).ClickAsync();
         await Page.GetByRole(AriaRole.Heading, new() { Name = "Katalog treści gry", Exact = true }).WaitForAsync(LongWait);
     }

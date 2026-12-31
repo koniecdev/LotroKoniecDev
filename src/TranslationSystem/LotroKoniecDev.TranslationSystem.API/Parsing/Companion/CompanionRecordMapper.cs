@@ -59,13 +59,13 @@ internal sealed class CompanionRecordMapper
 
         if (texts.Count is 0)
         {
-            _report.CountLeftOutRecord("A record with no texts was left out.", did.Value);
+            _report.CountRecordWithoutTexts(did.Value);
             return null;
         }
 
         if (name is null)
         {
-            _report.CountLeftOutRecord("A record with no name was left out.", did.Value);
+            _report.CountRecordWithoutName(did.Value);
             return null;
         }
 

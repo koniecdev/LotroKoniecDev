@@ -105,7 +105,7 @@ public sealed class CompanionFileParserCategoryTests
 
         // Assert
         CategoriesOf(result).ShouldBe([UnnamedCode, "174", "Shire"]);
-        result.Warnings.ShouldBe([new CompanionParseWarning(NoNameMessage, 2, Did)]);
+        result.Warnings.ShouldBe([new CompanionParseWarning("CatalogImport.CategoryWithoutName", NoNameMessage, 2, Did)]);
     }
 
     [Fact]
@@ -155,10 +155,11 @@ public sealed class CompanionFileParserCategoryTests
     }
 
     [Theory]
-    [InlineData("name=\"A\"", "A record with no texts was left out.")]
-    [InlineData("rawName=\"key:1:2\"", "A record with no name was left out.")]
+    [InlineData("name=\"A\"", "CatalogImport.RecordWithoutTexts", "A record with no texts was left out.")]
+    [InlineData("rawName=\"key:1:2\"", "CatalogImport.RecordWithoutName", "A record with no name was left out.")]
     public async Task ParseAsync_WithLeftOutRecordWhoseCodeHasNoName_ShouldWarnOnlyThatItWasLeftOut(
         string attribute,
+        string expectedCode,
         string expectedMessage)
     {
         // Arrange
@@ -169,7 +170,7 @@ public sealed class CompanionFileParserCategoryTests
             $"<quest id=\"{Did}\" {attribute} category=\"{UnnamedCode}\"/>", lists);
 
         // Assert
-        result.Warnings.ShouldBe([new CompanionParseWarning(expectedMessage, 1, Did)]);
+        result.Warnings.ShouldBe([new CompanionParseWarning(expectedCode, expectedMessage, 1, Did)]);
     }
 
     [Fact]

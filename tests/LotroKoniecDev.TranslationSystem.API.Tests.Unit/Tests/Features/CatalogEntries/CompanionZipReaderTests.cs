@@ -7,6 +7,7 @@ using LotroKoniecDev.SharedKernel.Monads;
 using LotroKoniecDev.Tests.Shared;
 using LotroKoniecDev.TranslationSystem.API.Features.CatalogEntries;
 using LotroKoniecDev.TranslationSystem.API.Parsing.Companion;
+using LotroKoniecDev.TranslationSystem.Contracts.CatalogEntries;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.CatalogEntryAggregate.Enums;
 
 namespace LotroKoniecDev.TranslationSystem.API.Tests.Unit.Tests.Features.CatalogEntries;
@@ -165,11 +166,15 @@ public sealed class CompanionZipReaderTests
     }
 
     [Theory]
-    [InlineData(false, false, "enums/QuestCategory.xml and no labels/en/enum-QuestCategory.xml")]
-    [InlineData(true, false, "labels/en/enum-QuestCategory.xml")]
-    [InlineData(false, true, "enums/QuestCategory.xml")]
+    [InlineData(
+        false,
+        false,
+        "enums/QuestCategory.xml and no labels/en/enum-QuestCategory.xml",
+        new[] { "enums/QuestCategory.xml", "labels/en/enum-QuestCategory.xml" })]
+    [InlineData(true, false, "labels/en/enum-QuestCategory.xml", new[] { "labels/en/enum-QuestCategory.xml" })]
+    [InlineData(false, true, "enums/QuestCategory.xml", new[] { "enums/QuestCategory.xml" })]
     public async Task ReadAsync_WithoutAFileOfTheCategoryList_ShouldKeepTheNumberAndWarn(
-        bool hasList, bool hasLabels, string expectedMissing)
+        bool hasList, bool hasLabels, string expectedMissing, string[] expectedDetails)
     {
         // Arrange: the labels of another language are not the English ones.
         List<(string, string)> files =
@@ -189,8 +194,12 @@ public sealed class CompanionZipReaderTests
 
         // Assert
         upload.Kinds[0].Entries[0].Category.ShouldNotBeNull().Value.ShouldBe("22");
-        upload.Warnings.ShouldBe(
-            [$"quests.xml: The categories keep their numbers, because the zip has no {expectedMissing}."]);
+        CatalogImportWarning warning = upload.Warnings.ShouldHaveSingleItem();
+        (warning.Code, warning.File, warning.Count, warning.FirstDid)
+            .ShouldBe(("CatalogImport.CategoryListMissing", "quests.xml", null, null));
+        warning.Message.ShouldBe(
+            $"quests.xml: The categories keep their numbers, because the zip has no {expectedMissing}.");
+        warning.Details.ShouldBe(expectedDetails);
     }
 
     [Fact]
@@ -203,7 +212,27 @@ public sealed class CompanionZipReaderTests
             (CompanionZip.DeedCategoryLabels, "<labels/>")));
 
         // Assert
-        upload.Warnings.ShouldBe([$"deeds.xml: A record with no texts was left out. Count: 2, first id: {Did}."]);
+        CatalogImportWarning warning = upload.Warnings.ShouldHaveSingleItem();
+        (warning.Code, warning.File, warning.Count, warning.FirstDid)
+            .ShouldBe(("CatalogImport.RecordWithoutTexts", "deeds.xml", 2, Did));
+        warning.Message.ShouldBe($"deeds.xml: A record with no texts was left out. Count: 2, first id: {Did}.");
+        warning.Details.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task ReadAsync_WithATextInAnUnknownPlace_ShouldGiveThePlaceAsADetail()
+    {
+        // Act
+        CompanionUpload upload = await ReadGoodAsync(CompanionZip.Of(
+            (CompanionZip.Quests, OneQuest.Replace("/></quests>", " note=\"key:1:4\"/></quests>", StringComparison.Ordinal)),
+            (CompanionZip.QuestCategories, List),
+            (CompanionZip.QuestCategoryLabels, Labels)));
+
+        // Assert
+        CatalogImportWarning warning = upload.Warnings.ShouldHaveSingleItem();
+        (warning.Code, warning.File, warning.Count, warning.FirstDid)
+            .ShouldBe(("CatalogImport.TextInUnknownPlace", "quests.xml", 1, Did));
+        warning.Details.ShouldBe(["@note"]);
     }
 
     [Theory]
@@ -384,6 +413,18 @@ public sealed class CompanionZipReaderTests
         // Assert
         error.Code.ShouldBe("CatalogImport.NoEntries");
         error.Message.ShouldStartWith("deeds.xml gives no entries");
+    }
+
+    [Fact]
+    public async Task ReadAsync_WithTwoDataFilesThatGiveNoEntries_ShouldNameTheQuests()
+    {
+        // Act: the quests are read first, whatever the order in the zip.
+        Error error = await ReadRefusedAsync(CompanionZip.Of(
+            (CompanionZip.Deeds, "<deeds/>"), (CompanionZip.Quests, "<quests/>")));
+
+        // Assert
+        error.Code.ShouldBe("CatalogImport.NoEntries");
+        error.Message.ShouldStartWith("quests.xml gives no entries");
     }
 
     [Theory]

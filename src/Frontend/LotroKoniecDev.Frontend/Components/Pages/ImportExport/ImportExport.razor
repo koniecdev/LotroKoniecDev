@@ -6,6 +6,7 @@
 @using LotroKoniecDev.Frontend.Infrastructure.Hateoas
 @using LotroKoniecDev.Frontend.Infrastructure.HttpClients
 @using LotroKoniecDev.TranslationSystem.Contracts.Common
+@using LotroKoniecDev.TranslationSystem.Contracts.Discovery
 @using LotroKoniecDev.TranslationSystem.Contracts.GameVersions
 @using LotroKoniecDev.TranslationSystem.Contracts.Hateoas
 @using LotroKoniecDev.TranslationSystem.Contracts.Import
@@ -226,6 +227,9 @@
             </section>
         }
     }
+
+    @* Last, and outside every check on the version list: a catalog import needs no game version (#1952). *@
+    <CatalogImportPanel ImportHref="@_catalogImportHref"/>
 </section>
 
 @code
@@ -243,6 +247,7 @@
     private ProblemDetails? _importProblem;
     private ImportSummary? _summary;
     private bool _canImport;
+    private string? _catalogImportHref;
 
     [CascadingParameter]
     private HttpContext? HttpContext { get; set; }
@@ -267,6 +272,16 @@
             _summary = completedImport.Summary;
             ImportInput.GameVersionId = completedImport.GameVersionId;
         }
+
+        ApiResult<DiscoveryResponse> entryPoints = await Loader.GetEntryPointsAsync(CancellationToken.None);
+        if (entryPoints.IsFailure)
+        {
+            // The version list needs the same document, so asking for it would only wait for the outage again.
+            _versionsProblem = entryPoints.ProblemDetails;
+            return;
+        }
+
+        _catalogImportHref = entryPoints.Value.Links.FindLink(Rels.CatalogImport)?.Href;
 
         // The import panel follows the collection's admin-only `register` rel, never a role check (#158).
         await LoadVersionsAsync();
@@ -333,7 +348,6 @@
         ApiResult<ImportSummary> result = await Loader.ImportAsync(
             importHref,
             fileStream,
-            input.File.FileName,
             input.AllowMassRemoval,
             CancellationToken.None);
 

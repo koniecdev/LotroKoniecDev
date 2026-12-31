@@ -1046,6 +1046,12 @@ main:has(> .home-banner) {
     min-width: 0;
 }
 
+/* A place in a game file or an admin's label can be one long word, and the panel would cut it on a phone (#1952). */
+.panel-body > .status-line,
+.notice-list > .status-line {
+    overflow-wrap: anywhere;
+}
+
 .status-line .dot {
     width: 9px;
     height: 9px;
@@ -1188,6 +1194,8 @@ main:has(> .home-banner) {
     font-size: 12px;
     line-height: 1.5;
     overflow-wrap: anywhere;
+    /* The API puts each error of a refused catalog on a line of its own (#1952). */
+    white-space: pre-line;
 }
 
 /* ───────── Data table ───────── */

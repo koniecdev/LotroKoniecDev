@@ -4,6 +4,7 @@ using LotroKoniecDev.Frontend.Components.Pages.ImportExport;
 using LotroKoniecDev.Frontend.Infrastructure.HttpClients;
 using LotroKoniecDev.Frontend.Infrastructure.HttpClients.TranslationSystemHttpClients;
 using LotroKoniecDev.Hateoas.Abstractions;
+using LotroKoniecDev.TranslationSystem.Contracts.CatalogEntries;
 using LotroKoniecDev.TranslationSystem.Contracts.Common;
 using LotroKoniecDev.TranslationSystem.Contracts.GameVersions;
 using LotroKoniecDev.TranslationSystem.Contracts.Hateoas;
@@ -22,8 +23,8 @@ namespace LotroKoniecDev.Frontend.Tests.Unit.Components.Pages.ImportExport;
 
 /// <summary>
 /// Pins what the loader tests cannot reach: the import panel follows the admin-only <c>register</c> rel
-/// (#158), the inputs carry the names static SSR binds, and the summary survives the redirect after an
-/// import (#933).
+/// (#158), the catalog panel follows the <c>catalog-import</c> rel of the service document (#1952), the inputs
+/// carry the names static SSR binds, and the summary survives the redirect after an import (#933).
 /// </summary>
 public sealed class ImportExportTests : BunitContext
 {
@@ -275,6 +276,123 @@ public sealed class ImportExportTests : BunitContext
             .ShouldBe(["31", "32", "33", "34", "35", "36"]);
         component.Find(".error-message").TextContent.ShouldContain("Nie udało się wczytać wersji.");
     }
+
+    [Fact]
+    public void Render_WhenTheServiceDocumentLacksTheCatalogImportRel_ShowsNoCatalogPanel()
+    {
+        // Arrange: the register rel alone does not open it.
+        AuthorizeAs("Sam");
+        StubVersionsWithRegisterRel(ImportableVersion("48.0"));
+
+        // Act
+        IRenderedComponent<ImportExportComponent> component = RenderPage();
+
+        // Assert
+        component.FindAll("#catalog-import").ShouldBeEmpty();
+        component.FindAll("form").ShouldHaveSingleItem();
+        component.Markup.ShouldNotContain("Niczego nie zaimportowano.");
+    }
+
+    [Fact]
+    public void Render_WhenTheServiceDocumentHasTheCatalogImportRel_DrawsAFormThatBindsAndIsSentOnce()
+    {
+        // Arrange: the old summary in the address must not follow the post (#933).
+        AuthorizeAs("Sam");
+        AdvertiseTheCatalogImport();
+        StubVersionsWithRegisterRel(ImportableVersion("48.0"));
+        NavigateToTheRedirectAfter(new CompletedImport(Guid.NewGuid(), new ImportSummary(1, 2, 3, 4, 5, 6, [])));
+
+        // Act
+        IRenderedComponent<ImportExportComponent> component = RenderPage();
+
+        // Assert
+        IElement form = component.Find("#catalog-import form");
+        form.GetAttribute("action").ShouldBe("/import-export#catalog-import");
+        form.GetAttribute("enctype").ShouldBe("multipart/form-data");
+        form.HasAttribute("data-submit-once").ShouldBeTrue();
+        form.QuerySelector("button[type=submit]")!.GetAttribute("data-busy-label").ShouldBe("Wgrywanie…");
+        IElement label = form.QuerySelector("input[type=text]")!;
+        (label.GetAttribute("name"), label.GetAttribute("maxlength"), label.HasAttribute("required"))
+            .ShouldBe(("CatalogInput.Label", "100", true));
+        IElement file = form.QuerySelector("input[type=file]")!;
+        (file.GetAttribute("name"), file.HasAttribute("required")).ShouldBe(("CatalogInput.File", true));
+        form.QuerySelector("#catalog-file-hint")!.TextContent.ShouldBe("Plik może mieć najwyżej 256 MB.");
+    }
+
+    [Fact]
+    public void Render_WhenNoVersionExists_StillShowsTheCatalogPanel()
+    {
+        // Arrange
+        AuthorizeAs("Sam");
+        AdvertiseTheCatalogImport();
+        StubVersionsWithRegisterRel();
+
+        // Act
+        IRenderedComponent<ImportExportComponent> component = RenderPage();
+
+        // Assert
+        component.Find(".empty").TextContent.ShouldContain("Brak wersji gry");
+        component.FindAll("#catalog-import form").ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public void Render_WhenTheVersionListFails_StillShowsTheCatalogPanel()
+    {
+        // Arrange
+        AuthorizeAs("Sam");
+        AdvertiseTheCatalogImport();
+        _client
+            .GetApiResultAsync<CollectionResponse<GameVersionResponse>>(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(ApiResult.Failure<CollectionResponse<GameVersionResponse>>(new() { Status = 503 }));
+
+        // Act
+        IRenderedComponent<ImportExportComponent> component = RenderPage();
+
+        // Assert
+        component.Find(".error-message").TextContent.ShouldContain("Usługa jest chwilowo niedostępna.");
+        component.FindAll("#catalog-import form").ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public void Render_WhenTheServiceDocumentCannotBeRead_ShowsTheErrorAndNoForm()
+    {
+        // Arrange
+        AuthorizeAs("Sam");
+        Services.AddSingleton(StubDiscoveryCache.Unavailable());
+
+        // Act
+        IRenderedComponent<ImportExportComponent> component = RenderPage();
+
+        // Assert
+        component.Find(".error-message").TextContent.ShouldContain("Usługa jest chwilowo niedostępna.");
+        component.FindAll("form").ShouldBeEmpty();
+        component.Find("a[download]").GetAttribute("href").ShouldBe("/download/polish.txt");
+    }
+
+    [Fact]
+    public async Task SubmitCatalog_WhenNoFileChosen_ShowsTheChooseFileValidationAndSendsNothing()
+    {
+        // Arrange
+        AuthorizeAs("Sam");
+        AdvertiseTheCatalogImport();
+        StubVersionsWithRegisterRel(ImportableVersion("48.0"));
+        IRenderedComponent<ImportExportComponent> component = RenderPage();
+
+        // Act
+        await component.Find("#catalog-import form").SubmitAsync();
+
+        // Assert
+        component.Find("#catalog-import .status-down").TextContent.ShouldContain("Wybierz plik zip do wgrania.");
+        component.Find("#catalog-label").HasAttribute("aria-invalid").ShouldBeFalse();
+        await _client.DidNotReceive().SendMultipartApiResultAsync<CatalogImportSummary>(
+            Arg.Any<HttpMethod>(),
+            Arg.Any<string>(),
+            Arg.Any<MultipartFormDataContent>(),
+            Arg.Any<CancellationToken>());
+    }
+
+    private void AdvertiseTheCatalogImport() =>
+        Services.AddSingleton(StubDiscoveryCache.AdvertisingGet(Rels.GameVersions, Rels.TranslationFile, Rels.CatalogImport));
 
     private void NavigateToTheRedirectAfter(CompletedImport completedImport) =>
         Navigation().NavigateTo(Services.GetRequiredService<ImportSummaryRedirect>().PageUriWith(completedImport));

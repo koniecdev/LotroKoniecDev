@@ -207,9 +207,11 @@ One test class per flow, in `Flows/`:
 - `CatalogTests`: a search, a sort by „Nazwa” in both directions and the second page of `/catalog` work
   together through the address, and the page never scrolls sideways, also with a very long kind typed into the
   address; what is typed into the filter form while the list or the categories load stays there (#369). Its quests come from
-  `CatalogSeed` (`PlaywrightStackFixture.EnsureCatalogSeededAsync`), which sends a small zip straight to the
-  API, because the website has no page for it yet (#1952). An import replaces every quest, so another flow
-  that imports a zip must carry these quests too.
+  `CatalogSeed`, which uploads a small zip through `/import-export` as the admin (#1952). An import replaces
+  every quest, so another flow that imports a zip must carry these quests too.
+- `CatalogImportTests`: the admin sends a file that is not a zip and reads why it was refused, then sends the
+  zip of `CatalogSeed` and reads its counts; a double click sends the zip once; and the button works again
+  after a stopped upload, and when the page comes back from the browser's cache or Blazor draws it again (#1952).
 - `CatalogEntryTests`: from the list to a quest's page, from one of its texts to the editor, and back; „Zaznacz
   gotowe” ticks the saved text and „Zatwierdź zaznaczone” approves it; Back never puts an old tick on a newer text;
   and the page never scrolls sideways on a phone (#370). Its quest has a text of every sort the page shows, and a

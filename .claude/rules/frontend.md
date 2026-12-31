@@ -31,6 +31,12 @@ detail a session needs when it changes the website.
     does not survive a page change, and an error in an `enhancedload` listener stops Blazor's update.
   - The control's class sets no `display`: any value would show it without the script.
   - A visible control keeps its `hidden` attribute, so a browser test looks for it by its role.
+- **`wwwroot/js/submit-once.js` stops a second send of a form (#1952).** A form with `data-submit-once` is sent once
+  per page view, and its button shows the words of its `data-busy-label`. It is an extra: without the file a second
+  click sends the form again, so the server must stay correct then. Only the catalog upload carries the mark today;
+  #1569 adds the other forms. The "sent" state is an attribute on the form, because Blazor removes it when it draws
+  the page again, and a variable would leave a form that looks ready and does nothing. The browser's Stop button
+  ends a send with no event on the form, so the script listens to `navigateerror` of the Navigation API too.
 - **On a streamed page, a component that draws a form before its data came awaits nothing (#369).** A streamed
   update replaces the whole component that changed, and every field in it goes back to the server's value. So
   what the reader typed or chose while the page loaded is lost, and the next press sends the old values. Start
@@ -43,7 +49,7 @@ detail a session needs when it changes the website.
   inline script its own CSP blocks.
 - **A form takes at most 1 MB** (`FormBodyLimits.MaxBytes`), which holds the biggest one the site has. A
   page that needs more raises the limit for itself and for the accounts that need it, never for the whole
-  site, as `ImportUploadSizeMiddleware` does for the game export. On a page that needs a login it also
+  site, as `ImportUploadSizeMiddleware` does for the two imports of `/import-export`. On a page that needs a login it also
   raises it for a request with no user, because without that the proxy shows a 502 instead of the redirect
   to the sign-in. Never do that on a page anyone may read. Prove it in `FormBodyLimitTests`: the in-memory
   test server does not hold the limit, so they run on Kestrel.
@@ -53,7 +59,8 @@ detail a session needs when it changes the website.
   that does not answer. A new client to an API that has a limit gets the handler too, outside the resilience
   handler.
 - A page that draws a named form only after its data loaded puts `<PostedFormTarget>` in its
-  load-failure branch (#1122).
+  load-failure branch (#1122). A form that hangs on a link of the service document needs it whenever the link is
+  missing, because a role can change while the page is open (`CatalogImportPanel`, #1952).
 - A page whose row forms change after a post (the admin's account list, #1488) also redirects
   after a success, and puts `<PostedFormTarget>` in its loaded branch for its own forms the fresh
   list no longer draws, so a second click shows the list.

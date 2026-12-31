@@ -1,0 +1,69 @@
+@using LotroKoniecDev.Frontend.Components.Pages.Catalog
+@using LotroKoniecDev.TranslationSystem.Contracts.CatalogEntries
+
+<p class="status-line status-ok" role="status">
+    <span class="dot"></span>Zapisano katalog „@Summary.DatasetLabel”.
+</p>
+
+<div class="table-wrap">
+    <table class="data-table">
+        <thead>
+            <tr>
+                <th scope="col">Rodzaj</th>
+                <th scope="col">Wpisy</th>
+                <th scope="col">Teksty</th>
+                <th scope="col">Dopasowane</th>
+                <th scope="col">Niedopasowane</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (CatalogKindImportSummary kind in Summary.PerKind)
+            {
+                <tr>
+                    <td>@CatalogKindDisplay.Label(kind.Kind)</td>
+                    <td>@kind.Entries</td>
+                    <td>@kind.Slots</td>
+                    <td>@kind.MatchedSlots</td>
+                    <td>@kind.DanglingSlots</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+</div>
+<p class="field-hint">
+    Dopasowany tekst ma u nas swój wiersz. Niedopasowany go nie ma, na przykład dlatego, że pliki są z innej wersji gry.
+</p>
+
+@if (Summary.Warnings.Count > 0)
+{
+    <ul class="notice-list" aria-label="Uwagi">
+        @foreach (CatalogImportWarning warning in Summary.Warnings)
+        {
+            <li class="status-line status-line-block status-warning">
+                <span class="dot"></span>
+                <div class="status-line-body">
+                    @if (CatalogImportWarningDisplay.FindText(warning) is { } text)
+                    {
+                        @text
+                    }
+                    else
+                    {
+                        @* Polish first, and the API's English only in the drawer (ADR-0044 §3). *@
+                        <span>@CatalogImportWarningDisplay.UnknownText(warning)</span>
+                        <details class="problem-tech">
+                            <summary>Szczegóły techniczne</summary>
+                            <span class="problem-tech-body">@warning.Message</span>
+                        </details>
+                    }
+                </div>
+            </li>
+        }
+    </ul>
+}
+
+@code
+{
+    [Parameter]
+    [EditorRequired]
+    public CatalogImportSummary Summary { get; set; } = null!;
+}

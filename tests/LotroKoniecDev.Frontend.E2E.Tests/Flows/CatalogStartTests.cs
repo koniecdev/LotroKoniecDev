@@ -172,6 +172,28 @@ public sealed class CatalogStartTests : E2ETestBase
         parts.ShouldBe(["Bonevales", "Gravenwood"]);
     }
 
+    /// <summary>"The" goes from the typed text only as a whole word at its start.</summary>
+    [Fact]
+    public async Task Typing_the_alone_or_inside_a_name_looks_for_it()
+    {
+        // Arrange
+        await SeedAsync();
+        await OpenTheStartPageAsync();
+
+        // Act
+        await SearchBox.FillAsync("city of the kings");
+        string[] insideAName = [.. await Page.Locator(".catalog-name:visible").AllInnerTextsAsync()];
+        await SearchBox.FillAsync("the");
+        string[] alone = [.. await Page.Locator(".catalog-name:visible").AllInnerTextsAsync()];
+
+        // Assert
+        insideAName.ShouldBe(["Epic - Vol. I, Book 10: The City of the Kings"]);
+        alone.ShouldBe(
+        [
+            Moria, "The Great Delving", "Epic - Vol. I, Book 9: The Shores of Evendim", "Epic - Vol. I, Book 10: The City of the Kings"
+        ]);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

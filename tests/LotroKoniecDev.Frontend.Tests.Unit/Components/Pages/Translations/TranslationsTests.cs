@@ -37,7 +37,6 @@ public sealed class TranslationsTests : BunitContext
         Services.AddSingleton(_client);
         Services.AddSingleton(StubDiscoveryCache.AdvertisingGet(Rels.Translations));
         Services.AddScoped<TranslationListLoader>();
-        AddAuthorization().SetAuthorized("Frodo");
     }
 
     [Fact]

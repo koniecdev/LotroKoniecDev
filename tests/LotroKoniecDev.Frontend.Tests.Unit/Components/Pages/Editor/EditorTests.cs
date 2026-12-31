@@ -50,7 +50,6 @@ public sealed class EditorTests : BunitContext
         Services.AddSingleton(_client);
         Services.AddSingleton(StubDiscoveryCache.AdvertisingGet(Rels.Translations));
         Services.AddScoped<TranslationEditorLoader>();
-        AddAuthorization().SetAuthorized("Frodo");
     }
 
     [Fact]

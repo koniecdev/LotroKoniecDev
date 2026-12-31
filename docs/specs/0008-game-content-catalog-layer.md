@@ -315,7 +315,7 @@ catalog entry covers.
   Name, Category, Level, Progress, Slots: [ { SortOrder, Role, ObjectiveIndex?, FileId, GossipId,
   Translation?: TranslationListItemResponse } ] }` (`Translation: null` = dangling). `Translation` is the
   item the translation list returns for the same row to the same caller, links included, with `Place: null`.
-  So a caller with no user gets no author (#1543). The entry has `self`, and `bulk-approve` for an admin. 404
+  The entry has `self`, and `bulk-approve` for an admin. 401 with no token, 403 for a service token, 404
   when no entry has this kind and DID. The other texts stand at the end of `Slots` with the role `Other`, no
   `ObjectiveIndex` and a `SortOrder` that goes on, so a client needs no second list.
 - **Progress** counts slots, the `Other` ones too, so a row that two slots of one entry share counts twice.

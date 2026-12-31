@@ -500,7 +500,6 @@ public sealed class EditorCatalogEntryTests : BunitContext
         Services.AddSingleton(_client);
         Services.AddSingleton(StubDiscoveryCache.AdvertisingGet(Rels.Translations));
         Services.AddScoped<TranslationEditorLoader>();
-        AddAuthorization().SetAuthorized("Frodo");
     }
 
     private IRenderedComponent<EditorComponent> Open(string query)

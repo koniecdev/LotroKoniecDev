@@ -154,8 +154,8 @@ else
 
         if (result.IsSuccess)
         {
-            // No redirect, unlike after a text import (#933): this page loads nothing again after it, and a long
-            // list of warnings does not fit into an address.
+            // No redirect, unlike after a text import (#933): this page loads nothing again after it, and the list
+            // of warnings can be too long for an address.
             _summary = result.Value;
             CatalogInput = new CatalogFormModel();
             return;

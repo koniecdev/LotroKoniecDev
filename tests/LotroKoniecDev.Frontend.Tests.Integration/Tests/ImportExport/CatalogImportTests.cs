@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Text;
 using System.Text.RegularExpressions;
 using LotroKoniecDev.Frontend.Tests.Integration.Shared;
 using LotroKoniecDev.Hateoas.Abstractions;
@@ -389,6 +390,9 @@ public sealed partial class CatalogImportTests : IClassFixture<ProductionFronten
             { new StringContent(antiforgeryToken), "__RequestVerificationToken" },
             zip
         };
+
+        // As a browser does. The default is Latin-1, which has no Polish letters.
+        content.HeaderEncodingSelector = static (_, _) => Encoding.UTF8;
 
         if (label is not null)
         {

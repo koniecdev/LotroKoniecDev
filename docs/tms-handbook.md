@@ -1346,7 +1346,7 @@ frontend (`/Account/...` on the auth origin).
   refresh-safe, and the redirected GET fetches fresh HATEOAS links, so the buttons always match
   the new state. A few forms show their answer in place: a new game version, the account's e-mail,
   password and deletion forms, and the catalog upload (#1952), whose page loads nothing again after it
-  and whose list of notices does not fit into an address. A refresh there asks the browser's own
+  and whose list of notices can be too long for an address. A refresh there asks the browser's own
   question first, and a second catalog import writes the same data again.
 - Page logic that deserves tests (progress math, placeholder analysis, list view models) lives in
   **pure C# classes** next to the `.razor` files, unit-tested without a browser.

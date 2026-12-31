@@ -5,6 +5,9 @@ using LotroKoniecDev.TranslationSystem.Contracts.CatalogEntries;
 using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.ReadDbContexts;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.CatalogEntryAggregate.Enums;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums;
+using LotroKoniecDev.TranslationSystem.ReadModels.Aggregates.CatalogEntryAggregate;
+using Microsoft.EntityFrameworkCore;
+using NSubstitute;
 
 namespace LotroKoniecDev.TranslationSystem.API.Tests.Unit.Tests.Features.CatalogEntries;
 
@@ -47,6 +50,31 @@ public sealed class ListCatalogCategoriesHandlerTests
         CatalogCategoryRowResponse zone = result.Value.ShouldHaveSingleItem().Rows.ShouldHaveSingleItem();
         zone.Name.ShouldBe("Angmar");
         zone.Kinds.ShouldBe([new CatalogCategoryNumbersResponse("Quest", Category: null, Entries: 1, Approved: 0, TotalSlots: 0)]);
+    }
+
+    [Fact]
+    public async Task Handle_AnImportThatLandsDuringTheFirstCount_ShouldShowTheNewNames()
+    {
+        // Arrange: the first page after a start waits for the count, and the import ends in that time.
+        IApplicationReadDbContext before = CatalogProgressTestData.CatalogOf(("Quest", 1, "Shire", [TranslationStatus.Approved]));
+        IApplicationReadDbContext after = CatalogProgressTestData.CatalogOf(("Quest", 1, "Angmar", [TranslationStatus.Approved]));
+        DbSet<CatalogEntryReadModel> oldEntries = before.CatalogEntries;
+        DbSet<CatalogEntryReadModel> newEntries = after.CatalogEntries;
+        bool imported = false;
+        IApplicationReadDbContext catalog = Substitute.For<IApplicationReadDbContext>();
+        catalog.CatalogEntries.Returns(_ => imported ? newEntries : oldEntries);
+        CatalogProgressSnapshot snapshot = CatalogProgressTestData.CreateSnapshot(() =>
+        {
+            imported = true;
+            return before;
+        });
+
+        // Act
+        Result<IReadOnlyList<CatalogCategoryGroupResponse>> result = await new ListCatalogCategories.Handler(catalog, snapshot)
+            .Handle(new ListCatalogCategories.Query(), CancellationToken.None);
+
+        // Assert
+        result.Value.ShouldHaveSingleItem().Rows.ShouldHaveSingleItem().Name.ShouldBe("Angmar");
     }
 
     private static async Task<Result<IReadOnlyList<CatalogCategoryGroupResponse>>> HandleAsync(

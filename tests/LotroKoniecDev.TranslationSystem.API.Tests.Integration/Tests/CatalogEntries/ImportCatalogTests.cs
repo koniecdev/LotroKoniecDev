@@ -130,6 +130,28 @@ public sealed class ImportCatalogTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Import_TheSameZipTwice_ShouldKeepTheSameStartPage()
+    {
+        // Arrange
+        const string startPageRoute = "/api/v1/catalog-entries/categories";
+        await SeedRowsAsync(
+            (BirdAndBabyFileId, 228870261, "The Bird and Baby", Removed: false),
+            (BirdAndBabyFileId, 54354734, "Go there", Removed: false));
+        using HttpClient client = AdminClient();
+        await ImportAsync(client, CompanionZip.OfEveryFixture());
+        await _factory.WaitForArtifactRebuildQuiesceAsync();
+        string before = await client.GetStringAsync(startPageRoute);
+
+        // Act
+        await ImportAsync(client, CompanionZip.OfEveryFixture());
+        await _factory.WaitForArtifactRebuildQuiesceAsync();
+
+        // Assert
+        before.ShouldContain("\"name\":\"Shire\"");
+        (await client.GetStringAsync(startPageRoute)).ShouldBe(before);
+    }
+
+    [Fact]
     public async Task Import_OnlyTheQuestFile_ShouldReplaceTheQuestsAndLeaveTheDeedsAsTheyAre()
     {
         // Arrange

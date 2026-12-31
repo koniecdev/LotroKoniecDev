@@ -283,8 +283,10 @@ all data in the database's memory:
 
 **The next file can wait for it.** The count runs in the worker that builds the players' file, so a file that is
 asked for during a count is built a few seconds later. A count that keeps reaching the 30 s limit of a statement is
-tried four times, so in the worst case the file waits about 2 minutes. The home page amendment above says that such a rebuild would
-wait on the same connection anyway. That is not true for a count that is only slow, so this is an accepted cost.
+tried four times, so one round can hold the file back for about 2 minutes. A count that never succeeds starts again
+2 s after each failure, without an end: then every new file can wait that long, and the database never sleeps. The
+Warning of event 1406 repeats meanwhile. The home page amendment above says that such a rebuild would wait on the same
+connection anyway. That is not true for a count that is only slow, so this is an accepted cost.
 
 **Not chosen**
 

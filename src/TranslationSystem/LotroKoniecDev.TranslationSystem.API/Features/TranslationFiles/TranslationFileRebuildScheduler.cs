@@ -40,8 +40,8 @@ internal sealed class TranslationFileRebuildScheduler
     public void ScheduleCatalogCount() => Signal(new RebuildWorkerSignal(Language: null, CountsCatalog: true));
 
     /// <summary>
-    /// For the worker, after a failed rebuild. That round has counted the catalog already, and a file that never
-    /// builds must not repeat the heaviest count every window.
+    /// For the worker, after a failed rebuild. The same round still counts the catalog when a signal asked for it, and
+    /// a file that never builds must not repeat the heaviest count every window.
     /// </summary>
     public void ScheduleRebuildAgain(string language) =>
         Signal(new RebuildWorkerSignal(language, CountsCatalog: false));

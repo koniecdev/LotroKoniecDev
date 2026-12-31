@@ -5001,9 +5001,11 @@ works for `up` too. It does not.
 
   `Progress of … catalog entries counted in … ms` (Information, event 1407) shows how long each count takes. It took
   3 to 6 seconds on a local database held to a quarter of a CPU. When it takes much longer on production, read
-  "Not chosen" in the ADR's amendment of 2026-12-31 first.
+  "Not chosen" in the ADR's amendment of 2026-12-31 first. Right after a start the number can be too high: it then
+  holds the wait for a count that a page view began.
   `Could not count the progress of the catalog entries` (a Warning, event 1406) means that the filter and the sort
-  use the last good count for now. It repeats like the Warning above.
+  use the last good count for now. It repeats like the Warning above. While it repeats, a new players' file can wait
+  about 2 minutes for each failed count, and the database does not go to sleep.
 - **4 GB box + ~9 containers → swap is mandatory, and `bootstrap.sh` provisions it** (#708).
   Hetzner images ship with none, and a box with no swap does not slow down under a memory spike: the
   kernel OOM-kills a container and picks the victim by score, not by importance. The bootstrap's first

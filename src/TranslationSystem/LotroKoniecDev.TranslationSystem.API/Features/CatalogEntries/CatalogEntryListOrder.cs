@@ -1,6 +1,7 @@
 using LotroKoniecDev.TranslationSystem.API.Extensions;
 using LotroKoniecDev.TranslationSystem.API.QueriesSorting;
 using LotroKoniecDev.TranslationSystem.Contracts.CatalogEntries;
+using LotroKoniecDev.TranslationSystem.ReadModels.Aggregates.CatalogEntryAggregate;
 
 namespace LotroKoniecDev.TranslationSystem.API.Features.CatalogEntries;
 
@@ -11,20 +12,25 @@ namespace LotroKoniecDev.TranslationSystem.API.Features.CatalogEntries;
 /// </summary>
 internal static class CatalogEntryListOrder
 {
-    private static readonly SortKey<CatalogEntrySortRow> Category = new(
-        row => row.Entry.Category!,
-        HasNoValue: row => row.Entry.Category == null);
+    private static readonly SortKey<CatalogEntryReadModel> Category = new(
+        row => row.Category!,
+        HasNoValue: row => row.Category == null);
 
     /// <summary>
     /// A level below zero is a code, not a level (spec 0008). It counts as no level, so all of those are one group.
     /// </summary>
-    private static readonly SortKey<CatalogEntrySortRow> Level = new(
-        row => (row.Entry.Level < 0 ? null : row.Entry.Level)!,
-        HasNoValue: row => row.Entry.Level == null || row.Entry.Level < 0);
+    private static readonly SortKey<CatalogEntryReadModel> Level = new(
+        row => (row.Level < 0 ? null : row.Level)!,
+        HasNoValue: row => row.Level == null || row.Level < 0);
 
-    private static readonly SortKey<CatalogEntrySortRow> Name = new(row => row.Entry.Name);
-    private static readonly SortKey<CatalogEntrySortRow> Did = new(row => row.Entry.Did);
-    private static readonly SortKey<CatalogEntrySortRow> Progress = new(row => row.ApprovedShare!);
+    private static readonly SortKey<CatalogEntryReadModel> Name = new(row => row.Name);
+    private static readonly SortKey<CatalogEntryReadModel> Did = new(row => row.Did);
+
+    /// <summary>
+    /// The same value for every row, because the database does not know the progress. EF Core leaves such a key out of
+    /// the order, and <see cref="SortByProgress"/> adds the progress afterwards.
+    /// </summary>
+    private static readonly SortKey<CatalogEntryReadModel> Progress = new(_ => 0);
 
     /// <summary>
     /// True when the order needs the progress of every entry.
@@ -32,13 +38,13 @@ internal static class CatalogEntryListOrder
     public static bool NeedsProgress(string? sort) =>
         SortParser.Parse(sort).Any(item => KnownKeyOf(item) == CatalogEntrySortKeys.Progress);
 
-    public static IQueryable<CatalogEntrySortRow> Sort(IQueryable<CatalogEntrySortRow> rows, string? sort) =>
-        rows.ApplyMultipleSorting(sort, KeyOf, Category, Level, Name, Did);
+    public static IQueryable<CatalogEntryReadModel> Sort(IQueryable<CatalogEntryReadModel> entries, string? sort) =>
+        entries.ApplyMultipleSorting(sort, KeyOf, Category, Level, Name, Did);
 
     /// <summary>
     /// Adds the progress to rows that <see cref="Sort"/> already put in the order of the other keys. Rows that are
     /// equal in every key before the progress stand next to each other, and only their order changes. So nothing
-    /// here compares two names or two categories: only the database knows its own order of texts.
+    /// here decides which of two names or categories comes first: only the database knows its own order of texts.
     /// </summary>
     public static IEnumerable<CatalogEntryListRow> SortByProgress(
         IEnumerable<CatalogEntryListRow> rows,
@@ -64,7 +70,7 @@ internal static class CatalogEntryListOrder
             .SelectMany(group => ascending ? group.OrderBy(approvedShare) : group.OrderByDescending(approvedShare));
     }
 
-    private static SortKey<CatalogEntrySortRow> KeyOf(string propertyName) =>
+    private static SortKey<CatalogEntryReadModel> KeyOf(string propertyName) =>
         KnownKeyOf(propertyName) switch
         {
             CatalogEntrySortKeys.Name => Name,

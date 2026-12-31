@@ -16,16 +16,8 @@ internal static class CatalogProgressTestData
     private static readonly DateTimeOffset Now = new(2026, 12, 30, 0, 0, 0, TimeSpan.Zero);
 
     /// <param name="openCatalog">Runs once per count, right before its query.</param>
-    /// <param name="applicationStopped">Cancelled once the host has stopped.</param>
-    public static CatalogProgressSnapshot CreateSnapshot(
-        Func<IApplicationReadDbContext> openCatalog,
-        CancellationToken applicationStopped = default)
-    {
-        IHostApplicationLifetime applicationLifetime = Substitute.For<IHostApplicationLifetime>();
-        applicationLifetime.ApplicationStopped.Returns(applicationStopped);
-
-        return new CatalogProgressSnapshot(TestReadScopeFactory.Create(openCatalog), applicationLifetime);
-    }
+    public static CatalogProgressSnapshot CreateSnapshot(Func<IApplicationReadDbContext> openCatalog) =>
+        new(TestReadScopeFactory.Create(openCatalog), Substitute.For<IHostApplicationLifetime>());
 
     /// <summary>
     /// One named text per status, and <c>null</c> for a text with no row. Every entry has a file of its own.

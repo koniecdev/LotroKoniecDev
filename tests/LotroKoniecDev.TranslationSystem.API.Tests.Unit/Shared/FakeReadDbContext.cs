@@ -16,8 +16,7 @@ namespace LotroKoniecDev.TranslationSystem.API.Tests.Unit.Shared;
 /// <summary>
 /// <see cref="GameVersions"/> and <see cref="Translators"/> are optional: only the public progress and
 /// the GDPR export read them. The catalog's text slots are the ones its entries hold. EF Core's async operators
-/// run through
-/// <see cref="TestAsyncQueryProvider{T}"/>.
+/// run through <see cref="TestAsyncQueryProvider{T}"/>.
 /// </summary>
 internal sealed class FakeReadDbContext : IApplicationReadDbContext
 {

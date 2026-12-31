@@ -70,8 +70,8 @@ internal sealed class ListCatalogEntries : IEndpoint
             if (query.Progress is null && !CatalogEntryListOrder.NeedsProgress(query.Sort))
             {
                 totalCount = await filtered.CountAsync(cancellationToken);
-                pageDids = await InTheAskedOrder(filtered, query.Sort)
-                    .Select(row => row.Entry.Did)
+                pageDids = await CatalogEntryListOrder.Sort(filtered, query.Sort)
+                    .Select(entry => entry.Did)
                     .ApplyPagination(query.Page, query.PageSize)
                     .ToListAsync(cancellationToken);
             }
@@ -134,8 +134,8 @@ internal sealed class ListCatalogEntries : IEndpoint
         }
 
         /// <summary>
-        /// Reads every filtered entry and adds the held progress in memory (#1968). To count their texts here takes
-        /// up to 4 seconds on a small database.
+        /// Reads every filtered entry and adds the held progress in memory (#1968). Counting their texts here would
+        /// take up to 4 seconds on a small database.
         /// </summary>
         private async Task<List<int>> FindDidsByProgressAsync(
             Query query,
@@ -146,8 +146,8 @@ internal sealed class ListCatalogEntries : IEndpoint
             IReadOnlyDictionary<(string Kind, int Did), CatalogEntryCounts> held =
                 await _progressSnapshot.GetAsync(cancellationToken);
 
-            List<CatalogEntryListRow> rows = await InTheAskedOrder(filtered, query.Sort)
-                .Select(row => new CatalogEntryListRow(row.Entry.Did, row.Entry.Category, row.Entry.Level, row.Entry.Name))
+            List<CatalogEntryListRow> rows = await CatalogEntryListOrder.Sort(filtered, query.Sort)
+                .Select(entry => new CatalogEntryListRow(entry.Did, entry.Category, entry.Level, entry.Name))
                 .ToListAsync(cancellationToken);
 
             return
@@ -162,13 +162,6 @@ internal sealed class ListCatalogEntries : IEndpoint
 
             CatalogEntryCounts CountsOf(CatalogEntryListRow row) => held.GetValueOrDefault((kind, row.Did));
         }
-
-        private static IQueryable<CatalogEntrySortRow> InTheAskedOrder(
-            IQueryable<CatalogEntryReadModel> entries,
-            string? sort) =>
-            CatalogEntryListOrder.Sort(
-                entries.Select(entry => new CatalogEntrySortRow { Entry = entry, ApprovedShare = null }),
-                sort);
 
         private static PaginationResponse<CatalogEntryListItemResponse> PageOf(
             Query query,

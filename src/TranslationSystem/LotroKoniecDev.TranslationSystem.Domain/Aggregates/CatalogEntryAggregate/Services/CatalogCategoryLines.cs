@@ -4,8 +4,8 @@ namespace LotroKoniecDev.TranslationSystem.Domain.Aggregates.CatalogEntryAggrega
 
 /// <summary>
 /// The names we place by hand, because no data of the game says which name is a zone (spec 0008). A name with a
-/// colon needs no line: <see cref="CatalogCategoryPlaces"/> places it by the text before the colon. The names of
-/// quests and deeds are together, because none has two places.
+/// colon mostly needs no line: <see cref="CatalogCategoryPlaces"/> places it by the text before the colon. The names
+/// of quests and deeds are together, because none has two places.
 /// </summary>
 internal static class CatalogCategoryLines
 {

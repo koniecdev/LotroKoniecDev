@@ -227,6 +227,30 @@ public sealed class CatalogCategoryTreeTests
     }
 
     [Fact]
+    public void Of_TwoSpellingsOfOneNameInAnyOrder_ShouldShowTheSameOneFirst()
+    {
+        // Act: the database gives its groups in no fixed order.
+        CatalogCategoryRowResponse row = CatalogCategoryTree.Of(
+            [new(Quest, "Tírith Rhaw", 100, 3), new(Quest, "Tirith Rhaw", 100, 1)], NothingCounted)
+            .ShouldHaveSingleItem().Rows.ShouldHaveSingleItem();
+
+        // Assert
+        row.Name.ShouldBe("Tirith Rhaw");
+        row.Kinds.Select(numbers => numbers.Category).ShouldBe(["Tirith Rhaw", "Tírith Rhaw"]);
+    }
+
+    [Fact]
+    public void Of_ZonesWithTheSameMedian_ShouldGoByTheNameOfTheZoneAndNotOfItsCategory()
+    {
+        // Act: "Defending the Umbar-môkh" comes before "Draugardh Bounty", and its zone after it.
+        IReadOnlyList<CatalogCategoryRowResponse> zones = ZonesOf(CatalogCategoryTree.Of(
+            [new(Quest, "Defending the Umbar-môkh", 150, 1), new(Quest, "Draugardh Bounty", 150, 1)], NothingCounted));
+
+        // Assert
+        zones.Select(zone => zone.Name).ShouldBe(["Draugardh", "Umbar-môkh"]);
+    }
+
+    [Fact]
     public void Of_AnEmptyCatalog_ShouldHaveNoGroups()
     {
         // Act

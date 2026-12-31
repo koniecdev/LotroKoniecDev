@@ -232,6 +232,27 @@ public sealed class CatalogStartTests : BunitContext
     }
 
     [Fact]
+    public void Render_ANameWithTwoCategoriesOfOneKind_LinksToBoth()
+    {
+        // Arrange: an update can bring a new spelling while a few quests still carry the old one.
+        StubGroups(new CatalogCategoryGroupResponse(CatalogCategoryGroup.PvP,
+        [
+            new CatalogCategoryRowResponse("Tirith Rhaw", null, 100, 100,
+                [Numbers("Quest", "Tirith Rhaw", 1), Numbers("Quest", "Tírith Rhaw", 3)], [])
+        ]));
+
+        // Act
+        IRenderedComponent<CatalogComponent> component = Open();
+
+        // Assert
+        component.FindAll(".catalog-row a").Select(link => (link.TextContent, link.GetAttribute("href"))).ShouldBe(
+        [
+            ("Zadania 1", "/catalog?kind=Quest&category=Tirith%20Rhaw"),
+            ("Zadania 3", "/catalog?kind=Quest&category=T%C3%ADrith%20Rhaw")
+        ]);
+    }
+
+    [Fact]
     public void Render_ANameNobodyCountedYet_ShowsItsEntriesAndNoBar()
     {
         // Arrange

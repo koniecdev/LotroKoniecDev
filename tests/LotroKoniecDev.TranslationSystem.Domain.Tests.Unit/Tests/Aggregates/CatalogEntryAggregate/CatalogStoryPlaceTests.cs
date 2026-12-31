@@ -47,6 +47,20 @@ public sealed class CatalogStoryPlaceTests
         place.ShouldBeGreaterThan(CatalogStoryPlace.Of("Epic - Vol. X, Interlude: The Last One"));
     }
 
+    /// <summary>The name comes from an uploaded file, and a number that fits no integer would fail the whole start page.</summary>
+    [Theory]
+    [InlineData("Epic - Vol. I, Book 12345: Too Far")]
+    [InlineData("Epic - Vol. I, Book 99999999999: Far Too Far")]
+    public void Of_BookNumberThatIsTooLong_ShouldStandAfterTheBooksOfItsVolume(string name)
+    {
+        // Act
+        CatalogStoryPlace place = CatalogStoryPlace.Of(name);
+
+        // Assert
+        place.ShouldBeGreaterThan(CatalogStoryPlace.Of("Epic - Vol. I, Book 9999: The Last Book"));
+        place.ShouldBeLessThan(CatalogStoryPlace.Of("Epic - Vol. II, Prologue"));
+    }
+
     /// <summary>The contract of <see cref="IComparable{T}"/>: null stands before every value.</summary>
     [Fact]
     public void CompareTo_Null_ShouldComeAfterIt()

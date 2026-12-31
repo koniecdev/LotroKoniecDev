@@ -49,6 +49,16 @@ public sealed class CatalogCategoryPlacesTests
         places["Newland"].ShouldBe(new CatalogCategoryPlace(CatalogCategoryGroup.Zones, "Newland", "Newland", IsKnown: true));
     }
 
+    [Fact]
+    public void Of_PartWithAColonOfItsOwn_ShouldStandInTheZoneBeforeTheFirstOne()
+    {
+        // Act
+        CatalogCategoryPlace place = CatalogCategoryPlaces.Of(["Newland: East: The Old Road"])["Newland: East: The Old Road"];
+
+        // Assert
+        place.ShouldBe(new CatalogCategoryPlace(CatalogCategoryGroup.Zones, "Newland", "East: The Old Road", IsKnown: true));
+    }
+
     [Theory]
     [InlineData("Tirith Rhaw", CatalogCategoryGroup.PvP)]
     [InlineData("tírith rhaw", CatalogCategoryGroup.PvP)]

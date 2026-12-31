@@ -725,6 +725,36 @@ public sealed class ImportCatalogTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Import_AZoneThatAnotherImportJustBrought_ShouldNotCallItNew()
+    {
+        // Arrange: the other import holds the lock and has written a deed of the zone that this zip brings too.
+        using HttpClient client = AdminClient();
+        await ImportAsync(client, CompanionZip.OfEveryFixture());
+        await using NpgsqlConnection other = new(GetConnectionString());
+        await other.OpenAsync();
+        await using NpgsqlTransaction otherImport = await other.BeginTransactionAsync();
+        await using NpgsqlCommand write = new(
+            """
+            LOCK TABLE translation."CompanionDatasets" IN SHARE ROW EXCLUSIVE MODE;
+            INSERT INTO translation."CatalogEntries" ("Id", "Did", "Kind", "Name", "Category")
+            VALUES (gen_random_uuid(), 1879999999, 'Deed', 'From the other import', 'Newland: West');
+            """,
+            other,
+            otherImport);
+        await write.ExecuteNonQueryAsync();
+
+        // Act
+        Task<CatalogImportSummary> import =
+            ImportAsync(client, ZipWithCategories(CompanionZip.Quests, "Shire", "Newland: East"));
+        await WaitUntilALockWaitsAsync("ShareRowExclusiveLock");
+        await otherImport.CommitAsync();
+        CatalogImportSummary summary = await import;
+
+        // Assert
+        summary.Warnings.ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task Import_WithoutToken_ShouldAnswer401()
     {
         // Arrange

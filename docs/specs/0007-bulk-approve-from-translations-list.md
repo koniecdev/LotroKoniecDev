@@ -168,3 +168,4 @@ conventions**, not a fresh business decision, so the worker resolved them inline
   bearer token server-side).
   - *Amendment (#1493):* the page now carries `ReadOnlyForVisitorsPolicy` instead of
     `[AllowAnonymous]`. Anyone may still read it, but only a signed-in user may post a form to it.
+  - *Amendment (#1955, 2026-12-31):* the page now carries a plain `[Authorize]`. Only signed-in people read it.

@@ -320,10 +320,12 @@ simplified hash-check → patch → launch flow is validated. Re-investigating a
 - **TMS ships with auth from day 1.** Endpoints are authorized by default (public ones are
   explicit), and edited rows carry user attribution: each `TranslationProposal` names its author
   and the person who decided it, as `TranslatorId` foreign keys to the translator profile
-  (ADR-0004 §2, ADR-0078). An answer of the translation API to a caller with no user carries no
-  person's name or id, so the public list shows no author on any row (INV-0.7). The owner ruled
-  this for no token and for a refused token such as an expired one (#1543); a service token names
-  a client, not a user, so it gets the same answer. A new anonymous endpoint follows the rule.
+  (ADR-0004 §2, ADR-0078). Only signed-in people see the game's texts (owner decision 2026-12-29,
+  #1955): the translation list, the catalog and any new read of them ask for the translator role,
+  because a service token names no person. The players' translation file stays open. An answer of
+  the translation API to a caller with no user carries no person's name or id (INV-0.7). The owner
+  ruled this for no token and for a refused token such as an expired one (#1543), and a service
+  token gets the same answer. A new anonymous endpoint follows the rule.
 - **Who checks what: the standard OAuth roles (ADR-0067, #1098).** The website is the client, the
   sign-in server issues the tokens, and the translation API and the account API are resource
   servers. The website checks only what OpenID Connect asks of a client, and the OIDC handler does
@@ -478,9 +480,8 @@ simplified hash-check → patch → launch flow is validated. Re-investigating a
   website client to an API carries `JsonBodyLimitDelegatingHandler`. A page that draws a named form only
   after its data loaded puts `<PostedFormTarget>` in its load-failure branch (#1122); a page whose row
   forms change after a post also redirects after a success, and puts `<PostedFormTarget>` in its loaded
-  branch for its own forms the fresh list no longer draws (#1488); a page anyone may read that draws
-  forms for a signed-in user carries `[Authorize(Policy = ReadOnlyForVisitorsPolicy.Name)]`, not
-  `[AllowAnonymous]` (#1493). Why: `.claude/rules/frontend.md`.
+  branch for its own forms the fresh list no longer draws (#1488). A new way to the sign-in server first
+  answers Blazor's script with `ScriptNavigation` (#1955). Why: `.claude/rules/frontend.md`.
 - **Never touch the request inside a `HybridCache` factory (#825).** Read the cache with
   `DisableUnderlyingData`, make the call in the request on a miss, and `SetAsync` only a good answer
   (`DiscoveryCache` is the template). A factory may compute only from its `state` argument. Why:

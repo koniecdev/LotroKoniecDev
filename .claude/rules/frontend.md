@@ -64,10 +64,13 @@ detail a session needs when it changes the website.
 - A page whose row forms change after a post (the admin's account list, #1488) also redirects
   after a success, and puts `<PostedFormTarget>` in its loaded branch for its own forms the fresh
   list no longer draws, so a second click shows the list.
-- A page anyone may read that draws forms for a signed-in user carries
-  `[Authorize(Policy = ReadOnlyForVisitorsPolicy.Name)]`, not `[AllowAnonymous]`. The sign-in
-  check then runs before the form's token check, so a post from an ended session goes to sign-in
-  and back instead of a blank 400 (#1493).
+- A form for a signed-in user goes on a page with `[Authorize]`. The sign-in check then runs before the
+  form's token check, so a post from an ended session goes to sign-in and back instead of a blank 400
+  (#1493).
+- **Blazor's script leaves for the sign-in with a full page load** (ADR-0087, amendment of 2026-12-31). Its
+  fetch cannot go through another site, and on an address with a `#` it would ask again without an end. So the
+  login route and `SilentSignInMiddleware` answer it with the 204 of `ScriptNavigation`. A new way to the
+  sign-in server does the same first.
 - **A page that sends the reader to look for our e-mail** carries `EmailNotArrivedText.Sentence`, the
   owner's wording about the Spam folder and the other Gmail tabs (#1640). Never write such a hint by
   hand. The sign-in server has its own copy of the class.

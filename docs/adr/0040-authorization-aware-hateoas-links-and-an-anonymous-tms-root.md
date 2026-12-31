@@ -126,7 +126,7 @@ Kebab-case, matching the existing style. These names are a frozen public contrac
 | `self` | `GET /` | everyone |
 | `translation-file` | `GET /api/v1/translation-files/pl` | everyone |
 | `progress` | `GET /api/v1/progress` | everyone |
-| `translations` | `GET /api/v1/translations` | everyone |
+| `translations` | `GET /api/v1/translations` | translator+ (everyone until #1955, 2026-12-31) |
 | `translation-stats` | `GET /api/v1/translations/stats` | translator+ |
 | `game-versions` | `GET /api/v1/game-versions` | translator+ |
 | `contribution-data-export` | `GET /api/v1/translators/me/data-export` | any authenticated caller |

@@ -1,6 +1,6 @@
 # ADR-0086: A catalog entry is an aggregate with its texts
 
-**Status:** Accepted (amended 2026-12-29, #1895 and #366; 2026-12-30, #1966)
+**Status:** Accepted (amended 2026-12-29, #1895 and #366; 2026-12-30, #1966; 2026-12-31, #1974)
 **Date:** 2026-12-24
 **Decision-makers:** Solo maintainer (owner decisions of 2026-11-16 and 2026-12-24 on #363, of
 2026-12-24 on #368 and #375, and of 2026-12-26 and 2026-12-29 on #1895)
@@ -8,6 +8,45 @@
 rule and the type of a kind); ADR-0079 (how an aggregate loads its parts, amended for this ADR);
 ADR-0007 (what is not an aggregate); ADR-0011 (COPY); ADR-0023; ADR-0043; tickets #362 (epic),
 #363–#375, #1425, #1600
+
+## Amendment (2026-12-31, #1974): the zone of an entry is worked out on every read, not stored
+
+The catalog starts with the zones of the game and a few other groups (spec 0008, "The start page"). Nothing in the
+files says which category is a zone, so five rules and about 200 lines of ours place each name.
+
+**`CatalogCategoryPlaces` gives the places from the names alone.** It is a pure function in the Domain project. The
+start page, the `zone` filter of the list and the notices of an import all ask it, over one small query of the
+categories we have (about 1,500 rows).
+
+**Why nothing is stored.** The place of a name depends on the other names. "Khûd Zagin" is a category of deeds, and
+only the quests "Ikorbân Valley: Khûd Zagin" say which zone it is in. An import can replace the quests alone or the
+deeds alone (§2), so a stored zone would be wrong after it, on rows that the import did not touch. And a new line of
+ours works at once, with no new import and no backfill.
+
+**The group is an enum in Primitives.** §7 keeps the kind out of every answer as an enum, because a stored kind can
+be unknown after a rollback. A group is never stored, so that reason does not hold here. In Primitives, the domain and
+the contracts share one copy, and a test checks that every value has a Polish name. The cost: a website that is older
+than the API cannot read the answer when a new group is in it, for the seconds of a deploy. The page then shows its
+error box, and the search and the links to the whole lists still work.
+
+**What it costs**
+
+- A new name of the game that no rule places stands in „Pozostałe” until somebody adds a line. The import names it.
+- A new zone whose name already stands in another group goes to that group with no notice ("Umbar: X" to the
+  instances). A false zone among the lands would be the worse mistake, and the game names festivals and instances with
+  a colon too.
+
+**Rejected**
+
+- **The files of LOTRO Companion as the source.** `geoAreas.xml` lacks 18 of our 86 zones by name and has dungeons and
+  PvP places in it. The map of a quest would put "Festival" into the Shire.
+- **The group and the zone in columns, written by the import.** See "Why nothing is stored".
+- **The percentiles of the levels in SQL** (`percentile_disc`). The percentiles of single categories cannot be joined
+  into the one of a zone, and only our code knows which categories form one.
+- **The finished page held in memory.** The query takes 4 to 80 ms on a quarter of a CPU, so there is nothing to save,
+  and a held page would show old names after an import.
+- **A list of all 86 zones by hand.** 26 of them have categories with a colon, so rule 3 finds them. The lines would
+  help only a catalog that has deeds and no quests.
 
 ## Amendment (2026-12-29, #1895): the texts that an entry does not name are read, not stored
 

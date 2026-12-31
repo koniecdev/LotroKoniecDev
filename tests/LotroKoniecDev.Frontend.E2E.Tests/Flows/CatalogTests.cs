@@ -48,6 +48,7 @@ public sealed class CatalogTests : E2ETestBase
         firstDown.ShouldBe(Fixture.Catalog.NameOf(CatalogSeed.Quests));
 
         NameValueCollection address = HttpUtility.ParseQueryString(new Uri(Page.Url).Query);
+        address["kind"].ShouldBe("Quest");
         address["search"].ShouldBe(Fixture.Catalog.Token);
         address["sort"].ShouldBe("name:desc");
         address["page"].ShouldBe("2");
@@ -63,23 +64,20 @@ public sealed class CatalogTests : E2ETestBase
     }
 
     /// <summary>
-    /// A lock on the texts holds back the list alone, and one on the entries the categories too, as a database that
-    /// wakes up does. No answer that comes later may draw the form again.
+    /// The lock holds the list back, as a database that wakes up does. The answer may not draw the form again.
     /// </summary>
     [Theory]
-    [InlineData("Translations", "")]
-    [InlineData("CatalogEntries", "")]
-    [InlineData("CatalogEntries", "Shire")]
-    public async Task What_is_typed_while_the_page_loads_stays(string heldTable, string category)
+    [InlineData("Translations")]
+    [InlineData("CatalogEntries")]
+    public async Task What_is_typed_while_the_page_loads_stays(string heldTable)
     {
         // Arrange
         await OpenCatalogAsync();
-        await Page.Locator(".results-meta").WaitForAsync(LongWait);
         Task held = await Fixture.HoldTranslationTableAsync(heldTable, TimeSpan.FromSeconds(4));
 
         // Act
         await Page.GotoAsync(
-            $"{Fixture.FrontendBaseUrl}/catalog?search={Fixture.Catalog.Token}&category={category}",
+            $"{Fixture.FrontendBaseUrl}/catalog?search={Fixture.Catalog.Token}",
             new PageGotoOptions { WaitUntil = WaitUntilState.Commit });
         await Page.Locator(".loading-indicator").WaitForAsync(LongWait);
         await Page.GetByLabel("Wyszukaj", new() { Exact = true }).FillAsync("Bree");
@@ -88,7 +86,6 @@ public sealed class CatalogTests : E2ETestBase
         await Page.GetByLabel("Na stronie", new() { Exact = true }).SelectOptionAsync(PageSize);
         bool stillLoading = await Page.Locator(".loading-indicator").IsVisibleAsync();
         await Page.GetByText($"Znaleziono: {CatalogSeed.Quests}", new() { Exact = true }).WaitForAsync(LongWait);
-        await Page.Locator("#category option + option[value=Shire]").WaitForAsync(new() { State = WaitForSelectorState.Attached });
         await held;
 
         // Assert
@@ -97,7 +94,6 @@ public sealed class CatalogTests : E2ETestBase
         (await Page.GetByLabel("Rodzaj", new() { Exact = true }).InputValueAsync()).ShouldBe("Deed");
         (await Page.GetByLabel("Postęp", new() { Exact = true }).InputValueAsync()).ShouldBe("Complete");
         (await Page.GetByLabel("Na stronie", new() { Exact = true }).InputValueAsync()).ShouldBe(PageSize);
-        (await Page.GetByLabel("Kategoria", new() { Exact = true }).InputValueAsync()).ShouldBe(category);
     }
 
     [Theory]
@@ -154,6 +150,7 @@ public sealed class CatalogTests : E2ETestBase
         await Fixture.TranslationRows.EnsureSeededAsync(Page, Fixture.FrontendBaseUrl);
         await Fixture.Catalog.EnsureSeededAsync(Page, Fixture.FrontendBaseUrl);
         await Page.GetByRole(AriaRole.Link, new() { Name = "Katalog", Exact = true }).ClickAsync();
-        await Page.GetByRole(AriaRole.Heading, new() { Name = "Katalog treści gry", Exact = true }).WaitForAsync(LongWait);
+        await Page.GetByRole(AriaRole.Link, new() { Name = "Wszystkie zadania", Exact = true }).ClickAsync();
+        await Page.Locator(".results-meta").WaitForAsync(LongWait);
     }
 }

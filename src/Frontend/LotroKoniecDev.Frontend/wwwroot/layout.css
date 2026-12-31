@@ -438,6 +438,17 @@ code {
     margin-left: auto;
 }
 
+/* As tall as the fields next to them: the fields have bigger letters, and a button does not take the line height
+   of the page. */
+.filter > .filter-actions > .btn {
+    line-height: 23.25px;
+}
+
+/* A name can have 100 letters, so it gets more room than the search. */
+.filter > .field-chosen {
+    flex: 2 1 256px;
+}
+
 .field-conflicts .checkbox,
 .field-mine .checkbox {
     padding: 12px 0;
@@ -1298,8 +1309,9 @@ main:has(> .home-banner) {
     color: var(--text-mute);
 }
 
-.catalog-range + .catalog-range {
-    margin-top: 10px;
+/* A gap and not a margin, so the first level range with a match has none above it. */
+.catalog-group > .panel-body {
+    gap: 24px;
 }
 
 .catalog-range h3 {
@@ -1393,14 +1405,9 @@ details[open] > summary.catalog-row > .catalog-name::before {
     font-feature-settings: "tnum" 1;
 }
 
-/* The chosen name in the filter form of the list stands on the line of the fields. A name can have 100 letters. */
+/* The chosen name in the filter form of the list stands on the line of the text in the fields. */
 .chosen-name {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0 6px;
-    min-height: 43px;
-    font-size: 14px;
+    padding: 13px 0;
     overflow-wrap: anywhere;
 }
 
@@ -2610,6 +2617,10 @@ details[open] > summary.catalog-row > .catalog-name::before {
         display: grid;
         grid-template-columns: 1fr;
         gap: 12px;
+    }
+
+    .chosen-name {
+        padding: 0;
     }
 
     .filter-actions {

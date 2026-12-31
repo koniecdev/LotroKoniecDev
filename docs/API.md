@@ -103,7 +103,7 @@ endpoint without its own metadata returns **401** to an anonymous caller. Public
 |---|---|---|
 | (fallback) | authenticated user | every endpoint without its own metadata |
 | `RequireAuthenticatedUser` | authenticated user, any role | `GET /api/v1/translators/me/data-export` |
-| `RequireTranslatorRole` | role `Admin` **or** `Translator` | the translation list, a translation's detail, the stats, game-version reads, translation save, glossary reads, the catalog list, its categories and one catalog entry |
+| `RequireTranslatorRole` | role `Admin` **or** `Translator` | the translation list, a translation's detail, the stats, game-version reads, translation save, glossary reads, the catalog list, its start page and one catalog entry |
 | `RequireReviewerRole` | role `Admin` **or** `Reviewer` | add, change and remove a glossary entry (#1369) |
 | `RequireAdminRole` | role `Admin` | approve, bulk approve, register, renumber and delete a game version, import, the catalog import, the glossary's file upload |
 | `ApiScope` / `RequireServiceScope` | `scope` contains `api` / `service` | defined for service paths, used by no endpoint today |
@@ -289,7 +289,7 @@ Paginated lists return a `PaginationResponse<T>`:
 ```
 
 `page` defaults to `1` (at least 1); `pageSize` defaults to `50` and is **clamped to 1–100** on the
-server. Unpaged collections (game versions and the categories of the catalog — there are few) return a
+server. Unpaged collections (game versions and the groups of the catalog's start page — there are few) return a
 `CollectionResponse<T>` (`{ items, links }`) instead.
 
 Three list endpoints take an optional multi-field **`?sort=`** (`SortParser.cs`,
@@ -861,7 +861,7 @@ the data in ADR-0090).
 | Method | Route | Auth | Result |
 |---|---|---|---|
 | `GET` | `/api/v1/catalog-entries` | `RequireTranslatorRole` | **200** `PaginationResponse<CatalogEntryListItemResponse>` · **400** (a `progress` that does not bind, such as `progress=done`, an empty `progress=` or `progress=untouched`: the name is case-sensitive. Also a `progress` that is not exactly one filter, such as `progress=7` or `progress=Untouched,Complete`: `CatalogEntries.UnknownProgress`.) |
-| `GET` | `/api/v1/catalog-entries/categories` | `RequireTranslatorRole` | **200** `CollectionResponse<string>` |
+| `GET` | `/api/v1/catalog-entries/categories` | `RequireTranslatorRole` | **200** `CollectionResponse<CatalogCategoryGroupResponse>` |
 | `GET` | `/api/v1/catalog-entries/{kind}/{did:int}` | `RequireTranslatorRole` (#1955) | **200** `CatalogEntryDetailResponse` · **404** `CatalogEntry.NotFound` |
 
 One entry is a quest, a deed or another game object with its texts (spec 0008, ADR-0086). `did` is the game's own
@@ -876,6 +876,7 @@ is a 404.
 |---|---|
 | `kind` | the kind, in any letter case. Default: `Quest`. An unknown one gives an empty list |
 | `category` | the whole name of a category, as `/categories` gives it |
+| `zone` | the name of a zone, as `/categories` gives it (#1974). It takes every category of that zone. Accents, letter case and "The" at the start do not matter. An unknown one gives an empty list. With `category` both must match |
 | `search` | a part of the entry's name, in any letter case |
 | `progress` | `Untouched` (no approved text, also when drafts wait), `InProgress` (some approved, not all) or `Complete` (all approved). An entry with no text to translate is in none of them |
 | `sort` | `name`, `level`, `category`, `progress` (§6). The default order stays behind the keys you name: category, level, name, DID |
@@ -897,8 +898,33 @@ is a 404.
   the count: about 6 seconds on a quarter of a CPU.
 - **Links:** `self` on each entry, and the page links on the list.
 
-**The categories** (`GET /catalog-entries/categories?kind=`) are the names for the `category` option, each once and
-in alphabetical order. `kind` works as in the list.
+**The start page** (`GET /catalog-entries/categories`, no options) has every category of the quests and the deeds in its
+zone or group, in the order the page shows them (spec 0008, #1974).
+
+```json
+{ "items": [ { "group": "Zones", "rows": [
+  { "name": "Moria", "levelRange": "UpTo65", "lowestLevel": 52, "highestLevel": 60,
+    "kinds": [ { "kind": "Quest", "category": null, "entries": 438, "approved": 120, "totalSlots": 4100 },
+               { "kind": "Deed", "category": null, "entries": 65, "approved": 0, "totalSlots": 420 } ],
+    "parts": [ { "name": "The Great Delving", "levelRange": null, "lowestLevel": 50, "highestLevel": 52,
+      "kinds": [ { "kind": "Quest", "category": "Moria: The Great Delving", "entries": 34, "approved": 9, "totalSlots": 300 } ],
+      "parts": [] } ] } ] } ] }
+```
+
+- **`group`** is one of `Zones`, `Story`, `Instances`, `Missions`, `ClassesAndRaces`, `Factions`, `Crafting`, `Festivals`,
+  `PvP` and `Other`. **`levelRange`** is one of `UpTo50`, `UpTo65`, `UpTo95`, `UpTo105`, `UpTo129`, `UpTo139` and
+  `From140`, only on a zone, and `null` for a zone with no level. Both are keys: a client has its own words for them.
+  A group with no rows is left out, so an empty catalog gives an empty list.
+- **`category`** is the value for the `category` option of the list. On a zone it is `null`: ask the list with `zone` and
+  the row's `name`.
+- **`lowestLevel` and `highestLevel`** are the 10th and the 90th percentile, from the quests, and from the deeds only in a
+  row with no quest. A level code does not count. Both are `null` when no level is left.
+- **`parts`** has every name inside a zone, and it is empty when the zone has only its own.
+- **`approved` and `totalSlots`** come from the held counts, like the `progress` filter, so they can be a few seconds
+  behind. A name that an import just brought has `0` in both until the next count. The first request after a start of
+  the API waits for the first count, as above.
+- An entry with no category is not in the answer. The list still has it.
+- **Links:** `self`.
 
 **One entry** (`GET /catalog-entries/{kind}/{did}`) shows its texts.
 A `did` that is not a 32-bit integer matches no endpoint, so a signed-in caller gets a 404 and any other caller a 401,
@@ -987,15 +1013,16 @@ translation and schedules no rebuild of the players' file.
   translate. **`danglingSlots`** are the others. Some are normal, because the files and our export can come from
   different game versions.
 - **`warnings`** are notices, not errors. Each one has a `code`, the whole notice in English and its data, so a client
-  can say it in its own language (#1952). `count` and `firstDid` are `null` only for a missing category list:
+  can say it in its own language (#1952). `count` and `firstDid` are `null` for the two notices about names (#1974):
 
 | `code` | What it says | `details` |
 |---|---|---|
-| `CatalogImport.CategoryListMissing` | the zip lacks one or both files of a category list, so the categories keep their numbers | the missing files |
 | `CatalogImport.RecordWithoutTexts` | records with no texts were left out | empty |
 | `CatalogImport.RecordWithoutName` | records with no name were left out | empty |
 | `CatalogImport.CategoryWithoutName` | the list has no English name for a category, so it kept its number | empty |
 | `CatalogImport.TextInUnknownPlace` | texts in a place the import does not know were not read. At most 100 such notices per file | the one place |
+| `CatalogImport.CategoryWithoutGroup` | no rule of the start page places these categories, so they stand in the group `Other` | the categories |
+| `CatalogImport.NewZone` | the catalog did not have these zones before. Not sent when it had no zone at all | the zones |
 
 No file, or a missing, blank or too long label (`CompanionDataset.Label.NullOrEmpty` / `.LongerThanAllowed`) →
 **400**. Every other defect of the upload is a **422**, and nothing changes:
@@ -1005,6 +1032,7 @@ No file, or a missing, blank or too long label (`CompanionDataset.Label.NullOrEm
 | `CatalogImport.NotAZip` | the file is not a zip, or its list of files is damaged |
 | `CatalogImport.NoKnownFile` | the zip has neither `quests.xml` nor `deeds.xml` |
 | `CatalogImport.SameFileTwice` | the zip has a file the import reads more than once |
+| `CatalogImport.CategoryListMissing` | a kind in the zip lacks one or both files of its category list. The answer names every missing file (#1974) |
 | `CatalogImport.UnpackedTooLarge` | the files the import reads are over the unpacked limit |
 | `CatalogImport.DamagedFile` | a file cannot be unpacked, does not match its checksum in the zip, or uses a password or an unknown compression |
 | `CatalogImport.ParseFailed` | errors inside the files. The answer has their number and the first 10, each with its file, line and id |

@@ -37,11 +37,16 @@ detail a session needs when it changes the website.
   #1569 adds the other forms. The "sent" state is an attribute on the form, because Blazor removes it when it draws
   the page again, and a variable would leave a form that looks ready and does nothing. The browser's Stop button
   ends a send with no event on the form, so the script listens to `navigateerror` of the Navigation API too.
+- **`wwwroot/js/catalog-search.js` filters the names on the catalog's start page while the reader types** (#1974). It
+  is an extra: without the file every name is there and Enter still looks for quests. The names come after the page, so
+  the script applies the box once at its start and after every `enhancedload`, inside a `try`. The state before the
+  search stands in an attribute on each `<details>`, as in `submit-once.js`. The rows are hidden with `hidden`, so no
+  style may set a `display` on them.
 - **On a streamed page, a component that draws a form before its data came awaits nothing (#369).** A streamed
   update replaces the whole component that changed, and every field in it goes back to the server's value. So
-  what the reader typed or chose while the page loaded is lost, and the next press sends the old values. Start
-  the load, hand its task to small components that wait for it, and let a field that is drawn again offer no
-  change before that. `Components/Pages/Catalog/Catalog.razor` is the template. A page that draws its form only
+  what the reader typed or chose while the page loaded is lost, and the next press sends the old values. Give the load
+  to a component of its own below the form. `Components/Pages/Catalog/CatalogStart.razor` with `CatalogGroups.razor` is
+  the template. A field that needs the loaded data waits in a small component too, and it offers no change before that. A page that draws its form only
   after its one load, such as the account pages, cannot lose anything. `/translations` still has the defect
   (#1949).
 - `scripts/check-ssr-purity.sh` (+ `.ps1` twin) gates all of it in **both** `pr-verify` and `ci`,

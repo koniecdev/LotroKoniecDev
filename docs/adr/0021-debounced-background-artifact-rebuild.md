@@ -1,7 +1,7 @@
 # ADR-0021: Debounced background artifact rebuild — writes schedule, a worker projects
 
 **Status:** Accepted (amended 2026-12-29 — see "Amendment: the worker also counts the home page numbers", and
-2026-12-31 — see "Amendment: the worker also counts the progress of the catalog")
+2026-12-31 — see "Amendment: the worker also counts the progress of the catalog", with the start page of #1974)
 **Date:** 2026-07-02
 **Decision-makers:** Solo maintainer
 **Related:** TranslationSystem.API (TranslationFiles/Translations/Import slices), Persistence store, ticket #289 (PERF-04), performance audit 2026-07-02 finding P1-2, ADR-0007 (amended by this ADR), spec 0001
@@ -252,10 +252,14 @@ in memory, are counted again in the background after an approval and after an im
 - `CatalogProgressSnapshot`, a singleton, holds the approved count and the total of every entry, by kind and DID.
   Its rules are the ones of the home page numbers (one count at a time, the two tokens, only a good count replaces
   the numbers), so both share the base class `HeldSnapshot`.
-- Only the progress filter and the progress sort read it. The database still puts the entries in order, with the
+- The progress filter, the progress sort and, since #1974, the start page of the catalog read it. The database still puts the entries in order, with the
   progress left out, and the server adds the progress in memory: inside each group of entries that are equal in
   every sort key before it. So no code of ours decides which of two names comes first. The bars of the page are
   counted live.
+- **The start page needs the sum of each kind and category** (#1974), so one count gives both: the numbers per entry
+  and those sums (`CatalogProgressNumbers`). No text is counted twice, and the start page can be as far behind an
+  approval as the filter. After an import a new category has no sum until the next count, and the page then shows its
+  entries with no bar.
 - A signal to the worker now says two things: the language whose file to rebuild, or none, and whether to count the
   catalog. The home page numbers are counted in every round, as before.
 

@@ -209,9 +209,14 @@ One test class per flow, in `Flows/`:
   a term, next to a newer version (#1369).
 - `CatalogTests`: a search, a sort by „Nazwa” in both directions and the second page of `/catalog` work
   together through the address, and the page never scrolls sideways, also with a very long kind typed into the
-  address; what is typed into the filter form while the list or the categories load stays there (#369). Its quests come from
+  address; what is typed into the filter form while the list loads stays there (#369). Its quests come from
   `CatalogSeed`, which uploads a small zip through `/import-export` as the admin (#1952). An import replaces
-  every quest, so another flow that imports a zip must carry these quests too.
+  every quest and deed, so another flow that imports a zip must carry these too.
+- `CatalogStartTests`: the start page of the catalog (#1974): from a zone to its list, to a quest and back with the
+  zone kept; a zone that opens to its parts, by the keyboard too; the search box, which finds a name without its
+  accent, opens what has a match and says when nothing does; Enter, which looks for quests, also with our script file
+  blocked; Back, after which every name is there again; what is typed before the names load, on a full load and on a
+  page that Blazor changes in place; and no sideways scroll with everything open.
 - `CatalogImportTests`: the admin sends a file that is not a zip and reads why it was refused, then sends the
   zip of `CatalogSeed` and reads its counts; a double click sends the zip once; and the button works again
   after a stopped upload, and when the page comes back from the browser's cache or Blazor draws it again (#1952).
@@ -222,7 +227,7 @@ One test class per flow, in `Flows/`:
 - `EditorCatalogEntryTests`: a whole quest walked in the editor, from a filtered catalog list to its last text and
   back to the same list; a typed text does not follow a link to another text; and on a phone a long name breaks and
   the links to the neighbours share a line (#371). Its quest has a token of its own too.
-- Both list flows, `CatalogTests`, `CatalogEntryTests`, `EditorCatalogEntryTests`, `EditorLayoutTests`, `EditorSaveAndNextTests`, `EditorHistoryTests`, `EditorStaleSaveTests` and `GlossaryTests` get their rows from `TranslationRowsSeed`
+- Both list flows, `CatalogTests`, `CatalogStartTests`, `CatalogEntryTests`, `EditorCatalogEntryTests`, `EditorLayoutTests`, `EditorSaveAndNextTests`, `EditorHistoryTests`, `EditorStaleSaveTests` and `GlossaryTests` get their rows from `TranslationRowsSeed`
   (`PlaywrightStackFixture.TranslationRows`):
   the first flow that needs them signs in as the admin the auth host seeds
   (`PlaywrightStackFixture.Admin`), registers a game version and uploads one `exported.txt` built in

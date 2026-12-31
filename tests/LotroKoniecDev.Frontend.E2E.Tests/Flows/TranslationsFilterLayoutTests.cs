@@ -5,10 +5,9 @@ using Shouldly;
 namespace LotroKoniecDev.Frontend.E2E.Tests.Flows;
 
 /// <summary>
-/// The translation list's filter row holds six fields for a visitor (#1477) and seven for a signed-in
-/// user, who also gets "Tylko moje" (#1491). On a narrow desktop window the last fields wrap to a second
-/// line, the search box keeps a usable width, and the status select keeps its longest label. Only a
-/// browser with the real fonts shows it. Below 881 px the mobile rule stacks the fields.
+/// The translation list's filter row holds seven fields (#1477, #1491). On a narrow desktop window the last
+/// fields wrap to a second line, the search box keeps a usable width, and the status select keeps its longest
+/// label. Only a browser with the real fonts shows it. Below 881 px the mobile rule stacks the fields.
 /// </summary>
 public sealed class TranslationsFilterLayoutTests : E2ETestBase
 {

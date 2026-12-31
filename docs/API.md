@@ -911,9 +911,11 @@ as every unknown address does.
   "slots": [
     { "sortOrder": 0, "role": "Name", "objectiveIndex": null, "fileId": 620756992, "gossipId": 1,
       "translation": { "id": "0190...", "fileId": 620756992, "gossipId": 1, "sourceText": "The Bird and Baby",
-        "translatedText": "Ptak i Dziecię", "status": "Draft", "submitter": null,
+        "translatedText": "Ptak i Dziecię", "status": "Draft",
+        "submitter": { "id": "0190...", "displayName": "Aragorn" },
         "updatedAt": "2026-06-19T08:30:00+00:00", "place": null,
-        "proposalToApprove": { "id": "0193...", "text": "Ptak i Dziecię", "author": null, "outcome": "Waiting" },
+        "proposalToApprove": { "id": "0193...", "text": "Ptak i Dziecię",
+          "author": { "id": "0190...", "displayName": "Aragorn" }, "outcome": "Waiting" },
         "translatedTextETag": "\"a54253c4cc422ef6\"" } },
     { "sortOrder": 1, "role": "Objective", "objectiveIndex": 1, "fileId": 620756992, "gossipId": 2, "translation": null },
     { "sortOrder": 2, "role": "Other", "objectiveIndex": null, "fileId": 620756992, "gossipId": 3,

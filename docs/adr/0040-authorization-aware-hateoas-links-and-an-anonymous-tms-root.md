@@ -17,7 +17,7 @@ both load-bearing:
 2. **The one client that most needs discovery could not reach it.** Three TMS endpoints are
    deliberately anonymous — `GetTranslationFile` (the CLI's download, #309-era decision),
    `GetPublicProgress` (the public home page) and `ListTranslations`. An unauthenticated client had
-   no way to learn about any of them.
+   no way to learn about any of them. *(2026-12-31, #1955: `ListTranslations` needs a sign-in now.)*
 
 The frontend was already written against the fixed shape: `DiscoveryCache` keys its TMS entry by auth
 state precisely because "the API tailors its HATEOAS link set per role". The API never delivered that

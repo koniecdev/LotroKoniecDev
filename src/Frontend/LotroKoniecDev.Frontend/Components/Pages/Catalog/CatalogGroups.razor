@@ -32,7 +32,13 @@ else
                     @foreach ((CatalogLevelRange? range, IReadOnlyList<CatalogCategoryRowResponse> zones) in ByRange(group.Rows))
                     {
                         <section class="catalog-range" data-catalog-range>
-                            <h3>@CatalogGroupDisplay.Label(range)@if (CatalogGroupDisplay.Lands(range) is { } lands) {<span> · @lands</span>}</h3>
+                            <h3>
+                                @CatalogGroupDisplay.Label(range)
+                                @if (CatalogGroupDisplay.Lands(range) is { } lands)
+                                {
+                                    <span> · @lands</span>
+                                }
+                            </h3>
                             <CatalogCategoryRows Rows="@zones"/>
                         </section>
                     }

@@ -1,18 +1,20 @@
-@using System.Globalization
 @using LotroKoniecDev.TranslationSystem.Contracts.CatalogEntries
 
-@* About 490 rows stand on the page, and the site sends it uncompressed, so a row has as little markup as it can. *@
+@* js/catalog-search.js reads the name of each row from its attribute. *@
 <ul class="catalog-rows">
     @foreach (CatalogCategoryRowResponse row in Rows)
     {
         <li data-catalog-name="@SearchedNamesOf(row)">
             @if (Opens(row))
             {
-                <details><summary class="catalog-row">@Cells(row)</summary><CatalogCategoryRows Rows="@row.Parts"/></details>
+                <details>
+                    <summary class="catalog-row"><CatalogCategoryCells Row="@row"/></summary>
+                    <CatalogCategoryRows Rows="@row.Parts"/>
+                </details>
             }
             else
             {
-                <div class="catalog-row">@Cells(row)</div>
+                <div class="catalog-row"><CatalogCategoryCells Row="@row"/></div>
             }
         </li>
     }
@@ -24,21 +26,6 @@
 
     [Parameter, EditorRequired]
     public required IReadOnlyList<CatalogCategoryRowResponse> Rows { get; set; }
-
-    /// <summary>
-    /// Only spans, because a summary may hold nothing bigger than a heading. One cell for each kind, also when the row
-    /// has no entry of it, so the numbers of all rows stand in columns.
-    /// </summary>
-    private static RenderFragment Cells(CatalogCategoryRowResponse row) =>
-        @<text><span class="catalog-name">@row.Name</span><span class="catalog-levels">@CatalogGroupDisplay.Levels(row)</span>@foreach (string kind in CatalogKindDisplay.Kinds) {<span class="catalog-kind">@foreach (CatalogCategoryNumbersResponse numbers in row.Kinds.Where(numbers => numbers.Kind == kind)) {@Numbers(row, numbers)}</span>}</text>;
-
-    private static RenderFragment Numbers(CatalogCategoryRowResponse row, CatalogCategoryNumbersResponse numbers)
-    {
-        CatalogProgressView progress = CatalogProgressView.From(numbers.Approved, numbers.TotalSlots);
-        string percent = progress.ApprovedPercent.ToString(CultureInfo.InvariantCulture);
-
-        return @<text><a href="@CatalogListQuery.Of(row, numbers).ToPageRelativeUri(1)">@CatalogKindDisplay.Label(numbers.Kind) @numbers.Entries</a>@if (progress.HasTextsToTranslate) {<span class="progress" role="progressbar" aria-label="Zatwierdzone teksty" aria-valuenow="@percent"><span class="progress-bar" style="width: @percent%"></span></span><span class="catalog-percent">@percent%</span>}</text>;
-    }
 
     /// <summary>
     /// Only when its parts show other numbers than the zone itself: the quests or the deeds are in more than one

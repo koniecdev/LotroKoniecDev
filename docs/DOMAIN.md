@@ -431,8 +431,6 @@ aktywnych wierszy upload by usunął. Przy pierwszym imporcie nie ma aktywnych w
 i guard truncacji nie zadziała. `HasPolish` (`Draft`/`Approved`/`NeedsReview`) decyduje, czy zmiana
 źródła liczy się jako unieważnienie (`InvalidatedCount`).
 
----
-
 ### CatalogCategoryPlaces, CatalogLevels, CatalogStoryPlace
 
 `src/TranslationSystem/…Domain/Aggregates/CatalogEntryAggregate/Services/`
@@ -447,6 +445,8 @@ Trzy czyste funkcje strony startowej katalogu (spec 0008, #1974). Nic z nich nie
   krainy. Poziom poniżej 1 to kod gry i się nie liczy.
 - **`CatalogStoryPlace.Of(nazwa)`** czyta tom i księgę z nazwy „Epic - Vol. I, Book 9: …”, żeby księga 9 stała przed
   księgą 10.
+
+---
 
 ## Projekcja: PrecomputedTranslationFile
 

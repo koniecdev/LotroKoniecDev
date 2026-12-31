@@ -39,9 +39,9 @@ detail a session needs when it changes the website.
   ends a send with no event on the form, so the script listens to `navigateerror` of the Navigation API too.
 - **`wwwroot/js/catalog-search.js` filters the names on the catalog's start page while the reader types** (#1974). It
   is an extra: without the file every name is there and Enter still looks for quests. The names come after the page, so
-  the script applies the box once at its start and after every `enhancedload`, inside a `try`. The state before the
-  search stands in an attribute on each `<details>`, as in `submit-once.js`. The rows are hidden with `hidden`, so no
-  style may set a `display` on them.
+  the script applies the box once at its start and after every `enhancedload`, inside a `try`. An attribute marks each
+  `<details>` that the search opened, as in `submit-once.js`, so it closes only those again. The rows are hidden with
+  `hidden`, so no style may set a `display` on them.
 - **On a streamed page, a component that draws a form before its data came awaits nothing (#369).** A streamed
   update replaces the whole component that changed, and every field in it goes back to the server's value. So
   what the reader typed or chose while the page loaded is lost, and the next press sends the old values. Give the load

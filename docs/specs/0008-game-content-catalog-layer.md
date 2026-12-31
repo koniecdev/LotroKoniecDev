@@ -74,8 +74,8 @@ catalog entry covers.
   Two aggregates in the Domain project: `CatalogEntry` with its text slots, and `CompanionDataset`
   (owner decision of 2026-12-24, ADR-0086).
 - **Import slice** `POST /api/v1/catalog-entries/import` (Admin): multipart **zip** upload
-  containing any subset of Companion's `lore/*.xml` files (+ optional `enums/*.xml`,
-  `labels/en/enum-*.xml` for category names). Streaming parse (`XmlReader`), all-or-nothing
+  containing any subset of Companion's `lore/*.xml` files, each with the two files of its category list
+  (`enums/*.xml` and `labels/en/enum-*.xml`, required since #1974). Streaming parse (`XmlReader`), all-or-nothing
   **replace per imported kind** in one transaction, summary with dangling/matched counts per kind. EF writes
   the entries in groups of at most 2,000 rows. There is no `COPY`: #366 measured both, and the time it saves is
   no bottleneck (ADR-0086, amendment of 2026-12-29).
@@ -172,6 +172,7 @@ catalog entry covers.
   - a file with more than 500,000 entries and texts together (`quests.xml` has 196,897);
   - the same DID in two entries of one file;
   - a file that is not a zip, or a zip whose files cannot be unpacked;
+  - a kind whose category list lacks one or both of its files (#1974);
   - files that have more than 128 MB together when they are unpacked. Only the files we read count (41 MB in
     Update 50.3).
 - The answer to a refused upload names the number of errors and shows the first 10, from all files together,
@@ -197,8 +198,8 @@ catalog entry covers.
   file is the order of the slots.
 - Entry fields: `Name` = inline English `name=` attribute (display convenience; its *translation*
   lives in the `Name` slot via `rawName`'s token). `Name` is never blank; ADR-0086 says what a mapper
-  does with a record that has no name. `Category` = resolved English enum label when
-  the enum files are present in the zip, else the raw code as string. Quests and deeds have a list each
+  does with a record that has no name. `Category` = the English label of its code, or the code as text when the list
+  gives it no name. Quests and deeds have a list each
   (`QuestCategory`, `DeedCategory`), and the same number means different things in them: 9 is "Hoarhallow"
   for quests and "Class" for deeds. So each kind names its list (owner decision on #365, 2026-12-28), and a
   category name comes only from that list. A list needs both of its files, `enums/<list>.xml` and

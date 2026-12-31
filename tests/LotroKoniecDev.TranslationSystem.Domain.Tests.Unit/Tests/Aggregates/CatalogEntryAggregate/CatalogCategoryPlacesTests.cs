@@ -124,6 +124,28 @@ public sealed class CatalogCategoryPlacesTests
     }
 
     [Fact]
+    public void Of_NameOfAZoneThatIsAlsoAPartOfAnotherOne_ShouldStandInItsOwnZone()
+    {
+        // Act
+        CatalogCategoryPlace place = CatalogCategoryPlaces.Of(["Farland: Newland", "Newland: East", "Newland"])["Newland"];
+
+        // Assert
+        place.ShouldBe(new CatalogCategoryPlace(CatalogCategoryGroup.Zones, "Newland", "Newland", IsKnown: true));
+    }
+
+    /// <summary>The list folds the zone that a caller typed, so any text must have a place and none may throw.</summary>
+    [Theory]
+    [MemberData(nameof(NaughtyStringCases.All), MemberType = typeof(NaughtyStringCases))]
+    public void Of_HostileName_ShouldGiveItOnePlace(string name)
+    {
+        // Act
+        IReadOnlyDictionary<string, CatalogCategoryPlace> places = CatalogCategoryPlaces.Of([name, $"Moria: {name}"]);
+
+        // Assert
+        places.Count.ShouldBe(2);
+    }
+
+    [Fact]
     public void Of_DeedsWithoutTheQuests_ShouldNotKnowAZoneThatOnlyQuestsName()
     {
         // Act: the place depends on the names of the quests too, and that is why nobody stores it (ADR-0086).
@@ -186,6 +208,7 @@ public sealed class CatalogCategoryPlacesTests
     [InlineData("Khûd Zagin", "khud zagin")]
     [InlineData("LOTHLÓRIEN", "lothlorien")]
     [InlineData("Theodred", "theodred")]
+    [InlineData("Mo\uFFFEria", "mo ria")]
     [InlineData("", "")]
     public void Fold_Name_ShouldDropAccentsLetterCaseAndTheArticle(string name, string expected)
     {
@@ -194,6 +217,16 @@ public sealed class CatalogCategoryPlacesTests
 
         // Assert
         folded.ShouldBe(expected);
+    }
+
+    [Fact]
+    public void Fold_HalfOfASurrogatePair_ShouldReplaceIt()
+    {
+        // Act
+        string folded = CatalogCategoryPlaces.Fold("Moria" + '\uD800');
+
+        // Assert
+        folded.ShouldBe("moria\uFFFD");
     }
 
     [Fact]

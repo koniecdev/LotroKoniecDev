@@ -14,6 +14,9 @@ public static class CatalogCategoryPlaces
     private const string PartSeparator = ": ";
     private const string Article = "the ";
 
+    /// <summary>U+FFFE, which Unicode gives to no character.</summary>
+    private const int NoCharacter = 0xFFFE;
+
     private static readonly IReadOnlyDictionary<string, KnownPlace> Lines = ReadLines();
 
     private static readonly IReadOnlyList<(string Beginning, KnownPlace Place)> Beginnings =
@@ -120,7 +123,11 @@ public static class CatalogCategoryPlaces
     {
         ArgumentNullException.ThrowIfNull(name);
 
-        string withoutAccents = string.Concat(name
+        // Normalize throws on U+FFFE and on half of a surrogate pair. The runes already replace the second one.
+        string normalizable = string.Concat(name
+            .EnumerateRunes()
+            .Select(character => character.Value is NoCharacter ? " " : character.ToString()));
+        string withoutAccents = string.Concat(normalizable
             .Normalize(NormalizationForm.FormD)
             .Where(character => CharUnicodeInfo.GetUnicodeCategory(character) is not UnicodeCategory.NonSpacingMark));
         string lowerCase = withoutAccents.ToLowerInvariant();

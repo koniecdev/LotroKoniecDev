@@ -329,6 +329,8 @@ public sealed class ListCatalogEntriesTests : IAsyncLifetime
     [InlineData("?zone=%00", new[] { 2, 1, 3, 4 })]
     [InlineData("?zone=The%20Great%20Delving", new int[0])]
     [InlineData("?zone=NoSuchZone", new int[0])]
+    [InlineData("?zone=%EF%BF%BE", new int[0])]
+    [InlineData("?zone=%F0%9F", new int[0])]
     [InlineData("?zone=Moria&category=Moria", new[] { 2 })]
     [InlineData("?zone=Moria&category=Shire", new int[0])]
     [InlineData("?zone=Moria&search=halls", new[] { 1 })]

@@ -280,10 +280,10 @@ all data in the database's memory:
 
 - One count takes 3 to 6 s while pages are opened beside it. The filter follows an approval, a bulk approval or an
   import after about 7 s: the 2 s window, the rebuild of the file and the count.
-- With one approval per second, so with a count running most of the time, the slowest of 80 views of the
-  translation list with a status filter took 981 ms. The plain list stayed under 600 ms and the editor under
-  700 ms.
-- The first progress view right after a restart waits for the count: 5.8 s.
+- With one approval per second, so with a count running most of the time, the slowest of 100 views of the
+  translation list with a status filter took 981 ms. The plain list stayed under 700 ms and the editor under
+  800 ms.
+- The first progress view right after a restart waits for the count: 5.6 to 5.8 s.
 - Nobody has measured how long the same count takes on the production database, whose storage is slower. Event 1407
   shows it.
 
@@ -292,8 +292,8 @@ asked for during a count is built a few seconds later. A count that keeps reachi
 tried four times, so one failed count can hold the file back for about 2 minutes. The home page amendment above says
 that such a rebuild would wait on the same connection anyway. That is not true for a count that is only slow, so this
 is an accepted cost. The growing pause keeps it rare: without it, a count that never succeeds would start again 2 s
-after each failure, hold back every new file and never let the database sleep. With it, such a count wakes a sleeping
-database once an hour in the end. Right after a start the wait can be longer, because page views count too while
+after each failure, hold back every new file and never let the database sleep. With it, only a round with an approval
+or an import still pays for such a count, and in the end it wakes a sleeping database once an hour. Right after a start the wait can be longer, because page views count too while
 nothing is held, one after another, and the worker waits for its turn.
 
 **Not chosen**

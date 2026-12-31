@@ -539,8 +539,8 @@ public sealed class TranslationFileRebuildWorkerTests
     [Fact]
     public async Task ExecuteAsync_WhenTheCatalogCountNeverSucceeds_ShouldWaitLongerAfterEachFailureUpToAnHour()
     {
-        // Arrange: a count that always runs into the time limit must not keep a small database busy. It takes about
-        // 2 minutes, longer than the first pauses, so a pause starts when the count ends.
+        // Arrange: a count that always runs into the time limit must not keep a small database busy. Such a count
+        // takes about 2 minutes, longer than the first pauses. A pause must start when the count ends.
         int[] pausesInSeconds = [30, 60, 120, 240, 480, 960, 1_920, 3_600, 3_600];
         TimerWatchingTimeProvider clock = new();
         int catalogCounts = 0;

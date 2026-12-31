@@ -80,19 +80,6 @@ public sealed class CatalogEntryContractSnapshotTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task GetCatalogEntry_Anonymously_MatchesThePublicHateoasContract()
-    {
-        // The rows carry no links and no author (#1543), as on the public list.
-        using HttpClient client = _factory.CreateClient();
-
-        using HttpResponseMessage response = await ApiSnapshot.GetHateoasAsync(client, EntryRoute);
-        string body = await ApiSnapshot.IndentAsync(response);
-
-        response.StatusCode.ShouldBe(HttpStatusCode.OK);
-        await Verifier.Verify(body, "json");
-    }
-
-    [Fact]
     public async Task ListCatalogEntries_AsTranslator_MatchesTheHateoasContract()
     {
         using HttpClient client = _factory.TranslatorClient();

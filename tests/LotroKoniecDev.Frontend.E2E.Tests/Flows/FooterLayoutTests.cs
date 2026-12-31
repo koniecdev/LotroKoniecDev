@@ -26,7 +26,7 @@ public sealed class FooterLayoutTests : E2ETestBase
 
     [Theory]
     [InlineData("/", 1920)]
-    [InlineData("/translations", 1366)]
+    [InlineData("/instalacja", 1366)]
     [InlineData("/regulamin", 1920)]
     [InlineData("/", 390)]
     public async Task Risk_note_starts_at_the_left_edge_and_keeps_a_readable_line(string path, int width)

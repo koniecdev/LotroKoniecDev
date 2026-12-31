@@ -74,8 +74,7 @@ public sealed class AuthFlowE2ETests : E2ETestBase
         }
     }
 
-    // The stats endpoint stands in for any protected endpoint, because the translations list is public
-    // (#309).
+    // The stats endpoint stands in for any protected endpoint.
     [Fact]
     public async Task TmsApi_RejectsProtectedEndpoint_WithoutToken()
     {

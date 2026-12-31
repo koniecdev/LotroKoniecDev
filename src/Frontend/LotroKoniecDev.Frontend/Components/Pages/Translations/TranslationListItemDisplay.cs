@@ -13,8 +13,8 @@ internal static class TranslationListItemDisplay
 {
     /// <summary>
     /// The text a bulk approve would send, else the row's own text (spec 0014): a newer text that waits shows
-    /// instead of the live one, also to a visitor, as a draft's text does today. The author comes from the same
-    /// object as the text, so a page never names the person who wrote another text (#1544).
+    /// instead of the live one. The author comes from the same object as the text, so a page never names the person
+    /// who wrote another text (#1544).
     /// </summary>
     public static (string? Text, TranslatorSummaryResponse? Author) Shown(TranslationListItemResponse item) =>
         item.ProposalToApprove is { } proposal

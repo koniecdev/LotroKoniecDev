@@ -66,12 +66,11 @@ internal sealed class GetTranslation : IEndpoint
 
                 TranslationDetailRow row = result.Value;
                 bool callerIsAdmin = user.IsInRole(AuthConstants.Roles.Admin);
-                bool callerIsTranslator = callerIsAdmin || user.IsInRole(AuthConstants.Roles.Translator);
 
                 return HateoasResults.Ok(row.ToResponse(), async response =>
                 {
                     response.Links = await translationLinkFactory.CreateTranslationLinksAsync(
-                        response.Id, response.Status, row.IsRemoved, callerIsTranslator);
+                        response.Id, response.Status, row.IsRemoved);
 
                     TranslationProposalResponse?[] proposals = [response.LiveProposal, response.WaitingProposal];
                     foreach (TranslationProposalResponse proposal in proposals.OfType<TranslationProposalResponse>())

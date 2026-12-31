@@ -20,17 +20,9 @@ internal sealed class TranslationAggregateLinkFactory : ITranslationAggregateLin
     public async ValueTask<List<LinkDto>> CreateTranslationLinksAsync(
         TranslationId id,
         TranslationStatus status,
-        bool isRemoved,
-        bool callerIsTranslator)
+        bool isRemoved)
     {
         List<LinkDto> links = [];
-
-        // ILinkFactory already checks each target's policy (#608). This role check only saves work that
-        // would be thrown away.
-        if (!callerIsTranslator)
-        {
-            return links;
-        }
 
         links.AddIfPresent(await _linkFactory.CreateAsync(
             endpoint: nameof(GetTranslation),
@@ -81,8 +73,8 @@ internal sealed class TranslationAggregateLinkFactory : ITranslationAggregateLin
         bool approvable = outcome is TranslationProposalOutcome.Waiting
             || outcome is TranslationProposalOutcome.Approved && (!isLive || status is TranslationStatus.NeedsReview);
 
-        // ILinkFactory checks the approve policy (#608); the role check only saves work, as on the row. When
-        // #1368 lets a reviewer approve, it changes this check with the policy.
+        // ILinkFactory checks the approve policy (#608); the role check only saves work that would be
+        // thrown away. When #1368 lets a reviewer approve, it changes this check with the policy.
         if (callerIsAdmin && approvable && !isRemoved)
         {
             links.AddIfPresent(await _linkFactory.CreateAsync(
@@ -95,12 +87,9 @@ internal sealed class TranslationAggregateLinkFactory : ITranslationAggregateLin
         return links;
     }
 
-    public async ValueTask AttachListItemLinksAsync(
-        TranslationListItemResponse item,
-        bool callerIsTranslator,
-        bool callerIsAdmin)
+    public async ValueTask AttachListItemLinksAsync(TranslationListItemResponse item, bool callerIsAdmin)
     {
-        item.Links = await CreateTranslationLinksAsync(item.Id, item.Status, isRemoved: false, callerIsTranslator);
+        item.Links = await CreateTranslationLinksAsync(item.Id, item.Status, isRemoved: false);
 
         if (item.ProposalToApprove is { } proposal)
         {

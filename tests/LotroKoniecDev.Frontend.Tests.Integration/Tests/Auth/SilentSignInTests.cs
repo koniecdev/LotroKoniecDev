@@ -23,7 +23,8 @@ namespace LotroKoniecDev.Frontend.Tests.Integration.Tests.Auth;
 /// <summary>
 /// #1099 (ADR-0087): a returning user whose website session ended is signed in with no click, through the
 /// real OIDC handler. The cookie <see cref="RememberedCookieName"/> says that this browser is worth asking
-/// for. Every page here is public, because a page that needs a login already goes to the sign-in.
+/// for. A page that needs a login already goes to the sign-in, but Blazor's script needs the same full page load
+/// there (#1955).
 /// </summary>
 public sealed class SilentSignInTests : IClassFixture<ProductionFrontendFactory>, IDisposable
 {
@@ -36,6 +37,7 @@ public sealed class SilentSignInTests : IClassFixture<ProductionFrontendFactory>
     private const string ClientId = "lotrokoniecdev-frontend";
     private const string CallbackPath = "/callback";
     private const string WantedPage = "/regulamin?from=discord";
+    private const string ListWithFilters = "/translations?search=Pasterz%20%C5%82%C4%85k%20%7C%20Shire&page=2";
     private const string SessionExpiredText = "Twoja sesja wygasła. Zaloguj się ponownie, aby kontynuować.";
     private const string Issuer = "https://auth.staging.invalid";
     private const string AuthorizationEndpoint = $"{Issuer}/connect/authorize";
@@ -48,7 +50,7 @@ public sealed class SilentSignInTests : IClassFixture<ProductionFrontendFactory>
     [InlineData("/")]
     [InlineData("/instalacja")]
     [InlineData("/regulamin?from=discord")]
-    [InlineData("/translations?search=Pasterz%20%C5%82%C4%85k%20%7C%20Shire&page=2")]
+    [InlineData("/regulamin?from=Pasterz%20%C5%82%C4%85k%20%7C%20Shire&page=2")]
     public async Task Get_PublicPageAsARememberedVisitor_AsksTheSignInServerWithNoScreenForTheSamePage(string page)
     {
         // Arrange
@@ -221,6 +223,56 @@ public sealed class SilentSignInTests : IClassFixture<ProductionFrontendFactory>
         // Assert
         response.StatusCode.ShouldBe(HttpStatusCode.Redirect);
         LocationOf(response).ShouldStartWith($"{AuthorizationEndpoint}?");
+    }
+
+    /// <summary>
+    /// A link clicked, or Back pressed, in a tab whose session ended. The script follows the redirect to the login
+    /// route, and its answer sends the browser to that route with a page load.
+    /// </summary>
+    [Fact]
+    public async Task Get_APageThatNeedsALoginThroughAScript_AsksForAFullPageLoadOfTheLoginRoute()
+    {
+        // Arrange
+        using WebApplicationFactory<Program> host = CreateHost(new StubSignInServer());
+        using CookieJarBrowser browser = OpenRememberedBrowser(host);
+        using HttpResponseMessage redirect = await browser.SendAsync(
+            PageRequest(ListWithFilters, "Accept", EnhancedNavigationAccept));
+        string loginRoute = new Uri(new Uri("https://localhost"), LocationOf(redirect)).PathAndQuery;
+
+        // Act
+        using HttpResponseMessage response = await browser.SendAsync(
+            PageRequest(loginRoute, "Accept", EnhancedNavigationAccept));
+
+        // Assert
+        loginRoute.ShouldStartWith("/auth/login?");
+        response.StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        response.Headers.GetValues("blazor-enhanced-nav").ShouldBe(["allow"]);
+        response.Headers.GetValues("blazor-enhanced-nav-redirect-location").ShouldBe([loginRoute]);
+        response.Headers.CacheControl.ShouldNotBeNull().NoStore.ShouldBeTrue();
+        CookieJarBrowser.SetCookiesOf(response).ShouldBeEmpty();
+    }
+
+    /// <summary>
+    /// The page load the script asked for, and any other caller: only the exact header is the script's.
+    /// </summary>
+    [Theory]
+    [InlineData("text/html,application/xhtml+xml,*/*;q=0.8")]
+    [InlineData("text/html; blazor-enhanced-nav=on, text/html")]
+    [InlineData("text/html; blazor-enhanced-nav=on; q=0.9")]
+    public async Task Get_TheLoginRouteOfAPageWithNoScript_AsksTheSignInServerForThatPage(string accept)
+    {
+        // Arrange
+        using WebApplicationFactory<Program> host = CreateHost(new StubSignInServer());
+        using CookieJarBrowser browser = new(host);
+        using HttpResponseMessage redirect = await browser.SendAsync(PageRequest(ListWithFilters, "Accept", accept));
+
+        // Act
+        using HttpResponseMessage response = await browser.SendAsync(PageRequest(LocationOf(redirect), "Accept", accept));
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.Redirect);
+        LocationOf(response).ShouldStartWith($"{AuthorizationEndpoint}?");
+        PropertiesIn(host, AuthorizeQueryOf(response)["state"].ToString()).RedirectUri.ShouldBe(ListWithFilters);
     }
 
     /// <summary>The browser may drop the answer of a page it loads ahead of time.</summary>

@@ -6,6 +6,7 @@ using LotroKoniecDev.TranslationSystem.Contracts.Hateoas;
 using LotroKoniecDev.TranslationSystem.Contracts.Translations;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslatorAggregate;
 using Microsoft.AspNetCore.Mvc.Testing;
 
 namespace LotroKoniecDev.Frontend.Tests.Integration.Tests.Forms;
@@ -676,7 +677,7 @@ public sealed partial class CatalogEntryFormPostTests : IClassFixture<Production
         row with { UpdatedAt = row.UpdatedAt.AddMinutes(1), Status = TranslationStatus.Approved, ProposalToApprove = null };
 
     private static TranslationProposalSummaryResponse Proposal(string text) =>
-        new(TranslationProposalId.Create(), text, Author: null, TranslationProposalOutcome.Waiting)
+        new(TranslationProposalId.Create(), text, new TranslatorSummaryResponse(TranslatorId.Create(), "Frodo"), TranslationProposalOutcome.Waiting)
         {
             Links = [new LinkDto("https://tms.staging.invalid/advertised/row/approve", Rels.Approve, "POST")]
         };

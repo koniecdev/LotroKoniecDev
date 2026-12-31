@@ -18,11 +18,11 @@
 
         <nav class="nav-links" aria-label="Nawigacja główna">
             <NavLink class="nav-link" href="/" Match="NavLinkMatch.All">Start</NavLink>
-            <NavLink class="nav-link" href="/translations">Tłumaczenia</NavLink>
 
             <AuthorizeView>
                 <Authorized>
                     @* These pages need a login, so an anonymous click only leads to the login page (#523). *@
+                    <NavLink class="nav-link" href="/translations">Tłumaczenia</NavLink>
                     <NavLink class="nav-link" href="@CatalogListQuery.PagePath">Katalog</NavLink>
                     <NavLink class="nav-link" href="/glossary">Glosariusz</NavLink>
                     <NavLink class="nav-link" href="/import-export">Import / Eksport</NavLink>

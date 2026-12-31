@@ -107,20 +107,6 @@ public sealed class TranslationContractSnapshotTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task ListTranslations_Anonymously_MatchesThePublicHateoasContract()
-    {
-        // The public list (#309): items carry no links and no author (#1543), the envelope keeps its pager.
-        using HttpClient client = _factory.CreateClient();
-
-        using HttpResponseMessage response =
-            await ApiSnapshot.GetHateoasAsync(client, "/api/v1/translations?page=1&pageSize=50");
-        string body = await ApiSnapshot.IndentAsync(response);
-
-        response.StatusCode.ShouldBe(HttpStatusCode.OK);
-        await Verifier.Verify(body, "json");
-    }
-
-    [Fact]
     public async Task ListTranslations_OnAMiddlePage_MatchesThePagedHateoasContract()
     {
         // One row per page puts page 2 in the middle, the only shape with both previous and next.

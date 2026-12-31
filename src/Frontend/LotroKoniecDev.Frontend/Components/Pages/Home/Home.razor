@@ -10,7 +10,7 @@
 @inject HomeProgressLoader Loader
 
 <PublicPageHead Title="Spolszczenie LOTRO – The Lord of the Rings Online po polsku"
-                Description="Społecznościowe polskie tłumaczenie The Lord of the Rings Online: sprawdź postęp prac, przeglądaj tłumaczenia, pobierz spolszczenie albo dołącz i tłumacz z nami."
+                Description="Społecznościowe polskie tłumaczenie The Lord of the Rings Online: sprawdź postęp prac, pobierz spolszczenie albo dołącz i tłumacz z nami."
                 CanonicalPath=""/>
 
 <section class="hero home-hero">
@@ -23,13 +23,14 @@
             dla każdego gracza.
         </p>
         <div class="hero-actions">
-            <a class="btn btn-primary" href="/translations">Przeglądaj tłumaczenia</a>
-            <a class="btn btn-ghost" href="#dla-graczy">Pobierz spolszczenie</a>
             <AuthorizeView>
                 <Authorized>
+                    <a class="btn btn-primary" href="/translations">Przeglądaj tłumaczenia</a>
+                    <a class="btn btn-ghost" href="#dla-graczy">Pobierz spolszczenie</a>
                     <a class="btn btn-ghost" href="/dashboard">Przejdź do panelu</a>
                 </Authorized>
                 <NotAuthorized>
+                    <a class="btn btn-primary" href="#dla-graczy">Pobierz spolszczenie</a>
                     <a class="btn btn-ghost" href="@AuthenticationDependencyInjectionExtensions.RegisterPath">
                         Dołącz jako tłumacz
                     </a>
@@ -140,7 +141,7 @@
                 <ol class="steps">
                     <li>
                         <strong>Przeglądaj teksty</strong> — pełna lista z wyszukiwarką i filtrami,
-                        dostępna bez logowania.
+                        dostępna po zalogowaniu.
                     </li>
                     <li>
                         <strong>Tłumacz w przeglądarce</strong> — edytor obok oryginału pilnuje
@@ -155,6 +156,7 @@
                     <AuthorizeView>
                         <Authorized>
                             <a class="btn btn-primary" href="/dashboard">Otwórz panel tłumacza</a>
+                            <a class="btn btn-ghost" href="/translations">Zobacz listę tekstów</a>
                         </Authorized>
                         <NotAuthorized>
                             <a class="btn btn-primary" href="@AuthenticationDependencyInjectionExtensions.RegisterPath">
@@ -162,7 +164,6 @@
                             </a>
                         </NotAuthorized>
                     </AuthorizeView>
-                    <a class="btn btn-ghost" href="/translations">Zobacz listę tekstów</a>
                 </div>
             </div>
         </section>

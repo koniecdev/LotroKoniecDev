@@ -19,15 +19,20 @@ public sealed class PageWidthTests : E2ETestBase
     private const int TermsDocumentMaxWidth = ContentWidthOn1400PxPage - TermsColumnGap - TermsContentsListWidth;
 
     [Theory]
-    [InlineData("/", 1366)]
-    [InlineData("/", 1920)]
-    [InlineData("/", 2560)]
-    [InlineData("/translations", 1366)]
-    [InlineData("/translations", 1920)]
-    [InlineData("/translations", 2560)]
-    public async Task Page_is_as_wide_as_the_window_up_to_1920_px_and_centred(string path, int width)
+    [InlineData("/", 1366, false)]
+    [InlineData("/", 1920, false)]
+    [InlineData("/", 2560, false)]
+    [InlineData("/translations", 1366, true)]
+    [InlineData("/translations", 1920, true)]
+    [InlineData("/translations", 2560, true)]
+    public async Task Page_is_as_wide_as_the_window_up_to_1920_px_and_centred(string path, int width, bool needsSignIn)
     {
         // Arrange
+        if (needsSignIn)
+        {
+            await AuthActions.LoginAsync(Page, Fixture, Fixture.Admin);
+        }
+
         await OpenAsync(path, width);
         int windowWidth = await WindowWidthAsync();
         float expectedWidth = Math.Min(windowWidth, MaxPageWidth);

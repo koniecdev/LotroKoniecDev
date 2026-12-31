@@ -85,7 +85,7 @@ public sealed class NavMenuTests : BunitContext
         // Pages that need a login stay hidden from guests (#523); the login and sign-up links come last.
         navTargets.ShouldBe(
         [
-            "/", "/translations",
+            "/",
             AuthenticationDependencyInjectionExtensions.LoginPath,
             AuthenticationDependencyInjectionExtensions.RegisterPath
         ]);

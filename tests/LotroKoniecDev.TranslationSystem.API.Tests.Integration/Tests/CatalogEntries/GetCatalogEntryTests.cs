@@ -156,9 +156,10 @@ public sealed class GetCatalogEntryTests : IAsyncLifetime
     {
         // Arrange
         await SeedEntryAsync(CatalogKind.Quest, QuestDid, [("Name", null, FileId, 1)]);
+        using HttpClient client = ClientWith(TokenOf("translator"));
 
         // Act
-        HttpResponseMessage response = await _factory.CreateClient().GetAsync($"/api/v1/catalog-entries/{kind}/{did}");
+        HttpResponseMessage response = await client.GetAsync($"/api/v1/catalog-entries/{kind}/{did}");
 
         // Assert
         response.StatusCode.ShouldBe(HttpStatusCode.NotFound);
@@ -172,7 +173,7 @@ public sealed class GetCatalogEntryTests : IAsyncLifetime
     [InlineData("2147483648")]
     public async Task Get_DidThatIsNoInteger_ShouldReturn404(string did)
     {
-        // Arrange: signed in, because a caller with no token gets 401 for every address that matches no endpoint.
+        // Arrange
         using HttpClient client = ClientWith(TokenOf("translator"));
 
         // Act
@@ -562,9 +563,7 @@ public sealed class GetCatalogEntryTests : IAsyncLifetime
     [Theory]
     [InlineData("admin")]
     [InlineData("translator")]
-    [InlineData("none")]
-    [InlineData("service")]
-    public async Task Get_AnyCaller_ShouldShowEachRowExactlyAsTheTranslationListDoes(string callerKind)
+    public async Task Get_SignedInCaller_ShouldShowEachRowExactlyAsTheTranslationListDoes(string callerKind)
     {
         // Arrange: raw JSON, so a field that is added to the list later is compared too. Only the place differs:
         // it is a position in the list. The rows show all three kinds of proposal to approve, and none, first as
@@ -606,46 +605,36 @@ public sealed class GetCatalogEntryTests : IAsyncLifetime
     }
 
     [Theory]
-    [InlineData("none")]
-    [InlineData("expired")]
-    [InlineData("unknown-key")]
-    [InlineData("malformed")]
-    [InlineData("service")]
-    public async Task Get_CallerWithNoUser_ShouldServeEveryRowWithoutAnyPerson(string callerKind)
+    [InlineData("none", HttpStatusCode.Unauthorized)]
+    [InlineData("expired", HttpStatusCode.Unauthorized)]
+    [InlineData("unknown-key", HttpStatusCode.Unauthorized)]
+    [InlineData("malformed", HttpStatusCode.Unauthorized)]
+    [InlineData("service", HttpStatusCode.Forbidden)]
+    [InlineData("unknown-role", HttpStatusCode.Forbidden)]
+    [InlineData("translator", HttpStatusCode.OK)]
+    [InlineData("reviewer", HttpStatusCode.OK)]
+    [InlineData("admin", HttpStatusCode.OK)]
+    public async Task Get_AsAnyCaller_ShouldAnswerOnlySignedInPeople(string callerKind, HttpStatusCode expectedStatus)
     {
-        // Arrange: the expired token names the author, and the valid service token names a client, not a user (#1543).
-        await SeedRowAsync(gossipId: 1, TranslationStatus.Approved);
-        await SeedRowAsync(gossipId: 2, TranslationStatus.Approved, waitingCorrection: "Poprawiony tekst");
-        await SeedRowAsync(gossipId: 3, TranslationStatus.Approved, waitingCorrection: "Poprawiony tekst");
-        await SeedEntryAsync(
-            CatalogKind.Quest, QuestDid, [("Name", null, FileId, 1), ("Description", null, FileId, 2)]);
+        // Arrange: a refused caller must not wake the database (#1955).
+        await SeedEntryAsync(CatalogKind.Quest, QuestDid, [("Name", null, FileId, 1)]);
+        _factory.ReadContextSqlRecorder.Clear();
+        _factory.WriteContextSqlRecorder.Clear();
         using HttpClient client = ClientWith(TokenOf(callerKind));
 
         // Act
         HttpResponseMessage response = await client.GetAsync(QuestRoute);
-        string body = await response.Content.ReadAsStringAsync();
 
         // Assert
-        response.StatusCode.ShouldBe(HttpStatusCode.OK);
-        CatalogEntryDetailResponse entry = JsonSerializer.Deserialize<CatalogEntryDetailResponse>(body, JsonOptions).ShouldNotBeNull();
-        entry.Slots[0].Translation.ShouldNotBeNull().Submitter.ShouldBeNull();
-        entry.Slots[1].Translation.ShouldNotBeNull().ProposalToApprove.ShouldNotBeNull().Author.ShouldBeNull();
-        entry.Slots[2].Role.ShouldBe("Other");
-        entry.Slots[2].Translation.ShouldNotBeNull().Submitter.ShouldBeNull();
-        entry.Slots[2].Translation.ShouldNotBeNull().ProposalToApprove.ShouldNotBeNull().Author.ShouldBeNull();
-        body.ShouldNotContain(AuthorName, Case.Insensitive);
-        body.ShouldNotContain(ApproverName, Case.Insensitive);
-        body.ShouldNotContain(_authorId.ToString(), Case.Insensitive);
-        body.ShouldNotContain(_approverId.ToString(), Case.Insensitive);
-        body.ShouldNotContain(_authorSubject.ToString(), Case.Insensitive);
-        body.ShouldNotContain(_approverSubject.ToString(), Case.Insensitive);
+        response.StatusCode.ShouldBe(expectedStatus);
+        _factory.ReadContextSqlRecorder.Commands.Concat(_factory.WriteContextSqlRecorder.Commands).Any()
+            .ShouldBe(expectedStatus is HttpStatusCode.OK);
     }
 
     [Theory]
     [InlineData("translator")]
     [InlineData("admin")]
     [InlineData("reviewer")]
-    [InlineData("unknown-role")]
     public async Task Get_SignedInCallerOfAnyRole_ShouldNameTheAuthor(string callerKind)
     {
         // Arrange
@@ -663,7 +652,6 @@ public sealed class GetCatalogEntryTests : IAsyncLifetime
     }
 
     [Theory]
-    [InlineData("none", new[] { Rels.Self })]
     [InlineData("translator", new[] { Rels.Self })]
     [InlineData("reviewer", new[] { Rels.Self })]
     [InlineData("admin", new[] { Rels.Self, Rels.BulkApprove })]
@@ -735,16 +723,19 @@ public sealed class GetCatalogEntryTests : IAsyncLifetime
     [Fact]
     public async Task Get_ExistingEntry_ShouldWriteNothing()
     {
-        // Arrange: the catalog never changes a translation (spec 0008).
+        // Arrange: the catalog never changes a translation (spec 0008). The first request looks up the caller's
+        // profile in the write database and keeps it in memory, so it goes before the count.
         await SeedRowAsync(gossipId: 1, TranslationStatus.Draft);
         await SeedEntryAsync(CatalogKind.Quest, QuestDid, [("Name", null, FileId, 1)]);
+        using HttpClient client = ClientWith(TokenOf("translator"));
+        await GetHateoasJsonAsync(client, QuestRoute);
         _factory.WriteContextSqlRecorder.Clear();
 
         // Act
-        CatalogEntryDetailResponse entry = await GetEntryAsync(QuestRoute);
+        JsonNode entry = await GetHateoasJsonAsync(client, QuestRoute);
 
         // Assert
-        entry.Slots.ShouldHaveSingleItem().Translation.ShouldNotBeNull();
+        entry["slots"].ShouldNotBeNull().AsArray().ShouldHaveSingleItem().ShouldNotBeNull()["translation"].ShouldNotBeNull();
         _factory.WriteContextSqlRecorder.Commands.ShouldBeEmpty();
     }
 
@@ -782,9 +773,9 @@ public sealed class GetCatalogEntryTests : IAsyncLifetime
         return client;
     }
 
-    /// <summary>As a visitor, with links.</summary>
+    /// <summary>As a translator, with links.</summary>
     private async Task<CatalogEntryDetailResponse> GetEntryAsync(string route) =>
-        (await GetHateoasJsonAsync(_factory.CreateClient(), route))
+        (await GetHateoasJsonAsync(ClientWith(TokenOf("translator")), route))
         .Deserialize<CatalogEntryDetailResponse>(JsonOptions).ShouldNotBeNull();
 
     private static async Task<JsonNode> GetHateoasJsonAsync(HttpClient client, string route)

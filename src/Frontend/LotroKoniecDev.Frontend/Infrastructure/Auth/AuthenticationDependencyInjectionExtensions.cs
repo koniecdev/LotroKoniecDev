@@ -61,8 +61,7 @@ internal static partial class AuthenticationDependencyInjectionExtensions
         public IServiceCollection AddFrontendAuthentication()
         {
             services.AddCascadingAuthenticationState();
-            services.AddAuthorizationBuilder()
-                .AddPolicy(ReadOnlyForVisitorsPolicy.Name, ReadOnlyForVisitorsPolicy.Policy);
+            services.AddAuthorization();
             services.AddSingleton<SignInServerDiscovery>();
             services.AddSingleton<SignInAvailability>();
 

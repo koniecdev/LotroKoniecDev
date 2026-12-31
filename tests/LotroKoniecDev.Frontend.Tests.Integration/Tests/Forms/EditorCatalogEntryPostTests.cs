@@ -213,18 +213,24 @@ public sealed partial class EditorCatalogEntryPostTests : IClassFixture<Producti
     }
 
     [Theory]
-    [InlineData("next", "Witaj.", "&saved=true&nextFailed=true")]
-    [InlineData("skip", "Witaj.", "&nextFailed=true")]
-    public async Task Post_WhenTheEntryIsAnsweredAsForAVisitor_NeverCallsItTheLastText(string saveAction, string typed, string flags)
+    [InlineData("next", "Witaj.", "&previousSaved=true")]
+    [InlineData("next", StoredText, "")]
+    [InlineData("skip", "Witaj.", "")]
+    public async Task Post_WhenAnImportLeftTheOpenTextNothingToTranslateBetweenTheReads_StillOpensTheTextAfterIt(
+        string saveAction,
+        string typed,
+        string flags)
     {
-        // Arrange: the session ended between the read of the row and the read of the entry, so no text offers a save.
-        CatalogTextSlotResponse next = Slot(GossipId + 1, NextRowId);
+        // Arrange: the row still offered a save when it was read, and its slot of the entry does not.
         StubTranslationSystem translationSystem = new()
         {
             Slots =
             [
-                CurrentSlot with { Translation = CurrentSlot.Translation! with { Links = [] } },
-                next with { Translation = next.Translation! with { Links = [] } }
+                CurrentSlot with
+                {
+                    Translation = CurrentSlot.Translation! with { Status = TranslationStatus.NothingToTranslate, Links = [] }
+                },
+                Slot(GossipId + 1, NextRowId)
             ]
         };
         using WebApplicationFactory<Program> host = CreateHost(translationSystem);
@@ -236,7 +242,7 @@ public sealed partial class EditorCatalogEntryPostTests : IClassFixture<Producti
 
         // Assert
         posted.StatusCode.ShouldBe(HttpStatusCode.Redirect);
-        LocationOf(posted).ShouldEndWith($"{EditorAddress}{flags}");
+        LocationOf(posted).ShouldEndWith($"{NextEditorAddress}{flags}");
     }
 
     [Theory]

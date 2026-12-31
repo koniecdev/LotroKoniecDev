@@ -37,6 +37,7 @@ public sealed class SignInServerDownTests : IClassFixture<ProductionFrontendFact
     public static TheoryData<string, string> RoutesThatNeedALogin() => new()
     {
         { "GET", "/dashboard" },
+        { "GET", "/translations?search=miecz&page=2" },
         { "GET", "/import-export" },
         { "GET", "/game-versions?page=2" },
         { "GET", "/editor/0b8f7c1e-5d2a-4c3b-9e8f-1a2b3c4d5e6f" },
@@ -45,6 +46,7 @@ public sealed class SignInServerDownTests : IClassFixture<ProductionFrontendFact
         { "GET", "/account/change-email" },
         { "GET", "/account/export" },
         { "GET", "/account/delete" },
+        { "POST", "/translations" },
         { "POST", "/import-export" },
         { "POST", "/game-versions" },
         { "POST", "/editor/0b8f7c1e-5d2a-4c3b-9e8f-1a2b3c4d5e6f" },
@@ -77,6 +79,32 @@ public sealed class SignInServerDownTests : IClassFixture<ProductionFrontendFact
         string markup = await page.Content.ReadAsStringAsync();
         markup.ShouldContain(LoginUnavailableTitle);
         markup.ShouldNotContain(ErrorTitle);
+    }
+
+    /// <summary>
+    /// Blazor's script first gets an empty answer that asks for a page load (#1955). The page load then shows the
+    /// page, at an address that still names the page the visitor asked for.
+    /// </summary>
+    [Fact]
+    public async Task Get_APageThatNeedsALoginThroughAScriptWhileTheSignInServerIsDown_EndsOnTheLoginUnavailablePage()
+    {
+        // Arrange
+        using WebApplicationFactory<Program> host = CreateHost(new StandInSignInServer(), new DashboardTranslationSystem());
+        using CookieJarBrowser browser = new(host);
+        using HttpResponseMessage redirect = await browser.SendAsync(ScriptRequest("/translations?search=miecz&page=2"));
+        string loginRoute = new Uri(Origin, redirect.Headers.Location.ShouldNotBeNull()).PathAndQuery;
+
+        // Act
+        using HttpResponseMessage answerToTheScript = await browser.SendAsync(ScriptRequest(loginRoute));
+        string pageLoad = answerToTheScript.Headers.GetValues("blazor-enhanced-nav-redirect-location").Single();
+        using HttpResponseMessage page = await browser.GetAsync(pageLoad);
+
+        // Assert
+        answerToTheScript.StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        QueryHelpers.ParseQuery(new Uri(Origin, pageLoad).Query)["ReturnUrl"].ToString()
+            .ShouldBe("/translations?search=miecz&page=2");
+        page.StatusCode.ShouldBe(HttpStatusCode.ServiceUnavailable);
+        (await page.Content.ReadAsStringAsync()).ShouldContain(LoginUnavailableTitle);
     }
 
     /// <summary>
@@ -467,6 +495,14 @@ public sealed class SignInServerDownTests : IClassFixture<ProductionFrontendFact
         OpenIdConnectOptions options = OpenIdConnectOptionsOf(host);
         string state = options.StateDataFormat.Protect(new AuthenticationProperties { RedirectUri = wantedPage });
         return $"{options.CallbackPath}?code=the-code&state={Uri.EscapeDataString(state)}";
+    }
+
+    /// <summary>A fetch of Blazor's script.</summary>
+    private static HttpRequestMessage ScriptRequest(string pathAndQuery)
+    {
+        HttpRequestMessage request = new(HttpMethod.Get, pathAndQuery);
+        request.Headers.TryAddWithoutValidation("Accept", "text/html; blazor-enhanced-nav=on");
+        return request;
     }
 
     /// <summary>Follows a redirect the way a browser does: with a GET, whatever the method before it.</summary>

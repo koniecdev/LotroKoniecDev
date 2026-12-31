@@ -36,8 +36,7 @@ public sealed class CurrentUserAccessorTests
     [Fact]
     public void MaybeIdentityId_ForASubjectThatIsNotAGuid_HasNoValue()
     {
-        // Arrange: a service token names its client, not a user, so the public list treats it as a
-        // visitor (#1543).
+        // Arrange: a service token names its client, not a user (#1543).
         CurrentUserAccessor currentUser = AccessorFor(AuthConstants.ClientIds.Api);
 
         // Act

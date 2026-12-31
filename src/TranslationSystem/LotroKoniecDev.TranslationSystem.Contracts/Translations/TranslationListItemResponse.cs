@@ -6,8 +6,7 @@ namespace LotroKoniecDev.TranslationSystem.Contracts.Translations;
 
 /// <summary>
 /// The args, the old source and the approver come from the detail endpoint. <see cref="Submitter"/> is
-/// <c>null</c> while the row is untranslated, and on every row for a caller with no user: no token, a
-/// refused (for example expired) token, or a service token (#1543). <see cref="Place"/> is opaque: a client
+/// <c>null</c> while the row is untranslated. <see cref="Place"/> is opaque: a client
 /// only sends it back as <see cref="ListTranslationsRequest.After"/> (ADR-0077). It is <c>null</c> when the
 /// request has a sort, and on a text of a catalog entry, which is not in the list's order.
 /// <see cref="ProposalToApprove"/> is the proposal a bulk approve would send: the waiting

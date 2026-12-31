@@ -23,32 +23,26 @@ public sealed class TranslationsFilterLayoutTests : E2ETestBase
     private const float MinimumStatusWidth = 246;
 
     [Theory]
-    [InlineData(1920, false)]
-    [InlineData(1366, false)]
-    // 1250 and 1200 sit around the width where a visitor's row starts to wrap, 1300 around a signed-in
-    // user's.
-    [InlineData(1250, false)]
-    [InlineData(1200, false)]
-    [InlineData(1100, false)]
-    [InlineData(1000, false)]
-    [InlineData(900, false)]
-    [InlineData(1366, true)]
-    [InlineData(1300, true)]
-    [InlineData(1200, true)]
-    [InlineData(900, true)]
-    public async Task Every_filter_control_stays_inside_the_form_and_search_and_status_keep_their_width(
-        int width,
-        bool signedIn)
+    [InlineData(1920)]
+    [InlineData(1366)]
+    // 1300 sits around the width where the row starts to wrap.
+    [InlineData(1300)]
+    [InlineData(1200)]
+    [InlineData(1100)]
+    [InlineData(1000)]
+    [InlineData(900)]
+    public async Task Every_filter_control_stays_inside_the_form_and_search_and_status_keep_their_width(int width)
     {
         // Arrange
-        await OpenTranslationsAsync(width, signedIn);
+        await SignInAsync();
+        await OpenTranslationsAsync(width);
 
         // Act
         LocatorBoundingBoxResult form = await Page.Locator("form.filter").RequireBoundingBoxAsync();
         LocatorBoundingBoxResult search = await SearchBox().RequireBoundingBoxAsync();
         LocatorBoundingBoxResult status = await StatusSelect().RequireBoundingBoxAsync();
         List<LocatorBoundingBoxResult> controls = [];
-        foreach (ILocator control in Controls(signedIn))
+        foreach (ILocator control in Controls())
         {
             controls.Add(await control.RequireBoundingBoxAsync());
         }
@@ -64,14 +58,13 @@ public sealed class TranslationsFilterLayoutTests : E2ETestBase
     }
 
     [Theory]
-    [InlineData(1920, false)]
-    [InlineData(1366, false)]
-    [InlineData(1920, true)]
-    [InlineData(1366, true)]
-    public async Task On_a_wide_screen_search_match_status_and_the_filter_button_share_one_row(int width, bool signedIn)
+    [InlineData(1920)]
+    [InlineData(1366)]
+    public async Task On_a_wide_screen_search_match_status_and_the_filter_button_share_one_row(int width)
     {
         // Arrange
-        await OpenTranslationsAsync(width, signedIn);
+        await SignInAsync();
+        await OpenTranslationsAsync(width);
 
         // Act: the row lines its items up at the bottom; the button is a little shorter than a select.
         LocatorBoundingBoxResult search = await SearchBox().RequireBoundingBoxAsync();
@@ -90,6 +83,7 @@ public sealed class TranslationsFilterLayoutTests : E2ETestBase
     public async Task The_match_and_page_size_selects_keep_their_own_width_on_every_wide_screen()
     {
         // Arrange: only search and status grow with the window.
+        await SignInAsync();
         await OpenTranslationsAsync(1920);
         LocatorBoundingBoxResult wideMatch = await MatchSelect().RequireBoundingBoxAsync();
         LocatorBoundingBoxResult widePageSize = await PageSizeSelect().RequireBoundingBoxAsync();
@@ -104,22 +98,18 @@ public sealed class TranslationsFilterLayoutTests : E2ETestBase
         narrowPageSize.Width.ShouldBe(widePageSize.Width, 1d);
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task On_a_phone_every_field_sits_below_the_one_before(bool signedIn)
+    [Fact]
+    public async Task On_a_phone_every_field_sits_below_the_one_before()
     {
         // Arrange
-        await OpenTranslationsAsync(600, signedIn);
+        await SignInAsync();
+        await OpenTranslationsAsync(600);
 
         // Act: the two buttons share the last line, so the filter button stands for both.
-        List<ILocator> fields = [SearchBox(), MatchSelect(), StatusSelect(), PageSizeSelect(), ConflictsCheckbox()];
-        if (signedIn)
-        {
-            fields.Add(MineCheckbox());
-        }
-
-        fields.Add(FilterButton());
+        List<ILocator> fields =
+        [
+            SearchBox(), MatchSelect(), StatusSelect(), PageSizeSelect(), ConflictsCheckbox(), MineCheckbox(), FilterButton()
+        ];
         List<LocatorBoundingBoxResult> stacked = [];
         foreach (ILocator control in fields)
         {
@@ -152,34 +142,22 @@ public sealed class TranslationsFilterLayoutTests : E2ETestBase
     /// </summary>
     private ILocator ConflictsCheckbox() => Page.Locator("form.filter .field-conflicts label.checkbox");
 
-    /// <summary>
-    /// Shown to a signed-in user only, and hidden the same way as <see cref="ConflictsCheckbox"/>.
-    /// </summary>
+    /// <summary>Hidden the same way as <see cref="ConflictsCheckbox"/>.</summary>
     private ILocator MineCheckbox() => Page.Locator("form.filter .field-mine label.checkbox");
 
-    private IEnumerable<ILocator> Controls(bool signedIn)
-    {
-        List<ILocator> controls = [SearchBox(), MatchSelect(), StatusSelect(), PageSizeSelect(), ConflictsCheckbox()];
-        if (signedIn)
-        {
-            controls.Add(MineCheckbox());
-        }
-
-        controls.Add(Page.GetByRole(AriaRole.Link, new() { Name = "Wyczyść", Exact = true }));
-        controls.Add(FilterButton());
-        return controls;
-    }
+    private IEnumerable<ILocator> Controls() =>
+    [
+        SearchBox(), MatchSelect(), StatusSelect(), PageSizeSelect(), ConflictsCheckbox(), MineCheckbox(),
+        Page.GetByRole(AriaRole.Link, new() { Name = "Wyczyść", Exact = true }), FilterButton()
+    ];
 
     /// <summary>
-    /// Signs in at the browser's own size first, so the sign-in link is where the login steps expect it.
+    /// Before the window gets its size, so the sign-in link is where the login steps expect it.
     /// </summary>
-    private async Task OpenTranslationsAsync(int width, bool signedIn = false)
-    {
-        if (signedIn)
-        {
-            await AuthActions.LoginAsync(Page, Fixture, Fixture.Admin);
-        }
+    private Task SignInAsync() => AuthActions.LoginAsync(Page, Fixture, Fixture.Admin);
 
+    private async Task OpenTranslationsAsync(int width)
+    {
         await Page.SetViewportSizeAsync(width, 900);
         await Page.GotoAsync($"{Fixture.FrontendBaseUrl}/translations");
         await Page.WaitForFontsAsync();

@@ -3,7 +3,6 @@ using System.Reflection;
 using AngleSharp.Dom;
 using Bunit.TestDoubles;
 using LotroKoniecDev.Frontend.Components.Pages.Translations;
-using LotroKoniecDev.Frontend.Infrastructure.Auth;
 using LotroKoniecDev.Frontend.Infrastructure.HttpClients;
 using LotroKoniecDev.Frontend.Infrastructure.HttpClients.TranslationSystemHttpClients;
 using LotroKoniecDev.Hateoas.Abstractions;
@@ -42,12 +41,11 @@ public sealed class TranslationsTests : BunitContext
     }
 
     [Fact]
-    public void Translations_AreReadableByVisitorsAndTakeAPostOnlyWhenSignedIn_ByContract()
+    public void Translations_NeedASignIn_ByContract()
     {
-        // The list is the public face of the catalog (#309); its forms are for a signed-in user (#1493).
+        // The texts belong to the game's maker, so only signed-in people see the list (#1955).
         typeof(TranslationsComponent).GetCustomAttribute<AllowAnonymousAttribute>().ShouldBeNull();
-        typeof(TranslationsComponent).GetCustomAttribute<AuthorizeAttribute>().ShouldNotBeNull()
-            .Policy.ShouldBe(ReadOnlyForVisitorsPolicy.Name);
+        typeof(TranslationsComponent).GetCustomAttribute<AuthorizeAttribute>().ShouldNotBeNull();
     }
 
     [Fact]
@@ -185,7 +183,7 @@ public sealed class TranslationsTests : BunitContext
     [Fact]
     public void Render_WhenCollectionLacksBulkApproveRel_HidesTheCheckboxColumnAndButton()
     {
-        // What a translator or an anonymous visitor gets: the collection has no bulk-approve rel.
+        // What a translator gets: the collection has no bulk-approve rel.
         StubPage(SinglePageOf(Row(canEdit: true, canApprove: true)));
 
         IRenderedComponent<TranslationsComponent> component = RenderPage();
@@ -214,7 +212,7 @@ public sealed class TranslationsTests : BunitContext
         TranslationListItemResponse row = Row(canEdit: true) with
         {
             ProposalToApprove = new TranslationProposalSummaryResponse(
-                TranslationProposalId.Create(), "Nowy tekst", Author: null, TranslationProposalOutcome.Waiting)
+                TranslationProposalId.Create(), "Nowy tekst", Translator("Frodo"), TranslationProposalOutcome.Waiting)
         };
         StubPage(AdminPageOf(row));
 
@@ -264,7 +262,7 @@ public sealed class TranslationsTests : BunitContext
         {
             Status = TranslationStatus.Approved,
             ProposalToApprove = new TranslationProposalSummaryResponse(
-                TranslationProposalId.Create(), "Nowy tekst", Author: null, TranslationProposalOutcome.Waiting)
+                TranslationProposalId.Create(), "Nowy tekst", Translator("Frodo"), TranslationProposalOutcome.Waiting)
             {
                 Links = [new LinkDto("https://tms.example/api/v1/translations/abc/approve", Rels.Approve, "POST")]
             }
@@ -559,17 +557,10 @@ public sealed class TranslationsTests : BunitContext
             .ShouldBe($"/editor/{row.Id.Value}?page=2&search=Frodo&match=WholeWord&status=Draft&conflictsOnly=true&mine=true&pageSize=25");
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void Render_FileId_OpensTheTextsOfItsFileInANewTab(bool signedIn)
+    [Fact]
+    public void Render_FileId_OpensTheTextsOfItsFileInANewTab()
     {
-        if (!signedIn)
-        {
-            AddAuthorization().SetNotAuthorized();
-        }
-
-        StubPage(PageOf(Row(canEdit: signedIn), Row(canEdit: signedIn) with { FileId = 620756993 }));
+        StubPage(PageOf(Row(canEdit: true), Row(canEdit: true) with { FileId = 620756993 }));
 
         IRenderedComponent<TranslationsComponent> component = RenderPage();
 
@@ -617,17 +608,11 @@ public sealed class TranslationsTests : BunitContext
     }
 
     [Theory]
-    [InlineData(true, true)]
-    [InlineData(true, false)]
-    [InlineData(false, false)]
-    public void Render_ARowWithEnglish_DrawsItsCopyButtonHidden(bool signedIn, bool canEdit)
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Render_ARowWithEnglish_DrawsItsCopyButtonHidden(bool canEdit)
     {
         // Only the script file shows the button, so a page without that file has no dead icon (#1683).
-        if (!signedIn)
-        {
-            AddAuthorization().SetNotAuthorized();
-        }
-
         StubPage(PageOf(Row(canEdit), Row(canEdit)));
 
         IRenderedComponent<TranslationsComponent> component = RenderPage();
@@ -811,18 +796,6 @@ public sealed class TranslationsTests : BunitContext
     }
 
     [Fact]
-    public void Render_ForAVisitor_HidesTheMineCheckbox()
-    {
-        AddAuthorization().SetNotAuthorized();
-        StubPage(SinglePageOf(Row(canEdit: true)));
-
-        IRenderedComponent<TranslationsComponent> component = RenderPage();
-
-        component.FindAll("form.filter input#mine").ShouldBeEmpty();
-        component.FindAll("form.filter input#conflictsOnly").Count.ShouldBe(1);
-    }
-
-    [Fact]
     public void Render_ForASignedInUser_ShowsTheSaverColumnRightAfterStatus()
     {
         StubPage(SinglePageOf(Row(canEdit: true) with { Status = TranslationStatus.Approved, Submitter = Translator("Bilbo") }));
@@ -869,7 +842,7 @@ public sealed class TranslationsTests : BunitContext
     [Fact]
     public void Render_WhenTheAnswerLeavesOutTheAuthorOfAText_LeavesTheSaverCellEmpty()
     {
-        // The API sends no author when it finds no user in the token (#1543); "—" would say nobody wrote the text.
+        // The API may send a text with no author; "—" would say nobody wrote the text.
         StubPage(SinglePageOf(Row(canEdit: true, translatedText: "Witaj!") with { Submitter = null }));
 
         IRenderedComponent<TranslationsComponent> component = RenderPage();
@@ -892,31 +865,12 @@ public sealed class TranslationsTests : BunitContext
         name.GetAttribute("title").ShouldBe(longName);
     }
 
-    [Fact]
-    public void Render_ForAVisitor_DrawsNoSaverColumn()
-    {
-        AddAuthorization().SetNotAuthorized();
-        StubPage(SinglePageOf(Row(canEdit: false) with { Submitter = Translator("Bilbo") }));
-
-        IRenderedComponent<TranslationsComponent> component = RenderPage();
-
-        component.FindAll("table.data-table thead th").ShouldNotContain(header => header.TextContent.Contains("Zapisane przez"));
-        component.FindAll("td.col-author").ShouldBeEmpty();
-        component.Find("table.data-table tbody tr").TextContent.ShouldNotContain("Bilbo");
-    }
-
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
-    public void Render_ANoteRow_SpansEveryColumnTheHeaderDraws(bool signedIn, bool admin)
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Render_ANoteRow_SpansEveryColumnTheHeaderDraws(bool admin)
     {
-        if (!signedIn)
-        {
-            AddAuthorization().SetNotAuthorized();
-        }
-
-        TranslationListItemResponse row = Row(canEdit: signedIn, canApprove: admin);
+        TranslationListItemResponse row = Row(canEdit: true, canApprove: admin);
         StubPage(admin ? AdminPageOf(row) : SinglePageOf(row));
         Navigation().NavigateTo($"/translations?savedRow={Guid.NewGuid()}");
 
@@ -929,17 +883,6 @@ public sealed class TranslationsTests : BunitContext
     [Fact]
     public void Render_ForASignedInUser_ShowsTheGuideLinksRightUnderTheLede()
     {
-        StubPage(SinglePageOf(Row(canEdit: true)));
-
-        IRenderedComponent<TranslationsComponent> component = RenderPage();
-
-        component.Find(".page-head .lede").NextElementSibling.ShouldNotBeNull().ClassList.ShouldContain("guide-links");
-    }
-
-    [Fact]
-    public void Render_ForAVisitor_StillShowsTheGuideLinksRightUnderTheLede()
-    {
-        AddAuthorization().SetNotAuthorized();
         StubPage(SinglePageOf(Row(canEdit: true)));
 
         IRenderedComponent<TranslationsComponent> component = RenderPage();
@@ -976,33 +919,6 @@ public sealed class TranslationsTests : BunitContext
 
         component.Find("form.filter input#mine").HasAttribute("checked").ShouldBeTrue();
         component.FindAll("table.data-table tbody tr").Count.ShouldBe(1);
-    }
-
-    [Fact]
-    public void Render_ForAVisitorWithMineInTheQuery_ShowsTheWholeListAndLeavesMineOutOfEveryLink()
-    {
-        // #1491: a visitor saved nothing, so the page drops the option and shows the full list.
-        AddAuthorization().SetNotAuthorized();
-        TranslationListItemResponse row = Row(canEdit: true);
-        _client
-            .GetApiResultAsync<PaginationResponse<TranslationListItemResponse>>(
-                Arg.Is<string>(uri => !uri.Contains("mine")),
-                Arg.Any<CancellationToken>())
-            .Returns(ApiResult.Success(new PaginationResponse<TranslationListItemResponse>
-            {
-                Items = [row],
-                Page = 1,
-                PageSize = 1,
-                TotalCount = 2,
-                Links = [PageLink(Rels.NextPage), PageLink(Rels.LastPage)]
-            }));
-        Navigation().NavigateTo("/translations?search=axe&mine=true");
-
-        IRenderedComponent<TranslationsComponent> component = RenderPage();
-
-        component.FindAll("table.data-table tbody tr").Count.ShouldBe(1);
-        component.Find("a[rel=next]").GetAttribute("href").ShouldBe("/translations?page=2&search=axe");
-        component.Find("td.col-actions a").GetAttribute("href").ShouldBe($"/editor/{row.Id.Value}?search=axe");
     }
 
     [Fact]
@@ -1103,8 +1019,7 @@ public sealed class TranslationsTests : BunitContext
     [Fact]
     public void Render_WhenRowLacksTheUpsertRel_OffersNoSaveForm()
     {
-        // The server gives `upsert` only to a caller who may save the row (ADR-0040), so a visitor's row and a
-        // removed row come without it.
+        // The server gives `upsert` only on a row the caller may save (ADR-0040): a removed row comes without it.
         TranslationListItemResponse row = Row(canEdit: false);
         StubPage(SinglePageOf(row));
 
@@ -1473,7 +1388,7 @@ public sealed class TranslationsTests : BunitContext
             // Approve sits on the proposal the list shows (spec 0014, ADR-0040).
             ProposalToApprove = canApprove && translatedText is not null
                 ? new TranslationProposalSummaryResponse(
-                    TranslationProposalId.Create(), translatedText, Author: null, TranslationProposalOutcome.Waiting)
+                    TranslationProposalId.Create(), translatedText, Translator("Frodo"), TranslationProposalOutcome.Waiting)
                 {
                     Links = [new LinkDto("https://tms.example/api/v1/translations/abc/approve", Rels.Approve, "POST")]
                 }

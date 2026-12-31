@@ -364,19 +364,17 @@ public sealed class TranslationAggregateHateoasTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task ListTranslations_Anonymously_ItemsCarryNoLinks_ButPagerLinksRemain()
+    public async Task ListTranslations_AsTranslator_OnTheFirstOfTwoPages_CarriesOnlyThePagerLinksThatLeadSomewhere()
     {
-        // Arrange: the public list (#309). Item self targets the translator-only detail, so items carry
-        // nothing, but the pager stays. Two rows, one per page, so pager links exist.
-        Translation row = await SeedAsync(Row(1, "Aragorn", TranslationStatus.Draft), Row(2, "Boromir"));
+        // Arrange: two rows, one per page, so pager links exist.
+        await SeedAsync(Row(1, "Aragorn", TranslationStatus.Draft), Row(2, "Boromir"));
 
         // Act
         PaginationResponse<TranslationListItemResponse> response =
             await GetHateoasAsync<PaginationResponse<TranslationListItemResponse>>(
-                _factory.CreateClient(), "/api/v1/translations?page=1&pageSize=1");
+                TranslatorClient(), "/api/v1/translations?page=1&pageSize=1");
 
         // Assert
-        response.Items.First(i => i.Id == row.Id).Links.ShouldBeEmpty();
         response.Links.ShouldContain(l => l.Rel == Rels.Self && l.Method == "GET");
         response.Links.ShouldContain(l => l.Rel == Rels.NextPage);
         response.Links.ShouldContain(l => l.Rel == Rels.LastPage);

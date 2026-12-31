@@ -7,20 +7,17 @@ namespace LotroKoniecDev.TranslationSystem.API.Hateoas.TranslationAggregateFacto
 
 /// <summary>
 /// Never offers an action that would lead nowhere, except an <c>approve</c> of a text with a wrong marker
-/// count (see <see cref="CreateProposalLinksAsync"/>). Every link here, <c>self</c> included, needs the
-/// translator role, so any other caller gets none (#309).
+/// count (see <see cref="CreateProposalLinksAsync"/>).
 /// </summary>
 internal interface ITranslationAggregateLinkFactory
 {
     /// <param name="id">Used in every href.</param>
     /// <param name="status">A row with nothing to translate gets only <c>self</c> and <c>history</c> (#1421, #50).</param>
     /// <param name="isRemoved">A removed row gets only <c>self</c> and <c>history</c>.</param>
-    /// <param name="callerIsTranslator">A translator or an admin. Anonymous readers get no links.</param>
     ValueTask<List<LinkDto>> CreateTranslationLinksAsync(
         TranslationId id,
         TranslationStatus status,
-        bool isRemoved,
-        bool callerIsTranslator);
+        bool isRemoved);
 
     /// <summary>
     /// The links of one proposal of a row: <c>approve</c> on the waiting one, on an approved one that is not
@@ -40,7 +37,7 @@ internal interface ITranslationAggregateLinkFactory
     /// The links of one list item and of its proposal, for the translation list and for a text of a catalog
     /// entry. Neither ever shows a removed row.
     /// </summary>
-    ValueTask AttachListItemLinksAsync(TranslationListItemResponse item, bool callerIsTranslator, bool callerIsAdmin);
+    ValueTask AttachListItemLinksAsync(TranslationListItemResponse item, bool callerIsAdmin);
 
     /// <summary>
     /// The panel of identical rows: <c>fill-identical</c> only while at least one other row with no approved

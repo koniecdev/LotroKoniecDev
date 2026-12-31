@@ -63,7 +63,12 @@ internal static class AuthActions
         // Enter through the frontend, so it ends up signed in too, not only the auth server.
         await page.GotoAsync($"{fixture.FrontendBaseUrl}/");
         await page.GetByRole(AriaRole.Link, new() { Name = Links.Login, Exact = true }).ClickAsync();
+        await SubmitLoginFormAsync(page, user, rememberMe);
+    }
 
+    /// <summary>The caller must be on the sign-in form that a page of the website led to.</summary>
+    public static async Task SubmitLoginFormAsync(IPage page, TestUser user, bool rememberMe = false)
+    {
         await page.GetByLabel(FieldLabels.Email).FillAsync(user.Email);
         await page.GetByLabel(FieldLabels.Password, new() { Exact = true }).FillAsync(user.Password);
         if (rememberMe)

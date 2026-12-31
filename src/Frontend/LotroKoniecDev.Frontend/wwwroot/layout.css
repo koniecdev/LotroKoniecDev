@@ -2433,11 +2433,15 @@ main:has(> .home-banner) {
         overflow-x: visible;
     }
 
-    /* Room for the tallest phone navbar, about 155px, where the Discord pill takes a row of its own. The pill
-       wraps by the width of its text, not of the window, so a phone with larger text gets that bar on any
-       width (#1590). */
+    /* Room for the tallest phone navbar, where the Discord pill takes a row of its own: about 160px signed in.
+       A visitor's links can take a second row too, and then the bar is about 210px. Both wrap by the width of
+       their text, not of the window, so larger text makes the bar taller on any width (#1590). */
     html {
         scroll-padding-top: 176px;
+    }
+
+    html:has(.nav-cta) {
+        scroll-padding-top: 216px;
     }
 
     .hero {

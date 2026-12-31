@@ -15,6 +15,9 @@ public sealed class HomeLayoutTests : E2ETestBase
 {
     private const int StepBadgeSize = 28;
 
+    /// <summary>A visitor's links fit in one row here, and take two with the larger text.</summary>
+    private const int NarrowPhoneWidth = 300;
+
     [Theory]
     [InlineData(1920)]
     // At 960 px the boxes are narrow, so their texts and buttons wrap to different heights.
@@ -142,21 +145,23 @@ public sealed class HomeLayoutTests : E2ETestBase
     }
 
     [Fact]
-    public async Task Visitors_top_bar_on_a_360_px_phone_wraps_instead_of_scrolling_sideways()
+    public async Task Visitors_links_that_do_not_fit_a_narrow_phone_wrap_instead_of_scrolling_sideways()
     {
         // Arrange
-        await OpenHomeAsync(360, 800);
+        await OpenHomeAsync(NarrowPhoneWidth, 800);
+        await EnlargeTheTopBarTextAsync();
 
         // Act
         bool scrollsSideways = await Page.Locator(".nav-links")
             .EvaluateAsync<bool>("links => links.scrollWidth > links.clientWidth");
-        LocatorBoundingBoxResult signUp = await Page
-            .GetByRole(AriaRole.Link, new() { Name = Links.SignUp, Exact = true })
-            .RequireBoundingBoxAsync();
+        LocatorBoundingBoxResult login = await TopBarLink(Links.Login).RequireBoundingBoxAsync();
+        LocatorBoundingBoxResult signUp = await TopBarLink(Links.SignUp).RequireBoundingBoxAsync();
 
         // Assert
+        signUp.Y.ShouldBeGreaterThanOrEqualTo(login.Y + login.Height, "the links must take two rows here");
         scrollsSideways.ShouldBeFalse();
-        (signUp.X + signUp.Width).ShouldBeLessThanOrEqualTo(360);
+        (login.X + login.Width).ShouldBeLessThanOrEqualTo(NarrowPhoneWidth);
+        (signUp.X + signUp.Width).ShouldBeLessThanOrEqualTo(NarrowPhoneWidth);
     }
 
     [Theory]
@@ -189,22 +194,21 @@ public sealed class HomeLayoutTests : E2ETestBase
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Hero_jump_on_a_phone_with_larger_text_lands_the_players_box_below_the_top_bar(bool signedIn)
+    [InlineData(360, false)]
+    [InlineData(360, true)]
+    // A visitor's links take two rows here, so the bar is at its tallest (#1955).
+    [InlineData(NarrowPhoneWidth, false)]
+    public async Task Hero_jump_on_a_phone_with_larger_text_lands_the_players_box_below_the_top_bar(int width, bool signedIn)
     {
-        // Arrange: the bar's text at about 130%, as a browser's text size setting makes it. The pill then wraps
-        // by its text on a 360 px phone, where the window width alone would keep it in the logo's row (#1590).
+        // Arrange: the pill wraps by its text on a 360 px phone, where the window width alone would keep it in the
+        // logo's row (#1590).
         if (signedIn)
         {
             await AuthActions.LoginAsync(Page, Fixture, Fixture.Admin);
         }
 
-        await OpenHomeAsync(360, 800);
-        await Page.AddStyleTagAsync(new()
-        {
-            Content = ".brand { font-size: 22px } .nav-discord, .nav-link { font-size: 18px } .nav-user { font-size: 14px }"
-        });
+        await OpenHomeAsync(width, 800);
+        await EnlargeTheTopBarTextAsync();
         LocatorBoundingBoxResult brand = await Page.Locator("header.nav a.brand").RequireBoundingBoxAsync();
         LocatorBoundingBoxResult pill = await Page.Locator("header.nav a.nav-discord").RequireBoundingBoxAsync();
         pill.Y.ShouldBeGreaterThanOrEqualTo(brand.Y + brand.Height, "the larger text must make the pill wrap");
@@ -222,6 +226,16 @@ public sealed class HomeLayoutTests : E2ETestBase
     public HomeLayoutTests(PlaywrightStackFixture fixture) : base(fixture)
     {
     }
+
+    private ILocator TopBarLink(string name) =>
+        Page.Locator("header.nav").GetByRole(AriaRole.Link, new() { Name = name, Exact = true });
+
+    /// <summary>To about 130%, as a browser's text size setting makes it.</summary>
+    private Task EnlargeTheTopBarTextAsync() =>
+        Page.AddStyleTagAsync(new()
+        {
+            Content = ".brand { font-size: 22px } .nav-discord, .nav-link { font-size: 18px } .nav-user { font-size: 14px }"
+        });
 
     private async Task OpenHomeAsync(int width, int height)
     {

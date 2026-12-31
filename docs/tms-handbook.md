@@ -1045,7 +1045,8 @@ steps 4 and 5 (#1968). A background worker:
    Warning says so and only the count is scheduled again;
 5. counts the **progress of every catalog entry** and holds it in memory too, for the progress filter and sort of the
    catalog list. Only after a signal of the first or the third kind, because a save never changes these numbers and
-   this count takes seconds. It fails like step 4: the last good numbers stay, and only this count is repeated;
+   this count takes seconds. When it fails, the last good numbers stay and only this count is repeated, with a pause
+   that grows from 30 seconds to an hour;
 6. when a rebuild fails, logs and **schedules it again**, so the file always catches up. Steps 4 and 5 run anyway,
    and the repeat skips step 5.
 

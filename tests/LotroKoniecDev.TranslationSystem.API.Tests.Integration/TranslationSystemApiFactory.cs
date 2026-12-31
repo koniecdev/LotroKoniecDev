@@ -198,7 +198,8 @@ public class TranslationSystemApiFactory : WebApplicationFactory<Program>, IAsyn
 
     /// <summary>
     /// Waits until the worker has finished every signal: the rebuilds, and the counts after them. A failed one is
-    /// scheduled again, so zero means that all of them succeeded.
+    /// scheduled again, so zero means that all of them succeeded. The one exception is a catalog count that failed
+    /// twice in a row: it waits for its next try outside of this number.
     /// </summary>
     public async Task WaitForArtifactRebuildQuiesceAsync()
     {

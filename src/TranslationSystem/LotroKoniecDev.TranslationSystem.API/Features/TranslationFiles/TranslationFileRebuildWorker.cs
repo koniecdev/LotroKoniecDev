@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using LotroKoniecDev.TranslationSystem.API.Features.CatalogEntries;
 using LotroKoniecDev.TranslationSystem.API.Features.Progress;
 using Microsoft.Extensions.Options;
@@ -16,6 +15,9 @@ namespace LotroKoniecDev.TranslationSystem.API.Features.TranslationFiles;
 /// </summary>
 internal sealed partial class TranslationFileRebuildWorker : BackgroundService
 {
+    private const double FirstCatalogPauseSeconds = 30;
+    private const double LongestCatalogPauseSeconds = 3_600;
+
     private readonly TranslationFileRebuildScheduler _scheduler;
     private readonly IPrecomputedTranslationFileProjector _projector;
     private readonly PublicProgressSnapshot _publicProgress;
@@ -23,6 +25,9 @@ internal sealed partial class TranslationFileRebuildWorker : BackgroundService
     private readonly TimeProvider _timeProvider;
     private readonly TranslationFileRebuildSettings _settings;
     private readonly ILogger<TranslationFileRebuildWorker> _logger;
+
+    private int _catalogFailuresInARow;
+    private DateTimeOffset? _catalogRetryAt;
 
     public TranslationFileRebuildWorker(
         TranslationFileRebuildScheduler scheduler,
@@ -44,7 +49,7 @@ internal sealed partial class TranslationFileRebuildWorker : BackgroundService
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        while (await _scheduler.Reader.WaitToReadAsync(stoppingToken))
+        while (await WaitForWorkAsync(stoppingToken))
         {
             if (_settings.DebounceWindow > TimeSpan.Zero)
             {
@@ -52,7 +57,7 @@ internal sealed partial class TranslationFileRebuildWorker : BackgroundService
             }
 
             int signalCount = 0;
-            bool countsCatalog = false;
+            bool countsCatalog = _catalogRetryAt <= _timeProvider.GetUtcNow();
             Dictionary<string, int> signalCountsByLanguage = new(StringComparer.OrdinalIgnoreCase);
             while (_scheduler.Reader.TryRead(out RebuildWorkerSignal signal))
             {
@@ -82,6 +87,35 @@ internal sealed partial class TranslationFileRebuildWorker : BackgroundService
             {
                 _scheduler.MarkCompleted(signalCount);
             }
+        }
+    }
+
+    /// <summary>
+    /// Ends with the next signal, or when a catalog count that failed is due again.
+    /// </summary>
+    private async Task<bool> WaitForWorkAsync(CancellationToken stoppingToken)
+    {
+        if (_catalogRetryAt is not { } retryAt)
+        {
+            return await _scheduler.Reader.WaitToReadAsync(stoppingToken);
+        }
+
+        TimeSpan untilRetry = retryAt - _timeProvider.GetUtcNow();
+        if (untilRetry <= TimeSpan.Zero)
+        {
+            return true;
+        }
+
+        using CancellationTokenSource retryIsDue = new(untilRetry, _timeProvider);
+        using CancellationTokenSource either =
+            CancellationTokenSource.CreateLinkedTokenSource(stoppingToken, retryIsDue.Token);
+        try
+        {
+            return await _scheduler.Reader.WaitToReadAsync(either.Token);
+        }
+        catch (OperationCanceledException) when (!stoppingToken.IsCancellationRequested)
+        {
+            return true;
         }
     }
 
@@ -121,21 +155,34 @@ internal sealed partial class TranslationFileRebuildWorker : BackgroundService
     }
 
     /// <summary>
-    /// A failed count is scheduled again alone, and the last good numbers stay until one succeeds.
+    /// A failed count is tried again alone, and the last good numbers stay until one succeeds. The first retry comes
+    /// with the next round. After that the pause doubles: a count that always runs into the time limit would otherwise
+    /// keep a small database busy, and awake, without an end. A write that asks for a count never waits for the pause.
     /// </summary>
     private async Task RefreshCatalogProgressAsync(CancellationToken stoppingToken)
     {
-        long startedAt = Stopwatch.GetTimestamp();
         try
         {
-            int entryCount = (await _catalogProgress.RefreshAsync(stoppingToken)).Count;
-            LogCatalogProgressCounted(_logger, entryCount, (long)Stopwatch.GetElapsedTime(startedAt).TotalMilliseconds);
+            await _catalogProgress.RefreshAsync(stoppingToken);
+            _catalogFailuresInARow = 0;
+            _catalogRetryAt = null;
         }
         catch (Exception exception)
             when (exception is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
         {
-            LogCatalogProgressCountFailed(_logger, exception);
-            _scheduler.ScheduleCatalogCount();
+            _catalogFailuresInARow++;
+            if (_catalogFailuresInARow == 1)
+            {
+                LogCatalogProgressCountFailed(_logger, exception, _catalogFailuresInARow, pauseSeconds: 0);
+                _scheduler.ScheduleCatalogCount();
+                return;
+            }
+
+            double pauseSeconds = Math.Min(
+                FirstCatalogPauseSeconds * Math.Pow(2, _catalogFailuresInARow - 2),
+                LongestCatalogPauseSeconds);
+            LogCatalogProgressCountFailed(_logger, exception, _catalogFailuresInARow, pauseSeconds);
+            _catalogRetryAt = _timeProvider.GetUtcNow().AddSeconds(pauseSeconds);
         }
     }
 
@@ -148,9 +195,6 @@ internal sealed partial class TranslationFileRebuildWorker : BackgroundService
     [LoggerMessage(EventId = EventIds.PublicProgressCountFailed, Level = LogLevel.Warning, Message = "Could not count the home page numbers; re-scheduled for the next debounce window")]
     private static partial void LogPublicProgressCountFailed(ILogger logger, Exception exception);
 
-    [LoggerMessage(EventId = EventIds.CatalogProgressCountFailed, Level = LogLevel.Warning, Message = "Could not count the progress of the catalog entries. The progress filter and sort keep the last good numbers; re-scheduled for the next debounce window")]
-    private static partial void LogCatalogProgressCountFailed(ILogger logger, Exception exception);
-
-    [LoggerMessage(EventId = EventIds.CatalogProgressCounted, Level = LogLevel.Information, Message = "Progress of {EntryCount} catalog entries counted in {CountMs} ms")]
-    private static partial void LogCatalogProgressCounted(ILogger logger, int entryCount, long countMs);
+    [LoggerMessage(EventId = EventIds.CatalogProgressCountFailed, Level = LogLevel.Warning, Message = "Could not count the progress of the catalog entries ({FailuresInARow} failure(s) in a row). The progress filter and sort use the last good numbers. Before the first good count, each of them counts by itself. The next try comes after {PauseSeconds} s and one debounce window, or with the next write that needs it")]
+    private static partial void LogCatalogProgressCountFailed(ILogger logger, Exception exception, int failuresInARow, double pauseSeconds);
 }

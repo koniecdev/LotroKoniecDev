@@ -254,7 +254,8 @@ in memory, are counted again in the background after an approval and after an im
   the numbers), so both share the base class `HeldSnapshot`.
 - Only the progress filter and the progress sort read it. The database still puts the entries in order, with the
   progress left out, and the server adds the progress in memory: inside each group of entries that are equal in
-  every sort key before it. So no code of ours compares two names. The bars of the page are counted live.
+  every sort key before it. So no code of ours decides which of two names comes first. The bars of the page are
+  counted live.
 - A signal to the worker now says two things: the language whose file to rebuild, or none, and whether to count the
   catalog. The home page numbers are counted in every round, as before.
 
@@ -264,9 +265,13 @@ in memory, are counted again in the background after an approval and after an im
 | a catalog import (`ICatalogProgressRefreshScheduler.ScheduleCatalogCount`) | no | yes |
 | a save, a copy into identical rows, a corrected version number (`ScheduleRefresh`) | no | no |
 
-- The catalog count is the last step of a round. A failed one logs a Warning (event 1406), keeps the last good
-  numbers and is scheduled again alone. A failed rebuild is scheduled again without the catalog, so a file that
-  never builds does not repeat this count every window. A good count writes one line with its time (event 1407).
+- The catalog count is the last step of a round. A failed one logs a Warning (event 1406) and keeps the last good
+  numbers. It is tried again alone: first with the next debounce window, then after 30 s, and then after twice as
+  long each time, up to an hour. A write that asks for a count never waits for that pause, and a good count ends it.
+- A failed rebuild is scheduled again without the catalog, so a file that never builds does not repeat this count
+  every window.
+- Every good count writes one line with its time (event 1407), also the one a page view begins.
+- A catalog import asks for a count after a failure too. Its commit can have landed, and only the answer was lost.
 
 **What it costs.** This count is much heavier than the home page one: it reads the whole `Translations` table and
 all texts of the catalog, about 28,700 pages. Measured on a quarter of a CPU with 843,509 rows, 21,024 entries and
@@ -283,13 +288,16 @@ all data in the database's memory:
 
 **The next file can wait for it.** The count runs in the worker that builds the players' file, so a file that is
 asked for during a count is built a few seconds later. A count that keeps reaching the 30 s limit of a statement is
-tried four times, so one round can hold the file back for about 2 minutes. A count that never succeeds starts again
-2 s after each failure, without an end: then every new file can wait that long, and the database never sleeps. The
-Warning of event 1406 repeats meanwhile. The home page amendment above says that such a rebuild would wait on the same
-connection anyway. That is not true for a count that is only slow, so this is an accepted cost.
+tried four times, so one failed count can hold the file back for about 2 minutes. The home page amendment above says
+that such a rebuild would wait on the same connection anyway. That is not true for a count that is only slow, so this
+is an accepted cost. The growing pause keeps it rare: without it, a count that never succeeds would start again 2 s
+after each failure, hold back every new file and never let the database sleep. Right after a start the wait can be
+longer, because page views count too while nothing is held, one after another, and the worker waits for its turn.
 
 **Not chosen**
 
+- **The same retry as the home page count, every window.** That count takes 125 ms. This one can take 2 minutes when it
+  fails.
 - **A count of the changed entries only, after an approval.** It takes a few milliseconds instead of seconds, but
   the signal must carry the approved rows and the result must be merged into the held numbers. The rule was to
   build it when a view reached 1 second while the full count runs, and none did. It is the first thing to try when

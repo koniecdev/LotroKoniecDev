@@ -107,9 +107,13 @@ internal sealed partial class ImportCatalog : IEndpoint
                 await RefreshStatisticsAfterAFailureAsync();
                 throw;
             }
+            finally
+            {
+                // After a failure too: the commit can have landed and only its answer was lost. A good commit is
+                // followed at once, with no await in between (ADR-0021).
+                _progressRefreshScheduler.ScheduleCatalogCount();
+            }
 
-            // Right after the commit, with no await in between (ADR-0021).
-            _progressRefreshScheduler.ScheduleCatalogCount();
             long writeMilliseconds = stopwatch.ElapsedMilliseconds;
 
             LogCatalogImported(_logger, dataset.Id.Value, DescribeCounts(dataset), readMilliseconds, writeMilliseconds);

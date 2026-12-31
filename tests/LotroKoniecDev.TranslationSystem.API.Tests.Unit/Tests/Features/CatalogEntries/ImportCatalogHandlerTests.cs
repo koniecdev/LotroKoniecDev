@@ -133,9 +133,9 @@ public sealed class ImportCatalogHandlerTests
     }
 
     [Fact]
-    public async Task Handle_AFailedImport_ShouldAskForNoCount()
+    public async Task Handle_AFailedImport_ShouldAskForANewCountToo()
     {
-        // Arrange
+        // Arrange: the commit can have landed and only its answer was lost, so the catalog may be the new one.
         _unitOfWork.ExecuteInTransactionAsync(Arg.Any<Func<CancellationToken, Task>>(), Arg.Any<CancellationToken>())
             .ThrowsAsync(new InvalidOperationException("The import failed."));
         using MemoryStream zip = new(CompanionZip.OfEveryFixture());
@@ -145,6 +145,20 @@ public sealed class ImportCatalogHandlerTests
             () => HandleAsync(new ImportCatalog.Command(zip, "Update 50.4")));
 
         // Assert
+        _callOrder.ShouldBe([nameof(ICatalogProgressRefreshScheduler.ScheduleCatalogCount)]);
+    }
+
+    [Fact]
+    public async Task Handle_AnImportRefusedBeforeItsWrite_ShouldAskForNoCount()
+    {
+        // Arrange
+        using MemoryStream zip = new(CompanionZip.Of((CompanionZip.Quests, "<quests/>")));
+
+        // Act
+        Result<CatalogImportSummary> result = await HandleAsync(new ImportCatalog.Command(zip, "Update 50.4"));
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
         _callOrder.ShouldBeEmpty();
     }
 

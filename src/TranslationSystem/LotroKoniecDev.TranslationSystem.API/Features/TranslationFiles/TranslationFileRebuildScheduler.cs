@@ -23,8 +23,9 @@ internal sealed class TranslationFileRebuildScheduler
     public ChannelReader<RebuildWorkerSignal> Reader => _signals.Reader;
 
     /// <summary>
-    /// Zero means the worker has finished every signal: the rebuilds and the counts after them. The integration
-    /// tests wait for it before they truncate the tables.
+    /// Zero means the worker has finished every signal: the rebuilds and the counts after them. A catalog count that
+    /// waits for its next try after two failures in a row is not in it. The integration tests wait for zero before
+    /// they truncate the tables.
     /// </summary>
     public int PendingCount => Volatile.Read(ref _pendingCount);
 

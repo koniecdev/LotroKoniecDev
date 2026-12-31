@@ -1,6 +1,8 @@
+using LotroKoniecDev.Tests.Shared;
 using LotroKoniecDev.TranslationSystem.API.Features.CatalogEntries;
 using LotroKoniecDev.TranslationSystem.API.Tests.Unit.Shared;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums;
+using Microsoft.Extensions.Logging;
 
 namespace LotroKoniecDev.TranslationSystem.API.Tests.Unit.Tests.Features.CatalogEntries;
 
@@ -36,6 +38,28 @@ public sealed class CatalogProgressSnapshotTests
                 [("Deed", 2)] = new(Approved: 0, TotalSlots: 0)
             },
             ignoreOrder: true);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Count_BegunByAnyone_ShouldLogTheEntriesAndTheTime(bool begunByTheWorker)
+    {
+        // Arrange: the log line is how we learn what this count costs on production.
+        CapturingLoggerFactory loggerFactory = new();
+        CatalogProgressSnapshot snapshot = CatalogProgressTestData.CreateSnapshot(
+            () => CatalogProgressTestData.QuestWith(approvedTexts: 1),
+            loggerFactory.CreateLogger<CatalogProgressSnapshot>());
+
+        // Act
+        await (begunByTheWorker
+            ? snapshot.RefreshAsync(CancellationToken.None)
+            : snapshot.GetAsync(CancellationToken.None));
+
+        // Assert
+        CapturingLoggerFactory.LogEntry counted = loggerFactory.Entries.ShouldHaveSingleItem();
+        (counted.EventId.Id, counted.Level).ShouldBe((EventIds.CatalogProgressCounted, LogLevel.Information));
+        counted.Message.ShouldMatch(@"^Progress of 1 catalog entries counted in \d+ ms$");
     }
 
     [Fact]

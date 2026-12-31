@@ -7,6 +7,8 @@ using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregat
 using LotroKoniecDev.TranslationSystem.ReadModels.Aggregates.CatalogEntryAggregate;
 using LotroKoniecDev.TranslationSystem.ReadModels.Aggregates.TranslationAggregate;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 
 namespace LotroKoniecDev.TranslationSystem.API.Tests.Unit.Shared;
@@ -16,8 +18,13 @@ internal static class CatalogProgressTestData
     private static readonly DateTimeOffset Now = new(2026, 12, 30, 0, 0, 0, TimeSpan.Zero);
 
     /// <param name="openCatalog">Runs once per count, right before its query.</param>
-    public static CatalogProgressSnapshot CreateSnapshot(Func<IApplicationReadDbContext> openCatalog) =>
-        new(TestReadScopeFactory.Create(openCatalog), Substitute.For<IHostApplicationLifetime>());
+    public static CatalogProgressSnapshot CreateSnapshot(
+        Func<IApplicationReadDbContext> openCatalog,
+        ILogger<CatalogProgressSnapshot>? logger = null) =>
+        new(
+            TestReadScopeFactory.Create(openCatalog),
+            Substitute.For<IHostApplicationLifetime>(),
+            logger ?? NullLogger<CatalogProgressSnapshot>.Instance);
 
     /// <summary>
     /// One named text per status, and <c>null</c> for a text with no row. Every entry has a file of its own.

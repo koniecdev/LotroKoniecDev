@@ -3,8 +3,8 @@ using LotroKoniecDev.TranslationSystem.ReadModels.Aggregates.CatalogEntryAggrega
 namespace LotroKoniecDev.TranslationSystem.API.Features.CatalogEntries;
 
 /// <summary>
-/// An entry with its counters, from SQL. The members are properties, because EF Core cannot filter on a
-/// positional record after a <c>Select</c>.
+/// An entry with its counters, from SQL. The members are properties, so EF Core can follow a single one through a
+/// later <c>Select</c>.
 /// </summary>
 internal sealed record CatalogEntryProgressRow
 {

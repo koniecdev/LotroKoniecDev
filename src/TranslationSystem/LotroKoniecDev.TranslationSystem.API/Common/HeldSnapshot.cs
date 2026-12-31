@@ -43,12 +43,12 @@ internal abstract class HeldSnapshot<TNumbers>
     /// <summary>
     /// Always counts. The held numbers change only when the count succeeds.
     /// </summary>
-    public async Task<TNumbers> RefreshAsync(CancellationToken cancellationToken)
+    public async Task RefreshAsync(CancellationToken cancellationToken)
     {
         await _countGate.WaitAsync(cancellationToken);
         try
         {
-            return await CountAndHoldAsync(cancellationToken);
+            await CountAndHoldAsync(cancellationToken);
         }
         finally
         {

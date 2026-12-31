@@ -20,13 +20,14 @@ public sealed class TranslationFileRebuildWorkerTests
         IPrecomputedTranslationFileProjector projector,
         TimeSpan? debounceWindow = null,
         PublicProgressSnapshot? publicProgress = null,
-        CatalogProgressSnapshot? catalogProgress = null)
+        CatalogProgressSnapshot? catalogProgress = null,
+        TimeProvider? timeProvider = null)
         => new(
             _scheduler,
             projector,
             publicProgress ?? PublicProgressTestData.CreateSnapshot(() => PublicProgressTestData.CatalogOf(approvedRows: 1)),
             catalogProgress ?? CatalogProgressTestData.CreateSnapshot(() => CatalogProgressTestData.QuestWith(approvedTexts: 1)),
-            TimeProvider.System,
+            timeProvider ?? TimeProvider.System,
             Microsoft.Extensions.Options.Options.Create(new TranslationFileRebuildSettings
             {
                 DebounceWindow = debounceWindow ?? TimeSpan.FromMilliseconds(50),
@@ -482,11 +483,6 @@ public sealed class TranslationFileRebuildWorkerTests
         // Assert
         projector.CallCount.ShouldBe(0);
         (await catalogProgress.GetAsync(CancellationToken.None))[("Quest", 1)].Approved.ShouldBe(2);
-        CapturingLoggerFactory.LogEntry counted = _loggerFactory.Entries
-            .Where(entry => entry.EventId.Id == EventIds.CatalogProgressCounted)
-            .ShouldHaveSingleItem();
-        counted.Level.ShouldBe(LogLevel.Information);
-        counted.Message.ShouldContain("1 catalog entries");
     }
 
     [Theory]
@@ -537,6 +533,103 @@ public sealed class TranslationFileRebuildWorkerTests
         warning.Level.ShouldBe(LogLevel.Warning);
         warning.EventId.Id.ShouldBe(EventIds.CatalogProgressCountFailed);
         warning.Exception.ShouldBe(fault);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WhenTheCatalogCountNeverSucceeds_ShouldWaitLongerAfterEachFailureUpToAnHour()
+    {
+        // Arrange: a count that always runs into the time limit must not keep a small database busy.
+        int[] pausesInSeconds = [30, 60, 120, 240, 480, 960, 1_920, 3_600, 3_600];
+        TimerWatchingTimeProvider clock = new();
+        int catalogCounts = 0;
+        CatalogProgressSnapshot catalogProgress = CatalogProgressTestData.CreateSnapshot(() =>
+        {
+            Interlocked.Increment(ref catalogCounts);
+            throw new TimeoutException("The statement took too long.");
+        });
+        using TranslationFileRebuildWorker worker =
+            CreateWorker(new RecordingProjector(), TimeSpan.Zero, catalogProgress: catalogProgress, timeProvider: clock);
+        _scheduler.ScheduleCatalogCount();
+
+        // Act
+        await worker.StartAsync(CancellationToken.None);
+        List<(int Counts, int WakeUps)> beforeEachRetry = [];
+        foreach (int pause in pausesInSeconds)
+        {
+            await clock.WaitForNextTimerAsync();
+            clock.Advance(TimeSpan.FromSeconds(pause - 1));
+            beforeEachRetry.Add((Volatile.Read(ref catalogCounts), clock.WakeUps));
+            clock.Advance(TimeSpan.FromSeconds(1));
+        }
+
+        await clock.WaitForNextTimerAsync();
+        await worker.StopAsync(CancellationToken.None);
+
+        // Assert: the first retry has no pause, so two counts come before the first timer.
+        beforeEachRetry.ShouldBe([.. pausesInSeconds.Select((_, retry) => (retry + 2, retry))]);
+        catalogCounts.ShouldBe(pausesInSeconds.Length + 2);
+        _loggerFactory.Entries.Count(entry => entry.EventId.Id == EventIds.CatalogProgressCountFailed).ShouldBe(catalogCounts);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WhenAWriteComesDuringThePause_ShouldCountAtOnceAndForgetTheFailures()
+    {
+        // Arrange: counts 1, 2 and 4 fail. Count 4 follows a good one, so its retry has no pause either.
+        TimerWatchingTimeProvider clock = new();
+        int catalogCounts = 0;
+        CatalogProgressSnapshot catalogProgress = CatalogProgressTestData.CreateSnapshot(() =>
+            Interlocked.Increment(ref catalogCounts) is 1 or 2 or 4
+                ? throw new TimeoutException("The statement took too long.")
+                : CatalogProgressTestData.QuestWith(approvedTexts: catalogCounts));
+        using TranslationFileRebuildWorker worker =
+            CreateWorker(new RecordingProjector(), TimeSpan.Zero, catalogProgress: catalogProgress, timeProvider: clock);
+        _scheduler.ScheduleCatalogCount();
+        await worker.StartAsync(CancellationToken.None);
+        await clock.WaitForNextTimerAsync();
+
+        // Act
+        _scheduler.Schedule("pl");
+        await WaitUntilIdleAsync();
+        int countsAfterTheFirstWrite = catalogCounts;
+        _scheduler.Schedule("pl");
+        await WaitUntilIdleAsync();
+        clock.Advance(TimeSpan.FromHours(2));
+        await worker.StopAsync(CancellationToken.None);
+
+        // Assert
+        countsAfterTheFirstWrite.ShouldBe(3);
+        catalogCounts.ShouldBe(5);
+        clock.WakeUps.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WhenASaveComesDuringThePause_ShouldKeepThePause()
+    {
+        // Arrange
+        TimerWatchingTimeProvider clock = new();
+        int catalogCounts = 0;
+        CatalogProgressSnapshot catalogProgress = CatalogProgressTestData.CreateSnapshot(() =>
+            Interlocked.Increment(ref catalogCounts) < 3
+                ? throw new TimeoutException("The statement took too long.")
+                : CatalogProgressTestData.QuestWith(approvedTexts: catalogCounts));
+        using TranslationFileRebuildWorker worker =
+            CreateWorker(new RecordingProjector(), TimeSpan.Zero, catalogProgress: catalogProgress, timeProvider: clock);
+        _scheduler.ScheduleCatalogCount();
+        await worker.StartAsync(CancellationToken.None);
+        await clock.WaitForNextTimerAsync();
+        clock.Advance(TimeSpan.FromSeconds(20));
+
+        // Act
+        _scheduler.ScheduleRefresh();
+        await clock.WaitForNextTimerAsync();
+        int countsAfterTheSave = catalogCounts;
+        clock.Advance(TimeSpan.FromSeconds(10));
+        (await WaitForAsync(() => Volatile.Read(ref catalogCounts) == 3)).ShouldBeTrue();
+        await worker.StopAsync(CancellationToken.None);
+
+        // Assert
+        countsAfterTheSave.ShouldBe(2);
+        clock.WakeUps.ShouldBe(1);
     }
 
     [Fact]
@@ -619,6 +712,17 @@ public sealed class TranslationFileRebuildWorkerTests
         // Assert
         (await catalogProgress.GetAsync(CancellationToken.None))[("Quest", 1)].Approved.ShouldBe(1);
         _loggerFactory.Entries.ShouldAllBe(entry => entry.Level < LogLevel.Warning);
+    }
+
+    private static async Task<bool> WaitForAsync(Func<bool> condition)
+    {
+        DateTimeOffset deadline = DateTimeOffset.UtcNow + ConvergenceTimeout;
+        while (!condition() && DateTimeOffset.UtcNow < deadline)
+        {
+            await Task.Delay(10);
+        }
+
+        return condition();
     }
 
     private sealed class RecordingProjector : IPrecomputedTranslationFileProjector

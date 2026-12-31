@@ -445,7 +445,8 @@ Trzy czyste funkcje strony startowej katalogu (spec 0008, #1974). Nic z nich nie
   początku.
 - **`CatalogLevels.Of(poziomy)`** daje zakres poziomów od 10. do 90. percentyla i medianę, z której wychodzi przedział
   krainy. Poziom poniżej 1 to kod gry i się nie liczy.
-- **`CatalogStoryPlace.Of(nazwa)`** czyta tom i księgę z nazwy „Epic - Vol. I, Book 9: …”, żeby księga 9 stała przed 10.
+- **`CatalogStoryPlace.Of(nazwa)`** czyta tom i księgę z nazwy „Epic - Vol. I, Book 9: …”, żeby księga 9 stała przed
+  księgą 10.
 
 ## Projekcja: PrecomputedTranslationFile
 

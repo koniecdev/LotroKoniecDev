@@ -5,9 +5,9 @@ namespace LotroKoniecDev.TranslationSystem.Contracts.CatalogEntries;
 
 /// <summary>
 /// The query options of the catalog list (spec 0008, #1478). Without a <see cref="Kind"/> the API lists the
-/// quests. <see cref="Category"/> is a whole name from the category list, <see cref="Zone"/> the name of a zone from
-/// there, with or without its accents, and <see cref="Search"/> a part of the entry's name. <see cref="Sort"/> takes <c>name</c>, <c>level</c>, <c>category</c> and <c>progress</c>, such as
-/// <c>progress:desc,name</c>.
+/// quests. <see cref="Category"/> is a whole name from the start page, <see cref="Zone"/> the name of a zone from
+/// there, with or without its accents, and <see cref="Search"/> a part of the entry's name. <see cref="Sort"/> takes
+/// <c>name</c>, <c>level</c>, <c>category</c> and <c>progress</c>, such as <c>progress:desc,name</c>.
 /// </summary>
 public sealed record ListCatalogEntriesRequest(
     string? Kind = null,

@@ -97,10 +97,10 @@ catalog entry covers.
   own next to the start page's numbers). Entry **memberships are on `GET /api/v1/translations/{id}`**, which
   needs a translator's login, as before the catalog.
 - **Frontend (Blazor SSR, purity-gated):** catalog browser page (`/catalog` — the start page with the zones and the
-  groups, #1974, and behind it the list, with a kind dropdown and not tabs: the kind list is registry-sized), catalog entry page (`/catalog/{kind}/{did}`: slots in their
-  order under a heading per step, with a role label and status badges, links into the existing editor,
-  **entry-scoped bulk approve** posting to the existing bulk endpoint), editor gains catalog context (breadcrumb + prev/next slot +
-  "next untranslated in this entry").
+  groups, #1974, and behind it the list, with a kind dropdown and not tabs: the kind list is registry-sized), catalog
+  entry page (`/catalog/{kind}/{did}`: slots in their order under a heading per step, with a role label and status
+  badges, links into the existing editor, **entry-scoped bulk approve** posting to the existing bulk endpoint), editor
+  gains catalog context (breadcrumb + prev/next slot + "next untranslated in this entry").
 - **Attribution (decided Q4):** a visible credit in the frontend footer/about — "catalog
   structure data: LOTRO Companion" with a link; reaching out to the maintainer (Discord/forum) is
   an epic-level human checklist item for Artur, not a code ticket.
@@ -292,9 +292,9 @@ catalog entry covers.
   keys order it, so inside a category it goes by name (#367). An entry with no category comes after every
   category in the same way.
 - `progress` sorts by Approved / total. An entry with no text to translate counts as 0.
-- Filters: `kind` (single-select dropdown, default `Quest` — the kind list is registry-sized, so
-  no tabs), `category` (the whole name), `zone` (the name of a zone, which can have up to 12 categories of quests; it
-  matches as the names above do, and an unknown one gives an empty list, #1974), `search` (entry **name**, trigram ILIKE), `progress`
+- Filters: `kind` (single-select dropdown, default `Quest` — the kind list is registry-sized, so no tabs), `category`
+  (the whole name), `zone` (the name of a zone, which can have up to 12 categories of quests; it matches as the names
+  above do, and an unknown one gives an empty list, #1974), `search` (entry **name**, trigram ILIKE), `progress`
   (`Untouched | InProgress | Complete`). An unknown kind gives an empty list, because kinds are data.
 - **`progress` counts Approved only**, like the bar: `Untouched` = none approved, also when drafts wait,
   `InProgress` = some but not all, `Complete` = all. An entry with no text to translate is in none of the
@@ -302,14 +302,13 @@ catalog entry covers.
 - **Progress bar = Approved / total live slots (decided Q3)** — "done" means shippable in the
   distributed artifact. Draft and NeedsReview appear as secondary counters, never in the bar.
   The other texts of an entry count here like its named ones (#1895).
-- Progress counters are computed on read, and every one of them counts the other texts too, from the one shared
-  query `CatalogEntryTexts.OthersIn` (ADR-0086). Every page counts only its own entries, so its cost is
-  bounded by page size × slots/entry. **A `progress` filter or sort, and the start page (#1974), read counts that the
-  API holds in memory** (#1968, ADR-0021). They are counted again in the background after an approval, a text import, a catalog import and
-  a start, never after a save. So the filter can be a few seconds behind an approval, and an entry can stand under
+- Progress counters are computed on read, and every one of them counts the other texts too, from the one shared query
+  `CatalogEntryTexts.OthersIn` (ADR-0086). Every page counts only its own entries, so its cost is bounded by page size
+  × slots/entry. **A `progress` filter or sort, and the start page (#1974), read counts that the API holds in memory**
+  (#1968, ADR-0021). They are counted again in the background after an approval, a text import, a catalog import and a
+  start, never after a save. So the filter can be a few seconds behind an approval, and an entry can stand under
   `InProgress` for a moment with a full bar. A new entry is in none of the three filters until the first count after
-  its import. Coverage by kind+category for the
-  dashboard (#372) reads the same held counts.
+  its import. Coverage by kind+category for the dashboard (#372) reads the same held counts.
 - Only signed-in people browse the catalog (Q5 as replaced below). A link appears only for a caller who may
   follow it (ADR-0040).
 

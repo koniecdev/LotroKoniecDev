@@ -896,11 +896,11 @@ back is on the detail of a translation: `memberships` names the entries that use
 texts and their rows come from one SQL statement, because an import gives every entry a new id.
 
 **The data of that catalog** comes from one zip of LOTRO Companion files, which an admin sends to
-`POST /api/v1/catalog-entries/import` (#366). Each kind in the zip replaces all entries of that kind, in one
-transaction, and a second import waits for the first. A broken file is refused with its errors, and nothing
-changes. A zip without the list of the category names for a kind it brings is refused too (#1974). After a good import
-the admin reads which zones are new and which names have no group yet. The import never touches a translation. The admin sends the zip from `/import-export` (#1952), and the
-tables on production stay empty until the first upload there.
+`POST /api/v1/catalog-entries/import` (#366). Each kind in the zip replaces all entries of that kind, in one transaction,
+and a second import waits for the first. A broken file is refused with its errors, and nothing changes. A zip without
+the list of the category names for a kind it brings is refused too (#1974). After a good import the admin reads which
+zones are new and which names have no group yet. The import never touches a translation. The admin sends the zip from
+`/import-export` (#1952), and the tables on production stay empty until the first upload there.
 
 **Editing.** The editor page loads one row (`GET /api/v1/translations/{id}` — this one needs a
 login) and shows English and Polish side by side, with every `<--DO_NOT_TOUCH!-->` placeholder
@@ -1050,9 +1050,9 @@ steps 4 and 5 (#1968). A background worker:
    at that moment, and a visitor never has to wake it. When this count fails, the last good numbers stay, a
    Warning says so and only the count is scheduled again;
 5. counts the **progress of every catalog entry** and holds it in memory too, for the progress filter and sort of the
-   catalog list and for its start page. Only after a signal of the first or the third kind, because a save never changes these numbers and
-   this count takes seconds. When it fails, the last good numbers stay and only this count is repeated, with a pause
-   that grows from 30 seconds to an hour;
+   catalog list and for its start page. Only after a signal of the first or the third kind, because a save never
+   changes these numbers and this count takes seconds. When it fails, the last good numbers stay and only this count
+   is repeated, with a pause that grows from 30 seconds to an hour;
 6. when a rebuild fails, logs and **schedules it again**, so the file always catches up. Steps 4 and 5 run anyway,
    and the repeat skips step 5.
 
@@ -1299,12 +1299,12 @@ refresh is always safe, mostly thanks to Post-Redirect-Get). The cost — no ric
 interactivity — is acceptable; the one place it shows is "select all pages" features, which are
 out of scope.
 
-The website has three small script files of its own. `wwwroot/js/copy-text.js` is for the copy buttons of
-the translation list (#1683), `wwwroot/js/submit-once.js` stops a second send of the catalog upload
-(#1952), and `wwwroot/js/catalog-search.js` hides the names that do not match on the start page of the
-catalog (#1974). Such a file is allowed for an extra the page works without: when they do not load, the list
-works as before and shows no copy icon, a second click on the upload sends the zip again, which
-writes the same data once more, and the start page shows every name while Enter still looks for quests.
+The website has three small script files of its own. `wwwroot/js/copy-text.js` is for the copy buttons of the
+translation list (#1683), `wwwroot/js/submit-once.js` stops a second send of the catalog upload (#1952), and
+`wwwroot/js/catalog-search.js` hides the names that do not match on the start page of the catalog (#1974).
+Such a file is allowed for an extra the page works without: when they do not load, the list works as before
+and shows no copy icon, a second click on the upload sends the zip again, which writes the same data once
+more, and the start page shows every name while Enter still looks for quests.
 
 This is **enforced**: `scripts/check-ssr-purity.sh` runs in CI and fails the build on
 `@rendermode`, interactive `@on*` handlers, `StateHasChanged`, or an inline `<script>` or handler

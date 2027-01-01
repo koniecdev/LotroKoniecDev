@@ -426,6 +426,8 @@ submit-once button, the e-mail change success style, the cookie banner, self-hos
 account's GDPR self-service, the home page's Discord band and its box layout, its step height and a
 visitor's top bar on a phone (#1575), the top bar's Discord pill and its rows: next to the logo, its own
 row on a phone too narrow for it, and the links on a second row only when they do not fit (#1590), the
+rows of buttons whose labels stay on one line on a phone: the home page's, the e-mail change form's and the ones
+above the history of one glossary term (#1582), the
 footer's columns and risk note (#1575) and the partner logo (#1681), the page width up to
 1920 px and the gap between boxes on the home page and in the editor (#1572), the translation list's
 filter row layout, the list's copy button (#1683: the exact English on the clipboard, the label and what
@@ -442,7 +444,7 @@ and „Zapisz mimo to” saves it as it stands, after „Zapisz i następny” t
 the first row of the next, and an approved row passed with no edit that stays approved; a save from the list on an approved row, with the same text, which changes nothing (#1589), and with a new text, that keeps it approved until the change is approved (#1384); the same row open in two tabs, where the second save is refused and its second press saves, and Back, which brings a typed text back only while the row shows the same Polish (#1589); "Następny"
 (#1585) on an empty untranslated row, which opens the next row and saves nothing, and the editor's
 save row on a phone, on the slip stop too (#1571); and the copy of one text into every row with the same English and no approved translation (#1587, #1648), with the
-save row on a phone at a five-digit count and on the slip stop, six buttons since #1571. The editor's approve row and its panel head stay on one line on a phone (#1384). The editor's history puts an older version back, and with a long text it fits a phone (#50). An author with a 150-letter name does not make the list scroll sideways at 1366 and 1920 px, where the name is cut and its tooltip holds it whole, and the editor wraps the name inside its Polish panel (#1544). The list flows and the editor flows seed
+save row on a phone at a five-digit count and on the slip stop, six buttons since #1571, and at 360 px with the longest label (#1582). The editor's approve row and its panel head stay on one line on a phone (#1384). The editor's history puts an older version back, and with a long text it fits a phone (#50). An author with a 150-letter name does not make the list scroll sideways at 1366 and 1920 px, where the name is cut and its tooltip holds it whole, and the editor wraps the name inside its Polish panel (#1544). The list flows and the editor flows seed
 their rows once per stack through the import page as the seeded admin, in one shared import
 (`Infrastructure/TranslationRowsSeed.cs`), because an import removes every row it does not carry
 (ADR-0009 §5 amendment). The glossary flow adds a term, stops one save on it, and checks that Back never puts

@@ -149,7 +149,11 @@ One test class per flow, in `Flows/`:
   320 px, where the Discord pill takes a row of its own, at 360 px with larger text, where the pill wraps
   too, and at 1024 px signed in, where the links take a second row, the hero jump still lands below the
   bar (#1590); at 300 px with larger text a visitor's links take two rows instead of scrolling sideways, and
-  the jump lands below that bar too (#1955).
+  the jump lands below that bar too (#1955); every button of the hero and of both boxes keeps its label on one
+  line inside its row, at 360 px for a visitor and signed in, and at 900 px signed in, where the boxes are at
+  their narrowest side by side, and the signed-in pair shares one row at 1280 px (#1582).
+- `ActionRowLayoutTests`: on a 360 px phone the two buttons of the e-mail change form and the two above the
+  history of one glossary term keep their labels on one line inside their row (#1582).
 - `TopBarLayoutTests`: the Discord pill sits at the right end of the logo's row on a 360 px phone and on
   a row of its own at 320 px, the bar never scrolls sideways, and the links take a second row only when
   they do not fit, with "Wyloguj" as tall as the other links (#1590); signed in, that second row still
@@ -176,7 +180,7 @@ One test class per flow, in `Flows/`:
   with a self-signed certificate, so `Frontend.Tests.Integration` pins the `no-store` header instead.
 - `EditorLayoutTests`: the editor's English and Polish boxes are 24 px apart side by side and 20 px
   apart stacked on a phone (#1572); on a phone every button of the save row stays inside the form with
-  its label on one line (#1585).
+  its label on one line (#1585), at 360 px too with the longest label of the fill button (#1582).
 - `EditorHistoryTests`: the admin saves and approves two texts on a phone, puts the older one back from
   the history, and the history shows it on top as the text in the game; a long text and the restore button
   stay inside a 390 px page (#50).

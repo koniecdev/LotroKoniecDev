@@ -6,22 +6,17 @@ namespace LotroKoniecDev.Frontend.E2E.Tests.Flows;
 
 /// <summary>
 /// The editor's English and Polish boxes are never further apart than the page's side padding (#1572), and
-/// its save row fits a phone (#1585), on a slip stop too (#1571). The layout is the same for every row, so the
-/// flow opens the first seeded row (<see cref="TranslationRowsSeed"/>).
+/// its save row fits a phone (#1585), on a slip stop too (#1571), and with the longest label of the fill button
+/// (#1582). The layout is the same for every row, so the flow opens the first seeded row
+/// (<see cref="TranslationRowsSeed"/>).
 /// </summary>
 public sealed class EditorLayoutTests : E2ETestBase
 {
-    /// <summary>
-    /// The number of lines the button's label takes. In one flex line every button is as tall as the tallest,
-    /// so equal heights would not show a label that broke onto two lines.
-    /// </summary>
-    private const string LabelLineCountScript = """
-        button => {
-            const range = document.createRange();
-            range.selectNodeContents(button);
-            return new Set(Array.from(range.getClientRects(), rect => Math.round(rect.top))).size;
-        }
-        """;
+    /// <summary>About the size of the largest group on prod, which has 13,682 rows with the same English (#1587).</summary>
+    private const int LargestGroupOnProd = 14000;
+
+    /// <summary>No other count of up to five digits makes the fill button's label wider.</summary>
+    private const int WidestFillCount = 60000;
 
     /// <summary>The editor's label for approving the last approved text again (Editor.razor).</summary>
     private const string ApproveAgainLabel = "Zatwierdź ponownie stary tekst";
@@ -68,7 +63,7 @@ public sealed class EditorLayoutTests : E2ETestBase
         List<(LocatorBoundingBoxResult Box, int LabelLines)> buttons = [];
         foreach (ILocator button in await saveForm.Locator(".editor-save-actions button").AllAsync())
         {
-            buttons.Add((await button.RequireBoundingBoxAsync(), await button.EvaluateAsync<int>(LabelLineCountScript)));
+            buttons.Add((await button.RequireBoundingBoxAsync(), await button.CountTextLinesAsync()));
         }
 
         // Assert
@@ -107,13 +102,16 @@ public sealed class EditorLayoutTests : E2ETestBase
         }
     }
 
-    [Fact]
-    public async Task Save_row_on_a_phone_with_the_fill_button_keeps_every_label_on_one_line()
+    [Theory]
+    [InlineData(390, LargestGroupOnProd)]
+    [InlineData(360, WidestFillCount)]
+    public async Task Save_row_on_a_phone_with_the_fill_button_keeps_every_label_on_one_line(int width, int fillCount)
     {
-        // Arrange: a row of the seed's fill group shows four buttons. The page gets a five-digit count, the size
-        // of the largest group on prod (13,682 rows), which the shared seed cannot hold (#1587).
-        await OpenFillGroupRowAsync();
-        await SetTheFillCountAsync(14000);
+        // Arrange: a row of the seed's fill group shows four buttons. The page gets a five-digit count, which the
+        // shared seed cannot hold (#1587).
+        await OpenFillGroupRowAsync(width);
+        await UseExactTextWidthsAsync();
+        await SetTheFillCountAsync(fillCount);
 
         // Act
         (LocatorBoundingBoxResult form, List<(LocatorBoundingBoxResult Box, int LabelLines)> buttons) =
@@ -129,19 +127,22 @@ public sealed class EditorLayoutTests : E2ETestBase
         }
     }
 
-    [Fact]
-    public async Task Fill_slip_stop_on_a_phone_keeps_all_six_buttons_inside_the_form_with_their_labels_on_one_line()
+    [Theory]
+    [InlineData(390, LargestGroupOnProd)]
+    [InlineData(360, WidestFillCount)]
+    public async Task Fill_slip_stop_on_a_phone_keeps_all_six_buttons_inside_the_form_with_their_labels_on_one_line(int width, int fillCount)
     {
         // Arrange: two spaces in a row are a slip, so the fill stops and adds „Zapisz mimo to” and „Zapisz we
         // wszystkich mimo to”, one stop for both (spec 0019, "Duties for #1571").
-        await OpenFillGroupRowAsync();
+        await OpenFillGroupRowAsync(width);
         await Page.GetByLabel("Tłumaczenie polskie", new() { Exact = true }).FillAsync("Włócznia  wojenna");
         await Page.GetByRole(AriaRole.Button, new() { Name = $"Zapisz we wszystkich identycznych ({TranslationRowsSeed.FillGroupRows - 1})", Exact = true })
             .ClickAsync();
         await Page.GetByText("Tekst nie jest jeszcze zapisany. Popraw go albo zapisz mimo to.", new() { Exact = true })
             .WaitForAsync(LongWait);
         await Page.WaitForFontsAsync();
-        await SetTheFillCountAsync(14000);
+        await UseExactTextWidthsAsync();
+        await SetTheFillCountAsync(fillCount);
 
         // Act
         (LocatorBoundingBoxResult form, List<(LocatorBoundingBoxResult Box, int LabelLines)> buttons) =
@@ -178,12 +179,12 @@ public sealed class EditorLayoutTests : E2ETestBase
         List<(LocatorBoundingBoxResult Box, int LabelLines)> buttons = [];
         foreach (ILocator button in await approveForm.Locator("button").AllAsync())
         {
-            buttons.Add((await button.RequireBoundingBoxAsync(), await button.EvaluateAsync<int>(LabelLineCountScript)));
+            buttons.Add((await button.RequireBoundingBoxAsync(), await button.CountTextLinesAsync()));
         }
 
         ILocator polishHead = Page.Locator(".editor-grid > .panel").Nth(1).Locator(".panel-head");
-        int headingLines = await polishHead.Locator("h2").EvaluateAsync<int>(LabelLineCountScript);
-        int asideLines = await polishHead.Locator(".panel-aside").EvaluateAsync<int>(LabelLineCountScript);
+        int headingLines = await polishHead.Locator("h2").CountTextLinesAsync();
+        int asideLines = await polishHead.Locator(".panel-aside").CountTextLinesAsync();
 
         // Assert
         buttons.Count.ShouldBe(2);
@@ -206,13 +207,13 @@ public sealed class EditorLayoutTests : E2ETestBase
 
     private ILocator SaveForm() => Page.Locator("form").Filter(new() { Has = Page.Locator(".editor-save-actions") });
 
-    /// <summary>Through the list's search, so the row has its place and all its buttons, on a 390 px phone.</summary>
-    private async Task OpenFillGroupRowAsync()
+    /// <summary>Through the list's search, so the row has its place and all its buttons.</summary>
+    private async Task OpenFillGroupRowAsync(int width)
     {
         await AuthActions.LoginAsync(Page, Fixture, Fixture.Admin);
         await Fixture.TranslationRows.EnsureSeededAsync(Page, Fixture.FrontendBaseUrl);
 
-        await Page.SetViewportSizeAsync(390, 844);
+        await Page.SetViewportSizeAsync(width, 844);
         await Page.GotoAsync($"{Fixture.FrontendBaseUrl}/translations");
         await Page.GetByLabel("Wyszukaj", new() { Exact = true }).FillAsync(Fixture.TranslationRows.FillLayoutToken);
         await Page.GetByRole(AriaRole.Button, new() { Name = "Filtruj", Exact = true }).ClickAsync();
@@ -236,6 +237,13 @@ public sealed class EditorLayoutTests : E2ETestBase
         await Page.WaitForFontsAsync();
     }
 
+    /// <summary>
+    /// The suite's Chromium rounds the width of each letter to whole pixels, so it draws the fill button's label
+    /// about 13 px wider than a phone does. A new page load drops this style.
+    /// </summary>
+    private Task UseExactTextWidthsAsync() =>
+        Page.AddStyleTagAsync(new() { Content = "button { text-rendering: geometricPrecision }" });
+
     private Task SetTheFillCountAsync(int count) =>
         SaveForm().Locator("button[value='fill']").EvaluateAsync(
             "(button, count) => button.textContent = `Zapisz we wszystkich identycznych (${count})`", count);
@@ -247,7 +255,7 @@ public sealed class EditorLayoutTests : E2ETestBase
         List<(LocatorBoundingBoxResult Box, int LabelLines)> buttons = [];
         foreach (ILocator button in await SaveForm().Locator(".editor-save-actions button").AllAsync())
         {
-            buttons.Add((await button.RequireBoundingBoxAsync(), await button.EvaluateAsync<int>(LabelLineCountScript)));
+            buttons.Add((await button.RequireBoundingBoxAsync(), await button.CountTextLinesAsync()));
         }
 
         return (form, buttons);

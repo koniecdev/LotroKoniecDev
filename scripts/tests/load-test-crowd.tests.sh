@@ -384,6 +384,18 @@ test('a step writes one line of numbers and the bytes, and no files of the mix',
     assert.equal(files['/results/r.received'], '12345\n');
 });
 
+test('k6 gives a long download its time, and the summary every number of the result files', async () => {
+    const { options, downloadAtOnce } = await load('download');
+    k6.answer = api({});
+    downloadAtOnce();
+
+    // The app waits 10 minutes for the file. Without its own limit, k6 cuts a request off after one.
+    assert.equal(k6.requests[1].params.timeout, '11m');
+    assert.equal(options.scenarios.players.maxDuration, '12m');
+    // k6 leaves out a number that is not in this list, and the result files would show 0.
+    assert.deepEqual(options.summaryTrendStats, ['count', 'min', 'med', 'p(95)', 'p(99)', 'max']);
+});
+
 test('a step where nobody got the file counts every client as bad', async () => {
     // k6 leaves out a metric that got no value.
     const files = (await load('download')).handleSummary({ metrics: counts({ download_started: 100 }) });

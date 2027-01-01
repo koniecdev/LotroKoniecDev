@@ -137,11 +137,19 @@ measure_between() {
         }' "$RESULTS/samples.txt"
 }
 
+# check_cpus <setting> <value>: a list Docker and this script read the same way.
+check_cpus() {
+    if ! [[ "$2" =~ ^(0|[1-9][0-9]*)(,(0|[1-9][0-9]*))*$ ]] || [ -n "$(tr , '\n' <<< "$2" | sort | uniq -d)" ]; then
+        stop_with 2 "$1 must name each CPU once, with commas, such as 0,1 (not '$2')"
+    fi
+}
+
 # log_time <text> <since>: when the translation API wrote the first line with that text.
 log_time() {
     local lines
     lines=$(docker logs --timestamps --since "$2" "$(container_id tms-api)" 2>&1 | grep -F -- "$1" || true)
-    [ -z "$lines" ] || date -d "${lines%% *}" +%s.%3N
+    # Not %3N: the date of Ubuntu 26.04 (uutils) prints .071 as .711 then.
+    [ -z "$lines" ] || date -d "${lines%% *}" +%s.%N
 }
 
 # Waits for the line that says the file was built, which comes later than "healthy".
@@ -225,11 +233,10 @@ done
 SECONDS_BETWEEN_APPROVALS="${LOAD_TEST_SECONDS_BETWEEN_APPROVALS:-10}"
 if ! [[ "$SECONDS_BETWEEN_APPROVALS" =~ ^[1-9][0-9]{0,3}$ ]] \
     || [ "$SECONDS_BETWEEN_APPROVALS" -lt "$SHORTEST_PAUSE_BETWEEN_APPROVALS" ]; then
-    stop_with 2 "LOAD_TEST_SECONDS_BETWEEN_APPROVALS must be a whole number, $SHORTEST_PAUSE_BETWEEN_APPROVALS or more"
+    stop_with 2 "LOAD_TEST_SECONDS_BETWEEN_APPROVALS must be a number from $SHORTEST_PAUSE_BETWEEN_APPROVALS to 9999, such as 10"
 fi
-for cpus in "${LOAD_TEST_SERVER_CPUS:-0}" "${LOAD_TEST_CROWD_CPUS:-0}"; do
-    [[ "$cpus" =~ ^[0-9]+(,[0-9]+)*$ ]] || stop_with 2 "write CPUs with commas, such as 0,1 (not '$cpus')"
-done
+check_cpus LOAD_TEST_SERVER_CPUS "${LOAD_TEST_SERVER_CPUS:-0}"
+check_cpus LOAD_TEST_CROWD_CPUS "${LOAD_TEST_CROWD_CPUS:-0}"
 
 cd -- "$(CDPATH='' cd -- "$(dirname "$0")/../.." && pwd)"
 
@@ -245,6 +252,7 @@ SIBLINGS=$(tr - , < /sys/devices/system/cpu/cpu0/topology/thread_siblings_list)
 export LOAD_TEST_SERVER_CPUS="${LOAD_TEST_SERVER_CPUS:-$SIBLINGS}"
 OTHER_CPUS=$(comm -23 <(seq 0 "$(($(nproc --all) - 1))" | sort) <(tr , '\n' <<< "$LOAD_TEST_SERVER_CPUS" | sort) | paste -sd, -)
 export LOAD_TEST_CROWD_CPUS="${LOAD_TEST_CROWD_CPUS:-$OTHER_CPUS}"
+[ -n "$LOAD_TEST_CROWD_CPUS" ] || stop_with 2 "the server takes every CPU ($LOAD_TEST_SERVER_CPUS), so none is left for the crowd"
 SHARED_CPUS=$(comm -12 <(tr , '\n' <<< "$LOAD_TEST_SERVER_CPUS" | sort) <(tr , '\n' <<< "$LOAD_TEST_CROWD_CPUS" | sort))
 [ -z "$SHARED_CPUS" ] || stop_with 2 "the server and the crowd must not share a CPU: server $LOAD_TEST_SERVER_CPUS, crowd $LOAD_TEST_CROWD_CPUS"
 LOAD_TEST_USER="$(id -u):$(id -g)"
@@ -310,6 +318,11 @@ compose up -d --no-deps --wait tms-api frontend caddy >> "$RESULTS/up.log" 2>&1 
     || stop_with 1 "they did not start, see $RESULTS/up.log"
 wait_for_the_file "$STARTED_AT" || stop_with 1 'the translation API did not build the file'
 
+# Without these folders every memory and CPU number would be 0, and the run would still look good.
+for name in tms-api caddy; do
+    [ "$(cgroup_folder "$(container_id "$name")")" != none ] \
+        || stop_with 1 "no cgroup folder of $name, so nothing can measure its memory and its CPU time"
+done
 sample_containers > "$RESULTS/samples.txt" &
 SAMPLER_PID=$!
 

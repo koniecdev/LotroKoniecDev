@@ -22,7 +22,8 @@ unset LOAD_TEST_SERVER_CPUS LOAD_TEST_CROWD_CPUS LOAD_TEST_SECONDS_BETWEEN_APPRO
 TMP_ROOT="$(mktemp -d)"
 trap 'rm -rf "$TMP_ROOT"' EXIT
 REAL_SLEEP="$(command -v sleep)"
-export REAL_SLEEP
+REAL_DATE="$(command -v date)"
+export REAL_SLEEP REAL_DATE
 
 cases=0
 CASE=''
@@ -73,6 +74,7 @@ api_line() {
 # with systemd, the others where it puts them without.
 container_uses() {
     local folder="$STUB/cgroup/docker/$1"
+    ! broken "cgroup-$1" || return 0
     [ "$1" != second-api ] || folder="$STUB/cgroup/system.slice/docker-$1.scope"
     mkdir -p "$folder"
     printf 'usage_usec %s\n' "$3" > "$folder/new" && mv "$folder/new" "$folder/cpu.stat"
@@ -126,7 +128,10 @@ case "$*" in
         container_uses second-api 100 1000000
         wait_for_a_sample '$2 == 100000000'
         "$REAL_SLEEP" 0.01
-        now="$(date +%s.%N)"
+        # In the first tenth of a second, where the stub `date` prints %3N wrong.
+        until now="$(date +%s.%N)"; [[ "${now#*.}" == 0* ]]; do
+            "$REAL_SLEEP" 0.02
+        done
         broken schedule || api_line 0 'Scheduled the start-up rebuild'
         wait_for_a_sample "\$1 > $now"
         container_uses second-api 300 4000000
@@ -155,8 +160,9 @@ case "$*" in
         wait_for_a_sample "\$2 == ${memory}000000"
         # Given back at once, or a sample at the start of the ladder can still hold it.
         if [ "$RESULT" = first-download ]; then
-            container_uses "$(cat "$STUB/id-tms-api")" 100 4000000
-            wait_for_a_sample '$2 == 100000000'
+            # Not its idle value, so a test sees when idle is read too late.
+            container_uses "$(cat "$STUB/id-tms-api")" 110 4000000
+            wait_for_a_sample '$2 == 110000000'
         fi
         results="$LOAD_TEST_RESULTS/$RESULT"
         cat "$STUB/sent_bytes" > "$results.received"
@@ -194,6 +200,17 @@ cat > "$BIN/sleep" <<'STUB'
 [ "$1" = 0.2 ] || exit 0
 [ ! -e "$STUB/over" ] || exit 1
 exec "$REAL_SLEEP" 0.05
+STUB
+cat > "$BIN/date" <<'STUB'
+#!/usr/bin/env bash
+# The date of Ubuntu 26.04 (uutils 0.10): for %3N it drops the zeros at the front of the nanoseconds first.
+set -euo pipefail
+arguments=("$@")
+format="${arguments[-1]:-}"
+[[ "$format" == *%3N* ]] || exec "$REAL_DATE" "$@"
+unset 'arguments[-1]'
+short=$((10#$("$REAL_DATE" "${arguments[@]}" +%N)))
+exec "$REAL_DATE" "${arguments[@]}" "${format//%3N/${short:0:3}}"
 STUB
 printf '#!/usr/bin/env bash\necho 4\n' > "$BIN/nproc"
 printf '#!/usr/bin/env bash\necho 0123456789\n' > "$BIN/openssl"
@@ -390,12 +407,15 @@ while read -r setting; do
 done <<'CASES'
 LOAD_TEST_SERVER_CPUS=0-1
 LOAD_TEST_SERVER_CPUS=0,
+LOAD_TEST_SERVER_CPUS=00,01
+LOAD_TEST_SERVER_CPUS=0,0
 LOAD_TEST_CROWD_CPUS=2-3
 LOAD_TEST_SECONDS_BETWEEN_APPROVALS=1m
 LOAD_TEST_SECONDS_BETWEEN_APPROVALS=0
 LOAD_TEST_SECONDS_BETWEEN_APPROVALS=-5
 LOAD_TEST_SECONDS_BETWEEN_APPROVALS=7.5
 LOAD_TEST_SECONDS_BETWEEN_APPROVALS=6
+LOAD_TEST_SECONDS_BETWEEN_APPROVALS=10000
 CASES
 
 # Each case: the settings, then the CPUs of the server and of the crowd. `comm` compares text, where 10 is before 9.
@@ -411,6 +431,13 @@ done <<'CASES'
 LOAD_TEST_CROWD_CPUS=1,2|0,1|1,2
 LOAD_TEST_SERVER_CPUS=9,10 LOAD_TEST_CROWD_CPUS=2,10|9,10|2,10
 CASES
+
+new_case 'a server that takes every CPU'
+run_kit LOAD_TEST_SERVER_CPUS=0,1,2,3 small
+[ "$LAST_STATUS" -eq 2 ] || fail 'it must end with 2'
+says 'the server takes every CPU (0,1,2,3)' || fail 'it must say why'
+! called compose || fail 'it must not touch a stack'
+pass 'is refused'
 
 new_case 'the shortest pace' build
 run_kit LOAD_TEST_SECONDS_BETWEEN_APPROVALS=7 small
@@ -469,6 +496,8 @@ sign-in-server|it did not start|lotro_auth
 admin|the admin account is not there|tms-api frontend caddy
 apps|they did not start|k6 run
 first-file|the translation API did not build the file|k6 run
+cgroup-first-api|no cgroup folder of tms-api|k6 run
+cgroup-caddy|no cgroup folder of caddy|k6 run
 stopped-check|the crowd 'check' did not run to its end (k6 exit 108)|octet_length
 no-result-check|the crowd 'check' did not run to its end (k6 exit 0)|update --cpus
 database-limit|the database did not survive its new limit|--force-recreate

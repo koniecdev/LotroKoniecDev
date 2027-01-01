@@ -222,6 +222,24 @@ public sealed partial class DashboardTests : BunitContext
             .ShouldBe([("section", "Poziom 1–50"), ("section", "Bez poziomu"), ("details", "Fabuła"), ("details", "Festyny")]);
     }
 
+    /// <summary>
+    /// Without it Blazor changes the page in place and puts the focus on the heading, away from the place of the row.
+    /// </summary>
+    [Fact]
+    public void Render_TheLinkOfEveryRow_LoadsTheWholePage()
+    {
+        // Arrange
+        StubStatistics();
+        StubCatalog(Zones, Story, Festivals);
+
+        // Act
+        IRenderedComponent<DashboardComponent> component = Render<DashboardComponent>();
+
+        // Assert
+        component.FindAll(".catalog-sum").Select(row => row.Closest("[data-enhance-nav]")?.GetAttribute("data-enhance-nav"))
+            .ShouldBe(["false", "false", "false", "false"]);
+    }
+
     public DashboardTests()
     {
         Services.AddSingleton(_client);

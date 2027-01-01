@@ -26,7 +26,9 @@
             }
             else
             {
-                <ul class="catalog-sums">
+                @* Full page loads. When Blazor changes the page in place, it puts the focus on the heading, so the next Tab
+                   goes back to the top and not on from the place of the row. *@
+                <ul class="catalog-sums" data-enhance-nav="false">
                     @foreach (DashboardCatalogRow row in _rows)
                     {
                         <li>

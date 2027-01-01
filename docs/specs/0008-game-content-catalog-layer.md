@@ -296,9 +296,13 @@ catalog entry covers.
 - **„Postęp w katalogu” stands under „Postęp zatwierdzania”**: one row for each level range of the zones, then one for
   each other group, with the names and the order of the start page. A row has a bar and a per cent of approved texts,
   and one number for its quests and deeds together. A click opens the start page at the place of that row.
+- **That click loads the whole page**, not only its content as Blazor does by itself. So the next Tab goes on from the
+  place of the row and not from the top, and the place survives a website session that ended meanwhile. Only a sign-in
+  with the password loses it: then the start page opens at its top.
 - **The website adds up the numbers of the start page.** It adds the entries and the texts, never the per cents, and
-  only the top rows, because the numbers of a zone already hold its parts. The per cent follows the rule of every
-  bar: never 0 when one text is approved, and never 100 when one is missing.
+  only the top rows, because the numbers of a zone already hold its parts. The per cent follows the rule of the
+  catalog's bars: never 0 when one text is approved, and never 100 when one is missing. The one number for the whole
+  game above it still rounds in the usual way.
 - **With an empty catalog the section is not there.** When the numbers do not load, one sentence says so and the rest
   of „Panel” stays. A row that nobody counted yet has its number and no bar.
 - **The four numbers at the top never wait for it.** The section loads after them, and nothing stands in its place

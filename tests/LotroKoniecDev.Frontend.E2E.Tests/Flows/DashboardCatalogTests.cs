@@ -31,7 +31,7 @@ public sealed class DashboardCatalogTests : E2ETestBase
 
     private ILocator Rows => Page.Locator(".catalog-sum");
 
-    private ILocator StoryRow => Rows.Filter(new() { HasText = Story });
+    private ILocator StoryRow => Page.GetByRole(AriaRole.Link, new() { Name = Story });
 
     private ILocator StoryGroup => Page.Locator("[data-catalog-group]").Filter(new() { Has = Page.Locator($"summary h2:text-is('{Story}')") });
 
@@ -92,6 +92,26 @@ public sealed class DashboardCatalogTests : E2ETestBase
         (header.Y + header.Height).ShouldBeLessThanOrEqualTo(500);
         (await StoryGroup.GetAttributeAsync("open")).ShouldBeNull();
         Page.Url.ShouldEndWith("/catalog#group-Story");
+    }
+
+    [Fact]
+    public async Task The_keyboard_goes_on_from_the_group_that_a_row_opens()
+    {
+        // Arrange
+        await SeedAsync();
+        await Page.SetViewportSizeAsync(1280, 500);
+        await Page.GotoAsync(PanelAddress);
+        await StoryRow.WaitForAsync(LongWait);
+
+        // Act
+        await StoryRow.FocusAsync();
+        await Page.Keyboard.PressAsync("Enter");
+        await Page.WaitForFunctionAsync("() => location.pathname === '/catalog' && window.scrollY > 0");
+        await Page.Keyboard.PressAsync("Tab");
+        await Page.Keyboard.PressAsync("Enter");
+
+        // Assert: the first Tab stands on the header of the group, and Enter opens it.
+        (await StoryGroup.GetAttributeAsync("open")).ShouldNotBeNull();
     }
 
     [Theory]

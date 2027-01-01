@@ -218,8 +218,8 @@ One test class per flow, in `Flows/`:
   blocked; Back, after which every name is there again; what is typed before the names load, on a full load and on a
   page that Blazor changes in place; and no sideways scroll with everything open.
 - `DashboardCatalogTests`: the sums of the catalog on „Panel” (#372) have the names, the order and the numbers of the
-  start page; a click on „Fabuła”, and its address on a full load, scroll to that closed group below the navbar; and no
-  row is cut on a phone.
+  start page; a click on „Fabuła”, and its address on a full load, scroll to that closed group below the navbar; the
+  keyboard goes on from there; and no row is cut, and no name covers a number, on a phone.
 - `CatalogImportTests`: the admin sends a file that is not a zip and reads why it was refused, then sends the
   zip of `CatalogSeed` and reads its counts; a double click sends the zip once; and the button works again
   after a stopped upload, and when the page comes back from the browser's cache or Blazor draws it again (#1952).

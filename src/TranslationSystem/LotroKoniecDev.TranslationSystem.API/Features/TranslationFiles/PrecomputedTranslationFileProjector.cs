@@ -38,11 +38,13 @@ internal sealed class PrecomputedTranslationFileProjector : IPrecomputedTranslat
     private const char ArgsPositionSeparator = '-';
 
     private readonly IServiceScopeFactory _scopeFactory;
+    private readonly CurrentTranslationFileHash _currentHash;
     private readonly SemaphoreSlim _gate = new(1, 1);
 
-    public PrecomputedTranslationFileProjector(IServiceScopeFactory scopeFactory)
+    public PrecomputedTranslationFileProjector(IServiceScopeFactory scopeFactory, CurrentTranslationFileHash currentHash)
     {
         _scopeFactory = scopeFactory;
+        _currentHash = currentHash;
     }
 
     public async Task RebuildAsync(string language, CancellationToken cancellationToken)
@@ -111,6 +113,9 @@ internal sealed class PrecomputedTranslationFileProjector : IPrecomputedTranslat
                 fileStore.Insert(PrecomputedTranslationFile.Create(language, content, contentHash, now));
                 await unitOfWork.SaveChangesAsync(cancellationToken);
             }
+
+            // Only after the save: a rebuild that failed must leave the hash of the file that is still stored.
+            _currentHash.Set(language, contentHash);
         }
         finally
         {

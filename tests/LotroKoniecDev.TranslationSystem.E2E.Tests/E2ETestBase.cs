@@ -29,7 +29,10 @@ public abstract class E2ETestBase : IAsyncLifetime
         _disposables.Add(AuthApi);
     }
 
-    /// <summary>An empty catalog per test, so counts and ETags are deterministic.</summary>
+    /// <summary>
+    /// An empty catalog per test, so counts are deterministic. The download is not: until the next rebuild the
+    /// running API still serves the file of the test before (#1941), so wait for the test's own text in it.
+    /// </summary>
     public virtual async Task InitializeAsync() => await Fixture.ResetTranslationDataAsync();
 
     /// <summary>Anonymous when <paramref name="bearerToken"/> is null; disposed with the test.</summary>

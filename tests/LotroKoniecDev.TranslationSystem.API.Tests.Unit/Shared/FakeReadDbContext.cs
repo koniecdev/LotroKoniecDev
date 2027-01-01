@@ -25,6 +25,7 @@ internal sealed class FakeReadDbContext : IApplicationReadDbContext
     private readonly List<TranslatorReadModel> _translators;
     private readonly IEnumerable<TranslationProposalReadModel> _proposals;
     private readonly List<CatalogEntryReadModel> _catalogEntries;
+    private readonly IEnumerable<PrecomputedTranslationFileReadModel> _storedFiles;
 
     public DbSet<GameVersionReadModel> GameVersions => BuildSet(_gameVersions);
 
@@ -33,7 +34,8 @@ internal sealed class FakeReadDbContext : IApplicationReadDbContext
     /// <summary>Read when asked for, so a test can add a proposal the handler under test wrote.</summary>
     public DbSet<TranslationProposalReadModel> TranslationProposals => BuildSet(_proposals.ToList());
 
-    public DbSet<PrecomputedTranslationFileReadModel> PrecomputedTranslationFiles => BuildSet(new List<PrecomputedTranslationFileReadModel>());
+    /// <summary>Read when asked for, so a test can let a rebuild finish during the read.</summary>
+    public DbSet<PrecomputedTranslationFileReadModel> PrecomputedTranslationFiles => BuildSet(_storedFiles.ToList());
 
     public DbSet<TranslatorReadModel> Translators => BuildSet(_translators);
 
@@ -53,13 +55,15 @@ internal sealed class FakeReadDbContext : IApplicationReadDbContext
         IEnumerable<GameVersionReadModel>? gameVersions = null,
         IEnumerable<TranslatorReadModel>? translators = null,
         IEnumerable<TranslationProposalReadModel>? proposals = null,
-        IEnumerable<CatalogEntryReadModel>? catalogEntries = null)
+        IEnumerable<CatalogEntryReadModel>? catalogEntries = null,
+        IEnumerable<PrecomputedTranslationFileReadModel>? storedFiles = null)
     {
         _translations = [.. translations];
         _gameVersions = [.. gameVersions ?? []];
         _translators = [.. translators ?? []];
         _proposals = proposals ?? [];
         _catalogEntries = [.. catalogEntries ?? []];
+        _storedFiles = storedFiles ?? [];
     }
 
     private static DbSet<T> BuildSet<T>(List<T> source) where T : class

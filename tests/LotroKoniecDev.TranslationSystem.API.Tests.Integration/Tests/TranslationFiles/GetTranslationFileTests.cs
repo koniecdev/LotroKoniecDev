@@ -59,7 +59,11 @@ public sealed class GetTranslationFileTests : IAsyncLifetime
         _submitterId = submitter.Id;
     }
 
-    public Task DisposeAsync() => Task.CompletedTask;
+    public Task DisposeAsync()
+    {
+        _factory.WriteContextSqlRecorder.BeforeCommand = null;
+        return Task.CompletedTask;
+    }
 
     [Fact]
     public async Task Get_AfterRebuild_ShouldReturn200WithApprovedNonRemovedRowsOnly()
@@ -168,7 +172,7 @@ public sealed class GetTranslationFileTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Get_WithMatchingIfNoneMatch_ShouldNotQueryContentColumn()
+    public async Task Get_WithMatchingIfNoneMatch_ShouldNotQueryTheDatabase()
     {
         // Arrange
         await SeedAsync(gossipId: 1, polish: "Alfa", status: SeedStatus.Approved);
@@ -177,17 +181,168 @@ public sealed class GetTranslationFileTests : IAsyncLifetime
 
         using HttpClient client = _factory.CreateClient();
         client.DefaultRequestHeaders.IfNoneMatch.Add(etag);
-        _factory.ReadContextSqlRecorder.Clear();
+        ClearRecordedSql();
 
         // Act
         HttpResponseMessage response = await client.GetAsync(Route);
 
-        // Assert: only the hash column is read (PERF-01). The match includes the closing quote,
-        // because "ContentHash" contains the bare word.
+        // Assert: one query is enough to wake a sleeping database (#1941).
         response.StatusCode.ShouldBe(HttpStatusCode.NotModified);
-        IReadOnlyList<string> commands = _factory.ReadContextSqlRecorder.Commands;
-        commands.ShouldContain(command => command.Contains("\"ContentHash\""));
-        commands.ShouldAllBe(command => !command.Contains("\"Content\""));
+        _factory.ReadContextSqlRecorder.Commands.ShouldBeEmpty();
+        _factory.WriteContextSqlRecorder.Commands.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Get_AfterARestart_ShouldQueryTheDatabaseOnlyForTheFirstFullDownload()
+    {
+        // Arrange: a deploy empties the memory and the disk, and the rebuild at the start builds the same file.
+        await SeedAsync(gossipId: 1, polish: "Alfa", status: SeedStatus.Approved);
+        await RebuildAsync();
+        EntityTagHeaderValue etag = (await _factory.CreateClient().GetAsync(Route)).Headers.ETag!;
+        CurrentHash().Clear();
+        _factory.DeleteTranslationFileCopies();
+        await RebuildAsync();
+
+        using HttpClient playerWithTheFile = _factory.CreateClient();
+        playerWithTheFile.DefaultRequestHeaders.IfNoneMatch.Add(etag);
+        using HttpClient newPlayer = _factory.CreateClient();
+        ClearRecordedSql();
+
+        // Act
+        HttpResponseMessage unchanged = await playerWithTheFile.GetAsync(Route);
+        IReadOnlyList<string> afterTheUnchangedAnswer = _factory.ReadContextSqlRecorder.Commands;
+        HttpResponseMessage firstDownload = await newPlayer.GetAsync(Route);
+        IReadOnlyList<string> afterTheFirstDownload = _factory.ReadContextSqlRecorder.Commands;
+        HttpResponseMessage secondDownload = await newPlayer.GetAsync(Route);
+        HttpResponseMessage unchangedAgain = await playerWithTheFile.GetAsync(Route);
+        IReadOnlyList<string> afterAll = _factory.ReadContextSqlRecorder.Commands;
+
+        // Assert
+        unchanged.StatusCode.ShouldBe(HttpStatusCode.NotModified);
+        firstDownload.StatusCode.ShouldBe(HttpStatusCode.OK);
+        secondDownload.StatusCode.ShouldBe(HttpStatusCode.OK);
+        unchangedAgain.StatusCode.ShouldBe(HttpStatusCode.NotModified);
+        afterTheUnchangedAnswer.ShouldBeEmpty();
+        afterTheFirstDownload.Count(command => command.Contains("\"Content\"")).ShouldBe(1);
+        afterAll.ShouldBe(afterTheFirstDownload);
+        _factory.WriteContextSqlRecorder.Commands.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Get_WithNoHashHeld_ShouldReadTheStoredHashOnce()
+    {
+        // Arrange: a request that comes after a start and before the rebuild of that start.
+        await SeedAsync(gossipId: 1, polish: "Alfa", status: SeedStatus.Approved);
+        await RebuildAsync();
+        EntityTagHeaderValue etag = (await _factory.CreateClient().GetAsync(Route)).Headers.ETag!;
+        CurrentHash().Clear();
+        using HttpClient client = _factory.CreateClient();
+        client.DefaultRequestHeaders.IfNoneMatch.Add(etag);
+        ClearRecordedSql();
+
+        // Act
+        HttpResponseMessage first = await client.GetAsync(Route);
+        HttpResponseMessage second = await client.GetAsync(Route);
+
+        // Assert: the hash and not the multi-MB column (PERF-01). The match includes the closing quote,
+        // because "ContentHash" contains the bare word.
+        first.StatusCode.ShouldBe(HttpStatusCode.NotModified);
+        second.StatusCode.ShouldBe(HttpStatusCode.NotModified);
+        string onlyCommand = _factory.ReadContextSqlRecorder.Commands.ShouldHaveSingleItem();
+        onlyCommand.ShouldContain("\"ContentHash\"");
+        onlyCommand.ShouldNotContain("\"Content\"");
+    }
+
+    [Fact]
+    public async Task Get_AfterTheFirstBuildOfAFile_ShouldFindItWithoutReadingItsHash()
+    {
+        // Arrange: a 404 first, so the answer "no file yet" must not be held.
+        HttpResponseMessage beforeTheBuild = await _factory.CreateClient().GetAsync(Route);
+        await SeedAsync(gossipId: 1, polish: "Alfa", status: SeedStatus.Approved);
+        await RebuildAsync();
+        using HttpClient client = _factory.CreateClient();
+        client.DefaultRequestHeaders.IfNoneMatch.Add(EntityTagHeaderValue.Any);
+        ClearRecordedSql();
+
+        // Act
+        HttpResponseMessage response = await client.GetAsync(Route);
+
+        // Assert
+        beforeTheBuild.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        response.StatusCode.ShouldBe(HttpStatusCode.NotModified);
+        _factory.ReadContextSqlRecorder.Commands.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Get_AfterARebuildThatFailed_ShouldKeepServingTheStoredFileUnderItsTag()
+    {
+        // Arrange
+        await SeedAsync(gossipId: 1, polish: "Alfa", status: SeedStatus.Approved);
+        await RebuildAsync();
+        EntityTagHeaderValue etag = (await _factory.CreateClient().GetAsync(Route)).Headers.ETag!;
+        await SeedAsync(gossipId: 2, polish: "Beta", status: SeedStatus.Approved);
+        BeforeTheSaveOfTheFile(() => throw new InvalidOperationException("The database went away."));
+        await Should.ThrowAsync<InvalidOperationException>(RebuildAsync);
+        using HttpClient playerWithTheFile = _factory.CreateClient();
+        playerWithTheFile.DefaultRequestHeaders.IfNoneMatch.Add(etag);
+
+        // Act
+        HttpResponseMessage unchanged = await playerWithTheFile.GetAsync(Route);
+        HttpResponseMessage download = await _factory.CreateClient().GetAsync(Route);
+        string body = await download.Content.ReadAsStringAsync();
+
+        // Assert
+        unchanged.StatusCode.ShouldBe(HttpStatusCode.NotModified);
+        download.StatusCode.ShouldBe(HttpStatusCode.OK);
+        download.Headers.ETag.ShouldBe(etag);
+        body.ShouldContain($"{FileId}||1||Alfa||NULL||NULL||1");
+        body.ShouldNotContain($"{FileId}||2||");
+    }
+
+    [Fact]
+    public async Task Get_WhileARebuildIsAboutToSave_ShouldStillSendTheStoredFileUnderItsTag()
+    {
+        // Arrange
+        await SeedAsync(gossipId: 1, polish: "Alfa", status: SeedStatus.Approved);
+        await RebuildAsync();
+        EntityTagHeaderValue etag = (await _factory.CreateClient().GetAsync(Route)).Headers.ETag!;
+        await SeedAsync(gossipId: 2, polish: "Beta", status: SeedStatus.Approved);
+        HttpResponseMessage? during = null;
+        BeforeTheSaveOfTheFile(() => during = _factory.CreateClient().GetAsync(Route).GetAwaiter().GetResult());
+
+        // Act
+        await RebuildAsync();
+
+        // Assert
+        during.ShouldNotBeNull();
+        during.StatusCode.ShouldBe(HttpStatusCode.OK);
+        during.Headers.ETag.ShouldBe(etag);
+        string body = await during.Content.ReadAsStringAsync();
+        body.ShouldContain($"{FileId}||1||Alfa||NULL||NULL||1");
+        body.ShouldNotContain($"{FileId}||2||");
+    }
+
+    [Fact]
+    public async Task Get_BetweenTheSaveOfANewFileAndItsHash_ShouldSendTheNewFileUnderItsOwnTag()
+    {
+        // Arrange: the old hash is still held, the disk has no copy of it, and the database already has the new
+        // file.
+        await SeedAsync(gossipId: 1, polish: "Alfa", status: SeedStatus.Approved);
+        await RebuildAsync();
+        string oldHash = CurrentHash().Find("pl")!;
+        await SeedAsync(gossipId: 2, polish: "Beta", status: SeedStatus.Approved);
+        await RebuildAsync();
+        CurrentHash().Set("pl", oldHash);
+
+        // Act
+        HttpResponseMessage response = await _factory.CreateClient().GetAsync(Route);
+        string body = await response.Content.ReadAsStringAsync();
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        body.ShouldContain($"{FileId}||2||Beta||NULL||NULL||1");
+        response.Headers.ETag.ShouldNotBeNull().Tag.ShouldNotBe($"\"{oldHash}\"");
+        TranslationFileContentIntegrity.Matches(body, response.Headers.ETag.ToString()).ShouldBeTrue();
     }
 
     [Fact]
@@ -281,7 +436,7 @@ public sealed class GetTranslationFileTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Get_SecondFullDownload_ShouldServeTheDiskCopyWithoutReadingTheContentColumn()
+    public async Task Get_SecondFullDownload_ShouldServeTheDiskCopyWithoutQueryingTheDatabase()
     {
         // Arrange
         await SeedAsync(gossipId: 1, polish: "Alfa", status: SeedStatus.Approved);
@@ -290,19 +445,18 @@ public sealed class GetTranslationFileTests : IAsyncLifetime
 
         using HttpClient client = _factory.CreateClient();
         client.DefaultRequestHeaders.IfNoneMatch.Add(new EntityTagHeaderValue("\"stale-tag\""));
-        _factory.ReadContextSqlRecorder.Clear();
+        ClearRecordedSql();
 
         // Act
         HttpResponseMessage response = await client.GetAsync(Route);
         string body = await response.Content.ReadAsStringAsync();
 
-        // Assert: the multi-MB column is not read again (PERF-09).
+        // Assert: the content comes from the disk (PERF-09) and the hash from memory (#1941).
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
         response.Headers.ETag.ShouldBe(etag);
         body.ShouldContain($"{FileId}||1||Alfa||NULL||NULL||1");
-        IReadOnlyList<string> commands = _factory.ReadContextSqlRecorder.Commands;
-        commands.ShouldContain(command => command.Contains("\"ContentHash\""));
-        commands.ShouldAllBe(command => !command.Contains("\"Content\""));
+        _factory.ReadContextSqlRecorder.Commands.ShouldBeEmpty();
+        _factory.WriteContextSqlRecorder.Commands.ShouldBeEmpty();
     }
 
     [Fact]
@@ -591,6 +745,28 @@ public sealed class GetTranslationFileTests : IAsyncLifetime
         IPrecomputedTranslationFileProjector builder = _factory.Services.GetRequiredService<IPrecomputedTranslationFileProjector>();
         await builder.RebuildAsync("pl", CancellationToken.None);
     }
+
+    private CurrentTranslationFileHash CurrentHash()
+        => _factory.Services.GetRequiredService<CurrentTranslationFileHash>();
+
+    private void ClearRecordedSql()
+    {
+        _factory.ReadContextSqlRecorder.Clear();
+        _factory.WriteContextSqlRecorder.Clear();
+    }
+
+    /// <summary>
+    /// Runs <paramref name="act"/> once, right before the next rebuild saves over the stored file.
+    /// </summary>
+    private void BeforeTheSaveOfTheFile(Action act)
+        => _factory.WriteContextSqlRecorder.BeforeCommand = command =>
+        {
+            if (command.Contains("UPDATE translation.\"TranslationArtifacts\""))
+            {
+                _factory.WriteContextSqlRecorder.BeforeCommand = null;
+                act();
+            }
+        };
 
     private HttpClient AdminClient()
     {

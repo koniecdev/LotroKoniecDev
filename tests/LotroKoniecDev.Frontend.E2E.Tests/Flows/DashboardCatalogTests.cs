@@ -161,6 +161,26 @@ public sealed class DashboardCatalogTests : E2ETestBase
         spilledCells.ShouldBe(0);
     }
 
+    /// <summary>641 px is the narrowest window with the name, the number and the bar side by side.</summary>
+    [Fact]
+    public async Task No_name_of_the_sums_covers_a_number_with_a_very_large_browser_font()
+    {
+        // Arrange
+        await SeedAsync();
+        await Page.SetViewportSizeAsync(641, 844);
+        await Page.GotoAsync(PanelAddress);
+        await Rows.First.WaitForAsync(LongWait);
+        await Page.EvaluateAsync("() => { document.documentElement.style.fontSize = '32px'; }");
+        await Page.WaitForFontsAsync();
+
+        // Act
+        int spilledCells = await Page.Locator(".catalog-sum-name, .catalog-sum-entries").EvaluateAllAsync<int>(
+            "cells => cells.filter(cell => cell.scrollWidth > cell.clientWidth).length");
+
+        // Assert
+        spilledCells.ShouldBe(0);
+    }
+
     public DashboardCatalogTests(PlaywrightStackFixture fixture) : base(fixture)
     {
     }

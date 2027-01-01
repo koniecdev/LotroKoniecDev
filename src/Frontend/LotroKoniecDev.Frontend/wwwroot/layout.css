@@ -1418,9 +1418,10 @@ details[open] > summary.catalog-row > .catalog-name::before {
     border-top: 1px solid var(--border);
 }
 
+/* The text has a fixed size, so its columns do too: with rem a big browser font leaves no room for the names. */
 .catalog-sum {
     display: grid;
-    grid-template-columns: minmax(0, 1.2fr) 12rem minmax(0, 1fr) 2.75rem;
+    grid-template-columns: minmax(0, 1.2fr) 192px minmax(0, 1fr) 44px;
     align-items: center;
     gap: 4px 20px;
     padding: 10px 0;

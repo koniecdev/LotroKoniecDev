@@ -148,7 +148,7 @@ check_cpus() {
 log_time() {
     local lines
     lines=$(docker logs --timestamps --since "$2" "$(container_id tms-api)" 2>&1 | grep -F -- "$1" || true)
-    # Not %3N: the date of Ubuntu 26.04 (uutils) prints .071 as .711 then.
+    # Not %3N: the date of Ubuntu 26.04 (uutils) prints .071135853 as .711 then.
     [ -z "$lines" ] || date -d "${lines%% *}" +%s.%N
 }
 

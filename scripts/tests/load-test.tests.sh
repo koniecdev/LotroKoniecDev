@@ -561,7 +561,7 @@ stack_is_gone || fail 'the stack or the file with its secrets is still there'
 says 'load-test: the stack is not gone, see' || fail 'the person must see that the stack is still there'
 pass 'cleans up, and says on the screen what is left'
 
-# --- Three functions alone ------------------------------------------------------------------------
+# --- Some functions alone -------------------------------------------------------------------------
 new_case 'measure_between'
 cat > "$STUB/samples.txt" <<'SAMPLES'
 9 900000000 1 900000000 1 900000000 1 900000000 1 900000000 1 900000000 1

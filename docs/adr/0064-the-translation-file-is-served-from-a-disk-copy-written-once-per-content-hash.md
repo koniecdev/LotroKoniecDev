@@ -441,8 +441,10 @@ database does not run there.
   the real need can be smaller.
 - The database was a local PostgreSQL held at 0.25 CPU. The real one runs in another place, with a network between it and
   the API and with slower storage, and the translators' answer rests on it.
-- A "good" download in the ladder came whole. k6 cannot see 10 s of silence in the middle of one, and the app gives up
-  on that. The answer for players does not need it: at the peak, every download was short enough to have no such gap.
+- In the ladder, a download that took longer than 10 s came whole, and that is all we know: k6 cannot see 10 s of
+  silence in the middle of one, and the app gives up on that. This is about the steps from 800 players on with the small
+  file, and from 50 on with the big one. The answer for players does not need them: at two and four times the peak,
+  every download was too short for such a gap.
 - The made-up texts compress to 35%, the real file to 27.5%, so the CPU numbers are a little too high.
 - All ten translators used the one admin account, each with a session of their own.
 - Visits to the home page are not in the crowd.

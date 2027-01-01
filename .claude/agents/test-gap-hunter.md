@@ -56,11 +56,12 @@ The brief names:
 6. **A script that starts or signals a process never runs on this computer with a mutant or with your
    own draft** (`&`, `kill`, `trap`, `timeout`). A wrong process number there closed the maintainer's
    whole desktop (#716). Run it in a container with its own process list:
-   `docker run --rm --network none -v <probe folder>:/w -w /w <image> …`, with a `timeout` around
-   it and never with the Docker socket. Make a small image when no local one has the tools, and remove
-   it at the end. No draft signals a `$PPID` or a number from a file
-   (`.claude/rules/scripts-ci.md`), and you never run `kill`, `pkill` or `systemctl` yourself. No
-   Docker → `not probed here (needs a container)`.
+   `docker run --rm --network none --user <uid>:<gid> -v <probe folder>:/w -w /w <image> …` (a file
+   that root writes there would stop the removal in rule 7), with a `timeout` around it and never
+   with the Docker socket. Make a small image when no local one has the tools, and remove it at the
+   end. A draft is held to more than `.claude/rules/scripts-ci.md` asks of a reviewed self-test: it
+   signals no `$PPID` and no number from a file at all. You never run `kill`, `pkill` or
+   `systemctl` yourself. No Docker → `not probed here (needs a container)`.
 7. **When you end**, run `git worktree remove --force <probe folder>`. You never run an E2E suite,
    so you leave no Docker images but your own.
 

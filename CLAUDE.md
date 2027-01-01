@@ -562,9 +562,10 @@ simplified hash-check → patch → launch flow is validated. Re-investigating a
   `scripts/ci/check-stack-files.sh` is the one exception (#1005): it needs Docker itself, so run it
   directly on Linux and macOS. On Windows only CI runs it, and its missing run there neither turns a
   gate red nor holds back the PR. A self-test never shares a
-  fixed path, port or container name with another one. A self-test that runs a git command that
-  writes to a repo (`commit`, `merge`, `rebase`, `am`, `fetch`) points `GIT_CONFIG_GLOBAL` at a file
-  in its own temp folder that sets `maintenance.auto = false` (#1631). In every bash script under
+  fixed path, port or container name with another one, and it signals only a process that it knows is
+  its own, never a `$PPID` or a number that a background process wrote down (#716). A self-test that
+  runs a git command that writes to a repo (`commit`, `merge`, `rebase`, `am`, `fetch`) points
+  `GIT_CONFIG_GLOBAL` at a file in its own temp folder that sets `maintenance.auto = false` (#1631). In every bash script under
   `scripts/` (the engine copy `scripts/claude/` is fixed in the engine), check text that is already
   in a variable with a here-string, never by piping it into `grep -q` or another reader that stops
   early (`head`, `grep -m`, `awk '… exit'`); when a command's output can be big, capture it first

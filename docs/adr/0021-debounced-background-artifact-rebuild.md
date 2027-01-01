@@ -87,6 +87,8 @@ re-opening this decision (durable/db-backed scheduling — see Alternatives B) i
 Staging additionally runs `min_replicas = 0` (ADR-0018): its scale-to-zero shutdown is exactly the
 dropped-pending-signals trade-off recorded below, accepted there for the same regenerable-artifact
 reasons.
+*(2027-01-01, #1941: the hash of the current file is held in memory too (ADR-0064). A second replica would never hear
+about a file the first one built, and would answer 304 for the old file until a rebuild of its own or a restart.)*
 
 ### 6. Bootstrap keeps its synchronous rebuild
 

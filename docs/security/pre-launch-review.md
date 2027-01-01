@@ -254,7 +254,7 @@ Live check, 2026-12-13, three anonymous GETs: the file is 2,557,693 bytes, sent 
 | F3.7 | known, plus a new case | 10 seconds for the whole request; a first run in the app has no old file, so a slow connection means no game through the app | fixed in #1381 |
 | F3.8 | known | A deleted or changed download with its `.etag` left is trusted | #1380 |
 | F3.9 | known | The download is written in place, so a killed write leaves a cut file | the file and its `.etag`: fixed in #1381, except while another program holds the file open on Windows (then it is written in place); the other small files: #1383 |
-| F3.10 | known | Every download, a 304 included, reads the hash from the database and keeps it awake | ADR-0025 (amended by ADR-0058) |
+| F3.10 | known | Every download, a 304 included, reads the hash from the database and keeps it awake | fixed in #1941, except the few cases that ADR-0064 lists, mostly the first full download of each new file |
 | F3.11 | known | Compression per download, the per-address limit, and no cap on downloads at the same time | ADR-0064 §6, #716 |
 | F3.12 | known | An approve does not check the placeholder count against changed English | fixed in #1524 |
 | – | not a finding | A check of the discovered link's path, of a 304's ETag, or of the server file's row count, shape or size at download time; a missing `nosniff` on the anonymous `text/plain` answer | ADR-0067 §8; for `text/plain` the WHATWG MIME Sniffing standard never sniffs HTML |

@@ -29,6 +29,8 @@
                      (runbook -> "Consistency rules that bite"), so 403-vs-401 is the high-value check.
       5. Distribution the public translation-file endpoint serves the artifact with an ETag and
                      honours If-None-Match with a 304 (the CLI/player relies on this; spec 0001).
+                     It proves the TMS database only right after a start of tms-api, such as a deploy:
+                     later the API answers from its memory and its disk (#1941).
       6. Auth pages  the auth origin sends its security headers on a page with a form (Login) and on
                      one without (ConfirmEmail): X-Frame-Options DENY with frame-ancestors 'none',
                      nosniff, a private Referrer-Policy. The page must also carry nothing inline that

@@ -39,15 +39,15 @@ public sealed class UpdateCycleE2ETests : E2ETestBase
             GameVersionResponse firstVersion = await admin.RegisterGameVersionAsync("48.0");
             await admin.ImportAsync(firstVersion.Id.Value, Line(1, "English one"), Line(2, "English two"));
             TranslationId rowOne = (await admin.ListTranslationsAsync()).Items.Single(item => item.GossipId == 1).Id;
-            TranslationDetailResponse edited = await admin.SaveTranslatedTextAsync(rowOne, "Polski jeden");
+            TranslationDetailResponse edited = await admin.SaveTranslatedTextAsync(rowOne, "Polski przed zmianą");
             await admin.ApproveRawAsync(edited);
 
             // The rebuild runs in the background (PERF-04), so poll.
             (HttpResponseMessage firstDownload, string firstFile) = await TranslationFileDownloadPolling.DownloadWhenConvergedAsync(
                 anonymous,
                 Language,
-                (candidate, content) => candidate.IsSuccessStatusCode && content.Contains($"{FileId}||1||Polski jeden||NULL||NULL||1"));
-            firstFile.ShouldContain($"{FileId}||1||Polski jeden||NULL||NULL||1");
+                (candidate, content) => candidate.IsSuccessStatusCode && content.Contains($"{FileId}||1||Polski przed zmianą||NULL||NULL||1"));
+            firstFile.ShouldContain($"{FileId}||1||Polski przed zmianą||NULL||NULL||1");
             firstDownload.Headers.ETag.ShouldNotBeNull();
             EntityTagHeaderValue firstEtag = firstDownload.Headers.ETag!;
 

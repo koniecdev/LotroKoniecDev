@@ -761,7 +761,7 @@ written once per content hash (ADR-0064). HTTP caching:
 - the response carries a strong **`ETag`** = the content hash (hex SHA-256 of the UTF-8 body) and
   `Cache-Control: private, no-cache`;
 - send **`If-None-Match: "<etag>"`** (or `*`) to get **304 Not Modified** when nothing changed. The
-  304 decision reads only the hash, never the multi-MB content (PERF-01);
+  hash comes from memory, so a 304 does not wake a sleeping database (#1941, ADR-0064);
 - the ETag is also the **integrity hash** (AUDIT-SEC-01): the patcher computes the SHA-256 of the
   downloaded body and refuses the file on a mismatch. The hash algorithm and the strong-ETag format
   are a contract between the two contexts;

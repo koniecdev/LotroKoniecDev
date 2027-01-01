@@ -13,6 +13,10 @@ This file holds the detail a session needs when it changes the translation syste
 
 - `TranslationSystem.Projections` is the in-house precomputed translation-file store behind the
   distribution endpoint.
+- **Only the rebuild writes the stored translation file** (#1941, ADR-0064). `PrecomputedTranslationFileProjector`
+  also sets the file's hash in memory (`CurrentTranslationFileHash`), and every download reads it there. Any other
+  writer would leave players on the old file until the next rebuild or a restart. A new field of the download's
+  answer comes from memory too, or each click on „Graj” wakes the database again.
 - The TMS deliberately duplicates the few tiny building blocks it needs from the patcher
   (Result/Maybe/Error shapes, messaging interfaces, in the SharedKernel); consolidating that is an
   opt-in cleanup, not a mandate.

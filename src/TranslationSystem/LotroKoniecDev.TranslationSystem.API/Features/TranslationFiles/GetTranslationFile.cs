@@ -13,10 +13,9 @@ namespace LotroKoniecDev.TranslationSystem.API.Features.TranslationFiles;
 /// <summary>
 /// Serves the pre-built translation file (spec 0001), open to anyone because the CLI downloads it. The
 /// background rebuild runs after a short delay (PERF-04, ADR-0021), so a download can lag a commit.
-/// The 304 decision reads only the hash, never the out-of-line <c>Content</c> column (PERF-01), and a
-/// full body streams from the disk copy (PERF-09, ADR-0064). The ETag is also the integrity hash the
-/// patcher checks (AUDIT-SEC-01): change the hash algorithm or the strong-ETag format only together
-/// with the patcher.
+/// The 304 decision needs only the hash, which is held in memory (#1941), and a full body streams from the
+/// disk copy (PERF-09, ADR-0064). The ETag is also the integrity hash the patcher checks (AUDIT-SEC-01):
+/// change the hash algorithm or the strong-ETag format only together with the patcher.
 /// </summary>
 internal sealed class GetTranslationFile : IEndpoint
 {
@@ -41,10 +40,12 @@ internal sealed class GetTranslationFile : IEndpoint
 
     internal sealed class HashHandler : IQueryHandler<HashQuery, Result<string>>
     {
+        private readonly CurrentTranslationFileHash _currentHash;
         private readonly IApplicationReadDbContext _readDbContext;
 
-        public HashHandler(IApplicationReadDbContext readDbContext)
+        public HashHandler(CurrentTranslationFileHash currentHash, IApplicationReadDbContext readDbContext)
         {
+            _currentHash = currentHash;
             _readDbContext = readDbContext;
         }
 
@@ -55,23 +56,30 @@ internal sealed class GetTranslationFile : IEndpoint
                 return Result.Failure<string>(validationError);
             }
 
-            string? contentHash = await _readDbContext.PrecomputedTranslationFiles
+            if (_currentHash.Find(SupportedLanguage) is { } heldHash)
+            {
+                return Result.Success(heldHash);
+            }
+
+            string? storedHash = await _readDbContext.PrecomputedTranslationFiles
                 .Where(file => file.Language == SupportedLanguage)
                 .Select(file => file.ContentHash)
                 .FirstOrDefaultAsync(cancellationToken);
 
-            return contentHash is null
+            return storedHash is null
                 ? Result.Failure<string>(NotFound())
-                : Result.Success(contentHash);
+                : Result.Success(_currentHash.HoldIfNone(SupportedLanguage, storedHash));
         }
     }
 
     internal sealed class Handler : IQueryHandler<Query, Result<TranslationFileResult>>
     {
+        private readonly CurrentTranslationFileHash _currentHash;
         private readonly ITranslationFileDiskCache _diskCache;
 
-        public Handler(ITranslationFileDiskCache diskCache)
+        public Handler(CurrentTranslationFileHash currentHash, ITranslationFileDiskCache diskCache)
         {
+            _currentHash = currentHash;
             _diskCache = diskCache;
         }
 
@@ -84,9 +92,16 @@ internal sealed class GetTranslationFile : IEndpoint
 
             TranslationFileCopy? copy = await _diskCache.OpenAsync(SupportedLanguage, query.ContentHash, cancellationToken);
 
-            return copy is null
-                ? Result.Failure<TranslationFileResult>(NotFound())
-                : Result.Success(new TranslationFileResult(copy.Content, copy.ContentHash));
+            if (copy is null)
+            {
+                return Result.Failure<TranslationFileResult>(NotFound());
+            }
+
+            // The copy can be newer than the held hash. Keeping the old hash would send the whole file again on
+            // every click of a player who already has the newer one.
+            _currentHash.ReplaceIfStillHeld(SupportedLanguage, query.ContentHash, copy.ContentHash);
+
+            return Result.Success(new TranslationFileResult(copy.Content, copy.ContentHash));
         }
     }
 

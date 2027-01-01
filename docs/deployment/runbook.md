@@ -2297,7 +2297,9 @@ line="$(REGISTRY=ghcr.io IMAGE_NAMESPACE=koniecdev GITHUB_REPOSITORY=koniecdev/L
 (When the rollout failed on its own, CD's automatic rollback already did this, and only steps 2–7
 remain.)
 
-**2. Stop the APIs and save auth.** From here to the end of step 5, approve no deploy and run no CD
+**2. Stop the APIs and save auth.** The stop also empties their memory. A running `tms-api` would not
+notice the restore: it would go on with the hash of the old players' file and the old home page
+numbers (#1941, #1954). From here to the end of step 5, approve no deploy and run no CD
 rollback: both run the migrator and then start every service (`deploy.sh`), and a CD deploy also
 deletes the MIGR-04 snapshot. On staging there is nothing to approve: CD deploys every green push to
 `main` by itself. So for a staging restore or the rehearsal, pause it first with
@@ -3369,7 +3371,8 @@ and that procedure puts auth back as it was just before the restore.
 
 1. Create a new project in the Launch organization (same region, Postgres 18) with the databases
    `lotro_translation` and `lotro_auth`, and set the history window to 7 days.
-2. Stop both APIs first, so that neither serves nor takes a message before step 5:
+2. Stop both APIs first, so that neither serves nor takes a message before step 5. It also empties their memory:
+   a running `tms-api` would go on with the hash of the old players' file (#1941):
 
    ```bash
    cd /opt/lotro && export DOCKER_CONFIG=/nonexistent
@@ -3771,7 +3774,7 @@ base URLs + the OpenIddict API client secret and runs the seven legs that actual
 | 2 | **Frontend assets + CSP** | `GET {frontend}/` references a fingerprinted `_framework/blazor.web.<hash>.js` that serves 200, and the page has no inline `<script>` its own `script-src` would block (#414, #670) |
 | 3 | **OIDC token** | `POST {auth}/connect/token` (client_credentials) = 200 + an `access_token` |
 | 4 | **Token accepted by tms** | anonymous `GET {tms}/api/v1/game-versions` = **401**; the same call **with** the bearer token is **200 or 403** (401 = token rejected) |
-| 5 | **File distribution** | `GET {tms}/api/v1/translation-files/{lang}` = 200 + `ETag`, then a re-GET with `If-None-Match` = 304. These are two of the 5 download calls an address may make in a minute (#697), so a third run inside one minute fails this check on a 429 |
+| 5 | **File distribution** | `GET {tms}/api/v1/translation-files/{lang}` = 200 + `ETag`, then a re-GET with `If-None-Match` = 304. These are two of the 5 download calls an address may make in a minute (#697), so a third run inside one minute fails this check on a 429. It proves the translation database only right after a start of the API, such as a deploy: later the API answers from its memory and its disk (#1941). For production at any other time, run the daily health ping: `gh workflow run health-ping.yml` |
 | 6 | **Auth pages: headers + CSP** | `GET {auth}/Account/Login` (a form) and `/Account/ConfirmEmail` (no form) each send `X-Frame-Options: DENY` with `frame-ancestors 'none'`, `nosniff` and a `Referrer-Policy` of `no-referrer`, `same-origin`, `strict-origin` or `strict-origin-when-cross-origin`; `style-src` admits `'self'`, no inline `<style>` (the styles live in `/account.css`), no inline `<script>`, no `'unsafe-inline'`; `GET {auth}/account.css` and `/error-page.css` = 200 `text/css` (#693, #833) |
 | 7 | **Discovery links** | `GET {tms}/` and `GET {auth}/` with the HATEOAS `Accept` header (`application/vnd.dev-lotrokoniecdev.hateoas.json`) = 200 with at least one link, and every `href` has the scheme, host and port of the configured URL (#898) |
 
@@ -4984,6 +4987,10 @@ works for `up` too. It does not.
   Right after a clean-up the count should read fewer than 2,000 pages (measured on a local test table of the
   same size). Changes spread over the whole table, or an import that ends while a clean-up runs, can bring the
   slow read back until the next one.
+- **The hash of the players' file comes from memory** (#1941, ADR-0064). Only a rebuild by the API itself changes
+  it. So after a change of the stored file from outside, such as a restore of the database, restart the API with
+  `docker compose -f compose.hetzner.yaml --env-file .env restart tms-api`. At its start it builds the file again.
+  Until then players can get the old file, or the answer that nothing changed.
 - **The home page numbers come from memory** (#1954, ADR-0021). The API counts them again in the background
   after every write of its own that changes one: a save, a copy into identical rows, an approval, an import and
   a corrected version number. It also counts after a start, when a players' file is already stored. A write

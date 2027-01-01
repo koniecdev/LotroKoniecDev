@@ -256,7 +256,7 @@ nic, ponowny upload jest idempotentny). Błędy importu to `DataConflict` → **
 |---|-----------|--------|--------------|
 | INV-10.1 | 🔵 `lang` musi być `polish` | Inaczej walidacja w handlerze. | `TranslationFiles.UnsupportedLanguage` (400) (`GetTranslationFile.cs`) |
 | INV-10.2 | 🔵 Brak zbudowanego artefaktu → 404 | Plik nigdy nie jest budowany na żądanie (przebudowa w tle — INV-5.3). Pełne pobranie strumieniuje kopię z dysku API, zapisaną raz na hash treści (ADR-0064). | `TranslationFiles.NotFound` (`GetTranslationFile.cs`) |
-| INV-10.3 | 🔵 ETag = hash treści; `If-None-Match` → **304** | Silny tag; `*` albo dopasowanie ⇒ 304. Decyzja wymaga tylko hasha, bez czytania wielomegabajtowej treści (PERF-01, #286). `Cache-Control: private, no-cache`. | `GetTranslationFile.cs` |
+| INV-10.3 | 🔵 ETag = hash treści; `If-None-Match` → **304** | Silny tag; `*` albo dopasowanie ⇒ 304. Decyzja wymaga tylko hasha, a API trzyma go w pamięci, więc 304 nie budzi bazy (#1941, ADR-0064). Bazę o sam hash, bez wielomegabajtowej treści (PERF-01, #286), pyta tylko wtedy, gdy nic jeszcze nie trzyma: tuż po starcie albo gdy pliku nie ma. `Cache-Control: private, no-cache`. | `GetTranslationFile.cs` |
 | INV-10.4 | 🔵 ⚠️ ETag = hash integralności (AUDIT-SEC-01, #391) | Hex SHA-256 treści w UTF-8; patcher liczy hash pobranego pliku i odrzuca go przy niezgodności. Algorytm i format silnego ETagu to kontrakt między kontekstami — zmiana tylko razem z patcherem. | `GetTranslationFile.cs` |
 
 ---

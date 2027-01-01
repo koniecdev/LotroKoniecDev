@@ -196,8 +196,9 @@ internal static class ApiDependencyInjection
 
         private void AddTranslationFilesFeature()
         {
-            // Singletons: no state apart from the projector's one-rebuild-at-a-time gate. The projector
-            // opens its own scope for the EF services.
+            // Singletons: their only state is the projector's one-rebuild-at-a-time gate and the held hash
+            // of the current file (#1941). The projector opens its own scope for the EF services.
+            services.AddSingleton<CurrentTranslationFileHash>();
             services.AddSingleton<ITranslationFileSerializer, TranslationFileSerializer>();
             services.AddSingleton<IPrecomputedTranslationFileProjector, PrecomputedTranslationFileProjector>();
 

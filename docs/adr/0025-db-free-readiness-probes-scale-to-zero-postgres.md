@@ -46,6 +46,12 @@ itself is what prevents the suspend. The probe defeats the platform feature it s
    translation-file GET hits the TMS DB), and at runtime a DB outage surfaces as request 5xx in
    telemetry. Integration tests pin the new contract in both suites (`/health/ready` carries no db
    entry; `/health` does).
+   *(2027-01-01, #1941: once the API holds the file's hash in memory and its copy on the disk, that GET reads
+   nothing from the database (ADR-0064). A start empties the memory, and a deploy of a new version the disk too, so
+   the smoke after them still proves the database. A smoke against a stack that has run for a while does not. The
+   daily ping does, because it reads the full `/health`. At runtime, most clicks on „Graj” no longer fail while the
+   database is down. That is better for the players, but it makes the share of 5xx answers smaller, and the alert
+   `lotro-5xx-rate` watches that share. The daily ping does not depend on it.)*
 4. **The availability web tests keep targeting `/health/ready`** (ADR-0019). Their meaning
    narrows: they now assert HTTP + TLS liveness of the public origin, not database health.
    Accepted — with the probes DB-free they also stop waking the database every 15 minutes.
@@ -77,7 +83,9 @@ itself is what prevents the suspend. The probe defeats the platform feature it s
   endpoint (or dropping it from the public ingress) — not re-tagging the probe.
   **Superseded by ADR-0058 (#853):** the deep `/health` now needs the health check key, so a stranger
   can no longer run its checks. The keep-awake point still holds for the other anonymous endpoints
-  that read the database.
+  that read the database. *(2027-01-01: on the TMS API only the translation file is left, in the few cases that
+  ADR-0064 lists (#1954, #1955, #1941). In an environment with no file yet, every request for it still reads.
+  On the auth API the point still holds.)*
 
 ## Alternatives Considered
 

@@ -63,8 +63,9 @@ Request names the downloadable `polish.txt` artifact or its endpoint
 - **Surgical follow-up (same day):** remove or 410-gate the endpoint in
   `src/TranslationSystem/LotroKoniecDev.TranslationSystem.API/Features/TranslationFiles/GetTranslationFile.cs`,
   ship through the normal CD, then `docker compose -f compose.hetzner.yaml start tms-api`.
-  Deleting the `PrecomputedTranslationFiles` row alone is **not** sufficient — the
-  projector regenerates the artifact after the next approve/write.
+  Deleting the file's row in the database (table `translation."TranslationArtifacts"`) alone is **not**
+  sufficient: a running API keeps serving the file from its memory and its disk, and the projector
+  builds it again after the next approve or import.
 - **Verify:** `curl -s -o /dev/null -w "%{http_code}" https://tms.lotro-translator.pl/api/v1/translation-files/pl`
   returns a non-2xx code; repeat for staging.
 

@@ -456,7 +456,8 @@ Gotowy do pobrania plik `polish.txt`: wiersze `Approved` i nieusunięte, posorto
 `GossipId`. Serwuje go `GET /api/v1/translation-files/{lang}` z ETagiem z treści (hex SHA-256).
 ETag jest też hashem integralności dla patchera (AUDIT-SEC-01). Plik jest przebudowywany po każdym
 zapisie, który zmienia zbiór dystrybucji. Pełne pobranie strumieniuje kopię z dysku API, zapisaną raz
-na każdy hash treści (ADR-0064).
+na każdy hash treści (ADR-0064). Hash aktualnego pliku API trzyma w pamięci i ustawia go przebudowa, więc pytanie
+„czy plik się zmienił” nie budzi bazy (#1941).
 
 **Nie jest agregatem (ADR-0007 „read projections are not aggregates").** To `Entity`, nie
 `AggregateRoot`: nie broni żadnej reguły, jest wyliczany i można go odbudować. Dlatego:

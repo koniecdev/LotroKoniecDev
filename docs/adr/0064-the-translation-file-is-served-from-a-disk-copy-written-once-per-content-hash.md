@@ -288,7 +288,8 @@ keeps it:
 
 - `CurrentTranslationFileHash`, a singleton, holds one hash per language with no time limit.
 - The rebuild sets it right after the save of the file, inside the one-rebuild-at-a-time gate. A rebuild that fails
-  sets nothing, so the hash of the file that is still stored stays.
+  sets nothing, so the hash of the file that is still stored stays. When the save worked but its answer got lost, the
+  old hash stays too, until the repeat of that rebuild (ADR-0021 §2).
 - A request uses the held hash. With nothing held, which is the case between a start and the rebuild of that start,
   it reads the stored hash and holds it, unless a rebuild has set one in the meantime. So a slow read can never
   replace a newer hash.

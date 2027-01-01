@@ -35,11 +35,12 @@ one, the gap is in the system, not on this page.
   **(owner)**. Domains, mail, storage for copies and tax are not in it, and nobody has asked him
   about them. Only he sees the bill, so ask him before a plan adds a paid service, adds a new or
   bigger server, or keeps the database awake for much longer, unless he has already chosen it.
-- **Capacity against cost.** A click on „Graj” no longer asks the database whether the file has changed
-  (#1941), so 2,000 players a day do not keep it awake by themselves. The first download of a new file, or
-  after a restart, still wakes it. Nobody has measured the bill with that many players. Ask the owner when the
-  bill comes close to the limit. **(owner)** No session sees the bill. The servers cost the same every month, so
-  the sign is the warning mail about the database bill, once the owner sets it to a lower number.
+- **Capacity against cost.** Ask the owner when the bill comes close to the limit. **(owner)** No session
+  sees the bill. The servers cost the same every month, so the sign is the warning mail about the
+  database bill, once the owner sets it to a lower number. A click on „Graj” no longer asks the database
+  whether the file has changed (#1941), so 2,000 players a day do not keep it awake by themselves. The
+  first download of a new file, or after a restart, still wakes it. Nobody has measured the bill with
+  that many players.
 
 ## When a plan breaks a limit
 

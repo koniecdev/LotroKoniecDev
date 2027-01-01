@@ -65,6 +65,7 @@ in_database() {
 clean_up() {
     local exit_code=$?
     trap - EXIT
+    exec 1>&3 2>&4
     [ -z "${SAMPLER_PID:-}" ] || kill "$SAMPLER_PID" 2>/dev/null || true
     if [ -f "$ENV_FILE" ]; then
         say 'Removing the stack'
@@ -236,6 +237,8 @@ RESULTS="$PWD/logs/load-test/$(date +%Y-%m-%d-%H%M)-$1"
 export LOAD_TEST_RESULTS="$RESULTS"
 NEXT_PLAYER=0
 mkdir -p "$RESULTS"
+# Ctrl-C can come while a phase writes into its log, and the clean-up must still speak to the person.
+exec 3>&1 4>&2
 trap clean_up EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM

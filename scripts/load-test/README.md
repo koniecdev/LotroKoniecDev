@@ -27,6 +27,8 @@ the end.
 | `seed.sql` | The made-up texts, proposals and catalog |
 | `crowd.js` | The players and the translators, for k6 |
 
+`scripts/tests/load-test.tests.sh` and `load-test-crowd.tests.sh` test the two scripts without Docker.
+
 ## What it does
 
 1. Builds the images of this checkout, loads the rows, and lets the API build the file itself. It stops when
@@ -65,7 +67,7 @@ They land in `logs/load-test/<date>-<size>/`, which git ignores.
 | `rebuild.tsv` | Seconds and memory of the rebuild, and the first answer of the first download |
 | `ladder.tsv`, `unchanged.tsv` | One line per step: good, unclear and bad downloads, times in ms, peak memory, CPU seconds |
 | `mix.players.tsv` | The same for the players of the mix, without memory and CPU |
-| `mix.pages.tsv` | Per part and action: how many, how many failed, and min, p50, p95, p99, max in ms |
+| `mix.pages.tsv` | Per part and action: how many got an answer, how many failed, and min, p50, p95, p99, max in ms |
 | `mix.containers.tsv` | Peak memory and CPU seconds per part of the mix |
 | `samples.txt` | The raw samples: the time, then the memory and the CPU time of each container |
 

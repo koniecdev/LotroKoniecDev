@@ -221,6 +221,7 @@ expect 'code=false guards=true images=false' 'the bootstrap stack folders self-t
 expect 'code=false guards=true images=false' 'the bootstrap log retention self-test'      'scripts/tests/hetzner-bootstrap-log-retention.tests.sh'
 expect 'code=false guards=true images=false' 'the nightly backup script'                 'scripts/hetzner/backup.sh'
 expect 'code=false guards=true images=false' 'the script that deploys the monitoring'    'scripts/hetzner/deploy-observability.sh'
+expect 'code=false guards=true images=false' 'the load test'                              'scripts/load-test/run.sh'
 expect 'code=false guards=true images=false' 'the nightly backup self-test'               'scripts/tests/hetzner-backup.tests.sh'
 expect 'code=false guards=true images=false' 'the backup image pins backup.sh reads'      'compose.backup.yaml'
 expect 'code=false guards=true images=false' 'the prod N-1 promotion gate resolver'       'scripts/ci/resolve-prod-baseline.sh'

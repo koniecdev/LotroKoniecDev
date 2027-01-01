@@ -1,5 +1,5 @@
 // The crowd of the load test (#716). run.sh starts it inside the closed network of the test stack. The
-// three addresses are constants on purpose: this script must never run against staging or production.
+// two addresses are constants on purpose: this script must never run against staging or production.
 //
 // CROWD says what the crowd does:
 //   download       CLIENTS players start at once, and each downloads the whole file
@@ -14,7 +14,6 @@ import { sleep } from 'k6';
 import exec from 'k6/execution';
 
 const SITE = 'https://app.lotro.test';
-const SIGN_IN_SERVER = 'https://auth.lotro.test';
 const TRANSLATION_API = 'https://tms.lotro.test';
 const FILE_REL = 'translation-file';
 // The API writes links only for a client that asks for them with this type.
@@ -237,20 +236,31 @@ export function translate(data) {
 
 function count(part, action, time, worked) {
     const metrics = pages[`${part}_${action}`];
-    metrics.time.add(time);
+    // k6 gives 0 ms to a page that got no answer, and that would become the fastest view.
+    if (time > 0) {
+        metrics.time.add(time);
+    }
     metrics.failed.add(worked ? 0 : 1);
 }
 
+/** A mix with a translator missing would still look like a good one, so every failure here ends the run. */
 function signIn(translator) {
+    const giveUp = reason => exec.test.abort(`Translator ${translator + 1} could not sign in: ${reason}`);
     const page = http.get(`${SITE}/auth/login`, { responseType: 'text' });
+    if (!page.body) {
+        giveUp(`the sign-in page did not come (${page.status})`);
+        return;
+    }
+
     const fields = page.html('#login-form').serializeObject();
     fields.Email = __ENV.ADMIN_EMAIL;
     fields.Password = __ENV.ADMIN_PASSWORD;
     const answer = http.post(page.url, fields, { responseType: 'text' });
     let worked = false;
     openList((_, __, listWorked) => { worked = listWorked; });
-    if (!answer.url.startsWith(SITE) || !worked) {
-        exec.test.abort(`Translator ${translator + 1} could not sign in: ${SIGN_IN_SERVER} sent them to ${answer.url.split('?')[0]} (${answer.status})`);
+    const address = (answer.url || '').split('?')[0];
+    if (!address.startsWith(SITE) || !worked) {
+        giveUp(`they ended at '${address}' (${answer.status})`);
     }
 }
 

@@ -209,6 +209,13 @@ The agent's checklist, in this order of authority:
 
 - **Extract the acceptance criteria.** If the ticket has none, derive them and write them down —
   the review gate and the final report are checked against them.
+- **A ticket with the `collective` label** is worked as `docs/labels.md` → **Collective tickets**
+  says. Check each case on its own. One that is no longer true stays, and the pull request says why.
+  A case that needs the maintainer's choice, waits for an open ticket, would be a BOUNCE as a ticket
+  of its own, or turns out much bigger than it looks leaves the list. It never makes the verdict
+  CLARIFY or BOUNCE, here or for a design bet in step 3, also when `/buddy` raises it. The plan names
+  each such case with the reason, and for a choice with its question and the recommended answer. The
+  verdict is about the cases that stay.
 - **Whose job is the check the ticket asks for? (ADR-0067)** A ticket that asks one part for a new
   check of what another of our own parts sends, for an answer that part never sends by design (our
   sign-in server sends a broken token, our own setting that its owner already checks at startup holds
@@ -389,7 +396,7 @@ something the caller could not already get". Step 2's run covers every design be
 there; one that appears later (a spec or an ADR written here) gets its own run, with the same
 design challenge. This run comes after the gate, so its outcomes differ. An `Owner decision` comment that
 already answers the question settles it (step 2's test). Otherwise `NEEDS OWNER: yes` or NOT SOUND
-→ no branch: put the drafts' text and the choice or the defect into the report comment (step 8's
+→ no branch (one case of a `collective` ticket leaves the list instead, step 2): put the drafts' text and the choice or the defect into the report comment (step 8's
 route for anything unproven), with "Answer in a comment that starts with `**Owner decision:**`." as its last line, after the report;
 delete the draft files so the tree stays clean, and stop. `NEEDS OWNER: no` → adopt it, with no further run. An ADR written after the branch
 exists takes step 8's route instead. If `/buddy`
@@ -787,8 +794,10 @@ rebase brings them.
     quick checks and get a `GATES: GREEN` report that covers that commit (step 8's push rule).
     Then take step 8's route for a choice that needs the maintainer: push the branch, put the question and your recommended answer under **Doubts**, and stop before the PR
     (`/work-ticket`: the rules for it in steps 6 and 7). Such a choice for an
-    older bug, or for a small finding that a player or a translator can meet, goes into a ticket
-    (second pass, buckets 1 and 2), and the review goes on. Any other
+    older bug or for a small finding goes into a ticket (second pass, buckets 1 and 2), and the
+    review goes on. On a `collective` ticket, any other such choice about one case takes that case
+    out of the list (`docs/labels.md` → **Collective tickets**), and the review goes on with the
+    rest. Any other
     unanswered question becomes a documented assumption (step 2: "After this gate: zero
     questions"). Write it in the report and in the next round's brief, so the next reviewer sees
     your answer, and the review goes on.
@@ -927,14 +936,17 @@ rebase brings them.
   The sort covers every finding that stays in the code, whichever check raised it: a reviewer's
   Minor, or a Note that names a wrong result, a note of either security pass, a `/buddy` defect
   the plan leaves in, and what you saw yourself (PR #1776: several checks saw one bug, and it got
-  its ticket only after the merge, #1791). Two terms decide a lot below:
-  - **Small:** every review that reported it (a `code-reviewer`, a security pass, `/code-review`)
-    rated it `nit`, Minor or Note, or as a security note that is not a vulnerability. Only when no
-    review reported it, rate a `/buddy` defect or your own finding yourself, by
-    `code-reviewer.md` → Severities. A `pre_existing` finding, an older test that failed on an
-    assertion (a gate run's Minor, or one you saw fail) and a vulnerability are never small.
-  - **A player or a translator:** a visitor of the website, a person who signs up and a reviewer
-    too, but not an admin.
+  its ticket only after the merge, #1791). One term decides a lot below:
+  - **Small:** every rating it got is `nit`, Minor or Note, or a security note that is not a
+    vulnerability. `pre_existing` says how old a bug is, not how bad, so it is not a rating. Rate a
+    finding that has no rating yourself. A defect of this diff: by `code-reviewer.md` → Severities.
+    An older one, whoever found it: by the severity table in `docs/labels.md`, where "the user" is
+    anybody who meets the defect, us included. Minor and trivial are small. Major needs both halves:
+    a main function is broken, and there is no way around it. Data loss means saved data that nobody
+    can get back, not a text somebody can type again. When you still cannot tell, it is not small.
+    A vulnerability is never small. Neither is an older test that failed or hung in a run, also when
+    it was green on the next try (a gate run's Minor, or one you saw). An infrastructure error of a
+    run, such as a container that did not start, is no defect and is not sorted (`gate-runner.md`).
 
   Ask first whose job the check is (ADR-0067): a finding that asks for a new check of what one of
   our own parts sends, for an answer it never sends by design, goes to bucket 3, whatever the
@@ -950,26 +962,24 @@ rebase brings them.
      again. Any other fix there keeps the APPROVE.
      A ticket never replaces this fix. The one exception is a fix that needs a choice only the
      maintainer can make (a business rule or a design choice no source answers):
-     - A small finding that a player or a translator can meet gets a ticket, and the question does
-       not hold this PR. File it when you write the PR body (step 8), because a later redesign can
-       still remove the bug. The ticket has the question, your recommended answer, the `question`
+     - A small finding gets a ticket of its own, and the question does not hold this PR. File it when
+       you write the PR body (step 8), because a later redesign can still remove the bug. The ticket has the question, your recommended answer, the `question`
        label, a `Depends on #<n>` line (its bug reaches `main` only with this PR), and as its last
        line "Answer in a comment that starts with `**Owner decision:**`, then remove the
        `question` label (and `audit`, when the ticket has it)." The report's **Doubts** gives the
        question and the ticket's number, so the owner sees it before the merge. A run that ends
        with no PR files no such ticket: its report gives the finding and the question under
        **Doubts** (`/work-ticket`: under `QUESTIONS`).
-     - A small finding that none of them can meet becomes a documented assumption (bucket 4).
      - Any other takes the route **A choice only the maintainer can make** (above).
   2. **Real, older than this diff, and no ticket.** The same code or behavior is on `main`, and
      `gh issue list --state all --search "<key words>"` finds no other open ticket that names this
-     case (a ticket closed as completed that names it means the bug came back: file a new ticket
-     that links it). A small finding comes here only when a player or a translator can meet the wrong
-     result. File it as the class of bug it belongs to, not as one case (`docs/labels.md` →
-     **One bug class per ticket**; its "Never drop a finding" covers only what this sort files):
-     a new ticket, or a new case added to an open ticket of the
-     same class that nobody has started. A case whose fix needs the maintainer's
-     choice always gets a new ticket, with the question, the recommended answer, the label and the
+     case (when a ticket closed as completed names it, the bug came back: file it again and link that
+     ticket). A small one becomes a case of a collective ticket, whoever can meet it, unless
+     `docs/labels.md` → **Collective tickets** sends it elsewhere. File any other as the class of bug
+     it belongs to, not as one case (`docs/labels.md` → **One bug class per ticket**; its "Never drop
+     a finding" covers only what this sort files): a new ticket, or a new case added to an open ticket
+     of the same class that nobody has started, never a collective one. A case whose fix needs the
+     maintainer's choice always gets a new ticket, with the question, the recommended answer, the label and the
      last line of bucket 1, and no `Depends on` line. List it under Follow-ups. "Out of scope" never ends a
      real finding: this bucket is where a blind reviewer earns its cost, because it reads the code
      around the diff that the ticket never looked at. "Another part's job" does end it: a real path
@@ -987,26 +997,29 @@ rebase brings them.
        the wrong result and **accepts** it (a trade-off, a known gap), as it stands on
        `origin/main` (`git show origin/main:<path>`; ADR-0067 §8 and ADR-0008 §3 list whole kinds
        of finding);
-     - another ticket that names this case and is open, or was closed as not planned (when it was
-       folded into another ticket, look at that one instead). Never this ticket: its PR closes it.
+     - another ticket that names this case and is open, or was closed as not planned or as a
+       duplicate (when it was folded into another ticket, its last comment names that one: look at
+       it instead). Never this ticket: its PR closes it.
 
      A text that only describes what the code does decides nothing. Neither does a text or a test
      this diff adds, unless it writes down an answer the owner gave in this ticket. Search the
      closed tickets on purpose:
-     `gh issue list --state closed --search "reason:\"not planned\" <key words>"`. Write one line
+     `gh issue list --state closed --search "-reason:completed <key words>"`. Write one line
      with a link to the decision.
-  4. **Opinion, small or false.** Opinion: duplication, design altitude, micro-performance, style,
-     an optional improvement. Small: a small finding that no player or translator can meet, when it
-     is older than this diff or bucket 1 made it an assumption. False: the claim does not hold, so
-     say what the code really does. Write one line on why. A wrong result that a player or a
-     translator can meet never ends here, even when it is rare or a check calls it a product choice.
+  4. **Opinion or false.** Opinion: duplication, design altitude, micro-performance, style or an
+     optional improvement. A small finding that is older than this diff is one too when nothing today
+     can lead to it: no caller, no setting and no stored data. Never so for input from outside our
+     trust boundary (ADR-0067 §7), or for a guard or a test that would miss what it is there to
+     catch. False: the claim does not hold, so say what the code really does. Write one line on why.
+     A wrong result that somebody can meet, us included, never ends here, even when it is rare or a
+     check calls it a product choice.
      Never reject a house-rule finding only because a merged sibling does the same. If the pattern is
      rare, fix both copies. If it is common across the repo, the rule and the practice disagree, so
      say it once under Doubts and let the owner decide.
 
-  Put the counts and the split in Proof, for example "14 written, 14 received: 1 fixed, 3 filed as
-  or added to #…, 6 already decided (each with its link), 2 opinion, 1 small, 1 false". Do not give
-  the reviewer your plan or the first review to cut the noise: its blindness is the point, so cut
+  Put the counts and the split in Proof, for example "14 written, 14 received: 1 fixed, 2 filed as
+  #…, 2 added to the collective #…, 6 already decided (each with its link), 2 opinion, 1 false". Do
+  not give the reviewer your plan or the first review to cut the noise: its blindness is the point, so cut
   the noise afterwards, in this sort. Precedent: PR #828 (#823) got
   14 findings at xhigh and one defect in the diff. Three real, older weaknesses were first set aside
   as out of scope, and got tickets (#829–#831) only after the owner asked why the pass had found
@@ -1097,10 +1110,13 @@ rebase brings them.
   report covers it, as the push rule above says), put the choice in plain words under **Doubts** in
   the report comment, with "Answer in a comment that starts with `**Owner decision:**`." as its last line, and stop before the PR, as the bullet above
   says for anything unproven. A reviewer's Major for such an assumption takes the same route.
+  On a `collective` ticket, such a choice about one case takes that case out of the list instead
+  (step 7), and what stays goes back to step 7's rounds.
 - **Re-read the issue (body and comments) right before `gh pr create`.** A case added to it after
-  you read it (`docs/labels.md` → **One bug class per ticket**) is not in this diff. Move it to a
-  new ticket with the same labels, link the two both ways, and list it under Follow-ups, so
-  `Closes #<n>` never closes a case nobody fixed.
+  you read it (`docs/labels.md` → **One bug class per ticket**) is not in this diff. On a
+  `collective` ticket it goes to the next collective ticket (`docs/labels.md` → **Collective
+  tickets**). On any other, move it to a new ticket with the same labels and link the two both ways.
+  List it under Follow-ups, so `Closes #<n>` never closes a case nobody fixed.
 - **The PR opens with its final text.** Push (above). Write the body to
   `/tmp/claude-ticket-<n>/pr-body.md`: outside the repo, so no commit picks it up, and one folder
   per ticket, so two sessions never share a file. The body is `Closes #<n>`, then the problem in
@@ -1113,9 +1129,8 @@ rebase brings them.
   commits change Windows-only code), because the workflow sees only the paths in
   `.github/labeler.yml`, and only when a PR opens. Check that the report names
   another ticket, or the older decision that accepts it, for every known bug that stays in the
-  code, except a small one that no player or translator can meet (step 7's sort; a security
-  finding that stays private keeps its own route). Run step 10 on that file,
-  then, from the worktree root (step 0), `gh pr create` with the title mirroring the ticket and
+  code (step 7's sort; a security finding that stays private keeps its own route). Run step 10 on
+  that file, then, from the worktree root (step 0), `gh pr create` with the title mirroring the ticket and
   `--body-file <that file>`. The ticket is
   the authorization — do not stop to ask for permission to commit, push, or open the PR.
 - **CodeQL alerts block the merge, so clear them before your final reply.** Once the PR's
@@ -1169,10 +1184,10 @@ The PR body (or the issue comment, when there is no PR) ends with:
 ```markdown
 ## Ticket report
 **Shipped:** <what changed, behaviorally, 1-3 lines>
-**Proof:** <each gate with its actual result: build, the suite counts (from the gate report that covers the pushed commit, step 8; when it names an earlier commit, name both commits, say that only documentation changed between them, and list the paths step 7's check printed), guards, the look as one entry that starts with "Look:" (its commit, the pages, states and widths, and what it found and fixed; or "not due"; or "nothing to look at" with the printed files; or "not done, because …"), the model the triage ran on, every review report with its round, its verdict and the model it ran on (for a fallback, why it ran in plain words, never the raw error), each security pass by its command and result, or that it did not run, each hunt (its round and model, the branches caught / survived / equivalent / no mutant / not probed here / suspected defect, or why it did not run), each test added for a survivor or a Minor test gap with its mutant and its green and red results, the second-pass `/code-review` counts (written / received) and split (fixed / filed / already decided, each with its link / opinion, small or false, each with its reason), the same split for what the other checks found and this diff leaves in the code, CodeQL (see below)>
+**Proof:** <each gate with its actual result: build, the suite counts (from the gate report that covers the pushed commit, step 8; when it names an earlier commit, name both commits, say that only documentation changed between them, and list the paths step 7's check printed), guards, the look as one entry that starts with "Look:" (its commit, the pages, states and widths, and what it found and fixed; or "not due"; or "nothing to look at" with the printed files; or "not done, because …"), the model the triage ran on, every review report with its round, its verdict and the model it ran on (for a fallback, why it ran in plain words, never the raw error), each security pass by its command and result, or that it did not run, each hunt (its round and model, the branches caught / survived / equivalent / no mutant / not probed here / suspected defect, or why it did not run), each test added for a survivor or a Minor test gap with its mutant and its green and red results, the second-pass `/code-review` counts (written / received) and split (fixed / filed / added to #… / already decided, each with its link / opinion or false, each with its reason), the same split for what the other checks found and this diff leaves in the code, CodeQL (see below)>
 **Assumptions:** <every judgment call made without the user, each with why + risk — "none" is a valid entry, silence is not; the second `/buddy` run's corrections applied without a revision, and each dropped one with its reason (step 2), or none when the gate's revision replaced them>
 **Doubts:** <anything not fully verified or that smells — same rule>
-**Follow-ups:** <tickets filed, by number; a bullet with no ticket never names a known bug, except a small one that no player or translator can meet>
+**Follow-ups:** <tickets filed, by number, and each case added to a ticket ("added to #…"); a bullet with no ticket never names a known bug>
 ```
 
 The report is written before the PR opens, so CodeQL has not run yet. Its Proof entry says that

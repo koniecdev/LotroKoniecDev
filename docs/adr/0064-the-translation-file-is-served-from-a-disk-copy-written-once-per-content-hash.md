@@ -377,9 +377,10 @@ All players at the same moment, each with a full compressed download:
 - **Without compression** the API holds about 0.3 MB for each download of the small file, and the API and Caddy need
   0.017 s of CPU. So compression is behind about half of both. This comes from one extra run with a changed copy of
   `crowd.js`, which is not in the repo.
-- **The 304 answers are flat:** at most 0.03 MB for each player, and no more CPU per player with 2,000 than with 50.
+- **The 304 answers are flat:** the API holds at most 0.03 MB for each player and Caddy about 0.12 MB, and a player
+  costs no more CPU with 2,000 than with 50.
 - **A rebuild** took 3.5 s with a peak of 177 MB for the small file. For the big one it took 17 s with 1,388 MB in one
-  run, and 21 s with 1,359 MB in another. The first download after it loads the new file from the database. With it the
+  run, and 21 s with 1,359 MB in another. In each of these times, 2 s are the planned pause before the work. The first download after it loads the new file from the database. With it the
   peak was 186 MB for the small file, and 1,609 and 1,632 MB for the big one. That player waited 0.7 s, and 2.6 and 3.4 s.
 - **At two and four times the peak**, with the translators at work, all 19,200 downloads of the four runs were good.
 

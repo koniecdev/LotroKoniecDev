@@ -62,8 +62,8 @@ The brief names:
    end. A draft is held to more than `.claude/rules/scripts-ci.md` asks of a reviewed self-test: it
    signals no `$PPID` and no number from a file at all. You never run `kill`, `pkill` or
    `systemctl` yourself. No Docker → `not probed here (needs a container)`.
-7. **When you end**, run `git worktree remove --force <probe folder>`. You never run an E2E suite,
-   so you leave no Docker images but your own.
+7. **When you end**, run `git worktree remove --force <probe folder>`, and remove the image you made
+   for rule 6. You never run an E2E suite, so you leave no other Docker image.
 
 ## What you hunt
 

@@ -210,12 +210,15 @@ The agent's checklist, in this order of authority:
 - **Extract the acceptance criteria.** If the ticket has none, derive them and write them down —
   the review gate and the final report are checked against them.
 - **A ticket with the `collective` label** is worked as `docs/labels.md` → **Collective tickets**
-  says. Check each case on its own. One that is no longer true stays, and the pull request says why.
-  A case that needs the maintainer's choice, waits for an open ticket, would be a BOUNCE as a ticket
-  of its own, or turns out much bigger than it looks leaves the list. It never makes the verdict
-  CLARIFY or BOUNCE, here or for a design bet in step 3, also when `/buddy` raises it. The plan names
-  each such case with the reason, and for a choice with its question and the recommended answer. The
-  verdict is about the cases that stay.
+  says. Check each case on its own. One that is not true, is already done or decided, is named by
+  another open ticket, or is another part's job (ADR-0067 §8) needs no change, and the pull request
+  says why. A case leaves the list when it needs the maintainer's choice, waits for an open ticket,
+  is a place where the wiki and the product disagree, needs an edit inside `scripts/claude/`, or
+  turns out much bigger than it looks. The plan names each such case with the reason, and for a
+  choice with its question and the recommended answer. No single case makes the verdict CLARIFY or
+  BOUNCE, here or for a design bet in step 3, also when `/buddy` raises it: the verdict is about the
+  cases that are left to build. When none is left, it is BOUNCE, and the comment gives the state of
+  each case.
 - **Whose job is the check the ticket asks for? (ADR-0067)** A ticket that asks one part for a new
   check of what another of our own parts sends, for an answer that part never sends by design (our
   sign-in server sends a broken token, our own setting that its owner already checks at startup holds
@@ -939,11 +942,11 @@ rebase brings them.
   its ticket only after the merge, #1791). One term decides a lot below:
   - **Small:** every rating it got is `nit`, Minor or Note, or a security note that is not a
     vulnerability. `pre_existing` says how old a bug is, not how bad, so it is not a rating. Rate a
-    finding that has no rating yourself. A defect of this diff: by `code-reviewer.md` → Severities.
-    An older one, whoever found it: by the severity table in `docs/labels.md`, where "the user" is
-    anybody who meets the defect, us included. Minor and trivial are small. Major needs both halves:
-    a main function is broken, and there is no way around it. Data loss means saved data that nobody
-    can get back, not a text somebody can type again. When you still cannot tell, it is not small.
+    finding yourself only when it has no rating: a defect of this diff by `code-reviewer.md` →
+    Severities, an older one by the severity table in `docs/labels.md`, where "the user" is anybody
+    who meets the defect, us included. Minor and trivial are small. Major needs both halves: a main
+    function is broken, and there is no way around it. Data loss means saved data that nobody can get
+    back, not a text somebody can type again. When you still cannot tell, it is not small.
     A vulnerability is never small. Neither is an older test that failed or hung in a run, also when
     it was green on the next try (a gate run's Minor, or one you saw). An infrastructure error of a
     run, such as a container that did not start, is no defect and is not sorted (`gate-runner.md`).
@@ -1008,11 +1011,12 @@ rebase brings them.
      with a link to the decision.
   4. **Opinion or false.** Opinion: duplication, design altitude, micro-performance, style or an
      optional improvement. A small finding that is older than this diff is one too when nothing today
-     can lead to it: no caller, no setting and no stored data. Never so for input from outside our
-     trust boundary (ADR-0067 §7), or for a guard or a test that would miss what it is there to
-     catch. False: the claim does not hold, so say what the code really does. Write one line on why.
-     A wrong result that somebody can meet, us included, never ends here, even when it is rare or a
-     check calls it a product choice.
+     can lead to it: no caller, no setting and no stored data. A person who runs or reads the thing
+     is a way to it, and so is a count or a date that will get there by itself. Never so for input
+     from outside our trust boundary (ADR-0067 §7), or for a guard or a test that would miss what it
+     is there to catch. False: the claim does not hold, so say what the code really does. Write one
+     line on why. A wrong result that somebody can meet, us included, never ends here, even when it
+     is rare or a check calls it a product choice.
      Never reject a house-rule finding only because a merged sibling does the same. If the pattern is
      rare, fix both copies. If it is common across the repo, the rule and the practice disagree, so
      say it once under Doubts and let the owner decide.
@@ -1094,7 +1098,8 @@ rebase brings them.
     pushed commit.
 - **A PR ships only when nothing can be wrong.** Every gate above is already green for the pushed
   commit and no open question, TODO or unverified assumption remains (a question that goes
-  into its own ticket by step 7's bucket 1 or 2 does not count). Any gate unproven (Docker
+  into its own ticket by step 7's bucket 1 or 2, or with a case that left a collective ticket, does
+  not count). Any gate unproven (Docker
   down, a suite skipped, review verdict missing) → **push the branch, write the report (step 9) as
   an issue comment instead, and stop before `gh pr create`** — no draft PR either: a bare branch
   push is free, every later push to an open PR re-runs pr-verify on billed minutes. Write the

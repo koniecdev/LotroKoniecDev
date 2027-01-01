@@ -2188,9 +2188,8 @@ details[open] > summary.catalog-row > .catalog-name::before {
     gap: 10px;
 }
 
-/* The fill button's label ends with a count of up to five digits (#1587), and a wrap does not help a label wider
-   than the row, 274 px at 360 px. On a phone the widest one, "(60000)", now needs 271.5 px, so it fits from
-   358 px up. The browser of our tests draws it wider (EditorLayoutTests). */
+/* A wrap does not help a label wider than its row. With these values the fill button's widest label, "(60000)",
+   fits a phone from 358 px up (spec 0018, #1582). */
 @media (max-width: 480px) {
     .editor-fill {
         padding-left: 8px;

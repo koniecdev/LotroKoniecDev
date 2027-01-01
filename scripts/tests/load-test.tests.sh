@@ -426,6 +426,7 @@ while IFS='|' read -r settings server crowd; do
 done <<'CASES'
 |0,1|2,3
 LOAD_TEST_SERVER_CPUS=3|3|0,1,2
+LOAD_TEST_SERVER_CPUS=1,2|1,2|0,3
 LOAD_TEST_CROWD_CPUS=3|0,1|3
 CASES
 

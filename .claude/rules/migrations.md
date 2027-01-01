@@ -47,6 +47,10 @@ The rule is in the root `CLAUDE.md` → "Migrations are forward-only and N-1 bac
   for a table lock (`ADD CONSTRAINT`, `CREATE INDEX`, `ALTER COLUMN`) later in the same migration: a
   save of the running release that waits for one of those rows then deadlocks with it. Put such a
   step in a migration of its own, which holds no row lock.
+- **A change over the proposals and the rows (#1345, tests pin it).** Every save, approve and reject writes
+  `TranslationProposals` first and `Translations` second, and a list reads the rows first. So a column on each table
+  takes two migrations, and a key between them starts with
+  `LOCK TABLE translation."TranslationProposals" IN SHARE ROW EXCLUSIVE MODE`.
 - **Never a stronger lock on the same table (#1384, a test pins this too).** An `ADD COLUMN` (which
   takes the strongest lock) comes before a foreign key that points at that table (which takes a
   weaker one first), or a transaction of the running release that read the table and then writes

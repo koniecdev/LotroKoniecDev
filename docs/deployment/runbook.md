@@ -1355,6 +1355,25 @@ unset PGPASSWORD
 - **Run no import** from the start of the first deploy with #1421 on a box until its smoke has passed:
   the new containers already serve then, and a red smoke puts the older release back.
 
+**After a rollback to a release without #1345, one SQL statement cleans up what it left behind.** That release reads and
+writes the new schema without trouble, but it does not know the column that says "this text was sent back". A save, an
+approval or an import there leaves the mark on a row whose text is newer by now. Nothing reaches the game without an
+approval. Once you are forward again, such a row shows an old „Poprawka odrzucona”, the editor starts with the old rejected
+text, and "Tylko moje" can name the wrong author. The next save or approval of the row ends that on its own. This
+statement ends it for all of them. It clears only the marks that a newer text made wrong (tried on eight kinds of rows on a
+local database, 2027-01-01). On the box, with the [shell helpers](#shell-helpers-paste-first) and the password as in the
+block above:
+
+```bash
+psql_in "$TRANSLATION" -c "UPDATE translation.\"Translations\" AS t SET \"RejectedProposalId\" = NULL
+FROM translation.\"TranslationProposals\" AS rejected
+WHERE rejected.\"Id\" = t.\"RejectedProposalId\"
+  AND (t.\"WaitingProposalId\" IS NOT NULL
+       OR t.\"Status\" = 'NothingToTranslate'
+       OR EXISTS (SELECT 1 FROM translation.\"TranslationProposals\" AS live
+                  WHERE live.\"Id\" = t.\"LiveProposalId\" AND live.\"DecidedAt\" > rejected.\"DecidedAt\"))"
+```
+
 ### One-time setup per environment
 
 **Precondition: the box needs a `deploy` user that owns the stack.** CD connects as `deploy` and
@@ -1618,9 +1637,9 @@ so expect it to take longer there (not measured).
 
 **It only gives the status.** If the rule ever gets narrower, no run takes the status off a row again. Once
 #1422 lets the admin take the status off by hand, a repeat run would undo that choice, so read #1422 before
-you start the step after it. The same goes for #1345 and #1385: a row that loses its last Polish there becomes
-`Untranslated`, and a run would give it the status although the owner has not ruled on that
-([spec 0014](../specs/0014-translation-review-flow.md)).
+you start the step after it. A row whose only text was sent back (#1345) stays `Untranslated` whatever its English,
+and the step leaves it alone (owner decision of 2026-12-28). The decision covers #1385 too, whose rows the step does not
+know yet ([spec 0014](../specs/0014-translation-review-flow.md)).
 
 ## Releases
 
@@ -3325,8 +3344,8 @@ times.
        stays a draft.
      - `in_the_copy` is empty (the row had no Polish): there is nothing to put back. When
        `status_now` is not `Approved`, the account's text is a draft outside the game: leave it, or write
-       a real translation over it, never approve it, and leave it out of a bulk approve (a reject comes
-       with #1345). When it is `Approved`, write a real translation, save it and approve it.
+       a real translation over it, or send it back with a reason, and never approve it. When it is `Approved`,
+       write a real translation, save it and approve it.
    - `approved by the account`: the text is its author's, and the account approved it. Read it; if it
      is wrong, put the version before it back from the history, or save the right text and approve it.
    - `source changed` and `source changed, approved by the account`: an import changed the English or
@@ -3337,7 +3356,7 @@ times.
    - The second list holds the account's proposals that still wait on rows that have a text in the
      game (`in_the_game`); the first list shows only that text, so such a row can also stand there as
      `restore` with equal texts. The waiting text is not in the game. Save the right text over each
-     one, or leave them out of a bulk approve (a reject comes with #1345).
+     one, or send them back: „Odsyłanie z powodem” above the translation list takes up to 100 at once.
    - The third list holds other people's texts that a save of the account replaced after `SINCE`,
      whatever happened to the account's text later (a save gives the replaced proposal and the new one
      the same time). When such a text was right, save it again: it was an honest change that still

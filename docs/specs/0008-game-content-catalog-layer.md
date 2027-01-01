@@ -519,8 +519,10 @@ catalog entry covers.
   ticks every text that can be approved, except the ones in "Do ponownego sprawdzenia". It loads the page again
   with no script of ours, keeps the ticks made by hand, and never ticks a text that changed after the page was
   drawn.
-- **The first import on production also waits for #1345** (#370). Until a text can be sent back with a reason, a
-  text held back after a review looks like any other draft, and „Zaznacz gotowe” ticks it.
+- **The first import on production also waited for #1345** (#370), which is done: a text that is sent back with a
+  reason loses its box, so „Zaznacz gotowe” no longer ticks it, and the page shows „Odrzucone” or „Poprawka
+  odrzucona” with the date. Until the texts held back today are sent back that way, they still look like any other
+  draft.
 
 ### Business decisions — resolved by the user, 2026-12-26
 

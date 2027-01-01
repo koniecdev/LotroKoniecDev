@@ -1,6 +1,6 @@
 # ADR-0078: A translation proposal is an entity inside the translation aggregate
 
-**Status:** Accepted (amended 2026-11-30, #1497, and 2026-12-26, #50)
+**Status:** Accepted (amended 2026-11-30, #1497, 2026-12-26, #50, and 2027-01-01, #1345)
 **Date:** 2026-11-29
 **Decision-makers:** Solo maintainer (owner decisions of 2026-11-29, written in #1600)
 **Supersedes:** ADR-0073. Its §1, §2 (except "the handler loads the proposals"), §4 and §5 and the
@@ -59,6 +59,38 @@ whether it is an approve or a restore, so something outside the domain would hav
 
 **The import still reads no older proposal.** It takes an older Polish text of ours for a change of the
 English (ADR-0047, "Poisoning can recur"). #1901 has that fix.
+
+## Amendment (2027-01-01): the row also points at the text that was sent back
+
+**#1345 brought the reject.** A rejected proposal leaves the waiting slot, so the row needs another way to say that
+its last text was sent back: the label on the list, the filter, the editor and "Tylko moje" all ask it.
+
+- **`Translation.RejectedProposalId`, an id with no navigation in the write model** (§2). `Reject` sets it. A new save
+  and everything that goes live clear it, and so does an import after which the row has nothing to translate.
+  §2's "always sets an id and its navigation together" is about the two pointers a rule reads. No rule of the row
+  reads the sent-back text, only whether there is one (the step of #1822 leaves such a row alone), so a load does
+  not pay a third join. The read model has the navigation, because the pages show the text and its reason.
+- **The reason is a part of the proposal**, a value object that is set exactly when the outcome is `Rejected`. A
+  `CHECK` says the same in the database.
+- **The repeat rule reads the named proposal** with `GetProposalAsync`, as the restore does. Bulk reject reads none,
+  so it skips a repeat.
+- **Set-based writers (§5) clear this pointer too** when they set `WaitingProposalId` or make a text live.
+
+**Options that were weighed.**
+
+- *Work it out from the proposals* ("the last decision is a rejection"). The filter, the list row, the detail, and the
+  membership, the sort, the "after" filter and the place of "Tylko moje" would each repeat that lookup, as §2's
+  pointer to the live text was chosen to avoid (alternative K). Not taken.
+- *A status value.* The previous release could not read it (ADR-0023), and the owner wants the row in
+  "Nieprzetłumaczone". Not taken.
+- *Keep the rejected proposal in `WaitingProposalId`.* After a rollback the older release would refuse every save of
+  such a row. Not taken.
+- *A rule that every reader applies against a pointer an older release left behind.* After a rollback, a save and an
+  approval of the older release leave the pointer set. The rule would stand in about seven places for a state that
+  only a rollback makes, so the runbook has one statement that repairs it instead.
+
+**Three migrations**, because one over both tables can deadlock with a save of the running release in either order.
+The last one locks the proposals first, as every write does.
 
 ## Context
 
@@ -127,6 +159,9 @@ proposal as read-only input; the reject of #1345 and the withdraw of #1385 chang
 proposal, and their repeats need the named proposal after it left that slot, which is one more
 read-only proposal, not a list; the author rule of #1368 is decided by the named proposal itself; and
 #1372 and #1373 insert proposals set-based (§5).
+
+It also keeps `RejectedProposalId`, the text that was sent back last, without a navigation (Amendment of
+2027-01-01).
 
 `Translation` enforces its rules on its own `xmin`:
 

@@ -71,6 +71,9 @@ frontend download route calls it with the user's own token and composes the file
 - **Amendment of 2026-12-29 (#366):** the payload also lists every import of the game-content catalog the user
   made (spec 0008): the id of the import and the exact time. The label they typed stays out, like the glossary
   terms.
+- **Amendment of 2027-01-01 (#1345):** a proposal that was sent back carries its reason, in both lists: the reasons the
+  user got for their own texts and the ones they wrote. Unlike a game text, a reason is one person's words about
+  another person's work, so it is personal data of both. Account erasure keeps the reasons (ADR-0065, spec 0014).
 
 Rationale for the locus: YAGNI (house rule) — the service-token pipeline is real
 infrastructure with per-environment configuration for a hypothetical direct-API consumer

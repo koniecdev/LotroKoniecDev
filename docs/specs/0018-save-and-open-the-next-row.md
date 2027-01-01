@@ -211,9 +211,11 @@ Done in #1384 (spec 0014):
    sort, the "after" filter and the place changed together (ADR-0077 amendment of 2026-11-28).
 2. The save form's hidden field carries the text the form shows, which is the waiting proposal when
    there is one, so an unchanged press still skips the save.
-3. Left for #1345 and #1385: a reject or withdraw moves a row's "Tylko moje" time back to an older
-   proposal, so the row moves later in the list and can be offered again as "next". Those tickets
-   name it as a third kind of row in this spec, or keep it out of the order.
+3. Done in #1345 for a reject: the text that was sent back still counts as the row's shown text in "Tylko moje",
+   so the row keeps its place there and is not offered again as "next". An approval of the old live text, or a
+   restore, then ends the send-back and moves the row to the time of that text. Left for #1385: a withdraw moves
+   the row back to an older proposal. That ticket names it as a third kind of row in this spec, or keeps it out of
+   the order.
 4. Accepted: the new "Tylko moje" place has a new tag, so a place written before the deploy gets a
    400. An editor tab that was open across the deploy shows „Nie udało się otworzyć następnego
    wiersza…” on each press, and its way out is „Wróć do listy”, which writes fresh places (0.x, no

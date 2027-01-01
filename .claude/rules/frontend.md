@@ -33,8 +33,8 @@ detail a session needs when it changes the website.
   - A visible control keeps its `hidden` attribute, so a browser test looks for it by its role.
 - **`wwwroot/js/submit-once.js` stops a second send of a form (#1952).** A form with `data-submit-once` is sent once
   per page view, and its button shows the words of its `data-busy-label`. It is an extra: without the file a second
-  click sends the form again, so the server must stay correct then. Only the catalog upload carries the mark today;
-  #1569 adds the other forms. The "sent" state is an attribute on the form, because Blazor removes it when it draws
+  click sends the form again, so the server must stay correct then. The catalog upload and the two send-back forms
+  (#1345) carry the mark today; #1569 adds the other forms. The "sent" state is an attribute on the form, because Blazor removes it when it draws
   the page again, and a variable would leave a form that looks ready and does nothing. The browser's Stop button
   ends a send with no event on the form, so the script listens to `navigateerror` of the Navigation API too.
 - **`wwwroot/js/catalog-search.js` filters the names on the catalog's start page while the reader types** (#1974). It
@@ -84,7 +84,8 @@ detail a session needs when it changes the website.
   text nobody showed the translator. Only the refusal for a changed text shows the current text and takes
   its tag, both from one read (`StaleTextRefusal`). The field named `seen-text-…` stays the first one in the
   editor's save form: Chromium matches a form by the names of its first two fields before it gives a typed
-  text back on Back.
+  text back on Back. The editor's send-back form does the same with `seen-proposal-…`, and the send-back page names each
+  reason field by its text (#1345). So an old reason never lands on a newer text.
 - **A returning user is signed in silently (ADR-0087).** `SilentSignInMiddleware` runs for every page, so
   a new public page needs nothing. A new page that reports on a sign-in or an error and lives outside
   `/auth` joins its `SkippedPaths`: a sign-in started there comes back to the report. The cookie

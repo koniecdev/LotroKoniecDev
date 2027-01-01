@@ -1,6 +1,6 @@
 # ADR-0079: An aggregate loads its parts through the model and points at another aggregate by id
 
-**Status:** Accepted (amended 2026-12-24, #363; 2026-12-28, #1369)
+**Status:** Accepted (amended 2026-12-24, #363; 2026-12-28, #1369; 2027-01-01, #1345, a part kept as an id in §1)
 **Date:** 2026-11-29
 **Decision-makers:** Solo maintainer (owner decisions of 2026-11-29, written in #1607)
 **Related:** ADR-0078 (§1, §2, §3, §6, alternatives A, D, E, H); ADR-0004 (local translator
@@ -133,6 +133,9 @@ dataset, the row a text slot names) still need the id rule.
   give the reasons: a new load would forget the include, and a load without it would return half an
   aggregate. So no model mixes the two ways: no part loads through the model while another loads
   through an `Include`.
+- A part that no rule of the aggregate reads can stay an id, with its foreign key and no navigation. The first case
+  is `Translation.RejectedProposalId` (#1345, ADR-0078 amendment of 2027-01-01). The moment a rule needs more than
+  the id, the part gets its navigation and `AutoInclude()`.
 
 ### 2. Another aggregate is referenced by its id, never by a navigation
 

@@ -110,6 +110,15 @@ it copies. The place of this order carries a new tag and the proposal's written 
 place with the old tag gets 400, as a place of the other order does (0.x, no shims). The sort, the
 "after" filter and the place still come from `TranslationListOrder` alone.
 
+## Amendment of 2027-01-01 (#1345)
+
+The shown proposal of "Tylko moje" is now the waiting one, else the one that was sent back, else the live one. So a
+send-back neither takes a row out of its author's list nor moves it: the time is still that of the same text. The
+filter, the sort, the "after" filter and the place changed together, and the place keeps its tag, because its shape
+and its meaning are the same. One thing is new: approving the old live text again, or a restore, ends the send-back, and
+the row then goes to the time of the live text. That can be a later place in the list, and the row leaves the list
+of an author who wrote only the sent-back text.
+
 ## Amendment of 2026-12-30 (#371)
 
 The catalog did not become one more order of this list, which "Consequences" names as an example. An editor opened

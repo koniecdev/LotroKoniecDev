@@ -119,6 +119,9 @@ From the ticket body of #1648 (2026-12-05; the wiki page `Wersje-systemu` says t
   counts (its rows to fill and the account's window) before it loads a row or writes a permit, so a refused
   fill stays cheap however large its group. A fill that fails after its permits were taken (a 409, a
   database error) hands every permit back too.
+- **A text that was sent back (#1345).** A row whose only text was sent back counts as an empty row, so a copy
+  fills it, and the copy can be the very text that was rejected. Accepted: nobody blocks a row, and the copy waits
+  for a reviewer like every other save.
 - **Game file.** A copy never starts a rebuild: an empty row and a draft are not in the file, and a copy is
   not approved. Since #1384 no fill starts one: a changed text on an approved row is a waiting proposal,
   and the approved text stays in the file (spec 0014).

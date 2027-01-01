@@ -1,6 +1,6 @@
 # ADR-0040: Authorization-aware HATEOAS link emission, and an anonymous TMS service document
 
-**Status:** Accepted (amended 2026-11-27 — see "Amendment: a write that changes more than its address names"; amended 2026-12-05 — see "Amendment: a save goes to the address of the row's text"; amended 2026-12-24 — see "Amendment: a second state rule drops the save link" and "Amendment: a save names the text it replaces")
+**Status:** Accepted (amended 2026-11-27 — see "Amendment: a write that changes more than its address names"; amended 2026-12-05 — see "Amendment: a save goes to the address of the row's text"; amended 2026-12-24 — see "Amendment: a second state rule drops the save link" and "Amendment: a save names the text it replaces"; amended 2026-12-26 and 2027-01-01, the last two amendments)
 **Date:** 2026-08-05
 **Decision-makers:** Solo maintainer
 **Related:** #608 (the ticket), #309 (anonymous translation browsing), #153 (link-driven frontend affordances), ADR-0031 (deletion grace window — the auth link set this must not disturb), `LinkFactory`, `DiscoveryLinkFactory` (both systems), `DiscoveryCache` (frontend)
@@ -291,3 +291,14 @@ the texts it had, and spec 0014 gives every row a history. So such a row now car
   not removed. A client tells a restore from an approval by the proposal the link sits on.
 - **What stays.** Every rule above. The history's link is replayed against its endpoint's policy, and it
   stays out of the discovery document, because it is id-keyed (§3).
+
+## Amendment: the two links of a send-back (2027-01-01, #1345)
+
+- **`reject` sits on the waiting proposal**, in the detail, in the list and in the history, next to `approve`. Its
+  state rules are: the proposal waits, the row is not removed, and the caller did not write the text. The last one is
+  the first rule here that asks who the caller is. It is a state rule and no role check: the policy of the endpoint
+  says who may send a text back, and the author of a text is a fact about that text (spec 0014). The link factory gets
+  the caller's translator id from the endpoint (`TranslationLinkCaller`), and a caller with no profile gets no link.
+- **`bulk-reject` sits on the list**, next to `bulk-approve`, because it changes more rows than an address names
+  (the amendment for #1587). A catalog entry shows the same links, so it has this one too.
+- **Neither is in the discovery document.** The website reads both from the list and from the row.

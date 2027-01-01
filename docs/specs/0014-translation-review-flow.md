@@ -10,7 +10,7 @@
   2026-11-30") and 2026-12-24 (#1524: an approve refuses a text whose marker count no longer fits,
   and #1589: a save names the text it replaces, see "Change of 2026-12-24 (#1524)" and "Change of
   2026-12-24 (#1589)") and 2026-12-26 (#50: the history and the restore as built, see "Change of
-  2026-12-26")
+  2026-12-26") and 2027-01-01 (#1345: the send-back as built, one text or many, see "Change of 2027-01-01")
 - **Author:** koniecdev
 - **Ticket:** covers #49 (TP-14 review workflow), #50 (TP-15 history), #1345 (rejection with a
   reason) and the review points of #1332. Implementation tickets: #1476 (trailing line breaks)
@@ -76,6 +76,9 @@ back.
 - **Reject a proposal with a reason.** A reviewer or the admin who is not the proposal's author
   rejects one specific proposal and writes why. The reason is required. The translator sees the
   reason in the editor and can find their rejected proposals on the list. There is no e-mail (Q3).
+- **Bulk reject.** A reviewer or the admin sends up to 100 proposals back in one request, each with its own
+  reason (owner decision of 2026-12-11). On the website it is a view of the list of its own, with a reason field
+  under every text that can go back, no ticks and one button (owner decision of 2026-12-28).
 - **Withdraw.** The author of a waiting proposal withdraws it, for example after saving by
   mistake (Q7). It goes to the history as "withdrawn", and the row has no waiting proposal any more.
 - **History.** The editor shows the history of a row. It has more than one kind of entry. Every
@@ -129,7 +132,6 @@ back.
 - E-mail or other push notifications. The translator learns about a rejection in the app only
   (Q3).
 - Discussion threads. A rejection carries one reason; there are no replies.
-- Bulk reject.
 - A "Sprawdzone w grze" mark, and a preview file with waiting proposals for testing in the game
   (Q4 chose option A).
 - The pattern save and the AI upload themselves (#1372, #1373). This spec gives them the proposal
@@ -185,8 +187,8 @@ back.
   - a reject, when the caller already rejected the named proposal (the first reason stays);
   - a withdraw by its author, when the named proposal is already withdrawn (the author check runs
     first, so anyone else gets the 403);
-  - in bulk approve, such an item is skipped and counted, as spec 0007 skips a row that is already
-    approved. So a retried bulk approve whose first attempt took effect reports its rows as skipped,
+  - in bulk approve and in bulk reject, such an item is skipped and counted, as spec 0007 skips a row that is
+    already approved. So a retried bulk approve whose first attempt took effect reports its rows as skipped,
     and the list shows the real state.
 
   These rules need a row's `UpdatedAt` to come after every decision on it. The import takes its time
@@ -250,7 +252,8 @@ back.
     it. So stale Polish never goes back into `polish.txt` under changed English (ADR-0047). This
     replaces spec 0001's rule that a save on `NeedsReview` gives `Draft`.
   - **A row that loses its last Polish** (its waiting proposal was rejected or withdrawn, and
-    nothing is live) becomes `Untranslated`, because "Do ponownego sprawdzenia" means that Polish
+    nothing is live) becomes `Untranslated`, also when its English has nothing to translate (owner decision of
+    2026-12-28), because "Do ponownego sprawdzenia" means that Polish
     exists (`Mechanizm-diff`). Its `PreviousSourceText` is cleared, because there is nothing left to
     compare (`Mechanizm-diff`: the column is filled only when there is something to compare). It
     shows "Odrzucone" while its latest proposal is rejected (Q8). The cost: a translator who writes
@@ -350,7 +353,15 @@ back.
   never the proposal's author). 204, also for a repeat ("Retries"); 400 for an empty reason or one
   over 1000 characters; 403 for a plain translator; 403 with `TranslationProposal.OwnProposal`
   when the caller wrote the proposal; 409 when the proposal is not the one waiting; 422 for a
-  removed row. #1345 adds that error code, and #1368, which depends on #1345, reuses it.
+  removed row. #1345 adds that error code, and #1368, which depends on #1345, reuses it. The checks run in this
+  order: a removed row, the named proposal is the waiting one (then the author rule), a repeat, a conflict.
+- **Bulk reject (new):** `POST /api/v1/translations/reject`, body `{ items: [{ translationId, proposalId, reason }] }`
+  with 1 to 100 items (`BulkRejectTranslationProposals.Command`, rel `bulk-reject` on the list, the same policy as
+  `reject`). One missing or too long reason refuses the whole request with 400. Every item goes through the same
+  domain step as a single reject, and an item it refuses is skipped and counted, a repeat included. One
+  transaction: another write that changes a row of the request after its read gives 409 and sends nothing back.
+  Summary `{ requested, rejected, skipped, skippedOwn }`, where `skippedOwn` is the part of `skipped` that the
+  caller wrote. Only the first item for a row counts.
 - **Withdraw (new):** `POST /api/v1/translations/{id}/withdraw`, body `{ proposalId }`
   (`WithdrawTranslationProposal.Command`, rel `withdraw`, the proposal's author only). 204, also
   for a repeat ("Retries"); 403 when the caller is not the author; 409 when the proposal is not the
@@ -465,7 +476,8 @@ back.
   - `SubmittedById` is the author of the proposal whose text is in `TranslatedText`, and NULL when
     `TranslatedText` is NULL. A save on a row with a live text does not change it.
     - The list's "Tylko moje" filter (#1491) no longer reads this column. Since #1384 it lists the
-      rows whose shown proposal (the waiting one when there is one, else the live one) the caller
+      rows whose shown proposal (the waiting one when there is one, else the one sent back (#1345), else the
+      live one) the caller
       wrote, newest written first. "Written" is the proposal's `WrittenAt`: a copy made by an
       approval keeps the time of the text it copies, so an approval does not move a row up: the
       order is by save time, as the #1491 decision of 2026-11-23 asked. The place of this order has a
@@ -515,8 +527,12 @@ back.
       the history.
 - [ ] Rejecting needs a reason; the translator sees the reason in the editor, with the rejected text
       ready to edit, and finds the row with the "rejected" filter. No e-mail is sent.
-- [ ] A row with no live text whose last proposal was rejected shows "Odrzucone" on the list until
-      the next save.
+- [ ] A row with no live text whose last proposal was rejected shows "Odrzucone" and the date of the send-back
+      on the list until the next save, and it is in the "Nieprzetłumaczone" filter.
+- [ ] A row whose live text stays while a newer proposal was rejected keeps its status and shows "Poprawka
+      odrzucona" with the date.
+- [ ] One submit in the send-back view sends back every row with a typed reason, each with its own. Own rows and
+      rows no longer waiting are skipped and counted. One bad reason refuses the whole request.
 - [ ] The author withdraws their waiting proposal: it shows as "withdrawn" in the history, the row
       has no waiting proposal, and nobody else can withdraw it.
 - [ ] Every save of a new text adds a proposal; no proposal is ever changed except for its outcome.
@@ -721,7 +737,7 @@ The owner decisions made after 13 November, and the gaps the reviews of this spe
     (answered)").
   - "Tylko moje" now scans the table: 43 ms for the first page and 41 ms for its count on the local
     copy, for an author who wrote every one of the 13,990 texts. "Poprawka czeka" uses the index on
-    `WaitingProposalId` (1 ms).
+    `WaitingProposalId` (1 ms). "Change of 2027-01-01" has the numbers on all 843,500 rows.
 - **Duties the next tickets inherit.** #1368 changes the
   approve and bulk approve policies, and the link factory with them. #1345 and #1385 clear
   `WaitingProposalId` in their own write and never touch `LiveProposalId`. A ticket that adds an origin
@@ -730,10 +746,9 @@ The owner decisions made after 13 November, and the gaps the reviews of this spe
   - **#1345 and #1385, a row that loses its last Polish (added by #1421, 2026-12-24).** It becomes
     `Untranslated` (the status rules above), also when its English has nothing to translate: the wiki
     gives `NothingToTranslate` only in an import or by the admin. Such a row is then back on the
-    translators' list, where its text cannot be translated. Ask the owner before that code whether it
-    should get `NothingToTranslate` instead. On 2026-12-24, 534 live rows on prod had Polish and an
-    English that matches the rule. The step of #1822 gives the status to every `Untranslated` row that
-    matches, so a run of it after #1345 or #1385 would answer that question without him.
+    translators' list, where its text cannot be translated. On 2026-12-24, 534 live rows on prod had Polish and an
+    English that matches the rule. **Answered on 2026-12-28 (#1345, for #1385 too):** it stays `Untranslated`,
+    shown as "Odrzucone" after a reject, like any other row. So the step of #1822 leaves a sent-back row alone.
 
 ### Change of 2026-11-30 (#1497)
 
@@ -827,6 +842,43 @@ the field shows the newer text, so the editor has its own sentence there.
 - **The editor's restore post.** It reads the history before its write, because the address of the
   restore is there. When the history cannot be read, or the row offers none, the post sends nothing and
   the page says so. A refused restore has its own sentences.
+
+### Change of 2027-01-01 (#1345)
+
+- **The send-back is built, for one text and for many.** The endpoints, the rels and the answers follow "Contract".
+  Until #1368 only the admin sends a text back.
+- **Owner decisions of 2026-12-28.** (1) A row that loses its last Polish and has nothing to translate becomes
+  `Untranslated`, shown as "Odrzucone". The same holds for #1385. (2) A sent-back row with nothing in the game stays
+  in "Nieprzetłumaczone", with the label "Odrzucone" and the date of the send-back. The 14 days of the wiki
+  (`Zasady-tłumaczenia`, point 4) count from that date, and the website reserves the row for nobody. (3) A row whose
+  approved text stays keeps its status and shows "Poprawka odrzucona" in the place of "Poprawka czeka". The same
+  holds for a row in "Do ponownego sprawdzenia" with an approved text. (4) The bulk send-back is a view of the list of
+  its own, with no ticks.
+- **The row points at the text that was sent back** (`RejectedProposalId`, ADR-0078 §2). Every label, the filter
+  and "Tylko moje" read that pointer. A new save ends it, and so does any approval, a restore included. Its one other end
+  is an exception to Q8: an import whose new English has nothing to translate, because such a row takes no text.
+- **The author's editor starts with the sent-back text**, and the reason and the date stand above the field. The live
+  text, when there is one, stays above them. The tag of a save still names the row's own Polish, without the
+  sent-back text (#1589).
+- **The sentence of a stale save is neutral now** („Tekst tego wiersza zmienił się po otwarciu strony.”), because a
+  send-back changes the row's text too. That was the duty #1589 left here.
+- **A reject never touches the game's file**, so it starts no rebuild. It changes a number on the home page, so it
+  asks for a new count.
+- **"Tylko moje" keeps its speed.** Measured on a local copy with 843,500 rows and 33,265 proposals, with the SQL
+  that EF sends: for an author who wrote 32,660 texts the first page takes 102 ms and its count 83 ms (101 ms and
+  102 ms before this change), and about 1 ms for an author of 205 texts. On a quarter of a CPU the first author
+  waits about 2 s for both, before and after the change.
+- **Costs this release accepts.**
+  - A copy into identical rows (#1587) can bring a rejected text back in one click, because a sent-back row with
+    nothing live counts as empty. The website blocks nobody, and a reviewer sees the text again.
+  - Saving the live text on a row with "Poprawka odrzucona" writes nothing (#1589), so the label stays until another
+    text is saved or a text is approved.
+  - The list shows no reason, only the label and the date, so "Edytuj tutaj" can save without reading it.
+  - An import that changes the English keeps the sent-back text, with no sign that it was written for the old
+    English (#1906 has that class of problem).
+  - The search reads `TranslatedText`, so it does not find a sent-back text with nothing live. The filter does.
+  - When two reviewers send the same text back, the first reason stays. The editor says so to the second one and
+    shows their reason to copy.
 
 ### Empirical (answered)
 

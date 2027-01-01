@@ -86,6 +86,7 @@ wersji, bez kopiowania wierszy przy każdym patchu (spec 0001).
 | `ApprovedById` | `TranslatorId?` | kto zatwierdził tekst w grze (FK do `Translators`) |
 | `WaitingProposalId` / `WaitingProposal` | `TranslationProposalId?` / `TranslationProposal?` | oczekująca propozycja (najwyżej jedna; ADR-0078) |
 | `LiveProposalId` / `LiveProposal` | `TranslationProposalId?` / `TranslationProposal?` | propozycja, której tekst jest w grze (ADR-0078) |
+| `RejectedProposalId` | `TranslationProposalId?` | ostatni odesłany tekst, dopóki nie ma nowszego; samo id, bo żadna reguła wiersza nie czyta tego tekstu (#1345, ADR-0078) |
 | `Status` | `TranslationStatus` | `Untranslated · Draft · Approved · NeedsReview · NothingToTranslate` |
 | `IntroducedInVersion` | `GameVersionId` | wersja, w której fragment się pojawił |
 | `LastSourceChangeInVersion` | `GameVersionId?` | wersja ostatniej zmiany źródła |
@@ -109,7 +110,7 @@ agregatu.
   Stempluje `LastSourceChangeInVersion`.
 - `ApplyNothingToTranslateRule(now)` — dla wiersza sprzed #1421, z kroku uruchamianego ręcznie (#1822).
   Tylko `Untranslated` → `NothingToTranslate`, gdy angielski pasuje do reguły, także na wierszu miękko
-  usuniętym. Zwraca, czy wiersz się zmienił; gdy nie, `UpdatedAt` zostaje.
+  usuniętym, ale nigdy na wierszu z odesłanym tekstem (#1345). Zwraca, czy wiersz się zmienił; gdy nie, `UpdatedAt` zostaje.
 - `MarkRemoved(removedInVersion, now)` — miękkie usunięcie: wiersz wypada z pracy i z pobieranego
   pliku, ale nigdy nie jest kasowany.
 - `Restore(now)` — para wraca z identycznym źródłem: czyści usunięcie, poprzedni status (także
@@ -135,6 +136,11 @@ agregatu.
   `PreviousSourceText`, przesuwa `LiveProposalId` (kopię z ponownego zatwierdzenia i z przywrócenia EF wstawia przez
   `LiveProposal`), zwraca `Result`. Starszą wersję handler czyta osobno i podaje w `olderProposal`, bo
   wczytany wiersz jej nie ma; jej liczba znaczników musi pasować do obecnego angielskiego (#1524).
+- `Reject(proposalId, reason, rejectedBy, now, decidedProposal)` — odsyła oczekującą propozycję do poprawy
+  z powodem (#1345). Tekst w grze i status zostają. Wiersz bez tekstu w grze traci ostatni polski i dostaje
+  `Untranslated`, także gdy w angielskim nie ma nic do przetłumaczenia. Nikt nie odsyła swojego tekstu.
+  Powtórka własnego odesłania nic nie zmienia i zostawia pierwszy powód; do niej handler czyta wskazaną
+  propozycję osobno i podaje w `decidedProposal`. Każda inna propozycja → 409.
 
 ### 2. GameVersion
 
@@ -220,6 +226,7 @@ edytor czyta ją przez read model (`ListTranslationHistory`, #50).
 | `CopiedFromProposalId` | `TranslationProposalId?` | propozycja, którą kopiuje (kopia identycznego tekstu, zatwierdzenie ponownie, przywrócenie starszej wersji) |
 | `Outcome` | `TranslationProposalOutcome` | `Waiting`, `Approved`, `Rejected`, `Replaced`, `Withdrawn` |
 | `DecidedById` / `DecidedAt` | `TranslatorId?` / `DateTimeOffset?` | kto i kiedy zdecydował |
+| `RejectionReason` | `TranslationRejectionReason?` (VO) | powód odesłania, do 1000 znaków; ustawiony dokładnie przy `Rejected` (#1345) |
 
 Tego, że na wiersz czeka najwyżej jedna propozycja, pilnuje częściowy indeks unikalny w bazie (INV-1.13).
 

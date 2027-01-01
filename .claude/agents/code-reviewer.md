@@ -35,7 +35,8 @@ Never run `dotnet build`, `dotnet test` with no filter, or a guard script. A `ga
    a worktree session refuses `cd … && git …`. Afterwards run `git worktree remove --force` on it,
    and remove its E2E images as `tests/LotroKoniecDev.Frontend.E2E.Tests/README.md` shows. The
    name keeps `-ticket-<n>-` in the image tags, so the loop's cleanup catches what a failed removal
-   leaves.
+   leaves. A script that starts or signals a process runs with a mutant only in a container: rule 6
+   of `.claude/agents/test-gap-hunter.md` has the command and the reason.
 3. **Every file goes through Write, never through Bash.** A worktree session refuses a shell
    command it cannot check, and each refused call costs a whole retry (#1676).
    - Write every file you need with the Write tool: the report, a probe or mutant script, a new

@@ -53,8 +53,16 @@ The brief names:
    never start a second `dotnet test` in the probe folder while one still runs (#889). If the tool
    stopped it, run the same tests one class at a time; when that is still too slow, mark the
    branches it was for `not probed here (too slow)`.
-6. **When you end**, run `git worktree remove --force <probe folder>`. You never run an E2E suite,
-   so you leave no Docker images.
+6. **A script that starts or signals a process never runs on this computer with a mutant or with your
+   own draft** (`&`, `kill`, `trap`, `timeout`). A wrong process number there closed the maintainer's
+   whole desktop (#716). Run it in a container with its own process list:
+   `docker run --rm --network none -v <probe folder>:/w -w /w <image> …`, with a `timeout` around
+   it and never with the Docker socket. Make a small image when no local one has the tools, and remove
+   it at the end. No draft signals a `$PPID` or a number from a file
+   (`.claude/rules/scripts-ci.md`), and you never run `kill`, `pkill` or `systemctl` yourself. No
+   Docker → `not probed here (needs a container)`.
+7. **When you end**, run `git worktree remove --force <probe folder>`. You never run an E2E suite,
+   so you leave no Docker images but your own.
 
 ## What you hunt
 
@@ -113,7 +121,7 @@ For each branch in scope:
    `dotnet test <project> --no-build`, with the same filter and hang switches as in the baseline,
    unit test classes before integration ones. For a
    script, run its bash self-tests through `scripts/run-script-checks.sh <path>` from the probe
-   folder (on Windows that needs Docker).
+   folder (on Windows that needs Docker), or in a container when rule 6 asks for one.
 3. **Read the result.**
    - **Caught:** a test summary names a test that failed on an assertion or an exception from the
      code under test, and that test passed in the baseline. A failure that is not about the code

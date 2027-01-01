@@ -47,8 +47,8 @@ itself is what prevents the suspend. The probe defeats the platform feature it s
    telemetry. Integration tests pin the new contract in both suites (`/health/ready` carries no db
    entry; `/health` does).
    *(2027-01-01, #1941: once the API holds the file's hash in memory and its copy on the disk, that GET reads
-   nothing from the database (ADR-0064). A deploy of a new version makes a new container with an empty disk, so
-   the smoke after it still proves the database. A smoke against a stack that was already running does not. The
+   nothing from the database (ADR-0064). A start empties the memory, and a deploy of a new version the disk too, so
+   the smoke after them still proves the database. A smoke against a stack that has run for a while does not. The
    daily ping does, because it reads the full `/health`. At runtime, most clicks on „Graj” no longer fail while the
    database is down. That is better for the players, but it makes the share of 5xx answers smaller, and the alert
    `lotro-5xx-rate` watches that share. The daily ping does not depend on it.)*

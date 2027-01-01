@@ -71,7 +71,6 @@ export const options = {
     discardResponseBodies: true,
     noCookiesReset: true,
     noVUConnectionReuse: true,
-    setupTimeout: '12m',
     summaryTrendStats: ['count', 'min', 'med', 'p(95)', 'p(99)', 'max'],
     scenarios: CROWD === 'mix' ? mixScenarios() : {
         players: {
@@ -112,11 +111,7 @@ function mixScenarios() {
 }
 
 export function setup() {
-    const player = playerHeaders(FIRST_PLAYER);
-    return {
-        startedAt: Date.now(),
-        etag: CROWD === 'unchanged' ? http.get(fileAddress(player).url, { headers: player }).headers.Etag : null,
-    };
+    return { startedAt: Date.now() };
 }
 
 export function downloadAtOnce() {
@@ -156,7 +151,7 @@ function download(part, slowdown, number) {
     }
 }
 
-export function askAgain(data) {
+export function askAgain() {
     const metrics = players[CROWD];
     metrics.started.add(1);
     const startedAt = Date.now();
@@ -167,7 +162,7 @@ export function askAgain(data) {
     }
 
     const answer = http.get(entry.url, {
-        headers: { ...headers, 'If-None-Match': data.etag }, responseType: 'text', redirects: 0,
+        headers: { ...headers, 'If-None-Match': `"${__ENV.FILE_HASH}"` }, responseType: 'text', redirects: 0,
     });
     const first = Math.max(entry.first, untilTheFirstByte(answer));
     metrics.first.add(first);

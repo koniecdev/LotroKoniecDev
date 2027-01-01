@@ -36,7 +36,9 @@ the end.
 4. **Ladder:** 25, 50, 100, 200, 400, 800 and 2,000 players start at once. Each one is an address of its
    own, asks for compression like the app, and downloads the whole file. It stops at the first step where
    more than 1% of the players fail.
-5. **Unchanged** (small only): 50, 500 and 2,000 players who have the file already and get a 304.
+5. **Unchanged** (small only): 50, 500 and 2,000 players who have the file already and get a 304. The API and
+   Caddy start again before this phase and before the next one, because they keep the memory of a crowd for
+   minutes.
 6. **Mix** (small only): ten translators work, each on their own session. Nine of them open the list, open
    the editor or save, one action every 10 to 20 seconds. The tenth approves a text every 10 seconds. Four
    parts of 8 minutes: no players, twice the peak, four times the peak, no players. It stops before them when

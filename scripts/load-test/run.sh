@@ -148,18 +148,40 @@ wait_for_the_file() {
     done
 }
 
+# The count of the catalog follows each new file, so it belongs to the same work.
+wait_for_the_catalog() {
+    local _
+    for _ in $(seq 60); do
+        [ -z "$(log_time "$COUNTED_LINE" "$1")" ] || return 0
+        sleep 1
+    done
+}
+
 # crowd <name of the result> <what the crowd does> <clients>
 crowd() {
     local status=0
     compose run --rm --no-deps -T \
         -e RESULT="$1" -e CROWD="$2" -e CLIENTS="$3" -e FIRST_PLAYER="$NEXT_PLAYER" \
-        -e APPROVED_ROWS="$APPROVED" -e WAITING_ROWS="$WAITING" \
+        -e APPROVED_ROWS="$APPROVED" -e WAITING_ROWS="$WAITING" -e FILE_HASH="${FILE_HASH:-}" \
         k6 run --quiet /load-test/crowd.js > "$RESULTS/$1.log" 2>&1 || status=$?
     NEXT_PLAYER=$((NEXT_PLAYER + $3 + 1))
     if [ "$status" -ne 0 ] || [ ! -s "$RESULTS/$1.players.tsv" ]; then
         tail -n 5 "$RESULTS/$1.log" >&2
         stop_with 1 "the crowd '$1' did not run to its end (k6 exit $status)"
     fi
+    # The sampler needs a moment to see the last of the work.
+    sleep 1
+}
+
+# The API keeps memory it does not need any more, for minutes. So each phase starts with a new process, or
+# it would count the memory of the crowd before it.
+start_the_server_again() {
+    local since
+    since=$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)
+    compose restart --no-deps tms-api caddy >> "$RESULTS/up.log" 2>&1
+    wait_for_the_file "$since" || stop_with 1 'the translation API did not build the file after a restart'
+    wait_for_the_catalog "$since"
+    crowd "warm-up-$1" download 1
 }
 
 # climb <table> <what the crowd does> <clients>...
@@ -300,11 +322,7 @@ fi
 SCHEDULED_AT=$(log_time "$SCHEDULED_LINE" "$STARTED_AT")
 BUILT_AT=$(log_time "$BUILT_LINE" "$STARTED_AT")
 crowd first-download download 1
-# The count of the catalog follows each file, so it belongs to the same work.
-for _ in $(seq 60); do
-    [ -z "$(log_time "$COUNTED_LINE" "$STARTED_AT")" ] || break
-    sleep 1
-done
+wait_for_the_catalog "$STARTED_AT"
 COUNTED_AT=$(log_time "$COUNTED_LINE" "$STARTED_AT")
 {
     awk -v scheduled="$SCHEDULED_AT" -v built="$BUILT_AT" -v counted="${COUNTED_AT:-0}" 'BEGIN {
@@ -319,7 +337,10 @@ cat "$RESULTS/rebuild.tsv"
 
 climb ladder.tsv download 25 50 100 200 400 800 2000
 if [ "$1" = small ]; then
+    start_the_server_again unchanged
+    FILE_HASH=$(in_database -d lotro_translation <<< 'SELECT "ContentHash" FROM translation."TranslationArtifacts";')
     climb unchanged.tsv unchanged 50 500 2000
+    start_the_server_again mix
     say 'Ten translators and the crowd, for about 41 minutes'
     # The clients only set aside the addresses of the two crowds in crowd.js.
     crowd mix mix 50000

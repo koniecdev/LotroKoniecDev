@@ -180,7 +180,8 @@ When two parts are wrong, take the first of them in this table.
 - A defect inside `scripts/claude/`, a serious one too: it is fixed in the loop engine (`CLAUDE.md` →
   "Loop mode"), so it gets an issue there and a comment on the one open ticket here that collects
   engine bugs (in this repo #1236; when it is closed, file a new one). A session that cannot reach
-  the engine writes only the comment.
+  the engine writes only the comment. A hole that stays private keeps its own route (`/ticket`
+  step 7, bucket 2).
 
 **To add a case:**
 
@@ -192,7 +193,7 @@ When two parts are wrong, take the first of them in this table.
   whole part, never a ticket for another screen. Check this right before you write. When none is
   free, file a new one for the part. Its title is "Small defects in <the part>", with no count. Its
   body has `## Problem`, `## Fix` and `## What you get` in plain words, points to this section and
-  holds the case as its first `- [ ]` line.
+  holds the case as the first `- [ ]` line under `## Cases`.
 - Write **one comment per case, and never edit the body**: when two sessions edit one body at the
   same moment, one case is lost. The comment is one `- [ ]` line: the place (`file:line` and the
   member or the words there, because lines move), what is wrong, what is right, where it was found,
@@ -221,10 +222,10 @@ When two parts are wrong, take the first of them in this table.
 - Another case of a listed case's class is fixed here too. Any other small old defect goes to the
   next collective ticket.
 - The pull request names every case: fixed, no change needed and why, or moved to #…. Right before
-  `gh pr create` the session ticks the boxes of the first two kinds and adds one line to
-  `## What you get` for each fixed case that a user can see, because the release notes are written
-  from the ticket's sections and never see the list. A tick from an earlier run proves nothing when
-  its pull request was not merged, so check that case again.
+  `gh pr create` the session ticks the boxes of the first two kinds and makes `## What you get`
+  true: one line for each fixed case that a user can see, and no line for a case that left or needed
+  no change. The release notes are written from the ticket's sections and never see the list. A tick
+  from an earlier run proves nothing when its pull request was not merged, so check that case again.
 
 ## Epics — how children are attached
 

@@ -1124,7 +1124,8 @@ rebase brings them.
   you read it (`docs/labels.md` → **One bug class per ticket**) is not in this diff. On a
   `collective` ticket it goes to the next collective ticket (`docs/labels.md` → **Collective
   tickets**). On any other, move it to a new ticket with the same labels and link the two both ways.
-  List it under Follow-ups, so `Closes #<n>` never closes a case nobody fixed.
+  List it under Follow-ups, so `Closes #<n>` never closes a case nobody fixed. On a `collective`
+  ticket, also take that section's last step now: the ticks and the lines of `## What you get`.
 - **The PR opens with its final text.** Push (above). Write the body to
   `/tmp/claude-ticket-<n>/pr-body.md`: outside the repo, so no commit picks it up, and one folder
   per ticket, so two sessions never share a file. The body is `Closes #<n>`, then the problem in

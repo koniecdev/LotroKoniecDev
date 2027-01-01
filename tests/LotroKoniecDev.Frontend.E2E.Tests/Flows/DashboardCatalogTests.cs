@@ -118,6 +118,29 @@ public sealed class DashboardCatalogTests : E2ETestBase
         cutRows.ShouldBe(0);
     }
 
+    /// <summary>A row can fit its box while a name in a narrow column covers the number next to it.</summary>
+    [Theory]
+    [InlineData(320)]
+    [InlineData(390)]
+    [InlineData(641)]
+    [InlineData(900)]
+    public async Task No_name_or_number_of_the_sums_spills_out_of_its_column(int width)
+    {
+        // Arrange
+        await SeedAsync();
+        await Page.SetViewportSizeAsync(width, 844);
+        await Page.GotoAsync(PanelAddress);
+        await Rows.First.WaitForAsync(LongWait);
+        await Page.WaitForFontsAsync();
+
+        // Act
+        int spilledCells = await Page.Locator(".catalog-sum-name, .catalog-sum-entries").EvaluateAllAsync<int>(
+            "cells => cells.filter(cell => cell.scrollWidth > cell.clientWidth).length");
+
+        // Assert
+        spilledCells.ShouldBe(0);
+    }
+
     public DashboardCatalogTests(PlaywrightStackFixture fixture) : base(fixture)
     {
     }

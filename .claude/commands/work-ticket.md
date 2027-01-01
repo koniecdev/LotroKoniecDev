@@ -33,8 +33,11 @@ nothing).
 - A question that is a **genuine business decision** (boundary behavior, UX wording, scope cut,
   contract shape not derivable from anything) — **STOP and return `STATUS: BLOCKED`** with every
   open question (in step 1: the triage's questions and one item per owner choice its challenge
-  raised). The one exception is a finding of the review whose question goes into its own ticket
-  (step 6). A wrong guess costs the
+  raised). There are two exceptions: a finding of the review whose question goes into its own ticket
+  (step 6), and one case of a ticket with the `collective` label. A choice about it, an open ticket it
+  waits for, or any other reason it has to leave the list never ends the run: at every step,
+  `/ticket`'s rule for it applies (steps 1, 2, 3, 7 and 8 there). The case leaves the list, or a small
+  finding in its fix gets its own ticket and the case stays. A wrong guess costs the
   owner a review round and a rework; a paused ticket costs nothing. "The owner decides" in a ticket, unless a later owner comment answers it, is such a
   question: never pick the strictest option as "the ticket's default" (PR #1063).
 
@@ -50,7 +53,7 @@ nothing).
    number or the branch names, or `pr-state-unknown` when a lookup kept failing. When it names
    a branch the owner could pick, it ends with "Answer in a comment that starts with
    `**Owner decision:**`." For each `Depends on #X`, verify it is satisfied; an open blocking
-   dependency →
+   dependency (not one that only one case of a `collective` ticket waits for: Prime directive) →
    `STATUS: BLOCKED` (category: dependency). Issues predating the 2026-06 pivot may describe a dead
    world (MediatR, one shared Application, auth in M5) — **CLAUDE.md wins**; note the conflict and
    plan the current world. That plan still goes through the challenge below, like any other: a
@@ -71,8 +74,10 @@ nothing).
    with `name`, `model` or `effort`, with its fallback, all as that step says. A
    `<!-- preflight-verdict -->` comment on the issue is input for it, never a skip. No report even
    from the fallback → `STATUS: BLOCKED` (category: review-unclean). Its verdict decides, and you
-   never overrule it on your own judgment. A `STATUS: BLOCKED` block that carries its verdict
-   names the model that wrote it, and after a fallback why the fallback ran (`/ticket` step 2):
+   never overrule it on your own judgment. On a ticket with the `collective` label, one case never
+   ends the run (Prime directive, and `/ticket` step 2). A `STATUS: BLOCKED` block that carries its
+   verdict names the model that wrote it, and after a fallback why the fallback ran (`/ticket` step
+   2):
    - **BOUNCE** (premise false, already shipped, a duplicate, a new check of what one of our own
      parts sends for an answer it never sends by design under ADR-0067 §8, or a wiki ↔ product
      disagreement, which the owner rules on in the wiki first) → `STATUS: BLOCKED` (category:
@@ -239,7 +244,9 @@ nothing).
      `HANDOFF.md`.
    - **A ticket you file for a finding** (`/ticket` step 7's sort, or step 8's gate Minor; a new
      one, or an open ticket that gets a case added) gets the `audit` label as well:
-     nobody checked the case live, and the owner triages it before the loop may pick it up.
+     nobody checked the case live, and the owner triages it before the loop may pick it up. A
+     collective ticket gets no `audit`: the loop never picks one by itself, and its session checks
+     every case first.
    - **A security finding that stays private** (`/ticket` step 7, bucket 2): the loop posts a
      `BLOCKED` block in public and shows nobody your final message after a `DONE`. So when GitHub
      refuses the advisory, the details go into `/tmp/claude-ticket-$ARGUMENTS/private-security.md`,
@@ -255,7 +262,8 @@ nothing).
      question in its `QUESTIONS` too, in step 1's shape.
      For these cases push nothing, although `/ticket` step 8 would push the branch and
      report with no PR. Never push broken or unproven work.
-   - **A finding only the maintainer can settle** (`/ticket` step 7): a question that nothing
+   - **A finding only the maintainer can settle** (`/ticket` step 7; not for one case of a
+     `collective` ticket: Prime directive): a question that nothing
      answers (NEEDS DISCUSSION, or a Critical or Major whose fix depends on it) and that is a
      business rule or a design choice only the maintainer can make. The rounds have no limit, so
      first fix the round's other Critical or Major findings, commit them, run the quick checks and
@@ -264,22 +272,22 @@ nothing).
      `QUESTIONS` in step 1's shape (ending with "Answer in a comment that starts with
      `**Owner decision:**`."). Another Critical or Major still open that you cannot fix makes it
      `review-unclean` instead (push nothing), with the questions in its `QUESTIONS` too. Such a
-     choice for an older bug, or for a small finding that a player or a translator can meet, goes
-     into a ticket (`/ticket` step 7, buckets 1 and 2) and does not stop the run. Any other question becomes a documented assumption, in the report and in the next round's brief, and
+     choice for an older bug or for a small finding goes into a ticket (`/ticket` step 7, buckets 1
+     and 2) and does not stop the run. Any other question becomes a documented assumption, in the report and in the next round's brief, and
      the review goes on.
 7. **Close out — git steps BEFORE the final message.** The review gate is a gate, not the finish
    line: once it passes, commit any remaining (Minor) fixes and run the quick checks, sync with
    `origin/main` again, run `gate-runner` on the commit you push unless a `GATES: GREEN` report
    already covers it, push, and re-read the issue, all as `/ticket` step 8 says (a case added
-   after you started moves to a new ticket). A push that step 8 stops because somebody else pushed →
+   after you started moves to another ticket). A push that step 8 stops because somebody else pushed →
    `STATUS: BLOCKED` (category: pr-state-unknown). A report on commit X covers the commit you push
    when X is that commit, or when `git merge-base --is-ancestor <X> HEAD` exits 0 and every path that
    `git diff --name-only --no-renames <X> HEAD` prints is under the root folder `docs/` or
    `.claude/`, or is a `*.md` file outside `src/` and `tests/` (#1748). That is about the
    gates only: a changed rule, requirement, decision or step may still need a review round (the full
    rule is in `/ticket` step 7). Check the report's assumptions as `/ticket` step 8 says. A false one
-   that decided the design, or a reviewer's Major for one, whose fix needs the maintainer → push the
-   branch when a green gate report covers it (the work is green; only its design waits), then `STATUS: BLOCKED` (category: design-choice) with the choice under `QUESTIONS` in step 1's shape (no comment of your own,
+   that decided the design, or a reviewer's Major for one, whose fix needs the maintainer (not for
+   one case of a `collective` ticket: Prime directive) → push the branch when a green gate report covers it (the work is green; only its design waits), then `STATUS: BLOCKED` (category: design-choice) with the choice under `QUESTIONS` in step 1's shape (no comment of your own,
    ending with "Answer in a comment that starts with `**Owner decision:**`."), instead of a redesign inside the review rounds. Fix the
    round's other Critical or Major findings first, with a `GATES: GREEN` report that covers the commit; if one is still open that
    you cannot fix, the block is `review-unclean` instead (push nothing), with the design question
@@ -342,7 +350,8 @@ nothing).
   maintainer's shared loop engine and its stamp, and CI fails when the copy is not the tree its stamp
   names. A ticket that needs a change there (a loop bug, a loop feature, or a sync of a new engine
   version, which is done by hand) → STOP, return `BLOCKED` (category: mis-scope) and name the
-  change: it is made in the engine and arrives here in a sync PR. Never edit the stamp to make the check pass. `scripts/claude-loop.conf` is this repo's
+  change: it is made in the engine and arrives here in a sync PR. One case of a `collective` ticket
+  leaves its list instead. Never edit the stamp to make the check pass. `scripts/claude-loop.conf` is this repo's
   own and changes like any other file.
 - **The loop sets no time limit: never end a run early because it has run long** (#1503).
 - **The review has no round limit: it runs until it ends as `/ticket` step 7 says** (owner decision

@@ -98,6 +98,10 @@ only the identifier list and the examples are per-repo (#787).
 
 ## One bug class per ticket
 
+A small defect that is older than the diff goes into a collective ticket (**Collective tickets**,
+below, which also names the few that go elsewhere). The rules here are for every other defect, and
+for a case that goes to an open ordinary ticket of its class.
+
 This section covers a defect a session finds on its own: a bug, a flaky test or a missing check
 that a review turns up next to the code it reads. **These rules are the same in both repos**; only
 the examples differ.
@@ -121,18 +125,20 @@ name the single case someone happened to hit.
   that answer, file the case against that part, with the path. What always stays a finding and
   what never is: ADR-0067 §7 and §8, and ADR-0008 §3 for startup checks. This rule sorts findings;
   it does not drop any.
-- **Look for a ticket of the same class before you file.**
+- **Look for a ticket of the same class before you file.** A collective ticket does not count here.
   - **Open, and nobody has started it** (no branch, no PR, no loop worktree for it): read its body,
     add the case as a new checkbox, and write the body back with `gh issue edit --body-file`. Then
     post a comment that names the case, says where it was found and says nobody has checked it
     live. Later comments override the body and any older plan, so the comment keeps the case from
     being missed. Add any process label, such as `audit`, that a new follow-up would get.
   - **Open and already started, or closed as completed:** file a new ticket and link the old one.
-    A ticket closed as not planned has already decided the case: point to it instead. Search those
-    on purpose, because a keyword search over open tickets never shows them:
-    `gh issue list --state closed --search "reason:\"not planned\" <key words>"`.
+    A ticket closed as not planned has already decided the case: point to it instead. One that was
+    folded into another ticket (closed as a duplicate, most of the time) names that ticket in its
+    last comment: look at that one. Search for both on purpose, because a keyword search over open
+    tickets never shows them:
+    `gh issue list --state closed --search "-reason:completed <key words>"`.
 - **Never put unrelated fixes in one ticket to save sessions.** One unclear fix would block the
-  other, and the review gets less sharp. A small ticket is already cheap, because it runs in lane S.
+  other, and the review gets less sharp. The one exception is a collective ticket.
 - **Never drop a finding.** This rule changes the shape of a ticket, not the number of bugs found.
   A case that does not get a new ticket goes into an existing one. A session re-reads its ticket
   before `gh pr create` (`/ticket` step 8), so a case added after it started is never closed
@@ -141,6 +147,85 @@ name the single case someone happened to hit.
 Why: a review reads the code around a change, and the fix for one case sits right next to the next
 case. Filed one case at a time, each case costs a ticket and a full session, and each session finds
 the next case: eleven tickets for two classes before this rule (#1011).
+
+## Collective tickets
+
+A small defect that is older than the diff gets no ticket and no session of its own. It becomes one
+case of a collective ticket, whoever can meet it, us included (owner decision of 2026-12-29, #1942).
+`/ticket` step 7 says what "small" means. **These rules are the same in both repos**; only the parts
+differ.
+
+Each part has one open ticket that collects new cases, with the labels `collective` and
+`priority-low`:
+
+| Part | Its other labels |
+|---|---|
+| Docs, rule texts, code comments and env templates | `type-docs` |
+| Scripts, CI and containers | `type-infra` |
+| The patcher and the desktop app | `type-bug`, `area-patcher` |
+| The server code: the website, the translation API, the sign-in server | `type-bug` and its `area-*` |
+
+A defect that is only in a document, a rule text, a code comment or an env template belongs to the
+first row, wherever the file is. A defect in a test belongs to the part that the test covers. Any
+other defect belongs to the part whose behaviour is wrong, also when its fix changes a document.
+When two parts are wrong, take the first of them in this table.
+
+**These small old defects go elsewhere:**
+
+- A case of a class that an open ordinary ticket names, when nobody has started that ticket: it goes
+  there.
+- A fix that needs the owner's choice: its own ticket with the `question` label, so it does not hold
+  the others.
+- A place where the wiki and the product disagree: its own ticket (`CLAUDE.md` → "Source of truth").
+- A defect inside `scripts/claude/`, a serious one too: it is fixed in the loop engine (`CLAUDE.md` →
+  "Loop mode"), so it gets an issue there and a comment on the one open ticket here that collects
+  engine bugs (in this repo #1236; when it is closed, file a new one). A session that cannot reach
+  the engine writes only the comment. A hole that stays private keeps its own route (`/ticket`
+  step 7, bucket 2).
+
+**To add a case:**
+
+- Find the ticket with `gh issue list --label collective`, and read its list and its comments: a
+  case that is already there is decided. A collective ticket for one screen or function takes the
+  cases of that screen or function while it is open. New ones are made only per part.
+- Among the part's open tickets that nobody has started (no branch, no PR, no loop worktree), take
+  the one for its screen or function. When there is none, take the lowest number that covers the
+  whole part, never a ticket for another screen. Check this right before you write. When none is
+  free, file a new one for the part. Its title is "Small defects in <the part>", with no count. Its
+  body has `## Problem`, `## Fix` and `## What you get` in plain words, points to this section and
+  holds the case as the first `- [ ]` line under `## Cases`.
+- Write **one comment per case, and never edit the body**: when two sessions edit one body at the
+  same moment, one case is lost. The comment is one `- [ ]` line: the place (`file:line` and the
+  member or the words there, because lines move), what is wrong, what is right, where it was found,
+  and whether anyone saw it happen.
+
+**To work one:**
+
+- After the READY verdict, only this session edits the body. Before the branch it adds the cases
+  from the comments of people with write access and takes out the ones that leave. A case that leaves
+  later comes out too.
+- Check each case against today's code. One that is not true, is already done, is accepted as it is
+  by an older decision, is named by another open ticket, or is another part's job (ADR-0067 §8)
+  needs no change: its box gets the reason.
+- **A case leaves the list when it needs the owner's choice, waits for an open ticket, is a place
+  where the wiki and the product disagree, needs an edit inside `scripts/claude/`, or turns out much
+  bigger than it looks.** It never stops the run, at any step, the review included (a choice about a
+  small finding in its fix gets its own ticket instead, and the case stays: `/ticket` step 7,
+  bucket 1). Take its commits out of the diff. What stays gets the quick checks and a review round,
+  as after any other fix.
+- **Where a case that leaves goes:** reopen its old ticket, or file a new one, and say there in a
+  comment that the case left #… and why. Only then take its line out of the body, so a run that
+  stops in between loses no case. For a choice, add the question, the recommended answer, the label
+  and the last line that `/ticket` step 7 asks for. For a wait, put a `Depends on #…` line in its
+  body. An edit inside `scripts/claude/` reopens nothing and takes the route above.
+- Each case gets its own commits, and a changed behaviour gets its own test.
+- Another case of a listed case's class is fixed here too. Any other small old defect goes to the
+  next collective ticket.
+- The pull request names every case: fixed, no change needed and why, or moved to #…. Right before
+  `gh pr create` the session ticks the boxes of the first two kinds and makes `## What you get`
+  true: one line for each fixed case that a user can see, and no line for a case that left or needed
+  no change. The release notes are written from the ticket's sections and never see the list. A tick
+  from an earlier run proves nothing when its pull request was not merged, so check that case again.
 
 ## Epics — how children are attached
 
@@ -174,6 +259,7 @@ bullets. Two sources of completion state, one live and one ticked by hand, drift
 | Label | Meaning |
 |---|---|
 | `epic` | Tracking parent that only groups child tickets; the loop never picks it. It also needs the `[Epic] ` title prefix and the issue type `Epic` (**Title convention**), and the children are sub-issues (**Epics**) |
+| `collective` | Collects small old defects of one part of the system (**Collective tickets**); the loop never picks it, and the owner names it when it should be worked |
 | `audit` | Finding from an autonomous audit session; triage before `/backlog` |
 | `loop-blocked` | `claude-loop`: needs human input |
 | `escaped-to-prod` | Found in production, not caught by CI — the escape-rate signal |
@@ -207,8 +293,8 @@ without a warning.
 `post-mvp` is this repo's release gate. This repo tracks "required for the release" through the
 `M{milestone}-{nn}` title prefix, not through `release-*` labels.
 
-The picker skips `loop-blocked`, `epic`, `question`, `wontfix`, `invalid`, `duplicate`, `audit`
-and `post-mvp` (`skip_labels` in `scripts/claude-loop.conf`); see `docs/claude-loop.md`.
+The picker skips `loop-blocked`, `epic`, `question`, `wontfix`, `invalid`, `duplicate`, `audit`,
+`post-mvp` and `collective` (`skip_labels` in `scripts/claude-loop.conf`); see `docs/claude-loop.md`.
 
 ## Housekeeping
 

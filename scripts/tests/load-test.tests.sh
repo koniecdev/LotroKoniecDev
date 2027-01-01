@@ -52,6 +52,8 @@ pass() {
 #   $STUB/file_bytes        the size of the translation file, and sent_bytes the size of one download
 #   $STUB/players-<result>  the result line of that crowd, when it is not "everybody is good"
 #   $STUB/over              run.sh ended, so a sampler that it left must stop
+#   $STUB/go-on-<call>      a call that waits for the test may go on
+#   $STUB/cpu/              the cores: CPU n and CPU n + 6 are one
 BIN="$TMP_ROOT/bin"
 mkdir -p "$BIN"
 cat > "$BIN/docker" <<'STUB'
@@ -93,9 +95,24 @@ wait_for_a_sample() {
     exit 98
 }
 
+# wait_for_the_test <call>: the call is there, and waits until the test says more.
+wait_for_the_test() {
+    local _
+    for _ in $(seq 400); do
+        [ ! -e "$STUB/go-on-$1" ] || return 0
+        "$REAL_SLEEP" 0.05
+    done
+}
+
 case "$1 ${2:-}" in
     'network ls') echo the-network; exit ;;
-    'network inspect') cat "$STUB/networks"; exit ;;
+    'network inspect')
+        case "$*" in
+            *lotro-load_default*) ! broken open-network && echo true || echo false ;;
+            *) stop_when_broken networks; cat "$STUB/networks" ;;
+        esac
+        exit
+        ;;
     'logs --timestamps') awk -v since="$4" '$1 >= since' "$STUB/api.log"; exit ;;
     'update '*) exit ;;
     'compose '*) shift ;;
@@ -115,6 +132,8 @@ case "$*" in
     'up '*' tms-api frontend caddy')
         stop_when_broken apps
         echo first-api > "$STUB/id-tms-api"
+        broken first-schedule || api_line 0 'Scheduled the start-up rebuild'
+        stop_when_broken rebuild-ends-the-first-api
         container_uses first-api 50 9000000
         container_uses caddy 20 5000000
         broken first-file || api_line 0 'Precomputed translation file for pl'
@@ -136,8 +155,12 @@ case "$*" in
         wait_for_a_sample "\$1 > $now"
         container_uses second-api 300 4000000
         wait_for_a_sample '$2 == 300000000'
-        broken rebuild || api_line 30 'Precomputed translation file for pl'
-        broken rebuild || broken count || api_line 42 '21000 catalog entries counted'
+        if broken rebuild-ends-the-api; then
+            touch "$STUB/api-ended"
+        elif ! broken rebuild; then
+            api_line 30 'Precomputed translation file for pl'
+            broken count || api_line 42 '21000 catalog entries counted'
+        fi
         ;;
     'restart '*)
         # The lines of the rebuild above are still in the future.
@@ -146,7 +169,7 @@ case "$*" in
         broken restart || api_line 0 '21000 catalog entries counted'
         ;;
     'run '*' k6 run '*)
-        ! broken slow || "$REAL_SLEEP" 30
+        ! broken k6-waits || wait_for_the_test k6
         for argument; do
             case "$argument" in
                 RESULT=* | CROWD=* | CLIENTS=*) declare "$argument" ;;
@@ -185,11 +208,17 @@ case "$*" in
         esac
         ;;
     'ps -q --status running postgres') broken database-limit || echo postgres ;;
-    'ps -q tms-api') cat "$STUB/id-tms-api" ;;
+    'ps -q --status running tms-api')
+        [ -e "$STUB/api-ended" ] || broken rebuild-ends-the-first-api || cat "$STUB/id-tms-api"
+        ;;
+    'ps -aq tms-api') cat "$STUB/id-tms-api" ;;
     # Docker may fail for a moment. The sampler must live on.
-    'ps -q frontend') exit 1 ;;
-    'ps -q '*) echo "$3" ;;
-    'logs '*) stop_when_broken logs ;;
+    'ps -aq frontend') exit 1 ;;
+    'ps -aq '*) echo "$3" ;;
+    'logs '*)
+        ! broken logs-wait || wait_for_the_test logs
+        stop_when_broken logs
+        ;;
     'down '*) stop_when_broken down ;;
     *) echo "stub docker: unknown compose call: $*" >&2; exit 99 ;;
 esac
@@ -212,10 +241,17 @@ unset 'arguments[-1]'
 short=$((10#$("$REAL_DATE" "${arguments[@]}" +%N)))
 exec "$REAL_DATE" "${arguments[@]}" "${format//%3N/${short:0:3}}"
 STUB
-printf '#!/usr/bin/env bash\necho 4\n' > "$BIN/nproc"
+printf '#!/usr/bin/env bash\necho 12\n' > "$BIN/nproc"
 printf '#!/usr/bin/env bash\necho 0123456789\n' > "$BIN/openssl"
 printf '#!/usr/bin/env bash\necho THE-PASSWORD-HASH\n' > "$BIN/python3"
 chmod +x "$BIN"/*
+
+for cpu in 0 1 2 3 4 5; do
+    for thread in "$cpu" "$((cpu + 6))"; do
+        mkdir -p "$TMP_ROOT/cpu/cpu$thread/topology"
+        echo "$cpu,$((cpu + 6))" > "$TMP_ROOT/cpu/cpu$thread/topology/thread_siblings_list"
+    done
+done
 
 # --- The cases' tools -----------------------------------------------------------------------------
 # new_case <name> [what goes wrong]...
@@ -224,8 +260,10 @@ new_case() {
     shift
     STUB="$TMP_ROOT/case-$cases/stub"
     REPO="$TMP_ROOT/case-$cases/repo"
-    export STUB
+    # The kit keeps its lock in this folder.
+    export STUB XDG_RUNTIME_DIR="$STUB"
     mkdir -p "$STUB/cgroup" "$REPO/scripts/load-test"
+    cp -r "$TMP_ROOT/cpu" "$STUB/cpu"
     : > "$STUB/calls.log"
     : > "$STUB/api.log"
     printf '%s\n' nothing "$@" > "$STUB/broken"
@@ -233,10 +271,9 @@ new_case() {
     # 120 bytes a row, and 27% of it when compressed.
     echo 7800000 > "$STUB/file_bytes"
     echo 2106000.5 > "$STUB/sent_bytes"
-    echo 0-1 > "$STUB/siblings"
 
     sed -e "s#/sys/fs/cgroup/#$STUB/cgroup/#g" \
-        -e "s#/sys/devices/system/cpu/cpu0/topology/thread_siblings_list#$STUB/siblings#" \
+        -e "s#/sys/devices/system/cpu/#$STUB/cpu/#" \
         -e 's/^REBUILD_LIMIT_SECONDS=600$/REBUILD_LIMIT_SECONDS=3/' \
         "$SCRIPTS_DIR/load-test/run.sh" > "$REPO/scripts/load-test/run.sh"
     if grep -qF /sys/ "$REPO/scripts/load-test/run.sh" \
@@ -288,6 +325,16 @@ called() {
     grep -qF -- "$1" "$STUB/calls.log"
 }
 
+# wait_until_called <call>
+wait_until_called() {
+    local _
+    for _ in $(seq 400); do
+        ! called "$1" || return 0
+        "$REAL_SLEEP" 0.05
+    done
+    fail "this call did not come: $1"
+}
+
 # in_order <call>...: each of these calls came, and each one after the one before.
 in_order() {
     local call line last=0
@@ -336,8 +383,8 @@ peak_with_first_download_both_mb 420.0
 first_download_first_answer_ms 2'
 pass 'writes the time and the memory of the rebuild, also in a new container'
 has_numbers settings.tsv 'size small
-server_cpus 0,1
-crowd_cpus 2,3
+server_cpus 0,6
+crowd_cpus 1,10,11,2,3,4,5,7,8,9
 seconds_between_approvals 30'
 pass 'writes down its settings'
 in_order 'RESULT=check' 'update --cpus 0.25 --memory 1g --memory-swap 1g postgres' '--force-recreate tms-api' \
@@ -370,8 +417,9 @@ pass 'removes the stack and stops its sampler'
 new_case 'a full run' count
 echo 98880000 > "$STUB/file_bytes"
 echo 26697600 > "$STUB/sent_bytes"
-run_kit full
+run_kit FILE_HASH=from-the-shell full
 [ "$LAST_STATUS" -eq 0 ] || fail 'the run must go on without the count of the catalog'
+called '-e FILE_HASH= -e' || fail 'no value of the shell that starts the kit may reach k6'
 grep -qxF "$(printf 'catalog_counted_after_s\t-1.0')" "$RESULTS/rebuild.tsv" || fail 'a count that never came must be -1'
 called '-v rows=824000 -v approved=824000 -v waiting=0' || fail 'every row must be approved'
 [ "$(steps_of ladder.tsv)" = '25 50 100 200 400 800 2000' ] || fail 'the ladder must have all its steps'
@@ -419,26 +467,55 @@ LOAD_TEST_SECONDS_BETWEEN_APPROVALS=6
 LOAD_TEST_SECONDS_BETWEEN_APPROVALS=10000
 CASES
 
-# Each case: the settings, then the CPUs of the server and of the crowd. `comm` compares text, where 10 is before 9.
-while IFS='|' read -r settings server crowd; do
-    new_case "a crowd on a CPU of the server, '$settings'"
+# Each case: the settings, and what the kit says. `comm` compares text, where 10 is before 9.
+while IFS='|' read -r settings message; do
+    new_case "CPUs '$settings'"
     read -ra words <<< "$settings"
     run_kit "${words[@]}" small
     [ "$LAST_STATUS" -eq 2 ] || fail 'it must end with 2'
-    says "must not share a CPU: server $server, crowd $crowd" || fail 'it must name both lists'
+    says "load-test: $message" || fail "it must say: $message"
     ! called compose || fail 'it must not touch a stack'
-    pass 'is refused'
+    pass 'are refused'
 done <<'CASES'
-LOAD_TEST_CROWD_CPUS=1,2|0,1|1,2
-LOAD_TEST_SERVER_CPUS=9,10 LOAD_TEST_CROWD_CPUS=2,10|9,10|2,10
+LOAD_TEST_CROWD_CPUS=2,6|the server and the crowd must not share a core: server 0,6, crowd 2,6
+LOAD_TEST_SERVER_CPUS=9,10 LOAD_TEST_CROWD_CPUS=2,10|the server and the crowd must not share a core: server 9,10, crowd 2,10
+LOAD_TEST_SERVER_CPUS=0,1 LOAD_TEST_CROWD_CPUS=2,7|the server and the crowd must not share a core: server 0,1, crowd 2,7
+LOAD_TEST_SERVER_CPUS=3|the server needs two CPUs, not '3'
+LOAD_TEST_SERVER_CPUS=0,1,2|the server needs two CPUs, not '0,1,2'
+LOAD_TEST_SERVER_CPUS=0,99|this computer has no CPU 99
 CASES
 
-new_case 'a server that takes every CPU'
-run_kit LOAD_TEST_SERVER_CPUS=0,1,2,3 small
+new_case 'one thread per core'
+echo 0 > "$STUB/cpu/cpu0/topology/thread_siblings_list"
+run_kit small
 [ "$LAST_STATUS" -eq 2 ] || fail 'it must end with 2'
-says 'the server takes every CPU (0,1,2,3)' || fail 'it must say why'
+says "the server needs two CPUs, not '0'" || fail 'it must say why'
+pass 'needs a setting'
+
+new_case 'a server that takes every CPU'
+printf '#!/usr/bin/env bash\necho 1\n' > "$STUB/nproc"
+chmod +x "$STUB/nproc"
+run_kit "PATH=$STUB:$BIN:$PATH" small
+[ "$LAST_STATUS" -eq 2 ] || fail 'it must end with 2'
+says 'the server takes every CPU (0,6)' || fail 'it must say why'
 ! called compose || fail 'it must not touch a stack'
 pass 'is refused'
+
+new_case 'a second run at the same time'
+exec 8> "$STUB/lotro-load-test.lock"
+flock 8
+run_kit small
+exec 8>&-
+[ "$LAST_STATUS" -eq 2 ] || fail 'it must end with 2'
+says 'load-test: another run is going on' || fail 'it must say why'
+[ ! -s "$STUB/calls.log" ] || fail 'it must not touch the stack of the first run'
+pass 'does not start'
+
+new_case 'a network that goes away while the kit looks' networks
+run_kit small
+[ "$LAST_STATUS" -eq 2 ] || fail 'it must end with 2'
+says 'load-test: could not read the networks of Docker' || fail 'it must say why'
+pass 'is named'
 
 for pace in 7 9999; do
     new_case "a pace of $pace seconds" build
@@ -475,11 +552,18 @@ while IFS='|' read -r settings server crowd; do
     says "server CPUs $server, crowd CPUs $crowd" || fail "it must use $server for the server and $crowd for the crowd"
     pass "the server has $server, the crowd $crowd"
 done <<'CASES'
-|0,1|2,3
-LOAD_TEST_SERVER_CPUS=3|3|0,1,2
-LOAD_TEST_SERVER_CPUS=1,2|1,2|0,3
-LOAD_TEST_CROWD_CPUS=3|0,1|3
+|0,6|1,10,11,2,3,4,5,7,8,9
+LOAD_TEST_SERVER_CPUS=0,1|0,1|10,11,2,3,4,5,8,9
+LOAD_TEST_CROWD_CPUS=3|0,6|3
 CASES
+
+new_case 'threads that the kernel writes as a range' build
+for cpu in 0 1; do
+    echo 0-1 > "$STUB/cpu/cpu$cpu/topology/thread_siblings_list"
+done
+run_kit small
+says 'server CPUs 0,1, crowd CPUs 10,11,2,3,4,5,6,7,8,9' || fail 'it must read 0-1 as two CPUs'
+pass 'are two CPUs'
 
 # Each case: what goes wrong, what the kit says, and the call that must not follow.
 while IFS='|' read -r broken message never; do
@@ -493,12 +577,12 @@ while IFS='|' read -r broken message never; do
 done <<'CASES'
 build|the images did not build|postgres rabbitmq
 database|they did not start|migrator
+open-network|the network of the stack has a way out|migrator
 migrations|the migrations failed|rows=
 seed|the seed failed|auth-api
 sign-in-server|it did not start|lotro_auth
 admin|the admin account is not there|tms-api frontend caddy
 apps|they did not start|k6 run
-first-file|the translation API did not build the file|k6 run
 cgroup-first-api|no cgroup folder of tms-api|k6 run
 cgroup-caddy|no cgroup folder of caddy|k6 run
 stopped-check|the crowd 'check' did not run to its end (k6 exit 108)|octet_length
@@ -526,20 +610,30 @@ done <<'CASES'
 7800000 3198000
 CASES
 
-new_case 'a rebuild that never ends' rebuild
-run_kit small
-[ "$LAST_STATUS" -eq 0 ] || fail 'a failed rebuild is a result, so the run must end with 0'
-has_numbers rebuild.tsv 'rebuild failed'
-! called 'RESULT=first-download' || fail 'without a file there is nothing to download'
-stack_is_gone || fail 'the stack or the file with its secrets is still there'
-pass 'is a result, and ends the run'
+# Each case: what goes wrong with a rebuild that was asked for, and the call that must not follow.
+while IFS='|' read -r broken never; do
+    new_case "$broken" "$broken"
+    run_kit small
+    [ "$LAST_STATUS" -eq 0 ] || fail 'a failed rebuild is a result, so the run must end with 0'
+    has_numbers rebuild.tsv 'rebuild failed'
+    ! called "$never" || fail 'without a file there is nothing to download'
+    stack_is_gone || fail 'the stack or the file with its secrets is still there'
+    pass 'is a failed rebuild, which ends the run'
+done <<'CASES'
+first-file|k6 run
+rebuild-ends-the-first-api|k6 run
+rebuild|RESULT=first-download
+rebuild-ends-the-api|RESULT=first-download
+CASES
 
-new_case 'a rebuild that nobody asked for' schedule rebuild
-run_kit small
-[ "$LAST_STATUS" -eq 1 ] || fail 'without the rebuild the run has no result, so it must end with 1'
-says 'load-test: the translation API did not schedule a rebuild' || fail 'it must say why'
-[ ! -e "$RESULTS/rebuild.tsv" ] || fail 'a rebuild that never started did not fail'
-pass 'is no failed rebuild'
+for first in first- ''; do
+    new_case "no ${first}rebuild was asked for" "${first}schedule" "${first}file" rebuild
+    run_kit small
+    [ "$LAST_STATUS" -eq 1 ] || fail 'without the rebuild the run has no result, so it must end with 1'
+    says 'load-test: the translation API did not schedule a rebuild' || fail 'it must say why'
+    [ ! -e "$RESULTS/rebuild.tsv" ] || fail 'a rebuild that never started did not fail'
+    pass 'is no failed rebuild'
+done
 
 new_case 'a stack that does not go away' build logs down
 run_kit small
@@ -548,18 +642,46 @@ says 'load-test: the stack is not gone, see' || fail 'it must say that the stack
 [ ! -e "$REPO/.env.load-test" ] || fail 'the file with the secrets must go anyway'
 pass 'is named at the end'
 
-new_case 'a run that someone stops' slow down
-LAST_STATUS=0
-# `timeout` signals the kit it started itself, so the test handles no process number. TERM and not Ctrl-C's
-# INT: run-script-checks.sh starts each test in the background, where bash ignores INT.
-PATH="$BIN:$PATH" timeout --preserve-status --signal=TERM 10 "$BASH" "$REPO/scripts/load-test/run.sh" small \
-    > "$STUB/output.log" 2>&1 < /dev/null || LAST_STATUS=$?
-LAST_OUTPUT="$(cat "$STUB/output.log")"
+# Each case: the first signal and the status that it gives. HUP is a closed terminal window. TERM stands for Ctrl-C,
+# because run-script-checks.sh starts each test in the background, where bash ignores INT. The second signal comes
+# while the kit removes the stack.
+while read -r signal status; do
+    new_case "a run that gets $signal, and then TERM" k6-waits logs-wait down
+    LAST_STATUS=0
+    PATH="$BIN:$PATH" "$BASH" "$REPO/scripts/load-test/run.sh" small > "$STUB/output.log" 2>&1 < /dev/null &
+    kit=$!
+    wait_until_called 'RESULT=check'
+    kill "-$signal" "$kit"
+    touch "$STUB/go-on-k6"
+    wait_until_called 'logs --no-color'
+    kill -TERM "$kit"
+    touch "$STUB/go-on-logs"
+    wait "$kit" || LAST_STATUS=$?
+    LAST_OUTPUT="$(cat "$STUB/output.log")"
+    : > "$STUB/over"
+    [ "$LAST_STATUS" -eq "$status" ] || fail "it must end with $status"
+    stack_is_gone || fail 'the stack or the file with its secrets is still there'
+    says 'load-test: the stack is not gone, see' || fail 'the person must see that the stack is still there'
+    pass 'cleans up, and says on the screen what is left'
+done <<'CASES'
+TERM 143
+HUP 129
+CASES
+
+new_case 'a reader that is gone'
+# `head` ends after the first line, as `tee` does on Ctrl-C.
+{ PATH="$BIN:$PATH" "$BASH" "$REPO/scripts/load-test/run.sh" small 2>&1 < /dev/null || true; } | head -n 1 > "$STUB/output.log"
 : > "$STUB/over"
-[ "$LAST_STATUS" -eq 143 ] || fail 'it must end with 143'
 stack_is_gone || fail 'the stack or the file with its secrets is still there'
-says 'load-test: the stack is not gone, see' || fail 'the person must see that the stack is still there'
-pass 'cleans up, and says on the screen what is left'
+pass 'does not stop the clean-up'
+
+new_case "a sampler of the caller's shell" build
+"$REAL_SLEEP" 30 &
+other=$!
+run_kit "SAMPLER_PID=$other" small
+kill "$other" 2>/dev/null || fail 'the kit ended a process that it did not start'
+wait "$other" 2>/dev/null || true
+pass 'is left alone'
 
 # --- Some functions alone -------------------------------------------------------------------------
 new_case 'measure_between'
@@ -584,6 +706,16 @@ LINES
 run_functions 'log_time "$BUILT_LINE" 2026-12-31T00:00:00.0Z'
 [ "$LAST_OUTPUT" = 1798761600.071234567 ] || fail 'it must print the time of the first line, with its fraction'
 pass 'gives the time of the first line, with its fraction'
+
+new_case 'wait_for_the_file'
+echo first-api > "$STUB/id-tms-api"
+touch "$STUB/api-ended"
+# shellcheck disable=SC2016 # the kit's own shell reads the variable
+run_functions '
+    sleep() { echo "a pause"; }
+    wait_for_the_file 2026-12-31T00:00:00.0Z || echo "no file"'
+[ "$LAST_OUTPUT" = 'no file' ] || fail 'an API that ended writes no file any more'
+pass 'does not wait for an API that ended'
 
 new_case 'wait_for_the_catalog'
 # shellcheck disable=SC2016 # the kit's own shell reads the variables

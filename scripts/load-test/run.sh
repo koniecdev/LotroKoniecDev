@@ -19,7 +19,7 @@
 #   LOAD_TEST_SECONDS_BETWEEN_APPROVALS   how often the reviewer of the mix approves a text, default 10.
 #                           At least 7, or the mix runs out of texts that wait for an approval
 #
-# Needs Docker, openssl and python3. Linux only, because it reads the memory and the CPU time of the
+# Needs Docker, openssl, python3 and flock. Linux only, because it reads the memory and the CPU time of the
 # containers from the cgroup files of the host. So it has no .ps1 twin.
 #
 # Exit: 0 = the run has its result, whatever the numbers say. A rebuild that never ends is a result too,
@@ -41,8 +41,13 @@ SHORTEST_PAUSE_BETWEEN_APPROVALS=7
 BUILT_LINE='Precomputed translation file for'
 SCHEDULED_LINE='Scheduled the start-up rebuild'
 COUNTED_LINE='catalog entries counted'
+LOCK_FILE="${XDG_RUNTIME_DIR:-/tmp}/lotro-load-test.lock"
 CROWD_COLUMNS='clients good unclear bad first_min first_p50 first_p95 first_p99 first_max whole_min whole_p50 whole_p95 whole_p99 whole_max'
 CONTAINER_COLUMNS='api_mb caddy_mb both_mb auth_mb site_mb broker_mb database_mb api_cpu_s caddy_cpu_s'
+
+# Set here, so no value of the caller's shell takes their place.
+SAMPLER_PID=''
+FILE_HASH=''
 
 stop_with() {
     echo "load-test: $2" >&2
@@ -58,8 +63,9 @@ compose() {
         --env-file "$ENV_FILE" "$@"
 }
 
+# Also of a container that ended: its log still says what it did.
 container_id() {
-    compose ps -q "$1"
+    compose ps -aq "$1"
 }
 
 in_database() {
@@ -68,9 +74,12 @@ in_database() {
 
 clean_up() {
     local exit_code=$?
+    # Nothing may stop the removal: no second Ctrl-C, no closed window, and no reader that is gone.
+    trap '' INT TERM HUP PIPE
+    set +e
     trap - EXIT
     exec 1>&3 2>&4
-    [ -z "${SAMPLER_PID:-}" ] || kill "$SAMPLER_PID" 2>/dev/null || true
+    [ -z "$SAMPLER_PID" ] || kill "$SAMPLER_PID" 2>/dev/null || true
     if [ -f "$ENV_FILE" ]; then
         say 'Removing the stack'
         compose logs --no-color --timestamps > "$RESULTS/containers.log" 2>&1 || true
@@ -144,6 +153,16 @@ check_cpus() {
     fi
 }
 
+# cores_of <cpus>: every CPU of the cores that hold these CPUs, one on a line, in the order that comm needs. The
+# kernel writes the two threads of a core as "0,6" or as "0-1".
+cores_of() {
+    local cpu
+    for cpu in ${1//,/ }; do
+        sed 's/[-,]/\n/g' "/sys/devices/system/cpu/cpu$cpu/topology/thread_siblings_list" 2>/dev/null \
+            || stop_with 2 "this computer has no CPU $cpu"
+    done | sort -u
+}
+
 # log_time <text> <since>: when the translation API wrote the first line with that text.
 log_time() {
     local lines
@@ -152,14 +171,31 @@ log_time() {
     [ -z "$lines" ] || date -d "${lines%% *}" +%s.%N
 }
 
-# Waits for the line that says the file was built, which comes later than "healthy".
+api_runs() {
+    [ -n "$(compose ps -q --status running tms-api)" ]
+}
+
+# Waits for the line that says the file was built, which comes later than "healthy". An API that ended, such as
+# one that took too much memory, will not write it any more.
 wait_for_the_file() {
     local waited=0
     until [ -n "$(log_time "$BUILT_LINE" "$1")" ]; do
-        [ "$waited" -lt "$REBUILD_LIMIT_SECONDS" ] || return 1
+        if [ "$waited" -ge "$REBUILD_LIMIT_SECONDS" ] || ! api_runs; then
+            return 1
+        fi
         sleep 1
         waited=$((waited + 1))
     done
+}
+
+# end_without_a_file <since>: a rebuild that was asked for and gave no file is a result (README.md, rule 6).
+# Without the "Scheduled" line nobody asked for one, so the missing file says nothing.
+end_without_a_file() {
+    [ -n "$(log_time "$SCHEDULED_LINE" "$1")" ] \
+        || stop_with 1 'the translation API did not schedule a rebuild at its start'
+    printf 'rebuild\tfailed\n' > "$RESULTS/rebuild.tsv"
+    say 'No new file: the rebuild fails at this size'
+    exit 0
 }
 
 # The count of the catalog follows each new file, so it belongs to the same work.
@@ -176,7 +212,7 @@ crowd() {
     local status=0
     compose run --rm --no-deps -T \
         -e RESULT="$1" -e CROWD="$2" -e CLIENTS="$3" -e FIRST_PLAYER="$NEXT_PLAYER" \
-        -e APPROVED_ROWS="$APPROVED" -e WAITING_ROWS="$WAITING" -e FILE_HASH="${FILE_HASH:-}" \
+        -e APPROVED_ROWS="$APPROVED" -e WAITING_ROWS="$WAITING" -e FILE_HASH="$FILE_HASH" \
         -e SECONDS_BETWEEN_APPROVALS="$SECONDS_BETWEEN_APPROVALS" \
         k6 run --quiet /load-test/crowd.js > "$RESULTS/$1.log" 2>&1 || status=$?
     NEXT_PLAYER=$((NEXT_PLAYER + $3 + 1))
@@ -225,7 +261,7 @@ case "${1:-}" in
     *) stop_with 2 'say which size: run.sh small, or run.sh full' ;;
 esac
 [ "$(uname)" = Linux ] || stop_with 2 'this runs on Linux only'
-for tool in docker openssl python3; do
+for tool in docker openssl python3 flock; do
     command -v "$tool" > /dev/null || stop_with 2 "$tool is missing"
 done
 
@@ -240,21 +276,29 @@ check_cpus LOAD_TEST_CROWD_CPUS "${LOAD_TEST_CROWD_CPUS:-0}"
 
 cd -- "$(CDPATH='' cd -- "$(dirname "$0")/../.." && pwd)"
 
+# Two runs would share one stack, and the first one to end would take it away from the other.
+exec 9> "$LOCK_FILE"
+flock -n 9 || stop_with 2 "another run is going on, it holds $LOCK_FILE"
+
 # A stack that was only stopped keeps its network, and two networks cannot share the subnet.
 NETWORKS=$(docker network ls -q | xargs docker network inspect \
-    --format '{{.Name}}{{range .IPAM.Config}} {{.Subnet}}{{end}}')
+    --format '{{.Name}}{{range .IPAM.Config}} {{.Subnet}}{{end}}') \
+    || stop_with 2 'could not read the networks of Docker, try again'
 if grep -F " $SUBNET" <<< "$NETWORKS"; then
     stop_with 2 "the Docker network above uses $SUBNET already, take its stack down first"
 fi
 
-# The kernel writes the two threads of a core as "0,6" or as "0-1".
-SIBLINGS=$(tr - , < /sys/devices/system/cpu/cpu0/topology/thread_siblings_list)
-export LOAD_TEST_SERVER_CPUS="${LOAD_TEST_SERVER_CPUS:-$SIBLINGS}"
-OTHER_CPUS=$(comm -23 <(seq 0 "$(($(nproc --all) - 1))" | sort) <(tr , '\n' <<< "$LOAD_TEST_SERVER_CPUS" | sort) | paste -sd, -)
+LOAD_TEST_SERVER_CPUS="${LOAD_TEST_SERVER_CPUS:-$(cores_of 0 | paste -sd, -)}"
+export LOAD_TEST_SERVER_CPUS
+[[ "$LOAD_TEST_SERVER_CPUS" =~ ^[0-9]+,[0-9]+$ ]] \
+    || stop_with 2 "the server needs two CPUs, not '$LOAD_TEST_SERVER_CPUS': name two in LOAD_TEST_SERVER_CPUS, such as 0,1"
+# The other thread of a core takes its time from the server too, so the crowd gets none of them.
+SERVER_CORES=$(cores_of "$LOAD_TEST_SERVER_CPUS")
+OTHER_CPUS=$(comm -23 <(seq 0 "$(($(nproc --all) - 1))" | sort) - <<< "$SERVER_CORES" | paste -sd, -)
 export LOAD_TEST_CROWD_CPUS="${LOAD_TEST_CROWD_CPUS:-$OTHER_CPUS}"
 [ -n "$LOAD_TEST_CROWD_CPUS" ] || stop_with 2 "the server takes every CPU ($LOAD_TEST_SERVER_CPUS), so none is left for the crowd"
-SHARED_CPUS=$(comm -12 <(tr , '\n' <<< "$LOAD_TEST_SERVER_CPUS" | sort) <(tr , '\n' <<< "$LOAD_TEST_CROWD_CPUS" | sort))
-[ -z "$SHARED_CPUS" ] || stop_with 2 "the server and the crowd must not share a CPU: server $LOAD_TEST_SERVER_CPUS, crowd $LOAD_TEST_CROWD_CPUS"
+SHARED_CPUS=$(comm -12 <(tr , '\n' <<< "$LOAD_TEST_CROWD_CPUS" | sort) - <<< "$SERVER_CORES")
+[ -z "$SHARED_CPUS" ] || stop_with 2 "the server and the crowd must not share a core: server $LOAD_TEST_SERVER_CPUS, crowd $LOAD_TEST_CROWD_CPUS"
 LOAD_TEST_USER="$(id -u):$(id -g)"
 export LOAD_TEST_USER
 RESULTS="$PWD/logs/load-test/$(date +%Y-%m-%d-%H%M)-$1"
@@ -285,6 +329,9 @@ compose build > "$RESULTS/build.log" 2>&1 || stop_with 1 "the images did not bui
 say 'Starting the database and the broker'
 compose up -d --no-deps --wait postgres rabbitmq > "$RESULTS/up.log" 2>&1 \
     || stop_with 1 "they did not start, see $RESULTS/up.log"
+# crowd.js knows only names of this stack. This is the second lock, for an edit that changes that.
+[ "$(docker network inspect "${PROJECT}_default" --format '{{.Internal}}')" = true ] \
+    || stop_with 1 'the network of the stack has a way out, so no crowd may start'
 compose run --rm --no-deps -T migrator > "$RESULTS/migrator.log" 2>&1 \
     || stop_with 1 "the migrations failed, see $RESULTS/migrator.log"
 say "Loading $ROWS rows, $APPROVED of them approved"
@@ -314,9 +361,14 @@ fi
 
 say 'Starting the translation API, the website and Caddy'
 STARTED_AT=$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)
-compose up -d --no-deps --wait tms-api frontend caddy >> "$RESULTS/up.log" 2>&1 \
-    || stop_with 1 "they did not start, see $RESULTS/up.log"
-wait_for_the_file "$STARTED_AT" || stop_with 1 'the translation API did not build the file'
+if ! compose up -d --no-deps --wait tms-api frontend caddy >> "$RESULTS/up.log" 2>&1; then
+    # The rebuild begins together with the API, so it can be what ended it.
+    if ! api_runs && [ -n "$(log_time "$SCHEDULED_LINE" "$STARTED_AT")" ]; then
+        end_without_a_file "$STARTED_AT"
+    fi
+    stop_with 1 "they did not start, see $RESULTS/up.log"
+fi
+wait_for_the_file "$STARTED_AT" || end_without_a_file "$STARTED_AT"
 
 # Without these folders every memory and CPU number would be 0, and the run would still look good.
 for name in tms-api caddy; do
@@ -350,16 +402,10 @@ STARTED_AT=$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)
 REBUILD_FROM=$EPOCHREALTIME
 compose up -d --no-deps --force-recreate tms-api >> "$RESULTS/up.log" 2>&1 \
     || stop_with 1 "it did not start again, see $RESULTS/up.log"
-FILE_CAME=yes
-wait_for_the_file "$STARTED_AT" || FILE_CAME=no
+wait_for_the_file "$STARTED_AT" || end_without_a_file "$STARTED_AT"
 SCHEDULED_AT=$(log_time "$SCHEDULED_LINE" "$STARTED_AT")
-# Without this line no rebuild was asked for, so neither its time nor its failure says anything.
+# A file with no rebuild behind it gives no time to measure.
 [ -n "$SCHEDULED_AT" ] || stop_with 1 'the translation API did not schedule a rebuild at its start'
-if [ "$FILE_CAME" = no ]; then
-    printf 'rebuild\tfailed\n' > "$RESULTS/rebuild.tsv"
-    say "No new file after $REBUILD_LIMIT_SECONDS seconds: the rebuild fails at this size"
-    exit 0
-fi
 BUILT_AT=$(log_time "$BUILT_LINE" "$STARTED_AT")
 # The first download reads the whole file from the database, so it has a peak of its own.
 REBUILD_TO=$EPOCHREALTIME

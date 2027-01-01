@@ -6,7 +6,8 @@ from them, are in ADR-0064 ("Amendment: what the load test showed").
 
 > **Never point this kit at staging or production.** Staging's server also runs production's monitoring,
 > and its database costs money for every hour it is awake. The addresses in `crowd.js` are constants, and
-> the network of the test stack has no way out, so a mistake cannot reach a real server. Keep it that way.
+> the network of the test stack has no way out, which `run.sh` checks before it sends anybody. So a mistake
+> cannot reach a real server. Keep it that way.
 
 ## How to run it
 
@@ -15,7 +16,7 @@ scripts/load-test/run.sh small   # 65,000 approved texts, about 7 MB, with ten t
 scripts/load-test/run.sh full    # all 824,000 texts approved, about 92 MB, without translators
 ```
 
-It needs Linux, Docker, openssl, python3 and about 20 GB of free disk. Run nothing else meanwhile: no
+It needs Linux, Docker, openssl, python3, flock and about 20 GB of free disk. Run nothing else meanwhile: no
 build, no tests, no backlog loop. They take the CPU from the crowd or from the server, and the numbers
 are wrong. It starts its own stack under the name `lotro-load`, touches no other one, and removes it at
 the end.
@@ -44,7 +45,7 @@ the end.
 6. **Mix** (small only): ten translators work, each on their own session. Nine of them open the list, open
    the editor or save, one action every 10 to 20 seconds. The tenth approves a text every 10 seconds. Four
    parts of 8 minutes: no players, twice the peak, four times the peak, no players. An approval every 10
-   seconds is far more than real work, so it can support "holds", never "does not hold". Set
+   seconds is far more than real work, so pages that are slow at this pace never mean "does not hold". Set
    `LOAD_TEST_SECONDS_BETWEEN_APPROVALS` for another pace, 7 or more. The mix stops before them when
    half of 15 editor pages need over 200 ms with nobody else on the site. On production half of them open in
    under 90 ms, so the made-up texts would then be too hard for the database.
@@ -56,7 +57,8 @@ translators work at the same moment.
 **The server** is played by the two threads of one CPU core. The real one (2 vCPU, 4 GB) is 2 to 4 times
 slower than the PC of the first run (a Ryzen 5 7600X). So twice the peak here keeps the CPU as busy as the
 peak does on a server that is 2 times slower, and four times the peak stands for one that is 4 times slower.
-On a computer with one thread per core, name two CPUs in `LOAD_TEST_SERVER_CPUS`, such as `0,1`.
+The crowd and the database get no thread of the server's cores. On a computer with one thread per core, name
+two CPUs in `LOAD_TEST_SERVER_CPUS`, such as `0,1`.
 
 ## The results
 
@@ -66,7 +68,7 @@ They land in `logs/load-test/<date>-<size>/`, which git ignores.
 |---|---|
 | `settings.tsv` | The size, the CPUs and the pace of the approvals of this run |
 | `file.tsv` | The size of the file, and of one compressed download |
-| `rebuild.tsv` | Seconds and memory of the rebuild, its memory together with the first download, and the first answer of that download |
+| `rebuild.tsv` | Seconds and memory of the rebuild (2 of the seconds are the planned pause before it), its memory together with the first download, and the first answer of that download |
 | `ladder.tsv`, `unchanged.tsv` | One line per step: good, unclear and bad downloads, times in ms, peak memory, CPU seconds |
 | `mix.players.tsv` | The same for the players of the mix, without memory and CPU |
 | `mix.pages.tsv` | Per part and action: how many got an answer, how many failed, and min, p50, p95, p99, max in ms |

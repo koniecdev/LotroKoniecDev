@@ -599,4 +599,21 @@ run_functions '
 [ "$LAST_OUTPUT" = '3 waits' ] || fail 'it must wait until the count is there, and no longer'
 pass 'waits for the count, and no longer'
 
+new_case 'climb'
+# A clock of its own: bash lets a script set EPOCHREALTIME once it was unset.
+# shellcheck disable=SC2016 # the kit's own shell reads the variables
+run_functions '
+    unset EPOCHREALTIME
+    EPOCHREALTIME=100
+    say() { :; }
+    crowd() {
+        printf "%s\t%s\t%s\t0\t0\t1\t2\t3\t4\t5\t6\t7\t8\t9\t10\n" "$2" "$3" "$3" > "$RESULTS/$1.players.tsv"
+        EPOCHREALTIME=$((EPOCHREALTIME + $3))
+    }
+    measure_between() { printf "%s-%s" "$1" "$2"; }
+    climb steps.tsv download 25 50 100
+    tail -n +2 "$RESULTS/steps.tsv" | cut -f 15 | paste -sd " " -'
+[ "$LAST_OUTPUT" = '100-125 125-175 175-275' ] || fail 'each step must be measured from its own start'
+pass 'measures each step from its own start'
+
 printf '\nload-test.tests.sh: %s cases passed\n' "$cases"

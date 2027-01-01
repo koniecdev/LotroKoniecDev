@@ -275,6 +275,25 @@ for (const [name, root] of ROOTS_WITHOUT_THE_FILE) {
     });
 }
 
+test('a download writes down the first byte with the connection, and the time of both requests', async () => {
+    const crowd = await load('download');
+    k6.scenario = { name: 'download', iterationInTest: 0 };
+    k6.answer = api({ waiting: 300, receiving: 4_000 }, { blocked: 700, waiting: 50 });
+    crowd.downloadAtOnce();
+
+    assert.deepEqual(k6.times.download_first, [750]);
+    assert.deepEqual(k6.times.download_whole, [4_350]);
+});
+
+test('a player who has the file writes down the same two times', async () => {
+    const crowd = await load('unchanged');
+    k6.answer = api({ status: 304, waiting: 300 }, { blocked: 700, waiting: 50 });
+    crowd.askAgain();
+
+    assert.deepEqual(k6.times.unchanged_first, [750]);
+    assert.deepEqual(k6.times.unchanged_whole, [350]);
+});
+
 // --- What a translator does --------------------------------------------------------------------------
 
 test('a translator opens the list, opens a row, saves it, and counts that in the part it started in', async () => {

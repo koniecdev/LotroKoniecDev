@@ -97,6 +97,7 @@ public sealed class DashboardCatalogTests : E2ETestBase
     [Theory]
     [InlineData(320)]
     [InlineData(390)]
+    [InlineData(641)]
     [InlineData(900)]
     public async Task The_sums_fit_the_window(int width)
     {

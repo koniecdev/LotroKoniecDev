@@ -30,6 +30,11 @@ public sealed partial class DashboardTests : BunitContext
         CatalogCategoryGroup.Story,
         [new CatalogCategoryRowResponse("Vol. I, Book 9", null, null, null, [Numbers("Quest", 24, 1, 900)], [])]);
 
+    private static readonly CatalogCategoryGroupResponse Factions = new(
+        CatalogCategoryGroup.Factions,
+        [new CatalogCategoryRowResponse("The Iron Garrison", null, null, null, [Numbers("Deed", 7, 0, 50)], [])]);
+
+    /// <summary>A group that nobody counted yet.</summary>
     private static readonly CatalogCategoryGroupResponse Festivals = new(
         CatalogCategoryGroup.Festivals,
         [new CatalogCategoryRowResponse("Yule", null, null, null, [Numbers("Quest", 9, 0, 0)], [])]);
@@ -62,7 +67,7 @@ public sealed partial class DashboardTests : BunitContext
     {
         // Arrange
         StubStatistics();
-        StubCatalog(Zones, Story, Festivals);
+        StubCatalog(Zones, Story, Factions, Festivals);
 
         // Act
         IRenderedComponent<DashboardComponent> component = Render<DashboardComponent>();
@@ -82,6 +87,7 @@ public sealed partial class DashboardTests : BunitContext
                 ("Poziom 1–50 · Eriador", "Zadania i czyny: 336", "3", "width: 3%", "3%", "/catalog#range-UpTo50"),
                 ("Bez poziomu", "Zadania i czyny: 2", "50", "width: 50%", "50%", "/catalog#range-none"),
                 ("Fabuła", "Zadania i czyny: 24", "1", "width: 1%", "1%", "/catalog#group-Story"),
+                ("Frakcje", "Zadania i czyny: 7", "0", "width: 0%", "0%", "/catalog#group-Factions"),
                 ("Festyny", "Zadania i czyny: 9", null, null, null, "/catalog#group-Festivals")
             ]);
     }
@@ -114,15 +120,13 @@ public sealed partial class DashboardTests : BunitContext
         // Act
         IRenderedComponent<DashboardComponent> component = Render<DashboardComponent>();
         string[] numbersBefore = [.. component.FindAll(".stat-tile .num").Select(number => number.TextContent)];
-        string[] headingsBefore = [.. component.FindAll(".panel h2").Select(heading => heading.TextContent)];
-        bool saysItLoads = component.FindAll(".loading-indicator").Count > 0;
+        string?[] partsBefore = [.. component.FindAll(".content-wrap > *").Select(part => part.ClassName)];
         catalog.SetResult(ApiResult.Success(new CollectionResponse<CatalogCategoryGroupResponse> { Items = [Story] }));
         await component.WaitForElementAsync(".catalog-sum");
 
         // Assert
         numbersBefore.ShouldBe(["200", "150", "80", "120"]);
-        headingsBefore.ShouldBe(["Postęp zatwierdzania"]);
-        saysItLoads.ShouldBeFalse();
+        partsBefore.ShouldBe(["stats-grid", "progress-caption", "panel"]);
         component.FindAll(".panel h2").Select(heading => heading.TextContent).ShouldBe(["Postęp zatwierdzania", "Postęp w katalogu"]);
     }
 

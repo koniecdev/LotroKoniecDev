@@ -7,6 +7,7 @@ public sealed class GetTranslationFileHandlerTests
 {
     private const string AskedHash = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
     private const string NewerHash = "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB";
+    private const string NewestHash = "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC";
 
     private readonly CurrentTranslationFileHash _currentHash = new();
 
@@ -76,6 +77,21 @@ public sealed class GetTranslationFileHandlerTests
 
         // Assert
         _currentHash.Find("pl").ShouldBe(NewerHash);
+    }
+
+    [Fact]
+    public async Task Handle_WhenARebuildHasSetAnotherHashMeanwhile_ShouldKeepThatOne()
+    {
+        // Arrange: the rebuild finished after the copy was read from the database.
+        _currentHash.Set("pl", NewestHash);
+        await using MemoryStream body = new("2||1||Nowszy||NULL||NULL||1"u8.ToArray());
+        GetTranslationFile.Handler handler = new(_currentHash, new StubDiskCache(new TranslationFileCopy(body, NewerHash)));
+
+        // Act
+        await handler.Handle(new GetTranslationFile.Query("pl", AskedHash), CancellationToken.None);
+
+        // Assert: the copy's hash would hide the newest file from the players until the next rebuild.
+        _currentHash.Find("pl").ShouldBe(NewestHash);
     }
 
     [Theory]

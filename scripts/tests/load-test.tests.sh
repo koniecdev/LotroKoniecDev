@@ -398,12 +398,19 @@ LOAD_TEST_SECONDS_BETWEEN_APPROVALS=7.5
 LOAD_TEST_SECONDS_BETWEEN_APPROVALS=6
 CASES
 
-new_case 'a crowd on a CPU of the server'
-run_kit LOAD_TEST_CROWD_CPUS=1,2 small
-[ "$LAST_STATUS" -eq 2 ] || fail 'it must end with 2'
-says 'must not share a CPU: server 0,1, crowd 1,2' || fail 'it must name both lists'
-! called compose || fail 'it must not touch a stack'
-pass 'is refused'
+# Each case: the settings, then the CPUs of the server and of the crowd. `comm` compares text, where 10 is before 9.
+while IFS='|' read -r settings server crowd; do
+    new_case "a crowd on a CPU of the server, '$settings'"
+    read -ra words <<< "$settings"
+    run_kit "${words[@]}" small
+    [ "$LAST_STATUS" -eq 2 ] || fail 'it must end with 2'
+    says "must not share a CPU: server $server, crowd $crowd" || fail 'it must name both lists'
+    ! called compose || fail 'it must not touch a stack'
+    pass 'is refused'
+done <<'CASES'
+LOAD_TEST_CROWD_CPUS=1,2|0,1|1,2
+LOAD_TEST_SERVER_CPUS=9,10 LOAD_TEST_CROWD_CPUS=2,10|9,10|2,10
+CASES
 
 new_case 'the shortest pace' build
 run_kit LOAD_TEST_SECONDS_BETWEEN_APPROVALS=7 small

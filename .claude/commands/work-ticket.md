@@ -349,7 +349,8 @@ nothing).
   maintainer's shared loop engine and its stamp, and CI fails when the copy is not the tree its stamp
   names. A ticket that needs a change there (a loop bug, a loop feature, or a sync of a new engine
   version, which is done by hand) → STOP, return `BLOCKED` (category: mis-scope) and name the
-  change: it is made in the engine and arrives here in a sync PR. Never edit the stamp to make the check pass. `scripts/claude-loop.conf` is this repo's
+  change: it is made in the engine and arrives here in a sync PR. One case of a `collective` ticket
+  leaves its list instead. Never edit the stamp to make the check pass. `scripts/claude-loop.conf` is this repo's
   own and changes like any other file.
 - **The loop sets no time limit: never end a run early because it has run long** (#1503).
 - **The review has no round limit: it runs until it ends as `/ticket` step 7 says** (owner decision

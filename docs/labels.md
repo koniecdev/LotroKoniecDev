@@ -178,18 +178,19 @@ table.
 - A place where the wiki and the product disagree: its own ticket (`CLAUDE.md` → "Source of truth").
 - A defect inside `scripts/claude/`: it is fixed in the loop engine (`CLAUDE.md` → "Loop mode"), so
   it gets an issue there and a comment on the one open ticket here that collects engine bugs (in
-  this repo #1236). A session that cannot reach the engine writes only the comment.
+  this repo #1236; when it is closed, file a new one). A session that cannot reach the engine writes
+  only the comment.
 
 **To add a case:**
 
 - Find the ticket with `gh issue list --label collective`, and read its list and its comments: a
   case that is already there is decided. A collective ticket for one screen or function takes the
-  cases of that screen or function while it is open. New ones are made only per part. When a part
-  has two, take the lower number.
-- Right before you write, check that the ticket is open and that nobody has started it (no branch,
-  no PR, no loop worktree). When there is no such ticket, file a new one for the part. Its title is
-  "Small defects in <the part>", with no count. Its body says the problem in plain words, points to
-  this section and holds the case as its first `- [ ]` line.
+  cases of that screen or function while it is open. New ones are made only per part.
+- Among the part's open tickets that nobody has started (no branch, no PR, no loop worktree), take
+  the one for the screen or function when one fits, otherwise the lowest number. Check this right
+  before you write. When none passes, file a new one for the part. Its title is "Small defects in
+  <the part>", with no count. Its body says the problem in plain words, points to this section and
+  holds the case as its first `- [ ]` line.
 - Write **one comment per case, and never edit the body**: when two sessions edit one body at the
   same moment, one case is lost. The comment is one `- [ ]` line: the place (`file:line` and the
   member or the words there, because lines move), what is wrong, what is right, where it was found,
@@ -200,9 +201,9 @@ table.
 - After the READY verdict, only this session edits the body. Before the branch it adds the cases
   from the comments and takes out the ones that leave. Until the PR it keeps the list true: a case
   that leaves later comes out, and a box that is done gets its tick.
-- Check each case against today's code. One that is not true, is already done or decided, is named
-  by another open ticket, or is another part's job (ADR-0067 §8) needs no change: its box gets a
-  tick and the reason. The pull request names every case: fixed, no change needed and why, or moved
+- Check each case against today's code. One that is not true, is already done, is accepted as it is
+  by an older decision, is named by another open ticket, or is another part's job (ADR-0067 §8)
+  needs no change: its box gets a tick and the reason. The pull request names every case: fixed, no change needed and why, or moved
   to #….
 - **A case leaves the list when it needs the owner's choice, waits for an open ticket, is a place
   where the wiki and the product disagree, needs an edit inside `scripts/claude/`, or turns out much

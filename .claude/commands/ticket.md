@@ -210,9 +210,9 @@ The agent's checklist, in this order of authority:
 - **Extract the acceptance criteria.** If the ticket has none, derive them and write them down —
   the review gate and the final report are checked against them.
 - **A ticket with the `collective` label** is worked as `docs/labels.md` → **Collective tickets**
-  says. Check each case on its own. One that is not true, is already done or decided, is named by
-  another open ticket, or is another part's job (ADR-0067 §8) needs no change, and the pull request
-  says why. A case leaves the list when it needs the maintainer's choice, waits for an open ticket,
+  says. Check each case on its own. One that is not true, is already done, is accepted as it is by an
+  older decision, is named by another open ticket, or is another part's job (ADR-0067 §8) needs no
+  change, and the pull request says why. A case leaves the list when it needs the maintainer's choice, waits for an open ticket,
   is a place where the wiki and the product disagree, needs an edit inside `scripts/claude/`, or
   turns out much bigger than it looks. The plan names each such case with the reason, and for a
   choice with its question and the recommended answer. No single case makes the verdict CLARIFY or

@@ -366,6 +366,7 @@ code {
 .catalog-place-list a,
 .catalog-whole-lists a,
 .catalog-kind a,
+.catalog-sum-label,
 .chosen-name a {
     color: var(--accent-hi);
     text-decoration: underline;
@@ -380,6 +381,7 @@ code {
 .catalog-place-list a:hover,
 .catalog-whole-lists a:hover,
 .catalog-kind a:hover,
+.catalog-sum:hover .catalog-sum-label,
 .chosen-name a:hover {
     color: var(--accent);
 }
@@ -1403,6 +1405,48 @@ details[open] > summary.catalog-row > .catalog-name::before {
     text-align: right;
     color: var(--text-mute);
     font-feature-settings: "tnum" 1;
+}
+
+/* The sums of the catalog on „Panel” (#372). The whole row is one link to its place on the start page of the catalog. */
+.catalog-sums {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.catalog-sums li + li {
+    border-top: 1px solid var(--border);
+}
+
+.catalog-sum {
+    display: grid;
+    grid-template-columns: minmax(0, 1.2fr) 12rem minmax(0, 1fr) 2.75rem;
+    align-items: center;
+    gap: 4px 20px;
+    padding: 10px 0;
+    font-size: 14px;
+}
+
+.catalog-sum-name {
+    color: var(--text-mute);
+}
+
+.catalog-sum-label {
+    font-weight: 600;
+}
+
+.catalog-sum-entries {
+    color: var(--text-mute);
+    font-feature-settings: "tnum" 1;
+}
+
+.catalog-sum .progress {
+    display: block;
+    height: 8px;
+}
+
+.catalog-sum .progress-bar {
+    display: block;
 }
 
 /* The chosen name in the filter form of the list stands on the line of the text in the fields. */
@@ -2549,6 +2593,18 @@ details[open] > summary.catalog-row > .catalog-name::before {
 
     .catalog-kind:empty {
         display: none;
+    }
+}
+
+/* On a phone the number and the bar of a sum stand under its name. */
+@media (max-width: 640px) {
+    .catalog-sum {
+        grid-template-columns: minmax(0, 1fr) 2.75rem;
+    }
+
+    .catalog-sum-name,
+    .catalog-sum-entries {
+        grid-column: 1 / -1;
     }
 }
 

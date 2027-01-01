@@ -5,7 +5,8 @@ using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.CatalogEntryAggrega
 namespace LotroKoniecDev.Frontend.Components.Pages.Catalog;
 
 /// <summary>
-/// The Polish texts of the catalog's start page. The API sends only keys and numbers (ADR-0044).
+/// The Polish texts of the catalog's start page, and the ids of its places. The API sends only keys and numbers
+/// (ADR-0044).
 /// </summary>
 internal static class CatalogGroupDisplay
 {
@@ -64,4 +65,13 @@ internal static class CatalogGroupDisplay
             _ => null
         };
     }
+
+    /// <summary>
+    /// The place a link on „Panel” scrolls to. Made from the key and not from the label: Blazor's script looks for
+    /// the id as it stands in the address, where a Polish letter is encoded.
+    /// </summary>
+    public static string ElementId(CatalogCategoryGroup group) => $"group-{group}";
+
+    /// <param name="range">Null for the zones with no level.</param>
+    public static string ElementId(CatalogLevelRange? range) => range is { } known ? $"range-{known}" : "range-none";
 }

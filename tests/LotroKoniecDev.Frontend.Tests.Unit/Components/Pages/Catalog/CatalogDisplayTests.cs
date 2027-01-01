@@ -85,6 +85,23 @@ public sealed class CatalogDisplayTests
             .ShouldAllBe(range => CatalogGroupDisplay.Label(range) != range.ToString() && CatalogGroupDisplay.Lands(range) != null);
     }
 
+    /// <summary>
+    /// Blazor's script looks for the id as it stands in the address, where a letter that is not ASCII is encoded.
+    /// </summary>
+    [Fact]
+    public void ElementIds_OfEveryGroupAndRange_AreDifferentAndSafeInAnAddress()
+    {
+        string[] ids =
+        [
+            .. Enum.GetValues<CatalogCategoryGroup>().Select(CatalogGroupDisplay.ElementId),
+            .. Enum.GetValues<CatalogLevelRange>().Select(range => CatalogGroupDisplay.ElementId(range)),
+            CatalogGroupDisplay.ElementId(range: null)
+        ];
+
+        ids.ShouldBeUnique();
+        ids.ShouldAllBe(id => id == Uri.EscapeDataString(id));
+    }
+
     [Theory]
     [InlineData(43, 50, "poziom 43–50")]
     [InlineData(85, 85, "poziom 85")]

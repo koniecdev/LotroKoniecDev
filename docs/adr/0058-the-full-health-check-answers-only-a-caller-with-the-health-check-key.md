@@ -36,7 +36,8 @@ Code facts that shaped this decision:
   every four minutes is enough, and no per-address limit stops that (ADR-0025 says the same). What only
   the full `/health` added was an unlimited fan-out: a database query, an SMTP connection and a broker
   handshake per call, plus the error text. *(2026-12-31: `GET /api/v1/translations` needs a sign-in since
-  #1955, and `GET /api/v1/progress` answers from memory since #1954.)*
+  #1955, and `GET /api/v1/progress` answers from memory since #1954. 2027-01-01: the translation file reads
+  the database only for the first download of a new file, or after a start, since #1941.)*
 - The `production` GitHub environment requires a reviewer, so a secret scoped to it would hold every
   scheduled run of the daily ping until someone approved it.
 

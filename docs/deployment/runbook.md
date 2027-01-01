@@ -2297,7 +2297,9 @@ line="$(REGISTRY=ghcr.io IMAGE_NAMESPACE=koniecdev GITHUB_REPOSITORY=koniecdev/L
 (When the rollout failed on its own, CD's automatic rollback already did this, and only steps 2–7
 remain.)
 
-**2. Stop the APIs and save auth.** From here to the end of step 5, approve no deploy and run no CD
+**2. Stop the APIs and save auth.** The stop also empties their memory. A running `tms-api` would not
+notice the restore: it would go on with the hash of the old players' file and the old home page
+numbers (#1941, #1954). From here to the end of step 5, approve no deploy and run no CD
 rollback: both run the migrator and then start every service (`deploy.sh`), and a CD deploy also
 deletes the MIGR-04 snapshot. On staging there is nothing to approve: CD deploys every green push to
 `main` by itself. So for a staging restore or the rehearsal, pause it first with
@@ -3369,7 +3371,8 @@ and that procedure puts auth back as it was just before the restore.
 
 1. Create a new project in the Launch organization (same region, Postgres 18) with the databases
    `lotro_translation` and `lotro_auth`, and set the history window to 7 days.
-2. Stop both APIs first, so that neither serves nor takes a message before step 5:
+2. Stop both APIs first, so that neither serves nor takes a message before step 5. It also empties their memory:
+   a running `tms-api` would go on with the hash of the old players' file (#1941):
 
    ```bash
    cd /opt/lotro && export DOCKER_CONFIG=/nonexistent
@@ -4984,6 +4987,10 @@ works for `up` too. It does not.
   Right after a clean-up the count should read fewer than 2,000 pages (measured on a local test table of the
   same size). Changes spread over the whole table, or an import that ends while a clean-up runs, can bring the
   slow read back until the next one.
+- **The hash of the players' file comes from memory** (#1941, ADR-0064). Only a rebuild by the API itself changes
+  it. So after a change of the stored file from outside, such as a restore of the database, restart the API with
+  `docker compose -f compose.hetzner.yaml --env-file .env restart tms-api`. At its start it builds the file again.
+  Until then players get the old file, or the answer that nothing changed.
 - **The home page numbers come from memory** (#1954, ADR-0021). The API counts them again in the background
   after every write of its own that changes one: a save, a copy into identical rows, an approval, an import and
   a corrected version number. It also counts after a start, when a players' file is already stored. A write

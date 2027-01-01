@@ -1045,7 +1045,7 @@ steps 4 and 5 (#1968). A background worker:
    `(FileId, GossipId)`;
 3. serializes them into the `||` format (CRLF, `approved=1`), computes the SHA-256 content hash,
    and updates the single artifact row with a set-based UPDATE (never loading the old multi-MB
-   content);
+   content). Right after that it puts the new hash in memory, where the downloads read it (#1941);
 4. counts the **home page numbers** once and holds them in memory, with no time limit. The database is awake
    at that moment, and a visitor never has to wake it. When this count fails, the last good numbers stay, a
    Warning says so and only the count is scheduled again;
@@ -1069,9 +1069,11 @@ API instance** (written down as a blocker to revisit before scaling out).
   download streams a copy from the API's own disk, written once per content hash (ADR-0064).
 - The patcher stores the ETag next to its cached copy. Next time it sends
   `If-None-Match: <etag>`; if nothing changed, the server answers **304 Not Modified** with no
-  body. The 304 decision reads only the hash column, never the multi-MB content.
+  body. The current hash is held in memory, so this answer does not touch the database, and a click on
+  „Graj” never wakes it just to ask (#1941).
 - The endpoint does **no work per request** — no query over translations, no serialization. A
-  thousand players hitting it on patch day read one small row (spec 0001).
+  thousand players hitting it on patch day cost one read of the file from the database: the first
+  download writes the copy on the disk, and the others use it (ADR-0064).
 - It is the one anonymous answer that costs real bandwidth, so it has its own limit: **5 calls a
   minute per address**, a 304 included (#697, ADR-0064). The 6th gets **429**, which the patcher
   treats like a network outage: it keeps the cached file and the launch goes on.

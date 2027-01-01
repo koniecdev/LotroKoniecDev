@@ -1,7 +1,8 @@
 # ADR-0064: The Translation File Is Served from a Disk Copy, Written Once per Content Hash
 
 **Status:** Accepted (amended 2026-11-14 — see "Amendment: the download has its own rate limit"; amended
-2026-12-23 — see "Amendment: the patcher asks for a compressed file and waits longer")
+2026-12-23 — see "Amendment: the patcher asks for a compressed file and waits longer"; amended 2027-01-01 — see
+"Amendment: the hash of the current file is held in memory")
 **Date:** 2026-10-07
 **Decision-makers:** Solo maintainer (ticket #715)
 **Related:** TranslationSystem.API (`Features/TranslationFiles/GetTranslationFile.cs`,
@@ -275,3 +276,59 @@ as before. A test on each side pins it (`GetTranslationFileTests`, `TranslationS
 and make the answer smaller: 756,644 bytes at brotli's optimal level (69 ms once) or 611,946 at its smallest
 (5.3 seconds once). It would also need a second file per hash and a choice of file by header. At milliseconds
 per download that is not worth it today. #716 can reopen it.
+
+## Amendment: the hash of the current file is held in memory (2027-01-01, #1941)
+
+Each click on „Graj” asks the API whether the file has changed, and each answer, a 304 too, read the file's hash
+from the database. The database sleeps after 5 quiet minutes. So one such question woke it, and with many players it
+would never sleep.
+
+The rebuild runs in the same process as the endpoint, and it knows the hash, because it makes it. Now the process
+keeps it:
+
+- `CurrentTranslationFileHash`, a singleton, holds one hash per language with no time limit.
+- The rebuild sets it right after the save of the file, inside the one-rebuild-at-a-time gate. A rebuild that fails
+  sets nothing, so the hash of the file that is still stored stays.
+- A request uses the held hash. With nothing held, which is the case between a start and the rebuild of that start,
+  it reads the stored hash and holds it, unless a rebuild has set one in the meantime. So a slow read can never
+  replace a newer hash.
+
+Two statements above change:
+
+- **Consequences, "The 304 path is unchanged: it still reads only the hash".** It reads nothing from the database now.
+- **The first amendment, "No proxy cache", "the 304 path reads only the hash".** The same. The reasons against a
+  cache in Caddy stay.
+
+**When the file still wakes the database**
+
+- The first full download of each new file, and the first one after a deploy, because the copy on the disk is not
+  there yet (§2). A 304 before it asks nothing.
+- A request between a start and the rebuild of that start.
+- Every request while no file is stored at all. "No file yet" is not held, because it ends with the first approval.
+- Every full download while the disk refuses the copy ("Bad, and accepted" above).
+
+**Between the save and the new hash** a request still finds the old hash. It gets the old copy under the old tag, or,
+when that copy is not on the disk, the new file under its own tag (§4). Body and tag match in both cases.
+
+**A change from outside the process is not noticed.** SQL by hand on the stored row, or a restore of the database,
+leaves the old hash in memory until the next rebuild or a restart. Any check would be a query, and so a wake-up. So
+such a change needs a restart of `tms-api`. Both restore procedures in the runbook stop and start it already. A
+second API process would never hear about the first one's new file (ADR-0021 §5).
+
+**Not chosen**
+
+- **The rebuild also writes the copy on the disk.** Then no download would read the database, apart from a start and a
+  failed write. It saves at most one wake-up per group of approvals, and it changes the projector, the disk cache and
+  its interface. The read on demand must stay anyway. It stays open: the sign to build it is that the first downloads
+  of new files wake the database often. Each one logs event 1600, "Wrote the disk copy of the translation file".
+- **Keeping the file in S3-like storage.** Installed apps refuse a file address on another host and follow no
+  redirect. The patcher checks the file against our ETag, which is its SHA-256, so the storage would have to send
+  exactly that tag, and nobody has checked that it can. The players' addresses would go to one more company. It becomes
+  a real option when #716 shows that the server cannot send the file to enough players.
+- **`max-age` on the answer.** The patcher has no HTTP cache, so nothing would change for „Graj”.
+- **`HeldSnapshot`, as for the home page numbers (ADR-0021).** It fills itself by reading the database. The rebuild
+  already has the value, and a read after the save could fail. It also holds one value, not one per language.
+- **`HybridCache`.** With an expiry, somebody wakes the database each time it ends. With none, a slow first read can
+  replace a newer hash (ADR-0021, amendment of 2026-12-29).
+- **The copy on the disk as the source of the current hash.** The folder can outlive a restart, so after a restore of
+  the database it could name an old file as the current one.

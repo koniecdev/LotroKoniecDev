@@ -46,6 +46,9 @@ itself is what prevents the suspend. The probe defeats the platform feature it s
    translation-file GET hits the TMS DB), and at runtime a DB outage surfaces as request 5xx in
    telemetry. Integration tests pin the new contract in both suites (`/health/ready` carries no db
    entry; `/health` does).
+   *(2027-01-01, #1941: that GET reads the database only when the API has no copy of the file on its disk
+   (ADR-0064). Each deploy makes a new container with an empty disk, so the smoke after a deploy still proves the
+   database. A smoke by hand against a running stack does not.)*
 4. **The availability web tests keep targeting `/health/ready`** (ADR-0019). Their meaning
    narrows: they now assert HTTP + TLS liveness of the public origin, not database health.
    Accepted — with the probes DB-free they also stop waking the database every 15 minutes.
@@ -77,7 +80,8 @@ itself is what prevents the suspend. The probe defeats the platform feature it s
   endpoint (or dropping it from the public ingress) — not re-tagging the probe.
   **Superseded by ADR-0058 (#853):** the deep `/health` now needs the health check key, so a stranger
   can no longer run its checks. The keep-awake point still holds for the other anonymous endpoints
-  that read the database.
+  that read the database. *(2027-01-01: on the TMS API only the first download of a new file is left
+  (#1954, #1955, #1941). On the auth API the point still holds.)*
 
 ## Alternatives Considered
 

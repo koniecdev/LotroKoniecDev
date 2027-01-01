@@ -66,6 +66,8 @@ The client learns everything it needs from the response it already fetches
 (`GET /api/v1/translation-files/{lang}`, anonymous). No second round-trip, no new anonymous hole
 in the version catalog — `GET /api/v1/game-versions` keeps `RequireTranslatorRole`. The carrier
 must survive **304**, since the steady state is a cache hit (ETag).
+*(2027-01-01, #1941: a 304 no longer reads the database, so that players do not wake it (ADR-0064). So the version
+and the verdict must come from memory too, and every write that changes them has to refresh them.)*
 
 ### 3. The server ships a verdict, not two versions to compare
 

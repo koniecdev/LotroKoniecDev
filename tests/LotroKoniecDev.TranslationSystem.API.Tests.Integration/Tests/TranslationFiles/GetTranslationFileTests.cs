@@ -300,6 +300,29 @@ public sealed class GetTranslationFileTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Get_AfterAFirstBuildThatFailed_ShouldStillAnswerThatThereIsNoFile()
+    {
+        // Arrange: only the first build inserts the file, so this save fails in another place than a later one.
+        await SeedAsync(gossipId: 1, polish: "Alfa", status: SeedStatus.Approved);
+        _factory.WriteContextSqlRecorder.BeforeCommand = command =>
+        {
+            if (command.Contains("INSERT INTO translation.\"TranslationArtifacts\""))
+            {
+                throw new InvalidOperationException("The database went away.");
+            }
+        };
+        await Should.ThrowAsync<DbUpdateException>(RebuildAsync);
+        using HttpClient client = _factory.CreateClient();
+        client.DefaultRequestHeaders.IfNoneMatch.Add(EntityTagHeaderValue.Any);
+
+        // Act: "*" matches any file, so the held hash of a file nobody stored would give a 304.
+        HttpResponseMessage response = await client.GetAsync(Route);
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
     public async Task Get_WhileARebuildIsAboutToSave_ShouldStillSendTheStoredFileUnderItsTag()
     {
         // Arrange
@@ -307,17 +330,24 @@ public sealed class GetTranslationFileTests : IAsyncLifetime
         await RebuildAsync();
         EntityTagHeaderValue etag = (await _factory.CreateClient().GetAsync(Route)).Headers.ETag!;
         await SeedAsync(gossipId: 2, polish: "Beta", status: SeedStatus.Approved);
-        HttpResponseMessage? during = null;
-        BeforeTheSaveOfTheFile(() => during = _factory.CreateClient().GetAsync(Route).GetAwaiter().GetResult());
+        using HttpClient playerWithTheFile = _factory.CreateClient();
+        playerWithTheFile.DefaultRequestHeaders.IfNoneMatch.Add(etag);
+        HttpResponseMessage? unchanged = null;
+        HttpResponseMessage? download = null;
+        BeforeTheSaveOfTheFile(() =>
+        {
+            unchanged = playerWithTheFile.GetAsync(Route).GetAwaiter().GetResult();
+            download = _factory.CreateClient().GetAsync(Route).GetAwaiter().GetResult();
+        });
 
         // Act
         await RebuildAsync();
 
-        // Assert
-        during.ShouldNotBeNull();
-        during.StatusCode.ShouldBe(HttpStatusCode.OK);
-        during.Headers.ETag.ShouldBe(etag);
-        string body = await during.Content.ReadAsStringAsync();
+        // Assert: the tag of a file that is not stored yet would send the first player a download.
+        unchanged.ShouldNotBeNull().StatusCode.ShouldBe(HttpStatusCode.NotModified);
+        download.ShouldNotBeNull().StatusCode.ShouldBe(HttpStatusCode.OK);
+        download.Headers.ETag.ShouldBe(etag);
+        string body = await download.Content.ReadAsStringAsync();
         body.ShouldContain($"{FileId}||1||Alfa||NULL||NULL||1");
         body.ShouldNotContain($"{FileId}||2||");
     }

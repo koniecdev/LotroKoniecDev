@@ -25,23 +25,26 @@ internal sealed class TranslationListOrder
     public static readonly TranslationListOrder ByKey = new(ByKeyTag);
 
     /// <summary>
-    /// "Tylko moje": the shown proposal (the waiting one, else the live one) newest written first, then
-    /// <c>FileId</c>, then <c>GossipId</c> (#1491, spec 0014). An approval does not move a row, because a copy
-    /// made by an approval keeps the written time of the text it copies.
+    /// "Tylko moje": the shown proposal (the waiting one, else the one sent back, else the live one) newest
+    /// written first, then <c>FileId</c>, then <c>GossipId</c> (#1491, spec 0014). An approval does not move a
+    /// row, because a copy made by an approval keeps the written time of the text it copies, and neither does a
+    /// send-back.
     /// </summary>
     public static readonly TranslationListOrder NewestWrittenFirst = new(NewestWrittenFirstTag);
 
     private readonly char _tag;
 
     /// <summary>
-    /// Every row "Tylko moje" lists has a shown proposal, so the live branch never meets a row with neither.
+    /// Every row "Tylko moje" lists has a shown proposal, so the live branch never meets a row with none.
     /// </summary>
     public IOrderedQueryable<TranslationReadModel> Sort(IQueryable<TranslationReadModel> rows) =>
         _tag == NewestWrittenFirstTag
             ? rows
                 .OrderByDescending(translation => translation.WaitingProposal != null
                     ? translation.WaitingProposal.WrittenAt
-                    : translation.LiveProposal!.WrittenAt)
+                    : translation.RejectedProposal != null
+                        ? translation.RejectedProposal.WrittenAt
+                        : translation.LiveProposal!.WrittenAt)
                 .ThenBy(translation => translation.FileId)
                 .ThenBy(translation => translation.GossipId)
             : rows
@@ -92,9 +95,17 @@ internal sealed class TranslationListOrder
             }
 
             isAfter = translation =>
-                (translation.WaitingProposal != null ? translation.WaitingProposal.WrittenAt : translation.LiveProposal!.WrittenAt)
+                (translation.WaitingProposal != null
+                    ? translation.WaitingProposal.WrittenAt
+                    : translation.RejectedProposal != null
+                        ? translation.RejectedProposal.WrittenAt
+                        : translation.LiveProposal!.WrittenAt)
                 < writtenAt
-                || (translation.WaitingProposal != null ? translation.WaitingProposal.WrittenAt : translation.LiveProposal!.WrittenAt)
+                || (translation.WaitingProposal != null
+                    ? translation.WaitingProposal.WrittenAt
+                    : translation.RejectedProposal != null
+                        ? translation.RejectedProposal.WrittenAt
+                        : translation.LiveProposal!.WrittenAt)
                 == writtenAt
                 && (translation.FileId > fileId
                     || translation.FileId == fileId && translation.GossipId > gossipId);

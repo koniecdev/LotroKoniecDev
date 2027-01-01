@@ -5,8 +5,8 @@ namespace LotroKoniecDev.TranslationSystem.API.Features.Translations;
 
 /// <summary>
 /// A list row as read, with the state its links, its place and its proposal depend on (spec 0014).
-/// <see cref="ShownWrittenAt"/> is when the shown proposal (the waiting one, else the live one) was written:
-/// the "Tylko moje" order.
+/// <see cref="ShownWrittenAt"/> is when the shown proposal (the waiting one, else the one sent back, else the
+/// live one) was written: the "Tylko moje" order.
 /// </summary>
 internal sealed record TranslationListRow(
     TranslationListItemResponse Item,

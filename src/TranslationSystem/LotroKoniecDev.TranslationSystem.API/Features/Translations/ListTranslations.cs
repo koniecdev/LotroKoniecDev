@@ -5,13 +5,13 @@ using System.Security.Claims;
 using System.Text;
 using System.Text.RegularExpressions;
 using LotroKoniecDev.Hateoas.ContentNegotiation;
-using LotroKoniecDev.SharedKernel.Authorization;
 using LotroKoniecDev.SharedKernel.BuildingBlocks;
 using LotroKoniecDev.SharedKernel.Enums;
 using LotroKoniecDev.SharedKernel.Messaging;
 using LotroKoniecDev.SharedKernel.Monads;
 using LotroKoniecDev.SharedKernel.StronglyTypedIds;
 using LotroKoniecDev.TranslationSystem.API.Auth;
+using LotroKoniecDev.TranslationSystem.API.Auth.Provisioning;
 using LotroKoniecDev.TranslationSystem.API.Auth.CurrentUserAccessing;
 using LotroKoniecDev.TranslationSystem.API.Common;
 using LotroKoniecDev.TranslationSystem.API.Extensions;
@@ -35,11 +35,11 @@ namespace LotroKoniecDev.TranslationSystem.API.Features.Translations;
 /// (#1421). Only signed-in people read it: the texts belong to the game's maker (#1955). <c>conflictsOnly</c> keeps
 /// the translated rows whose identical English has two or more different Polish texts (#1347). <c>match</c> picks how
 /// the search term must match (#1477).
-/// <c>mine</c> keeps the rows whose shown Polish text the caller wrote (the waiting proposal, else the live
-/// one); the caller comes from the token, and a caller with no translator profile gets an empty
-/// page (#1491, spec 0014). <c>changeWaiting</c> keeps the approved rows with a newer waiting proposal
-/// („Poprawka czeka”, spec 0014). <c>after</c> is a row's place: the rows after it come back, with the page
-/// they start on (ADR-0077, #1490).
+/// <c>mine</c> keeps the rows whose shown Polish text the caller wrote (the waiting proposal, else the one that
+/// was sent back, else the live one); the caller comes from the token, and a caller with no translator profile
+/// gets an empty page (#1491, spec 0014). <c>changeWaiting</c> keeps the approved rows with a newer waiting
+/// proposal („Poprawka czeka”), and <c>rejected</c> the rows whose last text was sent back (#1345, spec 0014).
+/// <c>after</c> is a row's place: the rows after it come back, with the page they start on (ADR-0077, #1490).
 /// </summary>
 internal sealed class ListTranslations : IEndpoint
 {
@@ -59,6 +59,7 @@ internal sealed class ListTranslations : IEndpoint
         bool Mine,
         string? After,
         bool ChangeWaiting,
+        bool Rejected,
         ValueMaybe<IdentityId> Caller)
         : IQuery<Result<PaginationResponse<TranslationListItemResponse>>>, IPaginationable, ISortable;
 
@@ -146,6 +147,11 @@ internal sealed class ListTranslations : IEndpoint
                                                          && translation.WaitingProposalId != null);
             }
 
+            if (query.Rejected)
+            {
+                filtered = filtered.Where(translation => translation.RejectedProposalId != null);
+            }
+
             // Only the status filter shows the rows with nothing to translate, so an admin can check what the
             // rule caught (#1421). A search leaves them out too.
             filtered = query.Status is { } status
@@ -231,26 +237,23 @@ internal sealed class ListTranslations : IEndpoint
         }
 
         /// <summary>
-        /// The rows whose shown proposal (the waiting one, else the live one) the caller wrote. The caller's
-        /// waiting and approved proposals narrow the rows first; for an author of thousands of texts PostgreSQL
-        /// scans the table instead (43 ms at prod size, spec 0014). The exact test then reads the row's two
-        /// proposals.
+        /// The rows whose shown proposal (the waiting one, else the one sent back, else the live one) the caller
+        /// wrote. The caller's proposals narrow the rows first; for an author of thousands of texts PostgreSQL
+        /// scans the table instead (MEASURED). The exact test then reads the row's own pointers.
         /// </summary>
-        private IQueryable<TranslationReadModel> WhereTheShownProposalIsBy(
+        private static IQueryable<TranslationReadModel> WhereTheShownProposalIsBy(
             IQueryable<TranslationReadModel> filtered,
-            TranslatorId translatorId)
-        {
-            IQueryable<TranslationId> candidateRows = _readDbContext.TranslationProposals
-                .Where(proposal => proposal.AuthorId == translatorId
-                                   && (proposal.Outcome == TranslationProposalOutcome.Waiting
-                                       || proposal.Outcome == TranslationProposalOutcome.Approved))
-                .Select(proposal => proposal.TranslationId);
-
-            return filtered.Where(translation => candidateRows.Contains(translation.Id)
-                                                 && (translation.WaitingProposalId != null
-                                                     ? translation.WaitingProposal!.AuthorId == translatorId
-                                                     : translation.LiveProposal!.AuthorId == translatorId));
-        }
+            TranslatorId translatorId) =>
+            filtered.Where(translation =>
+                translation.Proposals!.Any(proposal => proposal.AuthorId == translatorId
+                                                       && (proposal.Outcome == TranslationProposalOutcome.Waiting
+                                                           || proposal.Outcome == TranslationProposalOutcome.Rejected
+                                                           || proposal.Outcome == TranslationProposalOutcome.Approved))
+                && (translation.WaitingProposalId != null
+                    ? translation.WaitingProposal!.AuthorId == translatorId
+                    : translation.RejectedProposalId != null
+                        ? translation.RejectedProposal!.AuthorId == translatorId
+                        : translation.LiveProposal!.AuthorId == translatorId));
 
         private static PaginationResponse<TranslationListItemResponse> EmptyPage(Query query, bool startsAfterAPlace) => new()
         {
@@ -391,6 +394,7 @@ internal sealed class ListTranslations : IEndpoint
                 ITranslationAggregateLinkFactory translationLinkFactory,
                 IPaginationLinkFactory paginationLinkFactory,
                 ICurrentUserAccessor currentUserAccessor,
+                ITranslatorProvisioner translatorProvisioner,
                 ClaimsPrincipal user,
                 CancellationToken cancellationToken) =>
             {
@@ -405,6 +409,7 @@ internal sealed class ListTranslations : IEndpoint
                     request.Mine,
                     request.After,
                     request.ChangeWaiting,
+                    request.Rejected,
                     currentUserAccessor.MaybeIdentityId);
 
                 Result<PaginationResponse<TranslationListItemResponse>> result = await handler.Handle(query, cancellationToken);
@@ -415,13 +420,13 @@ internal sealed class ListTranslations : IEndpoint
                 }
 
                 PaginationResponse<TranslationListItemResponse> response = result.Value;
-                bool callerIsAdmin = user.IsInRole(AuthConstants.Roles.Admin);
+                TranslationLinkCaller caller = await TranslationLinkCaller.FromAsync(user, translatorProvisioner, cancellationToken);
 
                 return HateoasResults.Ok(response, async paged =>
                 {
                     foreach (TranslationListItemResponse item in paged.Items)
                     {
-                        await translationLinkFactory.AttachListItemLinksAsync(item, callerIsAdmin);
+                        await translationLinkFactory.AttachListItemLinksAsync(item, caller);
                     }
 
                     paged.Links =
@@ -431,7 +436,7 @@ internal sealed class ListTranslations : IEndpoint
                             paged,
                             request.ToQueryParameters,
                             string.IsNullOrWhiteSpace(request.After) ? null : request.ToQueryParameters()),
-                        .. await translationLinkFactory.CreateCollectionLinksAsync(callerIsAdmin)
+                        .. await translationLinkFactory.CreateCollectionLinksAsync(caller)
                     ];
                 });
             })

@@ -220,6 +220,27 @@ public sealed class ExportMyContributionDataTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Export_ShouldCarryTheReasonOfEverySendBackTheCallerGotOrMade()
+    {
+        // Arrange
+        await SeedAsync(
+            SentBackRow(1001, submittedBy: _callerId, sentBackBy: _otherId, "Do poprawy: termin"),
+            SentBackRow(1002, submittedBy: _otherId, sentBackBy: _callerId, "Literówka"));
+
+        // Act
+        TranslatorDataExportResponse export = await ExportAsync();
+
+        // Assert
+        ContributionProposalDto written = export.Contributions.Proposals.ShouldHaveSingleItem();
+        (written.GossipId, written.Outcome, written.RejectionReason).ShouldBe(
+            (1001L, TranslationProposalOutcome.Rejected, "Do poprawy: termin"));
+        ContributionProposalDto decided = export.Contributions.DecidedProposals.ShouldHaveSingleItem();
+        (decided.GossipId, decided.DecidedAt, decided.RejectionReason).ShouldBe(
+            (1002L, (DateTimeOffset?)Now.AddHours(1), "Literówka"));
+        export.Contributions.SubmittedRows.ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task Export_ABackfillProposal_ShouldCarryNoTime()
     {
         // Arrange: a backfill proposal's time is the row's last change, not the person's act.
@@ -385,6 +406,14 @@ public sealed class ExportMyContributionDataTests : IAsyncLifetime
         Translation row = CreateUntranslatedRow(gossipId);
         AddSeedStep(row, async (dbContext, seeded) =>
             await dbContext.SeedApprovedTextAsync(seeded, "Polski tekst", submittedBy, approvedBy, Now));
+        return row;
+    }
+
+    private Translation SentBackRow(int gossipId, TranslatorId submittedBy, TranslatorId sentBackBy, string reason)
+    {
+        Translation row = SubmittedRow(gossipId, submittedBy);
+        AddSeedStep(row, async (dbContext, seeded) =>
+            await dbContext.SeedRejectionAsync(seeded, reason, sentBackBy, Now.AddHours(1)));
         return row;
     }
 

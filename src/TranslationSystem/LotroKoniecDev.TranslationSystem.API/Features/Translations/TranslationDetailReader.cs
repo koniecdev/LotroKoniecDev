@@ -65,6 +65,23 @@ internal static class TranslationDetailReader
                     translation.WaitingProposal.CreatedAt,
                     null,
                     null),
+            translation.RejectedProposal == null
+                ? null
+                : new TranslationProposalResponse(
+                    translation.RejectedProposal.Id,
+                    translation.RejectedProposal.Text,
+                    new TranslatorSummaryResponse(
+                        translation.RejectedProposal.Author!.Id, translation.RejectedProposal.Author.DisplayName),
+                    translation.RejectedProposal.Origin,
+                    translation.RejectedProposal.CopiedFromProposalId,
+                    translation.RejectedProposal.Outcome,
+                    translation.RejectedProposal.CreatedAt,
+                    new TranslatorSummaryResponse(
+                        translation.RejectedProposal.DecidedBy!.Id, translation.RejectedProposal.DecidedBy.DisplayName),
+                    translation.RejectedProposal.DecidedAt)
+                {
+                    RejectionReason = translation.RejectedProposal.RejectionReason
+                },
             translation.RemovedInVersion != null);
 
     /// <summary>

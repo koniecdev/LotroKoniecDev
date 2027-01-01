@@ -19,7 +19,8 @@
           "displayName": "Seed Author"
         },
         "decidedAt": "{Timestamp}+00:00",
-        "isLive": true
+        "isLive": true,
+        "rejectionReason": null
       }
     },
     {
@@ -42,6 +43,7 @@
         },
         "decidedAt": "{Timestamp}+00:00",
         "isLive": false,
+        "rejectionReason": null,
         "links": [
           {
             "href": "http://localhost/api/v1/translations/Guid_5/approve",
@@ -71,6 +73,7 @@
         },
         "decidedAt": "{Timestamp}+00:00",
         "isLive": false,
+        "rejectionReason": null,
         "links": [
           {
             "href": "http://localhost/api/v1/translations/Guid_5/approve",

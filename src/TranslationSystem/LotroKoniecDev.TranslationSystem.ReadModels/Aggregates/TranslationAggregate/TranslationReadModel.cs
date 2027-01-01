@@ -29,6 +29,8 @@ public sealed record TranslationReadModel(
 
     public TranslationProposalId? LiveProposalId { get; init; }
 
+    public TranslationProposalId? RejectedProposalId { get; init; }
+
     /// <summary>The translator who sent the Polish, joined so the display name can be shown (ADR-0004).</summary>
     public TranslatorReadModel? SubmittedBy { get; init; }
 
@@ -38,4 +40,9 @@ public sealed record TranslationReadModel(
     public TranslationProposalReadModel? WaitingProposal { get; init; }
 
     public TranslationProposalReadModel? LiveProposal { get; init; }
+
+    public TranslationProposalReadModel? RejectedProposal { get; init; }
+
+    /// <summary>Every proposal of the row, for a query only: nothing loads it.</summary>
+    public ICollection<TranslationProposalReadModel>? Proposals { get; init; }
 }

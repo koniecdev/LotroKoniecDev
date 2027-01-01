@@ -654,8 +654,8 @@ public sealed class GetCatalogEntryTests : IAsyncLifetime
     [Theory]
     [InlineData("translator", new[] { Rels.Self })]
     [InlineData("reviewer", new[] { Rels.Self })]
-    [InlineData("admin", new[] { Rels.Self, Rels.BulkApprove })]
-    public async Task Get_AsHypermedia_ShouldOfferTheBulkApproveOnlyToAnAdmin(string callerKind, string[] expectedRels)
+    [InlineData("admin", new[] { Rels.Self, Rels.BulkApprove, Rels.BulkReject })]
+    public async Task Get_AsHypermedia_ShouldOfferTheWritesOfManyRowsOnlyToAnAdmin(string callerKind, string[] expectedRels)
     {
         // Arrange
         await SeedEntryAsync(CatalogKind.Quest, QuestDid, [("Name", null, FileId, 1)]);

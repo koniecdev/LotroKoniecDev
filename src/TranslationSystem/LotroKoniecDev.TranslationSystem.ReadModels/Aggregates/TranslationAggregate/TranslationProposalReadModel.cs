@@ -19,6 +19,11 @@ public sealed record TranslationProposalReadModel(
     TranslatorId? DecidedById,
     DateTimeOffset? DecidedAt) : IReadOnlyEntity<TranslationProposalId>
 {
+    public string? RejectionReason { get; init; }
+
+    /// <summary>The row, for a query only: nothing loads it.</summary>
+    public TranslationReadModel? Translation { get; init; }
+
     /// <summary>The proposal's author, joined so the display name can be shown (ADR-0004).</summary>
     public TranslatorReadModel? Author { get; init; }
 

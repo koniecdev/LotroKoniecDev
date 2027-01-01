@@ -33,6 +33,9 @@ public static class Rels
     public const string Upsert = "upsert";
     public const string Approve = "approve";
 
+    /// <summary>On a waiting proposal: sends it back to its author with a reason (spec 0014).</summary>
+    public const string Reject = "reject";
+
     /// <summary>
     /// The other live rows with exactly the same English text (#1347), without the rows with nothing to
     /// translate (#1421). "Text", because a translation's source also covers its args columns, and a later
@@ -61,6 +64,7 @@ public static class Rels
 
     // Translation collection actions
     public const string BulkApprove = "bulk-approve";
+    public const string BulkReject = "bulk-reject";
 
     // GameVersion aggregate actions
     public const string Register = "register";

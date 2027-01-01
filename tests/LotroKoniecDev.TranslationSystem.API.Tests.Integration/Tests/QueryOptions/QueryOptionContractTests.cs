@@ -42,7 +42,8 @@ public sealed class QueryOptionContractTests
             Match: TranslationSearchMatch.WholeWord,
             Mine: true,
             After: "azo2MjA3NTY5OTI6MQ",
-            ChangeWaiting: true),
+            ChangeWaiting: true,
+            Rejected: true),
         new ListTranslationHistoryRequest(Page: 2, PageSize: 25),
         new ListCatalogEntriesRequest(
             Kind: "Deed",

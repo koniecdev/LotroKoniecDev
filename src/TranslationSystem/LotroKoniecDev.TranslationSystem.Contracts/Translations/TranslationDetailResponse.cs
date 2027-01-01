@@ -34,6 +34,12 @@ public sealed record TranslationDetailResponse(
     public TranslationProposalResponse? WaitingProposal { get; init; }
 
     /// <summary>
+    /// The text that was sent back last, with its reason, until a newer text waits or goes live (#1345). It is not
+    /// in <see cref="TranslatedText"/>.
+    /// </summary>
+    public TranslationProposalResponse? RejectedProposal { get; init; }
+
+    /// <summary>
     /// The entity tag of the text the row shows: the waiting text, else <see cref="TranslatedText"/> (#1589). A
     /// save copies it as it is into <c>If-Match</c>. It is a quoted run of 1 to 64 ASCII letters or digits.
     /// </summary>

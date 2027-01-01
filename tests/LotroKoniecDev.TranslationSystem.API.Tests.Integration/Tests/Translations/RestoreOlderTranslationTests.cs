@@ -226,6 +226,31 @@ public sealed class RestoreOlderTranslationTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Restore_ATextThatWasSentBack_ShouldReturn409AndChangeNothing()
+    {
+        // Arrange
+        Guid sentBackId = Guid.Empty;
+        SeededRow row = await SeedAsync(async (dbContext, translation) =>
+        {
+            await dbContext.SeedProposalAsync(translation, "Odesłany", _seederId, Now.AddHours(4));
+            Translator reviewer = Translator.Create(
+                IdentityId.Create(), DisplayName.Create("Reviewer").Value, email: null, Now).Value;
+            dbContext.Translators.Add(reviewer);
+            sentBackId = (await dbContext.SeedRejectionAsync(translation, "Termin", reviewer.Id, Now.AddHours(5))).Id.Value;
+        });
+        using HttpClient client = AdminClient(Guid.NewGuid());
+
+        // Act
+        HttpResponseMessage response = await client.PostAsJsonAsync(
+            ApproveRoute(row.Id), new ApproveTranslationRequest(sentBackId, row.UpdatedAt));
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        (await ErrorCodeOfAsync(response)).ShouldBe("TranslationEntity.StaleProposal");
+        (await DetailAsync(client, row.Id)).TranslatedText.ShouldBe("Nowy");
+    }
+
+    [Fact]
     public async Task Restore_AnApprovedProposalOfAnotherRow_ShouldReturn409AndChangeNothing()
     {
         // Arrange

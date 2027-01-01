@@ -25,5 +25,8 @@ public sealed record TranslationHistoryProposalResponse(
     DateTimeOffset? DecidedAt,
     bool IsLive) : ILinksResponse
 {
+    /// <inheritdoc cref="TranslationProposalResponse.RejectionReason"/>
+    public string? RejectionReason { get; init; }
+
     public IReadOnlyCollection<LinkDto> Links { get; set; } = [];
 }

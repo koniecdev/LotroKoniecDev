@@ -125,34 +125,29 @@ internal sealed partial class ExportMyContributionData : IEndpoint
         /// A backfill proposal's times are the row's last change, not the person's act, so they are left out
         /// (ADR-0032 amendment of 2026-11-28).
         /// </summary>
-        private async Task<List<ContributionProposalDto>> ProposalsAsync(
+        private static async Task<List<ContributionProposalDto>> ProposalsAsync(
             IQueryable<TranslationProposalReadModel> proposals,
             CancellationToken cancellationToken) =>
             await proposals
-                .Join(
-                    _readDbContext.Translations,
-                    proposal => proposal.TranslationId,
-                    translation => translation.Id,
-                    (proposal, translation) => new { proposal, translation })
-                .OrderBy(pair => pair.translation.FileId)
-                .ThenBy(pair => pair.translation.GossipId)
-                .ThenBy(pair => pair.proposal.CreatedAt)
-                .Select(pair => new ContributionProposalDto(
-                    pair.proposal.Id,
-                    pair.translation.Id,
-                    pair.translation.FileId,
-                    pair.translation.GossipId,
-                    pair.proposal.Origin,
-                    pair.proposal.Outcome,
+                .OrderBy(proposal => proposal.Translation!.FileId)
+                .ThenBy(proposal => proposal.Translation!.GossipId)
+                .ThenBy(proposal => proposal.CreatedAt)
+                .Select(proposal => new ContributionProposalDto(
+                    proposal.Id,
+                    proposal.TranslationId,
+                    proposal.Translation!.FileId,
+                    proposal.Translation.GossipId,
+                    proposal.Origin,
+                    proposal.Outcome,
                     // A copy keeps the written time of what it copies, so a copy of a backfill proposal carries
                     // the backfill's guess too. A backfill proposal of the row with that time gives it away.
-                    _readDbContext.TranslationProposals.Any(backfill =>
-                        backfill.TranslationId == pair.proposal.TranslationId
-                        && backfill.Origin == TranslationProposalOrigin.Backfill
-                        && backfill.WrittenAt == pair.proposal.WrittenAt)
+                    proposal.Translation.Proposals!.Any(backfill =>
+                        backfill.Origin == TranslationProposalOrigin.Backfill
+                        && backfill.WrittenAt == proposal.WrittenAt)
                         ? (DateTimeOffset?)null
-                        : pair.proposal.WrittenAt,
-                    pair.proposal.Origin == TranslationProposalOrigin.Backfill ? null : pair.proposal.DecidedAt))
+                        : proposal.WrittenAt,
+                    proposal.Origin == TranslationProposalOrigin.Backfill ? null : proposal.DecidedAt,
+                    proposal.RejectionReason))
                 .ToListAsync(cancellationToken);
 
         [LoggerMessage(EventId = EventIds.GdprContributionExportRequested, Level = LogLevel.Information,

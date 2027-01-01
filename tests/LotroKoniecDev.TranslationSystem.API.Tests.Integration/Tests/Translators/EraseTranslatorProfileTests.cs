@@ -77,6 +77,8 @@ public sealed class EraseTranslatorProfileTests : IAsyncLifetime
             Now).Value;
         await dbContext.SaveChangesAsync();
         await dbContext.SeedApprovedTextAsync(translation, "Polski tekst", erased.Id, other.Id, Now);
+        await dbContext.SeedProposalAsync(translation, "Poprawka", other.Id, Now.AddHours(1));
+        await dbContext.SeedRejectionAsync(translation, "Termin z glosariusza", erased.Id, Now.AddHours(2));
         _erasedId = erased.Id;
         _otherId = other.Id;
         _translationId = translation.Id;
@@ -129,6 +131,21 @@ public sealed class EraseTranslatorProfileTests : IAsyncLifetime
         live.Author.Id.ShouldBe(_erasedId);
         live.Author.DisplayName.ShouldBe("Usunięte konto");
         live.DecidedBy.ShouldNotBeNull().DisplayName.ShouldBe("Samwise Gamgee");
+    }
+
+    [Fact]
+    public async Task Handle_ForAnAccountThatSentATextBack_ShouldKeepTheReasonUnderTheErasedName()
+    {
+        // Act
+        await EraseAsync(_erasedIdentity);
+        HttpResponseMessage response = await TranslatorClient().GetAsync($"/api/v1/translations/{_translationId.Value}");
+
+        // Assert
+        TranslationDetailResponse? body = await response.Content.ReadFromJsonAsync<TranslationDetailResponse>(JsonOptions);
+        TranslationProposalResponse sentBack = body.ShouldNotBeNull().RejectedProposal.ShouldNotBeNull();
+        sentBack.RejectionReason.ShouldBe("Termin z glosariusza");
+        sentBack.DecidedBy.ShouldNotBeNull().DisplayName.ShouldBe("Usunięte konto");
+        sentBack.Author.DisplayName.ShouldBe("Samwise Gamgee");
     }
 
     [Fact]

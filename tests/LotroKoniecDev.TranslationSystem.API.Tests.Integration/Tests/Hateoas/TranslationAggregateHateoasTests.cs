@@ -73,7 +73,7 @@ public sealed class TranslationAggregateHateoasTests : IAsyncLifetime
     [Theory]
     [InlineData(TranslationStatus.Draft)]
     [InlineData(TranslationStatus.NeedsReview)]
-    public async Task GetTranslation_AsAdmin_WithAWaitingProposal_ReturnsSelfUpsertAndApproveOnTheProposal(TranslationStatus status)
+    public async Task GetTranslation_AsAdmin_WithAWaitingProposal_ReturnsSelfUpsertAndBothDecisionsOnTheProposal(TranslationStatus status)
     {
         // Arrange
         Translation row = await SeedAsync(Row(1, "Aragorn", status));
@@ -82,7 +82,7 @@ public sealed class TranslationAggregateHateoasTests : IAsyncLifetime
         TranslationDetailResponse response = await GetHateoasAsync<TranslationDetailResponse>(
             AdminClient(), $"/api/v1/translations/{row.Id.Value}");
 
-        // Assert: approve names a proposal, so it sits on the proposal the reviewer sees (spec 0014, ADR-0040).
+        // Assert: a decision names a proposal, so it sits on the proposal the reviewer sees (spec 0014, ADR-0040).
         response.Links.Count.ShouldBe(4);
         response.Links.ShouldContain(l => l.Rel == Rels.Self && l.Method == "GET");
         response.Links.ShouldContain(l => l.Rel == Rels.History && l.Method == "GET");
@@ -95,8 +95,8 @@ public sealed class TranslationAggregateHateoasTests : IAsyncLifetime
         Uri.TryCreate(selfLink.Href, UriKind.Absolute, out _).ShouldBeTrue();
 
         TranslationProposalResponse waiting = response.WaitingProposal.ShouldNotBeNull();
-        LinkDto approveLink = waiting.Links.ShouldHaveSingleItem();
-        approveLink.Rel.ShouldBe(Rels.Approve);
+        waiting.Links.Select(l => l.Rel).ShouldBe([Rels.Approve, Rels.Reject]);
+        LinkDto approveLink = waiting.Links.First();
         approveLink.Method.ShouldBe("POST");
         approveLink.Href.ShouldContain($"/api/v1/translations/{row.Id.Value}/approve");
 
@@ -359,8 +359,9 @@ public sealed class TranslationAggregateHateoasTests : IAsyncLifetime
         response.Links.ShouldNotContain(l => l.Rel == Rels.FirstPage);
         response.Links.ShouldNotContain(l => l.Rel == Rels.LastPage);
 
-        // Assert: this link shows the frontend's checkbox toolbar (#322).
+        // Assert: these links show the frontend's checkbox toolbar (#322) and its send-back page (#1345).
         response.Links.ShouldContain(l => l.Rel == Rels.BulkApprove && l.Method == "POST");
+        response.Links.ShouldContain(l => l.Rel == Rels.BulkReject && l.Method == "POST");
     }
 
     [Fact]
@@ -381,7 +382,7 @@ public sealed class TranslationAggregateHateoasTests : IAsyncLifetime
         // On page 1 the backward jumps lead nowhere (#545).
         response.Links.ShouldNotContain(l => l.Rel == Rels.FirstPage);
         response.Links.ShouldNotContain(l => l.Rel == Rels.PreviousPage);
-        response.Links.ShouldNotContain(l => l.Rel == Rels.BulkApprove);
+        response.Links.ShouldNotContain(l => l.Rel == Rels.BulkApprove || l.Rel == Rels.BulkReject);
     }
 
     [Fact]
@@ -400,7 +401,7 @@ public sealed class TranslationAggregateHateoasTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task ListTranslations_AsReviewer_DoesNotAdvertiseApproveNorBulkApprove()
+    public async Task ListTranslations_AsReviewer_AdvertisesNoDecision()
     {
         // Arrange
         Translation row = await SeedAsync(Row(1, "Aragorn", TranslationStatus.NeedsReview));
@@ -414,7 +415,7 @@ public sealed class TranslationAggregateHateoasTests : IAsyncLifetime
         TranslationListItemResponse item = response.Items.First(i => i.Id == row.Id);
         item.Links.ShouldContain(l => l.Rel == Rels.Upsert);
         item.ProposalToApprove.ShouldNotBeNull().Links.ShouldNotContain(l => l.Rel == Rels.Approve);
-        response.Links.ShouldNotContain(l => l.Rel == Rels.BulkApprove);
+        response.Links.ShouldNotContain(l => l.Rel == Rels.BulkApprove || l.Rel == Rels.BulkReject);
     }
 
     [Fact]
@@ -433,7 +434,7 @@ public sealed class TranslationAggregateHateoasTests : IAsyncLifetime
         item.Links.ShouldContain(l => l.Rel == Rels.Self);
         item.Links.ShouldContain(l => l.Rel == Rels.Upsert);
         item.ProposalToApprove.ShouldNotBeNull().Links.ShouldNotContain(l => l.Rel == Rels.Approve);
-        response.Links.ShouldNotContain(l => l.Rel == Rels.BulkApprove);
+        response.Links.ShouldNotContain(l => l.Rel == Rels.BulkApprove || l.Rel == Rels.BulkReject);
     }
 
     [Fact]

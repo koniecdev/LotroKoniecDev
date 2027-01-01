@@ -45,9 +45,15 @@
               "href": "http://localhost/api/v1/translations/Guid_1/approve",
               "rel": "approve",
               "method": "POST"
+            },
+            {
+              "href": "http://localhost/api/v1/translations/Guid_1/reject",
+              "rel": "reject",
+              "method": "POST"
             }
           ]
         },
+        "rejectedAt": null,
         "translatedTextETag": "\"8d58291be990d0ea\"",
         "links": [
           {
@@ -90,6 +96,7 @@
         "updatedAt": "{Timestamp}+00:00",
         "place": null,
         "proposalToApprove": null,
+        "rejectedAt": null,
         "translatedTextETag": "\"none\"",
         "links": [
           {
@@ -133,6 +140,11 @@
     {
       "href": "http://localhost/api/v1/translations/approve",
       "rel": "bulk-approve",
+      "method": "POST"
+    },
+    {
+      "href": "http://localhost/api/v1/translations/reject",
+      "rel": "bulk-reject",
       "method": "POST"
     }
   ]

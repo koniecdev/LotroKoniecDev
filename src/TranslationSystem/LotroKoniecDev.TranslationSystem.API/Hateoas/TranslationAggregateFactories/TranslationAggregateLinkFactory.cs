@@ -5,6 +5,7 @@ using LotroKoniecDev.TranslationSystem.Contracts.Hateoas;
 using LotroKoniecDev.TranslationSystem.Contracts.Translations;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslatorAggregate;
 
 namespace LotroKoniecDev.TranslationSystem.API.Hateoas.TranslationAggregateFactories;
 
@@ -63,19 +64,25 @@ internal sealed class TranslationAggregateLinkFactory : ITranslationAggregateLin
     public async ValueTask<List<LinkDto>> CreateProposalLinksAsync(
         TranslationId translationId,
         TranslationProposalOutcome outcome,
+        TranslatorId authorId,
         bool isLive,
         TranslationStatus status,
         bool isRemoved,
-        bool callerIsAdmin)
+        TranslationLinkCaller caller)
     {
         List<LinkDto> links = [];
+
+        // ILinkFactory checks the policy of each target (#608); the role check only saves work that would be
+        // thrown away. When #1368 lets a reviewer approve and send back, it changes this check with the policies.
+        if (!caller.IsAdmin || isRemoved)
+        {
+            return links;
+        }
 
         bool approvable = outcome is TranslationProposalOutcome.Waiting
             || outcome is TranslationProposalOutcome.Approved && (!isLive || status is TranslationStatus.NeedsReview);
 
-        // ILinkFactory checks the approve policy (#608); the role check only saves work that would be
-        // thrown away. When #1368 lets a reviewer approve, it changes this check with the policy.
-        if (callerIsAdmin && approvable && !isRemoved)
+        if (approvable)
         {
             links.AddIfPresent(await _linkFactory.CreateAsync(
                 endpoint: nameof(ApproveTranslation),
@@ -84,10 +91,21 @@ internal sealed class TranslationAggregateLinkFactory : ITranslationAggregateLin
                 values: new { id = translationId.Value }));
         }
 
+        if (outcome is TranslationProposalOutcome.Waiting
+            && caller.TranslatorId is { } callerId
+            && callerId != authorId)
+        {
+            links.AddIfPresent(await _linkFactory.CreateAsync(
+                endpoint: nameof(RejectTranslationProposal),
+                rel: Rels.Reject,
+                method: HttpMethods.Post,
+                values: new { id = translationId.Value }));
+        }
+
         return links;
     }
 
-    public async ValueTask AttachListItemLinksAsync(TranslationListItemResponse item, bool callerIsAdmin)
+    public async ValueTask AttachListItemLinksAsync(TranslationListItemResponse item, TranslationLinkCaller caller)
     {
         item.Links = await CreateTranslationLinksAsync(item.Id, item.Status, isRemoved: false);
 
@@ -97,10 +115,11 @@ internal sealed class TranslationAggregateLinkFactory : ITranslationAggregateLin
             proposal.Links = await CreateProposalLinksAsync(
                 item.Id,
                 proposal.Outcome,
+                proposal.Author.Id,
                 isLive: proposal.Outcome is TranslationProposalOutcome.Approved,
                 item.Status,
                 isRemoved: false,
-                callerIsAdmin);
+                caller);
         }
     }
 
@@ -122,15 +141,20 @@ internal sealed class TranslationAggregateLinkFactory : ITranslationAggregateLin
         return links;
     }
 
-    public async ValueTask<List<LinkDto>> CreateCollectionLinksAsync(bool callerIsAdmin)
+    public async ValueTask<List<LinkDto>> CreateCollectionLinksAsync(TranslationLinkCaller caller)
     {
         List<LinkDto> links = [];
 
-        if (callerIsAdmin)
+        if (caller.IsAdmin)
         {
             links.AddIfPresent(await _linkFactory.CreateAsync(
                 endpoint: nameof(BulkApproveTranslations),
                 rel: Rels.BulkApprove,
+                method: HttpMethods.Post));
+
+            links.AddIfPresent(await _linkFactory.CreateAsync(
+                endpoint: nameof(BulkRejectTranslationProposals),
+                rel: Rels.BulkReject,
                 method: HttpMethods.Post));
         }
 

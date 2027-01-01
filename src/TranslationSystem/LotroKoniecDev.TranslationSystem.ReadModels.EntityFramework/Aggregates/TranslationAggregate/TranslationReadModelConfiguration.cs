@@ -32,5 +32,14 @@ public sealed class TranslationReadModelConfiguration : IEntityTypeConfiguration
         builder.HasOne(translationReadModel => translationReadModel.LiveProposal)
             .WithMany()
             .HasForeignKey(translationReadModel => translationReadModel.LiveProposalId);
+
+        builder.HasOne(translationReadModel => translationReadModel.RejectedProposal)
+            .WithMany()
+            .HasForeignKey(translationReadModel => translationReadModel.RejectedProposalId);
+
+        // Both ends in one mapping. With one mapping per side EF Core looks for a column that does not exist.
+        builder.HasMany(translationReadModel => translationReadModel.Proposals)
+            .WithOne(proposalReadModel => proposalReadModel.Translation)
+            .HasForeignKey(proposalReadModel => proposalReadModel.TranslationId);
     }
 }

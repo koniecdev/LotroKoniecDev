@@ -28,6 +28,12 @@ public sealed record TranslationListItemResponse(
 
     public TranslationProposalSummaryResponse? ProposalToApprove { get; init; }
 
+    /// <summary>
+    /// When the row's last text was sent back, until a newer text waits or goes live (#1345). The reason is on the
+    /// detail.
+    /// </summary>
+    public DateTimeOffset? RejectedAt { get; init; }
+
     /// <inheritdoc cref="TranslationDetailResponse.TranslatedTextETag"/>
     public string TranslatedTextETag { get; init; } = string.Empty;
 

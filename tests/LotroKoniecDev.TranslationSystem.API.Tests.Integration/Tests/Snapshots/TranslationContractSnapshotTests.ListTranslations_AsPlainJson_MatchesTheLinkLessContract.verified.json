@@ -22,6 +22,7 @@
         },
         "outcome": "Waiting"
       },
+      "rejectedAt": null,
       "translatedTextETag": "\"8d58291be990d0ea\""
     },
     {
@@ -35,6 +36,7 @@
       "updatedAt": "{Timestamp}+00:00",
       "place": "azo2MjA3NTY5OTI6Mg",
       "proposalToApprove": null,
+      "rejectedAt": null,
       "translatedTextETag": "\"none\""
     },
     {
@@ -48,6 +50,7 @@
       "updatedAt": "{Timestamp}+00:00",
       "place": "azo2MjA3NTY5OTI6Mw",
       "proposalToApprove": null,
+      "rejectedAt": null,
       "translatedTextETag": "\"none\""
     }
   ],

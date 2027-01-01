@@ -21,5 +21,8 @@ public sealed record TranslationProposalResponse(
     TranslatorSummaryResponse? DecidedBy,
     DateTimeOffset? DecidedAt) : ILinksResponse
 {
+    /// <summary>Why it was sent back. Set exactly on a rejected proposal.</summary>
+    public string? RejectionReason { get; init; }
+
     public IReadOnlyCollection<LinkDto> Links { get; set; } = [];
 }

@@ -1,9 +1,9 @@
 using System.Security.Claims;
 using LotroKoniecDev.Hateoas.ContentNegotiation;
-using LotroKoniecDev.SharedKernel.Authorization;
 using LotroKoniecDev.SharedKernel.Messaging;
 using LotroKoniecDev.SharedKernel.Monads;
 using LotroKoniecDev.TranslationSystem.API.Auth;
+using LotroKoniecDev.TranslationSystem.API.Auth.Provisioning;
 using LotroKoniecDev.TranslationSystem.API.Common;
 using LotroKoniecDev.TranslationSystem.API.Extensions;
 using LotroKoniecDev.TranslationSystem.API.Hateoas.CatalogEntryAggregateFactories;
@@ -54,6 +54,7 @@ internal sealed class GetTranslation : IEndpoint
                 IQueryHandler<Query, Result<TranslationDetailRow>> handler,
                 ITranslationAggregateLinkFactory translationLinkFactory,
                 ICatalogEntryAggregateLinkFactory catalogEntryLinkFactory,
+                ITranslatorProvisioner translatorProvisioner,
                 ClaimsPrincipal user,
                 CancellationToken cancellationToken) =>
             {
@@ -65,7 +66,7 @@ internal sealed class GetTranslation : IEndpoint
                 }
 
                 TranslationDetailRow row = result.Value;
-                bool callerIsAdmin = user.IsInRole(AuthConstants.Roles.Admin);
+                TranslationLinkCaller caller = await TranslationLinkCaller.FromAsync(user, translatorProvisioner, cancellationToken);
 
                 return HateoasResults.Ok(row.ToResponse(), async response =>
                 {
@@ -78,10 +79,11 @@ internal sealed class GetTranslation : IEndpoint
                         proposal.Links = await translationLinkFactory.CreateProposalLinksAsync(
                             response.Id,
                             proposal.Outcome,
+                            proposal.Author.Id,
                             isLive: proposal.Id == response.LiveProposal?.Id,
                             response.Status,
                             row.IsRemoved,
-                            callerIsAdmin);
+                            caller);
                     }
 
                     foreach (CatalogEntryMembershipResponse membership in response.Memberships)

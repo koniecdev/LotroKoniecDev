@@ -10,7 +10,8 @@ namespace LotroKoniecDev.TranslationSystem.Contracts.Translators;
 
 /// <summary>
 /// The caller's TMS-side personal data for the GDPR Art. 15 export (ADR-0032). Row ids only, never the
-/// texts: the catalog is not personal data, the link between the user and a row is.
+/// texts: the catalog is not personal data, the link between the user and a row is. The reason of a send-back is
+/// there, because one person wrote it about another person's work.
 /// <see cref="Profile"/> is <c>null</c> when the identity never got a profile, and then the
 /// contribution lists are empty too.
 /// </summary>
@@ -81,4 +82,5 @@ public sealed record ContributionProposalDto(
     TranslationProposalOrigin Origin,
     TranslationProposalOutcome Outcome,
     DateTimeOffset? WrittenAt,
-    DateTimeOffset? DecidedAt);
+    DateTimeOffset? DecidedAt,
+    string? RejectionReason);

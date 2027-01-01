@@ -175,6 +175,16 @@ internal static class ApiDependencyInjection
                 ICommandHandler<BulkApproveTranslations.Command, Result<BulkApproveTranslationsResponse>>,
                 BulkApproveTranslations.Handler>();
 
+            services.AddScoped<IValidator<RejectTranslationProposal.Command>, RejectTranslationProposal.Validator>();
+            services.AddScoped<
+                ICommandHandler<RejectTranslationProposal.Command, Result>,
+                RejectTranslationProposal.Handler>();
+
+            services.AddScoped<IValidator<BulkRejectTranslationProposals.Command>, BulkRejectTranslationProposals.Validator>();
+            services.AddScoped<
+                ICommandHandler<BulkRejectTranslationProposals.Command, Result<BulkRejectTranslationProposalsResponse>>,
+                BulkRejectTranslationProposals.Handler>();
+
             // Not a handler: no request starts it, only the start word in Program.cs (#1822).
             services.AddScoped<NothingToTranslateMarker>();
         }

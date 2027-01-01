@@ -54,6 +54,24 @@ internal static class TranslationProposalSeeding
             return await dbContext.SeedApprovalAsync(row, approver, at);
         }
 
+        /// <summary>A send-back of the row's waiting proposal (#1345).</summary>
+        public async Task<TranslationProposal> SeedRejectionAsync(
+            Translation row, string reason, TranslatorId reviewer, DateTimeOffset at)
+        {
+            TranslationProposal waiting = row.WaitingProposal
+                ?? throw new InvalidOperationException("The seed step needs a row with a waiting proposal.");
+
+            Result<TranslationRejection> rejection = row.Reject(
+                waiting.Id, TranslationRejectionReason.Create(reason).Value, reviewer, at);
+            if (rejection.IsFailure)
+            {
+                throw new InvalidOperationException($"The seed step could not send back: {rejection.Error.Code}.");
+            }
+
+            await dbContext.SaveChangesAsync();
+            return waiting;
+        }
+
         /// <summary>An approval again of the live text of a row in "Do ponownego sprawdzenia".</summary>
         public async Task<TranslationProposal> SeedApprovalAgainAsync(Translation row, TranslatorId approver, DateTimeOffset at)
         {

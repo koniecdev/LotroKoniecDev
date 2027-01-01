@@ -1,9 +1,9 @@
 using System.Security.Claims;
 using LotroKoniecDev.Hateoas.ContentNegotiation;
-using LotroKoniecDev.SharedKernel.Authorization;
 using LotroKoniecDev.SharedKernel.Messaging;
 using LotroKoniecDev.SharedKernel.Monads;
 using LotroKoniecDev.TranslationSystem.API.Auth;
+using LotroKoniecDev.TranslationSystem.API.Auth.Provisioning;
 using LotroKoniecDev.TranslationSystem.API.Common;
 using LotroKoniecDev.TranslationSystem.API.Extensions;
 using LotroKoniecDev.TranslationSystem.API.Features.Translations;
@@ -142,6 +142,7 @@ internal sealed class GetCatalogEntry : IEndpoint
                 IQueryHandler<Query, Result<CatalogEntryDetailResponse>> handler,
                 ICatalogEntryAggregateLinkFactory catalogEntryLinkFactory,
                 ITranslationAggregateLinkFactory translationLinkFactory,
+                ITranslatorProvisioner translatorProvisioner,
                 ClaimsPrincipal user,
                 CancellationToken cancellationToken) =>
             {
@@ -154,20 +155,20 @@ internal sealed class GetCatalogEntry : IEndpoint
                     return Results.Problem(result.Error.ToProblemDetails());
                 }
 
-                bool callerIsAdmin = user.IsInRole(AuthConstants.Roles.Admin);
+                TranslationLinkCaller caller = await TranslationLinkCaller.FromAsync(user, translatorProvisioner, cancellationToken);
 
                 return HateoasResults.Ok(result.Value, async entry =>
                 {
                     foreach (TranslationListItemResponse item in
                              entry.Slots.Select(slot => slot.Translation).OfType<TranslationListItemResponse>())
                     {
-                        await translationLinkFactory.AttachListItemLinksAsync(item, callerIsAdmin);
+                        await translationLinkFactory.AttachListItemLinksAsync(item, caller);
                     }
 
                     entry.Links =
                     [
                         .. await catalogEntryLinkFactory.CreateCatalogEntryLinksAsync(entry.Kind, entry.Did),
-                        .. await translationLinkFactory.CreateCollectionLinksAsync(callerIsAdmin)
+                        .. await translationLinkFactory.CreateCollectionLinksAsync(caller)
                     ];
                 });
             })

@@ -31,6 +31,7 @@ public sealed class TranslationAggregateLoadTests : IAsyncLifetime
     private readonly TranslationSystemApiFactory _factory;
     private GameVersionId _versionId;
     private TranslatorId _seederId;
+    private TranslatorId _reviewerId;
 
     public async Task InitializeAsync()
     {
@@ -45,11 +46,14 @@ public sealed class TranslationAggregateLoadTests : IAsyncLifetime
 
         Translator seeder = Translator.Create(
             IdentityId.Create(), DisplayName.Create("Seed Author").Value, email: null, Now).Value;
-        dbContext.Translators.Add(seeder);
+        Translator reviewer = Translator.Create(
+            IdentityId.Create(), DisplayName.Create("Reviewer").Value, email: null, Now).Value;
+        dbContext.Translators.AddRange(seeder, reviewer);
 
         await dbContext.SaveChangesAsync();
         _versionId = gameVersion.Id;
         _seederId = seeder.Id;
+        _reviewerId = reviewer.Id;
     }
 
     public Task DisposeAsync() => Task.CompletedTask;
@@ -182,6 +186,30 @@ public sealed class TranslationAggregateLoadTests : IAsyncLifetime
         (await ReadRowAsync(seeded.Id)).LiveProposalId.ShouldBe(copyId);
     }
 
+    [Fact]
+    public async Task SaveChanges_ASendBackAndThenASaveOnLoadedRows_ShouldStoreAndClearThePointer()
+    {
+        // Arrange: EF orders the proposal's statements and the row's two keys to it, in both directions.
+        (Translation seeded, _, TranslationProposal waiting) = await SeedApprovedRowWithAWaitingProposalAsync(11);
+
+        // Act
+        await ChangeALoadedRowAsync(seeded.Id, row => row.Reject(
+            waiting.Id, TranslationRejectionReason.Create("Termin").Value, _reviewerId, Now.AddHours(2)).IsSuccess);
+        Translation sentBack = await ReadRowAsync(seeded.Id);
+        await ChangeALoadedRowAsync(seeded.Id, row => row.Propose(
+            "Trzeci", _seederId, TranslationProposalOrigin.Save, null, Now.AddHours(3)).IsSuccess);
+        Translation savedAgain = await ReadRowAsync(seeded.Id);
+
+        // Assert
+        sentBack.RejectedProposalId.ShouldBe(waiting.Id);
+        sentBack.WaitingProposalId.ShouldBeNull();
+        savedAgain.RejectedProposalId.ShouldBeNull();
+        savedAgain.WaitingProposal.ShouldNotBeNull().Text.Value.ShouldBe("Trzeci");
+        TranslationProposal stored = (await ReadProposalsAsync(seeded.Id)).Single(proposal => proposal.Id == waiting.Id);
+        stored.Outcome.ShouldBe(TranslationProposalOutcome.Rejected);
+        stored.RejectionReason.ShouldNotBeNull().Value.ShouldBe("Termin");
+    }
+
     public TranslationAggregateLoadTests(TranslationSystemApiFactory factory)
     {
         _factory = factory;
@@ -223,6 +251,15 @@ public sealed class TranslationAggregateLoadTests : IAsyncLifetime
         Translation row = await dbContext.Translations.SingleAsync(translation => translation.Id == id);
         row.ApplySourceChange(TranslationSource.Create("English reworded", null, null).Value, _versionId, Now.AddHours(2));
         await dbContext.SaveChangesAsync();
+    }
+
+    private async Task ChangeALoadedRowAsync(TranslationId id, Func<Translation, bool> change)
+    {
+        using IServiceScope scope = _factory.Services.CreateScope();
+        ITranslationRepository repository = scope.ServiceProvider.GetRequiredService<ITranslationRepository>();
+        Translation row = (await repository.GetByIdAsync(id, CancellationToken.None)).Value;
+        change(row).ShouldBeTrue();
+        await scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>().SaveChangesAsync();
     }
 
     private async Task<List<TranslationProposal>> ReadProposalsAsync(TranslationId id)

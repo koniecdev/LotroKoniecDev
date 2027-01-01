@@ -23,7 +23,10 @@ internal static class TranslationProjections
                 translation.SubmittedBy == null
                     ? null
                     : new TranslatorSummaryResponse(translation.SubmittedBy.Id, translation.SubmittedBy.DisplayName),
-                translation.UpdatedAt),
+                translation.UpdatedAt)
+            {
+                RejectedAt = translation.RejectedProposal!.DecidedAt
+            },
             translation.WaitingProposal == null
                 ? null
                 : new TranslationProposalSummaryResponse(
@@ -41,9 +44,11 @@ internal static class TranslationProjections
                     translation.LiveProposal.Outcome),
             translation.WaitingProposal != null
                 ? (DateTimeOffset?)translation.WaitingProposal.WrittenAt
-                : translation.LiveProposal != null
-                    ? translation.LiveProposal.WrittenAt
-                    : null);
+                : translation.RejectedProposal != null
+                    ? translation.RejectedProposal.WrittenAt
+                    : translation.LiveProposal != null
+                        ? translation.LiveProposal.WrittenAt
+                        : null);
 
     public static readonly Expression<Func<TranslationReadModel, SameSourceTextItemResponse>> ToSameSourceTextItem =
         translation => new SameSourceTextItemResponse(

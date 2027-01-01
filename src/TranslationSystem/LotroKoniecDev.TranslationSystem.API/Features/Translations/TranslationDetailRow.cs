@@ -12,6 +12,7 @@ internal sealed record TranslationDetailRow(
     TranslationDetailResponse Response,
     TranslationProposalResponse? LiveProposal,
     TranslationProposalResponse? WaitingProposal,
+    TranslationProposalResponse? RejectedProposal,
     bool IsRemoved)
 {
     public IReadOnlyList<GlossaryTermResponse> GlossaryTerms { get; init; } = [];
@@ -23,6 +24,7 @@ internal sealed record TranslationDetailRow(
         {
             LiveProposal = LiveProposal,
             WaitingProposal = WaitingProposal,
+            RejectedProposal = RejectedProposal,
             GlossaryTerms = GlossaryTerms,
             Memberships = Memberships,
             TranslatedTextETag = TranslatedTextETag.Of(WaitingProposal?.Text ?? Response.TranslatedText)

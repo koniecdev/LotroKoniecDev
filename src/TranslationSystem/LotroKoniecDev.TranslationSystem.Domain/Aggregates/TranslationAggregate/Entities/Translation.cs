@@ -15,7 +15,8 @@ namespace LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregat
 /// <summary>
 /// One mutable row per <see cref="FragmentKey"/>, with version pointers, so rows are not duplicated on
 /// every patch (spec 0001). A saved text is a <see cref="TranslationProposal"/> inside this aggregate; the
-/// row holds the live one and the waiting one, and decides what an approve may take (spec 0014, ADR-0078).
+/// row holds the live one and the waiting one, and decides what an approve or a reject may take (spec 0014,
+/// ADR-0078).
 /// </summary>
 public sealed class Translation : AggregateRoot<TranslationId>
 {
@@ -50,6 +51,12 @@ public sealed class Translation : AggregateRoot<TranslationId>
     /// <summary>Loaded with the row by every load (ADR-0078 §3).</summary>
     public TranslationProposal? LiveProposal { get; private set; }
 
+    /// <summary>
+    /// The text that was sent back last, while no newer text waits or went live after it (spec 0014, Q8). Only
+    /// the id: no rule of the row reads that text, so no load pays for it (ADR-0078 §2).
+    /// </summary>
+    public TranslationProposalId? RejectedProposalId { get; private set; }
+
     public bool IsRemoved => RemovedInVersion is not null;
 
     /// <summary>The text the edit form shows: the waiting text, else <see cref="TranslatedText"/> (spec 0019).</summary>
@@ -78,6 +85,12 @@ public sealed class Translation : AggregateRoot<TranslationId>
         else if (Status is TranslationStatus.Untranslated or TranslationStatus.NothingToTranslate)
         {
             Status = StatusWithNoPolish(newSource);
+
+            // A row with nothing to translate takes no text, so nobody could answer the reason any more.
+            if (Status is TranslationStatus.NothingToTranslate)
+            {
+                RejectedProposalId = null;
+            }
         }
 
         Source = newSource;
@@ -111,11 +124,14 @@ public sealed class Translation : AggregateRoot<TranslationId>
     /// <summary>
     /// Gives an old row the status an import gives a new one (#1822). Only a row with no Polish takes it, and a
     /// removed one takes it too, because <see cref="Restore"/> keeps the status. It never takes a status away.
+    /// A row whose text was sent back stays as it is, so its author can answer (owner decision of 2026-12-28).
     /// </summary>
     /// <returns>Whether the row changed.</returns>
     public bool ApplyNothingToTranslateRule(DateTimeOffset now)
     {
-        if (Status is not TranslationStatus.Untranslated || !Source.HasNothingToTranslate)
+        if (Status is not TranslationStatus.Untranslated
+            || !Source.HasNothingToTranslate
+            || RejectedProposalId is not null)
         {
             return false;
         }
@@ -212,6 +228,7 @@ public sealed class Translation : AggregateRoot<TranslationId>
         TranslationProposal proposal = TranslationProposal.CreateWaiting(
             Id, textResult.Value, author, origin, copiedFromProposalId, changedAt);
         SetWaiting(proposal);
+        RejectedProposalId = null;
 
         if (LiveProposalId is null)
         {
@@ -307,6 +324,67 @@ public sealed class Translation : AggregateRoot<TranslationId>
         return Result.Success(new TranslationApproval(false));
     }
 
+    /// <summary>
+    /// Sends the waiting proposal back with a reason (spec 0014). A live text and the row's status stay. A row
+    /// with nothing live loses its last Polish and becomes <see cref="TranslationStatus.Untranslated"/>, whatever
+    /// its English (owner decision of 2026-12-28). Any other proposal is a conflict, except a repeat of the
+    /// caller's own reject ("Retries"). Nobody sends back their own text.
+    /// </summary>
+    /// <param name="decidedProposal">
+    /// The named proposal when it is not the waiting one. No load of the row brings it, so the caller reads it
+    /// for the repeat rule (ADR-0078 §2).
+    /// </param>
+    public Result<TranslationRejection> Reject(
+        TranslationProposalId proposalId,
+        TranslationRejectionReason reason,
+        TranslatorId rejectedBy,
+        DateTimeOffset now,
+        TranslationProposal? decidedProposal = null)
+    {
+        ArgumentNullException.ThrowIfNull(reason);
+        Ensure.NotEmpty(rejectedBy);
+
+        if (IsRemoved)
+        {
+            return Result.Failure<TranslationRejection>(DomainErrors.TranslationEntity.CannotRejectRemoved);
+        }
+
+        if (WaitingProposal is not { } waiting || waiting.Id != proposalId)
+        {
+            return IsRepeatOfOwnRejection(proposalId, rejectedBy, decidedProposal)
+                ? Result.Success(TranslationRejection.Repeat)
+                : Result.Failure<TranslationRejection>(DomainErrors.TranslationEntity.StaleProposal);
+        }
+
+        // A defensive check, as in Approve.
+        if (!waiting.IsWaiting)
+        {
+            return Result.Failure<TranslationRejection>(DomainErrors.TranslationEntity.ChangedMeanwhile);
+        }
+
+        if (waiting.AuthorId == rejectedBy)
+        {
+            return Result.Failure<TranslationRejection>(DomainErrors.TranslationProposalEntity.OwnProposal);
+        }
+
+        DateTimeOffset changedAt = ChangeTime(now);
+        waiting.MarkRejected(reason, rejectedBy, changedAt);
+        SetWaiting(null);
+        RejectedProposalId = waiting.Id;
+
+        if (LiveProposalId is null)
+        {
+            TranslatedText = null;
+            SubmittedById = null;
+            PreviousSourceText = null;
+            Status = TranslationStatus.Untranslated;
+        }
+
+        UpdatedAt = changedAt;
+
+        return Result.Success(new TranslationRejection(false));
+    }
+
     public static Result<Translation> Create(
         FragmentKey fragmentKey,
         TranslationSource source,
@@ -373,6 +451,15 @@ public sealed class Translation : AggregateRoot<TranslationId>
             && live.DecidedAt > seenUpdatedAt;
     }
 
+    private bool IsRepeatOfOwnRejection(
+        TranslationProposalId proposalId,
+        TranslatorId rejectedBy,
+        TranslationProposal? decidedProposal) =>
+        decidedProposal is { Outcome: TranslationProposalOutcome.Rejected } decided
+        && decided.Id == proposalId
+        && decided.TranslationId == Id
+        && decided.DecidedById == rejectedBy;
+
     /// <summary>
     /// The proposal an approve may take: the waiting one, or the live one of a
     /// <see cref="TranslationStatus.NeedsReview"/> row.
@@ -411,6 +498,7 @@ public sealed class Translation : AggregateRoot<TranslationId>
         ApprovedById = approvedBy;
         Status = TranslationStatus.Approved;
         PreviousSourceText = null;
+        RejectedProposalId = null;
         UpdatedAt = changedAt;
     }
 

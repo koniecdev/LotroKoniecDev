@@ -170,5 +170,18 @@ internal sealed class TranslationConfiguration : IEntityTypeConfiguration<Transl
 
         builder.HasIndex(translation => translation.LiveProposalId)
             .HasFilter($"\"{nameof(Translation.LiveProposalId)}\" IS NOT NULL");
+
+        // A key like the two above, with no navigation: no rule of the row reads the sent-back text, so a load
+        // does not pay for it (ADR-0078 §2).
+        builder.Property(translation => translation.RejectedProposalId)
+            .HasColumnName(nameof(Translation.RejectedProposalId));
+
+        builder.HasOne<TranslationProposal>()
+            .WithMany()
+            .HasForeignKey(translation => translation.RejectedProposalId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasIndex(translation => translation.RejectedProposalId)
+            .HasFilter($"\"{nameof(Translation.RejectedProposalId)}\" IS NOT NULL");
     }
 }

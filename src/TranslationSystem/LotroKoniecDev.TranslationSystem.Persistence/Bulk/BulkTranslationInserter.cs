@@ -21,7 +21,7 @@ internal sealed class BulkTranslationInserter : IBulkTranslationInserter
             "TranslatedText", "PreviousSourceText", "SubmittedById", "ApprovedById",
             "IntroducedInVersion", "LastSourceChangeInVersion", "RemovedInVersion",
             "CreatedAt", "UpdatedAt",
-            "WaitingProposalId", "LiveProposalId")
+            "WaitingProposalId", "LiveProposalId", "RejectedProposalId")
         FROM STDIN (FORMAT BINARY)
         """;
 
@@ -77,6 +77,7 @@ internal sealed class BulkTranslationInserter : IBulkTranslationInserter
                 await writer.WriteAsync(translation.UpdatedAt.UtcDateTime, NpgsqlDbType.TimestampTz, cancellationToken);
                 await WriteNullableUuidAsync(writer, translation.WaitingProposalId?.Value, cancellationToken);
                 await WriteNullableUuidAsync(writer, translation.LiveProposalId?.Value, cancellationToken);
+                await WriteNullableUuidAsync(writer, translation.RejectedProposalId?.Value, cancellationToken);
             }
 
             if (writer is not null)

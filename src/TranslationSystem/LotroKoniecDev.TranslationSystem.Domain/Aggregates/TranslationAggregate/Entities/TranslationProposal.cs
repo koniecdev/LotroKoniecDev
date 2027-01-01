@@ -31,6 +31,9 @@ public sealed class TranslationProposal : Entity<TranslationProposalId>
     public TranslatorId? DecidedById { get; private set; }
     public DateTimeOffset? DecidedAt { get; private set; }
 
+    /// <summary>Set exactly on a rejected proposal.</summary>
+    public TranslationRejectionReason? RejectionReason { get; private set; }
+
     public bool IsWaiting => Outcome is TranslationProposalOutcome.Waiting;
 
     internal void MarkApproved(TranslatorId decidedBy, DateTimeOffset now)
@@ -39,6 +42,18 @@ public sealed class TranslationProposal : Entity<TranslationProposalId>
         EnsureWaiting();
 
         Outcome = TranslationProposalOutcome.Approved;
+        DecidedById = decidedBy;
+        DecidedAt = now;
+    }
+
+    internal void MarkRejected(TranslationRejectionReason reason, TranslatorId decidedBy, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(reason);
+        Ensure.NotEmpty(decidedBy);
+        EnsureWaiting();
+
+        Outcome = TranslationProposalOutcome.Rejected;
+        RejectionReason = reason;
         DecidedById = decidedBy;
         DecidedAt = now;
     }

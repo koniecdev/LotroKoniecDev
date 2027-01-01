@@ -56,6 +56,14 @@ public sealed class NaughtyStringValueObjectTests
         Should.NotThrow(() => GlossaryEntryText.Create("Shirriff", naughty, naughty, [naughty], warnsWhenMissing: true));
     }
 
+    [Theory]
+    [MemberData(nameof(NaughtyStringCases.All), MemberType = typeof(NaughtyStringCases))]
+    public void TranslationRejectionReasonCreate_NaughtyInput_ShouldAnswerWithAResultInsteadOfThrowing(string naughty)
+    {
+        // Act & Assert
+        Should.NotThrow(() => TranslationRejectionReason.Create(naughty));
+    }
+
     /// <summary>
     /// Filtered here, not inside the test, so the assertion stays unconditional: a change that rejected
     /// everything fails instead of passing untested.

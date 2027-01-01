@@ -33,6 +33,11 @@ public static partial class DomainErrors
                 "A soft-removed translation cannot be approved.",
                 "CannotApproveRemoved");
 
+        public static Error CannotRejectRemoved
+            => InvalidOperation(nameof(TranslationEntity),
+                "A text of a soft-removed translation cannot be sent back.",
+                "CannotRejectRemoved");
+
         /// <summary>
         /// The request named a proposal it may not take, or the row changed since the page was loaded
         /// (spec 0014, "Approve and reject name the proposal").
@@ -76,6 +81,12 @@ public static partial class DomainErrors
 
     public static class TranslationProposalEntity
     {
+        /// <summary>Nobody decides about their own text that was never live, the admin included (spec 0014).</summary>
+        public static Error OwnProposal
+            => new($"{nameof(TranslationProposal)}.{nameof(OwnProposal)}",
+                "The caller wrote this text, so somebody else decides about it.",
+                TypeOfError.Forbidden);
+
         public static class TextProperty
         {
             public static Error NullOrEmpty
@@ -89,6 +100,18 @@ public static partial class DomainErrors
                 => new($"{nameof(TranslationProposalEntity)}.{nameof(TranslationProposal.Text)}.UnsupportedCharacter",
                     "The text holds a character that no text of the game uses.",
                     TypeOfError.Validation);
+        }
+
+        public static class RejectionReasonProperty
+        {
+            public static Error NullOrEmpty
+                => Required(nameof(TranslationProposalEntity), nameof(TranslationProposal.RejectionReason));
+
+            public static Error LongerThanAllowed
+                => TooManyCharacters(
+                    nameof(TranslationProposalEntity),
+                    nameof(TranslationProposal.RejectionReason),
+                    TranslationRejectionLimits.MaxReasonLength);
         }
     }
 }

@@ -60,8 +60,9 @@ public interface ITranslationRepository : IRepository<Translation, TranslationId
         CancellationToken cancellationToken);
 
     /// <summary>
-    /// One proposal of the row, whatever its outcome. Read-only input for the restore of an older text, which
-    /// no load of the row brings (ADR-0078 §2), so it is not tracked. A proposal of another row is not found.
+    /// One proposal of the row, whatever its outcome. Read-only input for the restore of an older text and for a
+    /// repeated reject, which no load of the row brings (ADR-0078 §2), so it is not tracked. A proposal of another
+    /// row is not found.
     /// </summary>
     Task<Maybe<TranslationProposal>> GetProposalAsync(
         TranslationId translationId,

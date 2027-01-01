@@ -15,6 +15,7 @@ internal sealed class TranslationProposalConfiguration : IEntityTypeConfiguratio
     private const string TextColumn = nameof(TranslationProposal.Text);
     private const string TextLengthConstraint = "CK_TranslationProposals_Text_MaxLength";
     private const string DecisionConstraint = "CK_TranslationProposals_Decision";
+    private const string RejectionReasonConstraint = "CK_TranslationProposals_RejectionReason";
 
     public void Configure(EntityTypeBuilder<TranslationProposal> builder)
     {
@@ -39,6 +40,10 @@ internal sealed class TranslationProposalConfiguration : IEntityTypeConfiguratio
                 $"({outcome} = {waiting} AND {decidedAt} IS NULL AND {decidedById} IS NULL) "
                 + $"OR ({outcome} <> {waiting} AND {decidedAt} IS NOT NULL "
                 + $"AND ({outcome} NOT IN ({approved}, {rejected}) OR {decidedById} IS NOT NULL))");
+
+            table.HasCheckConstraint(
+                RejectionReasonConstraint,
+                $"({outcome} = {rejected}) = (\"{nameof(TranslationProposal.RejectionReason)}\" IS NOT NULL)");
         });
 
         builder.Property(proposal => proposal.Id)
@@ -47,6 +52,14 @@ internal sealed class TranslationProposalConfiguration : IEntityTypeConfiguratio
         builder.ComplexProperty(proposal => proposal.Text, complexBuilder =>
             complexBuilder.Property(text => text.Value)
                 .HasColumnName(TextColumn));
+
+        builder.ComplexProperty(proposal => proposal.RejectionReason, reasonBuilder =>
+        {
+            reasonBuilder.IsRequired(false);
+            reasonBuilder.Property(reason => reason.Value)
+                .HasColumnName(nameof(TranslationProposal.RejectionReason))
+                .HasMaxLength(TranslationRejectionLimits.MaxReasonLength);
+        });
 
         builder.Property(proposal => proposal.TranslationId)
             .HasColumnName(nameof(TranslationProposal.TranslationId));

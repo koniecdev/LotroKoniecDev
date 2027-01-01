@@ -20,15 +20,15 @@ public sealed partial class EditorStaleSaveTests : IClassFixture<ProductionFront
     private const string AddressWithAPlace = $"{EditorAddress}?search=axe&place=azo2MjA3NTY5OTI6MTAwMw";
 
     private const string StaleMessage =
-        "Ktoś zapisał ten wiersz po tym, jak go otwarto. Poniżej jest tekst, który jest w nim teraz. "
+        "Tekst tego wiersza zmienił się po otwarciu strony. Poniżej widać, co jest w nim teraz. "
         + "Twój tekst został w polu: jeśli nadal chcesz go zapisać, kliknij „Zapisz” jeszcze raz.";
 
     private const string NoTagMessage =
-        "Nie wiadomo, czy ktoś zapisał ten wiersz po tym, jak go otwarto. Poniżej jest tekst, który jest w nim teraz. "
+        "Nie wiadomo, czy tekst tego wiersza zmienił się po otwarciu strony. Poniżej widać, co jest w nim teraz. "
         + "Twój tekst został w polu: jeśli nadal chcesz go zapisać, kliknij „Zapisz” jeszcze raz.";
 
     private const string NotReadMessage =
-        "Ktoś zapisał ten wiersz po tym, jak go otwarto, ale nie udało się wczytać jego tekstu. "
+        "Tekst tego wiersza zmienił się po otwarciu strony, ale nie udało się go wczytać. "
         + "Twój tekst został w polu. Kliknij „Zapisz”, aby spróbować jeszcze raz.";
 
     private readonly ProductionFrontendFactory _factory;

@@ -1,17 +1,48 @@
-@using LotroKoniecDev.TranslationSystem.Contracts.Translations
+@using LotroKoniecDev.Frontend.Infrastructure.Formatting
+@using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums
 
-<span class="badge @TranslationStatusDisplay.BadgeClass(Item.Status)">
-    <span class="dot"></span>@TranslationStatusDisplay.Label(Item.Status)
-</span>
-@if (TranslationListItemDisplay.HasChangeWaiting(Item))
+@* The one way a page shows where a row stands (spec 0014). A sent-back row with nothing in the game shows
+   „Odrzucone” in place of its status, and one whose approved text stays keeps its status (owner decisions of
+   2026-12-28 on #1345). *@
+@if (RejectedAt is not null && Status is TranslationStatus.Untranslated)
 {
-    <span class="badge @TranslationStatusDisplay.ChangeWaitingBadgeClass">
-        <span class="dot"></span>@TranslationStatusDisplay.ChangeWaitingLabel
+    <span class="badge @TranslationStatusDisplay.RejectedBadgeClass">
+        <span class="dot"></span>@TranslationStatusDisplay.RejectedLabel
     </span>
+}
+else
+{
+    <span class="badge @TranslationStatusDisplay.BadgeClass(Status)">
+        <span class="dot"></span>@TranslationStatusDisplay.Label(Status)
+    </span>
+    @if (HasChangeWaiting)
+    {
+        <span class="badge @TranslationStatusDisplay.ChangeWaitingBadgeClass">
+            <span class="dot"></span>@TranslationStatusDisplay.ChangeWaitingLabel
+        </span>
+    }
+    else if (RejectedAt is not null)
+    {
+        <span class="badge @TranslationStatusDisplay.RejectedBadgeClass">
+            <span class="dot"></span>@TranslationStatusDisplay.ChangeRejectedLabel
+        </span>
+    }
+}
+@if (RejectedAt is { } rejectedAt)
+{
+    <span class="rejected-at">odesłano @rejectedAt.ToPolandTimeText()</span>
 }
 
 @code
 {
     [Parameter, EditorRequired]
-    public required TranslationListItemResponse Item { get; set; }
+    public TranslationStatus Status { get; set; }
+
+    /// <summary>An approved row with a newer text that waits.</summary>
+    [Parameter, EditorRequired]
+    public bool HasChangeWaiting { get; set; }
+
+    /// <summary>When the row's last text was sent back. Null when it was not, or a newer text came after.</summary>
+    [Parameter, EditorRequired]
+    public DateTimeOffset? RejectedAt { get; set; }
 }

@@ -239,7 +239,8 @@ internal sealed class ListTranslations : IEndpoint
         /// <summary>
         /// The rows whose shown proposal (the waiting one, else the one sent back, else the live one) the caller
         /// wrote. The caller's proposals narrow the rows first; for an author of thousands of texts PostgreSQL
-        /// scans the table instead (MEASURED). The exact test then reads the row's own pointers.
+        /// scans the table instead (about 0.1 s at prod size, and 1 ms for 200 texts, spec 0014). The exact test
+        /// then reads the row's own pointers.
         /// </summary>
         private static IQueryable<TranslationReadModel> WhereTheShownProposalIsBy(
             IQueryable<TranslationReadModel> filtered,

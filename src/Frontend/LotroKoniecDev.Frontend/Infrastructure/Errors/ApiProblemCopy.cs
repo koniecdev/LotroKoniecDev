@@ -72,6 +72,12 @@ internal static partial class ApiProblemCopy
     /// </summary>
     internal const string CannotApproveRemovedCode = "TranslationEntity.CannotApproveRemoved";
 
+    /// <summary>The code of a send-back with no reason (#1345).</summary>
+    internal const string RejectionReasonMissingCode = "TranslationProposalEntity.RejectionReason.NullOrEmpty";
+
+    /// <summary>The code of a send-back whose reason is too long (#1345).</summary>
+    internal const string RejectionReasonTooLongCode = "TranslationProposalEntity.RejectionReason.LongerThanAllowed";
+
     /// <summary>
     /// The API's answer to a save on a removed row. The website gives it too, through
     /// <see cref="ReadOnlyRowRefusal"/>, when the row it loaded offers no save (#1588).
@@ -187,6 +193,14 @@ internal static partial class ApiProblemCopy
                 "Nie można zatwierdzić pustego tłumaczenia — najpierw wpisz polski tekst.",
             [CannotApproveRemovedCode] =
                 "Tego tłumaczenia nie można zatwierdzić — odpowiadający mu tekst został usunięty z gry.",
+            ["TranslationEntity.CannotRejectRemoved"] =
+                "Tego tekstu nie można odesłać, bo został usunięty z gry.",
+            ["TranslationProposal.OwnProposal"] =
+                "To Twój własny tekst, więc musi go sprawdzić ktoś inny.",
+            [RejectionReasonMissingCode] =
+                "Wpisz powód odesłania.",
+            [RejectionReasonTooLongCode] =
+                "Powód odesłania może mieć najwyżej 1000 znaków.",
             [StaleProposalCode] =
                 "Tłumaczenie zmieniło się po wczytaniu strony, więc niczego nie zatwierdzono. "
                 + "Sprawdź aktualny tekst i zatwierdź go ponownie.",
@@ -200,10 +214,10 @@ internal static partial class ApiProblemCopy
                 "Tłumaczenie musi mieć tyle samo znaczników <--DO_NOT_TOUCH!--> co tekst angielski. "
                 + "Popraw liczbę znaczników i zapisz ponownie.",
             [StaleTextCode] =
-                "Ktoś zapisał ten wiersz po tym, jak go otwarto. Poniżej jest tekst, który jest w nim teraz. "
+                "Tekst tego wiersza zmienił się po otwarciu strony. Poniżej widać, co jest w nim teraz. "
                 + "Twój tekst został w polu: jeśli nadal chcesz go zapisać, kliknij „Zapisz” jeszcze raz.",
             [TextTagRequiredCode] =
-                "Nie wiadomo, czy ktoś zapisał ten wiersz po tym, jak go otwarto. Poniżej jest tekst, który jest w nim teraz. "
+                "Nie wiadomo, czy tekst tego wiersza zmienił się po otwarciu strony. Poniżej widać, co jest w nim teraz. "
                 + "Twój tekst został w polu: jeśli nadal chcesz go zapisać, kliknij „Zapisz” jeszcze raz.",
             ["Translations.Validation"] =
                 "Tłumaczenie nie może być puste i nie może przekraczać dozwolonej długości.",
@@ -579,6 +593,10 @@ internal static partial class ApiProblemCopy
         => problem is not null
            && ReadErrorCode(problem) is StaleTextCode or TextTagRequiredCode;
 
+    /// <summary>The named proposal is no longer one the request may take (spec 0014).</summary>
+    public static bool IsStaleProposalRefusal(ProblemDetails? problem)
+        => problem is not null && ReadErrorCode(problem) == StaleProposalCode;
+
     /// <summary>The label of a catalog upload was refused, so the message belongs to its field.</summary>
     public static bool IsDatasetLabelRefusal(ProblemDetails? problem)
         => problem is not null
@@ -589,7 +607,7 @@ internal static partial class ApiProblemCopy
     /// </summary>
     public static ProblemDetails StaleTextNotRead()
         => FrontendAuthored(
-            "Ktoś zapisał ten wiersz po tym, jak go otwarto, ale nie udało się wczytać jego tekstu. "
+            "Tekst tego wiersza zmienił się po otwarciu strony, ale nie udało się go wczytać. "
             + "Twój tekst został w polu. Kliknij „Zapisz”, aby spróbować jeszcze raz.",
             status: StatusCodes.Status412PreconditionFailed);
 
@@ -615,6 +633,14 @@ internal static partial class ApiProblemCopy
                && problem.Extensions.TryGetValue(NeverSentExtensionKey, out object? marker)
                && marker is true;
     }
+
+    /// <summary>
+    /// A server error or a timeout can come after the commit. Only a failure the website knows never left (a
+    /// connection that was never made) is known to have changed nothing.
+    /// </summary>
+    internal static bool IsOutcomeUnknown(ProblemDetails? problem)
+        => problem?.Status is >= StatusCodes.Status500InternalServerError
+           && !WasNeverSent(problem);
 
     private static bool IsFrontendAuthored(ProblemDetails problem)
         => problem.Extensions.TryGetValue(FrontendAuthoredExtensionKey, out object? marker)

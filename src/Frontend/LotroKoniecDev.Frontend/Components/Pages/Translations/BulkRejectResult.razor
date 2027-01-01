@@ -1,0 +1,35 @@
+@* It names every reason a text can be skipped for, because the answer counts them together (spec 0014). *@
+<div class="status-message @(Rejected > 0 ? "status-success" : "status-warning")" role="status">
+    <p>@Summary()</p>
+    @if (Skipped > 0)
+    {
+        <p>
+            Tekst jest pomijany, gdy po otwarciu strony ktoś go zatwierdził, zastąpił nowszym albo już odesłał, gdy nie
+            ma go już w grze albo gdy to Twój własny tekst. Jeśli tekst odesłano już wcześniej, zostaje powód, który
+            wtedy zapisano. W pozostałych pominiętych tekstach powodu nie zapisano.
+        </p>
+    }
+</div>
+
+@code
+{
+    [Parameter, EditorRequired]
+    public int Rejected { get; set; }
+
+    [Parameter, EditorRequired]
+    public int Skipped { get; set; }
+
+    /// <summary>The part of <see cref="Skipped"/> that the reviewer wrote.</summary>
+    [Parameter, EditorRequired]
+    public int SkippedOwn { get; set; }
+
+    private string Summary()
+    {
+        string rejected = Rejected > 0
+            ? $"Odesłano {Rejected} {TranslationsPlural.For(Rejected)}."
+            : "Nie odesłano żadnego tłumaczenia.";
+        string own = SkippedOwn > 0 ? $", w tym własne: {SkippedOwn}" : string.Empty;
+
+        return Skipped > 0 ? $"{rejected} Pominięto {Skipped}{own}." : rejected;
+    }
+}

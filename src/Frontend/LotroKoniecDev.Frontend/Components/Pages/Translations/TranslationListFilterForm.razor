@@ -1,0 +1,102 @@
+@using LotroKoniecDev.TranslationSystem.Contracts.Translations
+@using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums
+
+@* The filters of the translation list, for the list and its send-back view (#1345). The form has no address of its
+   own, so each page gets its own list back. *@
+<section class="filter-wrap">
+    <div class="container">
+        <form class="filter" method="get">
+            <div class="field">
+                <label for="search">Wyszukaj</label>
+                <input id="search" name="search" type="search" value="@Query.Search"
+                       placeholder="Tekst, FileId lub GossipId…" autocomplete="off"/>
+            </div>
+            <div class="field field-match">
+                <label for="match">Dopasowanie</label>
+                <div class="select-wrap">
+                    <select id="match" name="match" title="Cały tekst pomija spacje na brzegach i znacznik na końcu, np. [e]">
+                        <option value="" selected="@(Query.Match is TranslationSearchMatch.Contains)">Zawiera</option>
+                        <option value="@TranslationSearchMatch.WholeWord" selected="@(Query.Match is TranslationSearchMatch.WholeWord)">Całe słowo</option>
+                        <option value="@TranslationSearchMatch.WholeText" selected="@(Query.Match is TranslationSearchMatch.WholeText)">Cały tekst</option>
+                    </select>
+                    <span class="select-chev" aria-hidden="true">▾</span>
+                </div>
+            </div>
+            <div class="field field-status">
+                <label for="status">Status</label>
+                <div class="select-wrap">
+                    <select id="status" name="status">
+                        <option value="">Wszystkie</option>
+                        @foreach (TranslationStatus status in TranslationStatusDisplay.FilterableStatuses)
+                        {
+                            <option value="@status" selected="@(Query.Status == status && !Query.ChangeWaiting)">
+                                @TranslationStatusDisplay.Label(status)
+                            </option>
+                            @if (status is TranslationStatus.Approved)
+                            {
+                                @* Two filters, not statuses: such a row keeps its own status (spec 0014). *@
+                                <option value="@TranslationListQuery.ChangeWaitingStatusValue" selected="@Query.ChangeWaiting">
+                                    @TranslationStatusDisplay.ChangeWaitingLabel
+                                </option>
+                                <option value="@TranslationListQuery.RejectedStatusValue" selected="@Query.Rejected">
+                                    @TranslationStatusDisplay.RejectedLabel
+                                </option>
+                            }
+                        }
+                    </select>
+                    <span class="select-chev" aria-hidden="true">▾</span>
+                </div>
+            </div>
+            <div class="field field-page-size">
+                <label for="pageSize">Na stronie</label>
+                <div class="select-wrap">
+                    <select id="pageSize" name="pageSize">
+                        @foreach (int size in TranslationListQuery.PageSizeOptions)
+                        {
+                            <option value="@size" selected="@(Query.PageSize == size)">@size</option>
+                        }
+                    </select>
+                    <span class="select-chev" aria-hidden="true">▾</span>
+                </div>
+            </div>
+            <div class="field-static field-conflicts">
+                @* value="true", because the browser sends "on" for a bare checkbox, and only "true" turns the filter on. *@
+                <label class="checkbox" title="Ten sam tekst angielski ma w różnych wierszach różne tłumaczenia polskie">
+                    <input id="conflictsOnly" name="conflictsOnly" type="checkbox" value="true" checked="@Query.ConflictsOnly"/>
+                    <span class="box">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M20 6 9 17l-5-5"/>
+                        </svg>
+                    </span>
+                    <span>Tylko rozbieżne tłumaczenia</span>
+                </label>
+            </div>
+            @* "Mine" means the rows whose shown Polish text this user wrote (#1491, spec 0014). *@
+            <div class="field-static field-mine">
+                <label class="checkbox" title="Wiersze, w których ostatnio zapisany tekst polski jest Twój, także odesłany do poprawy; najnowszy na górze">
+                    <input id="mine" name="mine" type="checkbox" value="true" checked="@Query.Mine"/>
+                    <span class="box">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M20 6 9 17l-5-5"/>
+                        </svg>
+                    </span>
+                    <span>Tylko moje</span>
+                </label>
+            </div>
+            <div class="filter-actions">
+                <a class="btn btn-ghost" href="@ClearHref">Wyczyść</a>
+                <button type="submit" class="btn btn-primary">Filtruj</button>
+            </div>
+        </form>
+    </div>
+</section>
+
+@code
+{
+    [Parameter, EditorRequired]
+    public required TranslationListQuery Query { get; set; }
+
+    /// <summary>The page with no filters.</summary>
+    [Parameter, EditorRequired]
+    public required string ClearHref { get; set; }
+}

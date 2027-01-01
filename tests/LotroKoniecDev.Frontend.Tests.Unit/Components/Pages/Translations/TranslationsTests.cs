@@ -299,7 +299,7 @@ public sealed class TranslationsTests : BunitContext
     }
 
     [Fact]
-    public void Render_TheStatusFilter_OffersChangeWaitingRightAfterApprovedAndKeepsItSelected()
+    public void Render_TheStatusFilter_OffersTheTwoOtherFiltersRightAfterApprovedAndKeepsTheChosenOne()
     {
         // A filter in the status list keeps the filter row's width (#1477); the row's status stays Zatwierdzone.
         StubPage(SinglePageOf(Row(canEdit: true)));
@@ -309,7 +309,7 @@ public sealed class TranslationsTests : BunitContext
 
         IReadOnlyList<IElement> options = component.FindAll("form.filter select#status option");
         options.Select(option => option.TextContent.Trim())
-            .ShouldBe(["Wszystkie", "Nieprzetłumaczone", "Wersja robocza", "Zatwierdzone", "Poprawka czeka", "Do ponownego sprawdzenia", "Nie do tłumaczenia"]);
+            .ShouldBe(["Wszystkie", "Nieprzetłumaczone", "Wersja robocza", "Zatwierdzone", "Poprawka czeka", "Odrzucone", "Do ponownego sprawdzenia", "Nie do tłumaczenia"]);
         IElement changeWaiting = options.Single(option => option.TextContent.Trim() == "Poprawka czeka");
         changeWaiting.GetAttribute("value").ShouldBe("ChangeWaiting");
         changeWaiting.HasAttribute("selected").ShouldBeTrue();

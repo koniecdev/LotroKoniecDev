@@ -1,7 +1,15 @@
-@* The Polish the row shows now, inside the box of a save refused because it changed (#1589). *@
+@* The Polish the row shows now, inside the box of a save refused because it changed (#1589). A sent-back row can
+   have none (#1345). *@
 <div class="current-row-text">
-    <p>Teraz w wierszu:</p>
-    <div class="editor-source">@(string.IsNullOrWhiteSpace(Text) ? "—" : Text)</div>
+    @if (string.IsNullOrWhiteSpace(Text))
+    {
+        <p>Teraz w wierszu nie ma polskiego tekstu.</p>
+    }
+    else
+    {
+        <p>Teraz w wierszu:</p>
+        <div class="editor-source">@Text</div>
+    }
 </div>
 
 @code {

@@ -53,6 +53,23 @@ public sealed class TranslationHistoryPanelTests : BunitContext
     }
 
     [Theory]
+    [InlineData("Termin:\n„Elf wysokiego rodu”", "Powód: Termin:\n„Elf wysokiego rodu”")]
+    [InlineData(null, null)]
+    public void Render_ASentBackText_ShowsTheReason(string? reason, string? expected)
+    {
+        TranslationHistoryProposalResponse proposal = Proposal("Wysoki elf") with
+        {
+            Outcome = TranslationProposalOutcome.Rejected,
+            RejectionReason = reason
+        };
+
+        IElement entry = RenderEntry(Entry(proposal));
+
+        entry.QuerySelector(".rejection-reason")?.TextContent.ShouldBe(expected);
+        (entry.QuerySelector(".rejection-reason") is null).ShouldBe(expected is null);
+    }
+
+    [Theory]
     [InlineData(TranslationProposalOrigin.OlderVersionPutBack, "Przywrócona starsza wersja z 2026-12-20 13:30 czasu polskiego", "Przywrócone przez: Gandalf")]
     [InlineData(TranslationProposalOrigin.ApprovedAgain, "Ponowne zatwierdzenie wersji z 2026-12-20 13:30 czasu polskiego po zmianie tekstu angielskiego", "Ponownie zatwierdzone przez: Gandalf")]
     public void Render_ACopyMadeByAnApproval_NamesTheVersionTheAuthorOfTheTextAndWhoActed(

@@ -20,11 +20,11 @@ public sealed partial class TranslationListStaleSaveTests : IClassFixture<Produc
     private const string RowId = OneRowTranslationSystem.RowId;
 
     private const string StaleMessage =
-        "Ktoś zapisał ten wiersz po tym, jak go otwarto. Poniżej jest tekst, który jest w nim teraz. "
+        "Tekst tego wiersza zmienił się po otwarciu strony. Poniżej widać, co jest w nim teraz. "
         + "Twój tekst został w polu: jeśli nadal chcesz go zapisać, kliknij „Zapisz” jeszcze raz.";
 
     private const string NotReadMessage =
-        "Ktoś zapisał ten wiersz po tym, jak go otwarto, ale nie udało się wczytać jego tekstu. "
+        "Tekst tego wiersza zmienił się po otwarciu strony, ale nie udało się go wczytać. "
         + "Twój tekst został w polu. Kliknij „Zapisz”, aby spróbować jeszcze raz.";
 
     private readonly ProductionFrontendFactory _factory;
@@ -331,7 +331,7 @@ public sealed partial class TranslationListStaleSaveTests : IClassFixture<Produc
         // Assert
         translationSystem.Saves.ShouldBe([new SentText(TypedText, null)]);
         string row = RowOf(LastFrame(await posted.Content.ReadAsStringAsync()));
-        row.ShouldContain("Nie wiadomo, czy ktoś zapisał ten wiersz po tym, jak go otwarto.");
+        row.ShouldContain("Nie wiadomo, czy tekst tego wiersza zmienił się po otwarciu strony.");
         CurrentRowText().Match(row).Groups["text"].Value.ShouldBe(OtherText);
         InlineTextTagField().Match(row).Groups["tag"].Value.ShouldBe(OneRowTranslationSystem.TagOf(OtherText));
     }
@@ -358,7 +358,7 @@ public sealed partial class TranslationListStaleSaveTests : IClassFixture<Produc
     }
 
     [Fact]
-    public async Task Post_InlineSave_WithNoTagOnARowWithNoText_ShowsADashAsItsText()
+    public async Task Post_InlineSave_WithNoTagOnARowWithNoText_SaysThatTheRowHasNone()
     {
         // Arrange
         OneRowTranslationSystem translationSystem = new() { ShownText = null };
@@ -371,7 +371,8 @@ public sealed partial class TranslationListStaleSaveTests : IClassFixture<Produc
 
         // Assert
         string row = RowOf(LastFrame(await posted.Content.ReadAsStringAsync()));
-        CurrentRowText().Match(row).Groups["text"].Value.ShouldBe("—");
+        row.ShouldContain("Teraz w wierszu nie ma polskiego tekstu.");
+        CurrentRowText().IsMatch(row).ShouldBeFalse();
     }
 
     public TranslationListStaleSaveTests(ProductionFrontendFactory factory)

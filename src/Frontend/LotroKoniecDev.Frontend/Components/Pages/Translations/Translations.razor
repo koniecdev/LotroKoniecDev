@@ -29,90 +29,7 @@
     </div>
 </section>
 
-<section class="filter-wrap">
-    <div class="container">
-        <form class="filter" method="get">
-            <div class="field">
-                <label for="search">Wyszukaj</label>
-                <input id="search" name="search" type="search" value="@_query.Search"
-                       placeholder="Tekst, FileId lub GossipId…" autocomplete="off"/>
-            </div>
-            <div class="field field-match">
-                <label for="match">Dopasowanie</label>
-                <div class="select-wrap">
-                    <select id="match" name="match" title="Cały tekst pomija spacje na brzegach i znacznik na końcu, np. [e]">
-                        <option value="" selected="@(_query.Match is TranslationSearchMatch.Contains)">Zawiera</option>
-                        <option value="@TranslationSearchMatch.WholeWord" selected="@(_query.Match is TranslationSearchMatch.WholeWord)">Całe słowo</option>
-                        <option value="@TranslationSearchMatch.WholeText" selected="@(_query.Match is TranslationSearchMatch.WholeText)">Cały tekst</option>
-                    </select>
-                    <span class="select-chev" aria-hidden="true">▾</span>
-                </div>
-            </div>
-            <div class="field field-status">
-                <label for="status">Status</label>
-                <div class="select-wrap">
-                    <select id="status" name="status">
-                        <option value="">Wszystkie</option>
-                        @foreach (TranslationStatus status in TranslationStatusDisplay.FilterableStatuses)
-                        {
-                            <option value="@status" selected="@(_query.Status == status && !_query.ChangeWaiting)">
-                                @TranslationStatusDisplay.Label(status)
-                            </option>
-                            @if (status is TranslationStatus.Approved)
-                            {
-                                @* A filter, not a status: such a row stays Zatwierdzone (spec 0014). *@
-                                <option value="@TranslationListQuery.ChangeWaitingStatusValue" selected="@_query.ChangeWaiting">
-                                    @TranslationStatusDisplay.ChangeWaitingLabel
-                                </option>
-                            }
-                        }
-                    </select>
-                    <span class="select-chev" aria-hidden="true">▾</span>
-                </div>
-            </div>
-            <div class="field field-page-size">
-                <label for="pageSize">Na stronie</label>
-                <div class="select-wrap">
-                    <select id="pageSize" name="pageSize">
-                        @foreach (int size in TranslationListQuery.PageSizeOptions)
-                        {
-                            <option value="@size" selected="@(_query.PageSize == size)">@size</option>
-                        }
-                    </select>
-                    <span class="select-chev" aria-hidden="true">▾</span>
-                </div>
-            </div>
-            <div class="field-static field-conflicts">
-                @* value="true", because the browser sends "on" for a bare checkbox, and only "true" turns the filter on. *@
-                <label class="checkbox" title="Ten sam tekst angielski ma w różnych wierszach różne tłumaczenia polskie">
-                    <input id="conflictsOnly" name="conflictsOnly" type="checkbox" value="true" checked="@_query.ConflictsOnly"/>
-                    <span class="box">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                            <path d="M20 6 9 17l-5-5"/>
-                        </svg>
-                    </span>
-                    <span>Tylko rozbieżne tłumaczenia</span>
-                </label>
-            </div>
-            @* "Mine" means the rows whose shown Polish text this user wrote (#1491, spec 0014). *@
-            <div class="field-static field-mine">
-                <label class="checkbox" title="Wiersze, w których pokazany tekst polski jest Twój; najnowszy na górze">
-                    <input id="mine" name="mine" type="checkbox" value="true" checked="@_query.Mine"/>
-                    <span class="box">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                            <path d="M20 6 9 17l-5-5"/>
-                        </svg>
-                    </span>
-                    <span>Tylko moje</span>
-                </label>
-            </div>
-            <div class="filter-actions">
-                <a class="btn btn-ghost" href="/translations">Wyczyść</a>
-                <button type="submit" class="btn btn-primary">Filtruj</button>
-            </div>
-        </form>
-    </div>
-</section>
+<TranslationListFilterForm Query="_query" ClearHref="/translations"/>
 
 <section class="container content-wrap">
     @* Blazor sends a post only to a form on the page (#1122), and the save runs before the list loads. So
@@ -178,6 +95,10 @@
             @if (pageData.TotalPages > 0)
             {
                 <span class="count">Strona @pageData.Page z @pageData.TotalPages</span>
+            }
+            @if (pageData.Links.HasLink(Rels.BulkReject))
+            {
+                <a href="@_query.ToSendBackRelativeUri(_query.Page)">Odsyłanie z powodem</a>
             }
         </div>
 
@@ -368,7 +289,9 @@
                                     }
                                 </td>
                                 <td class="col-status">
-                                    <TranslationStatusBadges Item="@item"/>
+                                    <TranslationStatusBadges Status="item.Status"
+                                                             HasChangeWaiting="TranslationListItemDisplay.HasChangeWaiting(item)"
+                                                             RejectedAt="item.RejectedAt"/>
                                 </td>
                                 <td class="col-author"><TranslationAuthorName Item="@item"/></td>
                                 <td class="col-actions">
@@ -403,55 +326,7 @@
             </div>
         }
 
-        @* The pager buttons come from the server's pagination links, never from Page and TotalPages
-           (#158). The pager sits outside the empty-state branch: a page past the end has no rows but
-           still carries first-page and last-page, so the user has a way back (#634). All four rels are
-           checked, because nothing guarantees which of them come together. *@
-        @if (pageData.Links.HasLink(Rels.FirstPage)
-             || pageData.Links.HasLink(Rels.PreviousPage)
-             || pageData.Links.HasLink(Rels.NextPage)
-             || pageData.Links.HasLink(Rels.LastPage))
-        {
-            <nav class="pager" aria-label="Stronicowanie">
-                @if (pageData.Links.HasLink(Rels.FirstPage))
-                {
-                    <a class="btn btn-ghost" href="@_query.ToPageRelativeUri(1)" rel="first">« Pierwsza</a>
-                }
-                else
-                {
-                    <span class="btn btn-ghost is-disabled" aria-disabled="true">« Pierwsza</span>
-                }
-
-                @if (pageData.Links.HasLink(Rels.PreviousPage))
-                {
-                    <a class="btn btn-ghost" href="@_query.ToPageRelativeUri(pageData.Page - 1)" rel="prev">← Poprzednia</a>
-                }
-                else
-                {
-                    <span class="btn btn-ghost is-disabled" aria-disabled="true">← Poprzednia</span>
-                }
-
-                <span class="pager-status">@pageData.Page / @pageData.TotalPages</span>
-
-                @if (pageData.Links.HasLink(Rels.NextPage))
-                {
-                    <a class="btn btn-ghost" href="@_query.ToPageRelativeUri(pageData.Page + 1)" rel="next">Następna →</a>
-                }
-                else
-                {
-                    <span class="btn btn-ghost is-disabled" aria-disabled="true">Następna →</span>
-                }
-
-                @if (pageData.Links.HasLink(Rels.LastPage))
-                {
-                    <a class="btn btn-ghost" href="@_query.ToPageRelativeUri(pageData.TotalPages)" rel="last">Ostatnia »</a>
-                }
-                else
-                {
-                    <span class="btn btn-ghost is-disabled" aria-disabled="true">Ostatnia »</span>
-                }
-            </nav>
-        }
+        <TranslationListPager Page="pageData" PageHref="_query.ToPageRelativeUri"/>
     }
 </section>
 

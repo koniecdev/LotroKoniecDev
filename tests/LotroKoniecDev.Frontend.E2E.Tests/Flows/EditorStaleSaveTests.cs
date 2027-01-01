@@ -12,7 +12,7 @@ namespace LotroKoniecDev.Frontend.E2E.Tests.Flows;
 /// </summary>
 public sealed class EditorStaleSaveTests : E2ETestBase
 {
-    private const string StaleLine = "Ktoś zapisał ten wiersz po tym, jak go otwarto.";
+    private const string StaleLine = "Tekst tego wiersza zmienił się po otwarciu strony.";
 
     private static readonly LocatorWaitForOptions LongWait = new() { Timeout = 30_000 };
 

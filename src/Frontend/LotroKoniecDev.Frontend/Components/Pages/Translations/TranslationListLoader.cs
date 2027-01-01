@@ -11,8 +11,8 @@ using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregat
 namespace LotroKoniecDev.Frontend.Components.Pages.Translations;
 
 /// <summary>
-/// The translation list's calls to the TMS. The save and the bulk approve need the rels the server gives only
-/// to the callers who may use them.
+/// The translation list's calls to the TMS. The save, the bulk approve and the bulk send-back need the rels the
+/// server gives only to the callers who may use them.
 /// </summary>
 internal sealed class TranslationListLoader
 {
@@ -59,6 +59,21 @@ internal sealed class TranslationListLoader
         return _client.PostApiResultAsync<BulkApproveTranslationsResponse>(
             bulkApproveHref,
             new BulkApproveTranslationsRequest(items),
+            cancellationToken);
+    }
+
+    /// <summary>Each item carries its own reason and the proposal the page rendered (#1345).</summary>
+    public Task<ApiResult<BulkRejectTranslationProposalsResponse>> BulkRejectAsync(
+        string bulkRejectHref,
+        IReadOnlyList<BulkRejectTranslationProposalItem> items,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(bulkRejectHref);
+        ArgumentNullException.ThrowIfNull(items);
+
+        return _client.PostApiResultAsync<BulkRejectTranslationProposalsResponse>(
+            bulkRejectHref,
+            new BulkRejectTranslationProposalsRequest(items),
             cancellationToken);
     }
 

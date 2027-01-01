@@ -1,0 +1,64 @@
+@using LotroKoniecDev.Frontend.Infrastructure.Hateoas
+@using LotroKoniecDev.TranslationSystem.Contracts.Common
+@using LotroKoniecDev.TranslationSystem.Contracts.Hateoas
+@using LotroKoniecDev.TranslationSystem.Contracts.Translations
+
+@* The pager buttons come from the server's pagination links, never from Page and TotalPages
+   (#158). The pager sits outside the empty-state branch: a page past the end has no rows but
+   still carries first-page and last-page, so the user has a way back (#634). All four rels are
+   checked, because nothing guarantees which of them come together. *@
+@if (Page.Links.HasLink(Rels.FirstPage)
+     || Page.Links.HasLink(Rels.PreviousPage)
+     || Page.Links.HasLink(Rels.NextPage)
+     || Page.Links.HasLink(Rels.LastPage))
+{
+    <nav class="pager" aria-label="Stronicowanie">
+        @if (Page.Links.HasLink(Rels.FirstPage))
+        {
+            <a class="btn btn-ghost" href="@PageHref(1)" rel="first">« Pierwsza</a>
+        }
+        else
+        {
+            <span class="btn btn-ghost is-disabled" aria-disabled="true">« Pierwsza</span>
+        }
+
+        @if (Page.Links.HasLink(Rels.PreviousPage))
+        {
+            <a class="btn btn-ghost" href="@PageHref(Page.Page - 1)" rel="prev">← Poprzednia</a>
+        }
+        else
+        {
+            <span class="btn btn-ghost is-disabled" aria-disabled="true">← Poprzednia</span>
+        }
+
+        <span class="pager-status">@Page.Page / @Page.TotalPages</span>
+
+        @if (Page.Links.HasLink(Rels.NextPage))
+        {
+            <a class="btn btn-ghost" href="@PageHref(Page.Page + 1)" rel="next">Następna →</a>
+        }
+        else
+        {
+            <span class="btn btn-ghost is-disabled" aria-disabled="true">Następna →</span>
+        }
+
+        @if (Page.Links.HasLink(Rels.LastPage))
+        {
+            <a class="btn btn-ghost" href="@PageHref(Page.TotalPages)" rel="last">Ostatnia »</a>
+        }
+        else
+        {
+            <span class="btn btn-ghost is-disabled" aria-disabled="true">Ostatnia »</span>
+        }
+    </nav>
+}
+
+@code
+{
+    [Parameter, EditorRequired]
+    public required PaginationResponse<TranslationListItemResponse> Page { get; set; }
+
+    /// <summary>The address of the same list on another page.</summary>
+    [Parameter, EditorRequired]
+    public required Func<int, string> PageHref { get; set; }
+}

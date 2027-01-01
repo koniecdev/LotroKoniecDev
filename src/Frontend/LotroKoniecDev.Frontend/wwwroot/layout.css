@@ -1281,6 +1281,21 @@ main:has(> .home-banner) {
     margin-left: 6px;
 }
 
+/* When a row's text was sent back (#1345). */
+.rejected-at {
+    color: var(--text-mute);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+}
+
+/* Under the badges and on two lines, so the date does not widen the column. */
+.col-status .rejected-at {
+    display: block;
+    max-width: 24ch;
+    margin-top: 6px;
+    white-space: normal;
+}
+
 /* The catalog list (#369): on a phone the table scrolls sideways, so the name and the bar keep a readable width. */
 .col-entry-name {
     min-width: 200px;
@@ -1780,6 +1795,94 @@ details[open] > summary.catalog-row > .catalog-name::before {
     accent-color: var(--accent);
 }
 
+/* The send-back view (#1345): one block per row, because a table cuts a wide text on a phone. */
+.send-back-rows {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+}
+
+.send-back-row {
+    padding: 16px 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+.send-back-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+    font-size: 13.5px;
+    font-variant-numeric: tabular-nums;
+}
+
+.send-back-editor {
+    margin-left: auto;
+}
+
+.send-back-texts {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px 22px;
+}
+
+.send-back-text {
+    margin-top: 6px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.send-back-author {
+    margin: 6px 0 0;
+    font-size: 12px;
+    overflow-wrap: anywhere;
+}
+
+.send-back-reason,
+.editor-reject-form {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.send-back-reason label,
+.editor-reject-form label {
+    font-size: 13px;
+}
+
+.send-back-reason .editor-textarea,
+.editor-reject-form .editor-textarea {
+    min-height: 64px;
+    padding: 10px;
+    font-size: 14px;
+}
+
+.send-back-actions {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: 16px;
+}
+
+.send-back-reload {
+    margin: 0;
+    font-size: 13.5px;
+}
+
+@media (max-width: 760px) {
+    .send-back-texts {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .send-back-editor {
+        margin-left: 0;
+    }
+}
+
 .bulk-bar {
     display: flex;
     flex-wrap: wrap;
@@ -2130,6 +2233,44 @@ details[open] > summary.catalog-row > .catalog-name::before {
     flex-direction: column;
     gap: 8px;
     margin-bottom: 14px;
+}
+
+/* The text that was sent back, with its reason, above the field that starts with it (#1345). */
+.editor-sent-back {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 12px 14px;
+    border-left: 3px solid var(--danger-dim);
+    background: var(--danger-soft);
+    border-radius: var(--radius-sm);
+}
+
+.editor-sent-back p {
+    margin: 0;
+}
+
+/* A reason can have lines of its own, and a pasted link with no place to break. */
+.rejection-reason {
+    margin: 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.editor-reject {
+    padding-top: 14px;
+    border-top: 1px dashed var(--border);
+}
+
+.editor-reject > summary {
+    width: fit-content;
+    cursor: pointer;
+    color: var(--accent);
+    font-size: 13.5px;
+}
+
+.editor-reject > .editor-reject-form {
+    margin-top: 10px;
 }
 
 /* A name of 150 letters has no place to break, and the panel cuts what overflows it. */

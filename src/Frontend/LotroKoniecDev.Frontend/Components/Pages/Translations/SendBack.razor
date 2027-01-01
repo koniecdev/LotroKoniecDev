@@ -1,0 +1,341 @@
+@page "/translations/send-back"
+@attribute [Authorize]
+@using System.Globalization
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Mvc
+@using LotroKoniecDev.Frontend.Infrastructure.Errors
+@using LotroKoniecDev.Frontend.Infrastructure.Forms
+@using LotroKoniecDev.Frontend.Infrastructure.Hateoas
+@using LotroKoniecDev.Frontend.Infrastructure.HttpClients
+@using LotroKoniecDev.TranslationSystem.Contracts.Common
+@using LotroKoniecDev.TranslationSystem.Contracts.Hateoas
+@using LotroKoniecDev.TranslationSystem.Contracts.Translations
+@using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate
+@using LotroKoniecDev.TranslationSystem.Primitives.Constants
+@inject TranslationListLoader Loader
+@inject NavigationManager Navigation
+
+@* The translation list with an open reason field under every text that can be sent back, no ticks and one button
+   (owner decision of 2026-12-28 on #1345). Not streamed, and each row is a block: in a table a phone cuts a text
+   this wide (#1611). *@
+
+<PageTitle>Odsyłanie z powodem — lotro-translator.pl</PageTitle>
+
+<section class="container page-head">
+    <div>
+        <h1>Odsyłanie z powodem</h1>
+        <p class="lede">
+            Wpisz powód przy tekstach, które chcesz odesłać do poprawy. Jeden przycisk odsyła je wszystkie, każdy ze
+            swoim powodem. Teksty bez powodu zostają bez zmian.
+        </p>
+    </div>
+    <div class="head-actions">
+        <a class="btn btn-ghost" href="@_query.ToListRelativeUri()">← Wróć do listy</a>
+    </div>
+</section>
+
+@if (_postedRows.Count == 0)
+{
+    <TranslationListFilterForm Query="_query" ClearHref="@TranslationListQuery.SendBackPath"/>
+}
+
+<section class="container content-wrap">
+    @* The texts are sent back even when the list cannot load after the redirect, so the result comes first. *@
+    @if (_postedFormName is null && Rejected is { } rejected)
+    {
+        <BulkRejectResult Rejected="@rejected" Skipped="@(Skipped ?? 0)" SkippedOwn="@(SkippedOwn ?? 0)"/>
+    }
+
+    @if (_postedRows.Count > 0)
+    {
+        @if (_problem is not null)
+        {
+            <div class="status-message status-error" role="alert">
+                <ApiProblemAlert Problem="@_problem" Fallback="Nie udało się odesłać tekstów."/>
+                @if (_loadFailed)
+                {
+                    <p>Niczego nie odesłano. Wpisane powody są poniżej.</p>
+                }
+                @if (_outcomeUnknown)
+                {
+                    <p>Nie wiadomo, czy teksty odesłano. Przy ponownej próbie już odesłane zostaną pominięte.</p>
+                }
+            </div>
+        }
+
+        @* Only the texts with a reason, as they were posted. The fresh list would mix in newer texts of the same
+           rows, and a typed reason must never land on one of them. *@
+        <form method="post" @formname="@FormName" @onsubmit="SendBackAsync" data-submit-once
+              action="@_query.ToSendBackRelativeUri(_query.Page)">
+            <AntiforgeryToken/>
+            <ol class="send-back-rows">
+                @foreach (SendBackRow row in _postedRows)
+                {
+                    <li class="panel send-back-row">
+                        <div class="send-back-head">
+                            <strong>@row.Name</strong>
+                            @EditorLink(TranslationId.FromValue(row.RowId))
+                        </div>
+                        @ReasonFields(row)
+                    </li>
+                }
+            </ol>
+            @SendButton()
+        </form>
+        <p class="send-back-reload">
+            <a href="@_query.ToSendBackRelativeUri(_query.Page)">Wczytaj listę jeszcze raz</a>
+            <span class="text-dim">Wczytanie listy od nowa kasuje wpisane powody.</span>
+        </p>
+    }
+    else if (_result is null)
+    {
+        <div class="loading-indicator">
+            <span class="li-spin"></span> Wczytywanie tłumaczeń…
+        </div>
+    }
+    else if (_result.IsFailure)
+    {
+        <div class="error-message" role="alert">
+            <span class="em-ico" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z"/>
+                    <path d="M12 9v4"/><path d="M12 17h.01"/>
+                </svg>
+            </span>
+            <div class="em-body">
+                <ApiProblemAlert Problem="@_result.ProblemDetails"
+                                 Fallback="Nie udało się wczytać tłumaczeń."
+                                 HeadlineClass="t"/>
+            </div>
+        </div>
+        <PostedFormTarget IsPageForm="@(static formName => formName == FormName)"/>
+    }
+    else if (!_result.Value.Links.HasLink(Rels.BulkReject))
+    {
+        <div class="status-message status-warning" role="status">
+            <p>Twoje konto nie może odsyłać tekstów.</p>
+        </div>
+        <PostedFormTarget IsPageForm="@(static formName => formName == FormName)"/>
+    }
+    else
+    {
+        PaginationResponse<TranslationListItemResponse> pageData = _result.Value;
+        bool anyRejectable = pageData.Items.Any(TranslationListItemDisplay.IsRejectable);
+
+        <div class="results-meta">
+            <span class="count">Znaleziono: <strong>@pageData.TotalCount</strong></span>
+            @if (pageData.TotalPages > 0)
+            {
+                <span class="count">Strona @pageData.Page z @pageData.TotalPages</span>
+            }
+        </div>
+
+        @if (_noReasonTyped)
+        {
+            <div class="status-message status-warning" role="alert">
+                <p>Wpisz powód przy co najmniej jednym tekście.</p>
+            </div>
+        }
+
+        @if (anyRejectable)
+        {
+            <form method="post" @formname="@FormName" @onsubmit="SendBackAsync" data-submit-once
+                  action="@_query.ToSendBackRelativeUri(_query.Page)">
+                <AntiforgeryToken/>
+                @Rows(pageData.Items)
+                @SendButton()
+            </form>
+        }
+        else
+        {
+            <div class="status-message status-warning" role="status">
+                <p>Na tej stronie listy nie ma tekstu, który możesz odesłać.</p>
+            </div>
+            @Rows(pageData.Items)
+            <PostedFormTarget IsPageForm="@(static formName => formName == FormName)"/>
+        }
+
+        @if (anyRejectable && pageData.TotalPages > 1)
+        {
+            <p class="text-dim send-back-reload">Przejście na inną stronę listy kasuje wpisane powody.</p>
+        }
+        <TranslationListPager Page="pageData" PageHref="_query.ToSendBackRelativeUri"/>
+    }
+</section>
+
+@code
+{
+    private const string FormName = "bulk-reject";
+
+    private TranslationListQuery _query = TranslationListQuery.From(null, null, 1);
+    private ApiResult<PaginationResponse<TranslationListItemResponse>>? _result;
+
+    /// <summary>
+    /// The posted texts with a reason. Set before the handler runs, so the form that Blazor looks for is on the page
+    /// whatever became of the list.
+    /// </summary>
+    private IReadOnlyList<SendBackRow> _postedRows = [];
+
+    private string? _postedFormName;
+    private ProblemDetails? _problem;
+    private bool _loadFailed;
+    private bool _outcomeUnknown;
+    private bool _noReasonTyped;
+
+    [SupplyParameterFromQuery]
+    private string? Search { get; set; }
+
+    [SupplyParameterFromQuery]
+    private string? Status { get; set; }
+
+    [SupplyParameterFromQuery]
+    private int Page { get; set; }
+
+    [SupplyParameterFromQuery]
+    private int? PageSize { get; set; }
+
+    /// <summary>Strings, as on the list: a value that is not a bool or a mode must not break the page.</summary>
+    [SupplyParameterFromQuery]
+    private string? ConflictsOnly { get; set; }
+
+    [SupplyParameterFromQuery]
+    private string? Match { get; set; }
+
+    [SupplyParameterFromQuery]
+    private string? Mine { get; set; }
+
+    /// <summary>Set by the redirect after a good send-back. Null on a plain GET.</summary>
+    [SupplyParameterFromQuery]
+    private int? Rejected { get; set; }
+
+    [SupplyParameterFromQuery]
+    private int? Skipped { get; set; }
+
+    [SupplyParameterFromQuery]
+    private int? SkippedOwn { get; set; }
+
+    [CascadingParameter]
+    private HttpContext? HttpContext { get; set; }
+
+    /// <summary>The typed reasons, keyed by the text they were written for (see <see cref="SendBackRows"/>).</summary>
+    [SupplyParameterFromForm(FormName = FormName)]
+    private Dictionary<Guid, string>? Reasons { get; set; }
+
+    [SupplyParameterFromForm(FormName = FormName)]
+    private Dictionary<Guid, Guid>? RowIds { get; set; }
+
+    [SupplyParameterFromForm(FormName = FormName)]
+    private Dictionary<Guid, string>? RowNames { get; set; }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _query = TranslationListQuery.From(
+            Search,
+            Status,
+            Page,
+            PageSize,
+            TranslationListQuery.ParseConflictsOnly(ConflictsOnly),
+            TranslationListQuery.ParseMatch(Match),
+            TranslationListQuery.ParseMine(Mine));
+        _postedFormName = PostedForm.NameOf(HttpContext);
+        _postedRows = _postedFormName == FormName ? SendBackRows.From(Reasons, RowIds, RowNames) : [];
+
+        // A post reads the list too, because only the list has the address of the send-back.
+        _result = await Loader.LoadAsync(_query, CancellationToken.None);
+    }
+
+    private async Task SendBackAsync()
+    {
+        if (_postedRows.Count == 0)
+        {
+            _noReasonTyped = true;
+            return;
+        }
+
+        if (_result is not { IsSuccess: true } list)
+        {
+            _problem = _result?.ProblemDetails;
+            _loadFailed = true;
+            return;
+        }
+
+        if (list.Value.Links.FindLink(Rels.BulkReject) is not { } bulkRejectLink)
+        {
+            _problem = TranslationRejectProblems.RoleLost();
+            return;
+        }
+
+        ApiResult<BulkRejectTranslationProposalsResponse> result = await Loader.BulkRejectAsync(
+            bulkRejectLink.Href,
+            [.. _postedRows.Select(row => new BulkRejectTranslationProposalItem(row.RowId, row.ProposalId, row.Reason))],
+            CancellationToken.None);
+        if (result.IsSuccess)
+        {
+            // Redirect after post (#321). A failure does not redirect, so the reasons stay on screen.
+            Navigation.NavigateTo(_query.ToSendBackRelativeUriWithResult(
+                result.Value.Rejected, result.Value.Skipped, result.Value.SkippedOwn));
+            return;
+        }
+
+        _problem = TranslationRejectProblems.FromBulk(result.ProblemDetails);
+        _outcomeUnknown = ApiProblemCopy.IsOutcomeUnknown(result.ProblemDetails);
+    }
+
+    private RenderFragment Rows(IReadOnlyCollection<TranslationListItemResponse> items) =>
+        @<ol class="send-back-rows">
+            @foreach (TranslationListItemResponse item in items)
+            {
+                string? shownText = TranslationListItemDisplay.ShownText(item);
+                <li class="panel send-back-row">
+                    <div class="send-back-head">
+                        <strong>@RowName(item)</strong>
+                        <TranslationStatusBadges Status="item.Status"
+                                                 HasChangeWaiting="TranslationListItemDisplay.HasChangeWaiting(item)"
+                                                 RejectedAt="item.RejectedAt"/>
+                        @EditorLink(item.Id)
+                    </div>
+                    <div class="send-back-texts">
+                        <div>
+                            <h2 class="editor-pane-subtitle">Tekst angielski</h2>
+                            <div class="send-back-text">@item.SourceText</div>
+                        </div>
+                        <div>
+                            <h2 class="editor-pane-subtitle">Tłumaczenie polskie</h2>
+                            <div class="send-back-text">@(string.IsNullOrWhiteSpace(shownText) ? "—" : shownText)</div>
+                            @if (TranslationListItemDisplay.Shown(item).Author is { } author)
+                            {
+                                <p class="text-dim send-back-author">Zapisane przez: @author.DisplayName</p>
+                            }
+                        </div>
+                    </div>
+                    @if (TranslationListItemDisplay.IsRejectable(item))
+                    {
+                        @ReasonFields(new SendBackRow(item.ProposalToApprove!.Id.Value, item.Id.Value, RowName(item), string.Empty))
+                    }
+                </li>
+            }
+        </ol>;
+
+    private static RenderFragment ReasonFields(SendBackRow row) =>
+        @<div class="send-back-reason">
+            <input type="hidden" name="RowIds[@row.ProposalId]" value="@row.RowId"/>
+            <input type="hidden" name="RowNames[@row.ProposalId]" value="@row.Name"/>
+            <label for="reason-@row.ProposalId">
+                Powód odesłania (najwyżej @TranslationRejectionLimits.MaxReasonLength znaków)<span class="visually-hidden">, @row.Name</span>
+            </label>
+            <textarea id="reason-@row.ProposalId" name="Reasons[@row.ProposalId]" class="editor-textarea" rows="2"
+                      maxlength="@TranslationRejectionLimits.MaxReasonLength">@row.Reason</textarea>
+        </div>;
+
+    private static RenderFragment SendButton() =>
+        @<div class="send-back-actions">
+            <button type="submit" class="btn btn-primary" data-busy-label="Odsyłanie…">Odeślij z powodem</button>
+        </div>;
+
+    /// <summary>In a new tab, so the typed reasons stay.</summary>
+    private RenderFragment EditorLink(TranslationId rowId) =>
+        @<a class="send-back-editor" href="@_query.ToEditorRelativeUri(rowId)" target="_blank" rel="noopener">Otwórz w edytorze<span class="visually-hidden"> (nowa karta)</span></a>;
+
+    private static string RowName(TranslationListItemResponse item) =>
+        string.Create(CultureInfo.InvariantCulture, $"FileId {item.FileId}, GossipId {item.GossipId}");
+}

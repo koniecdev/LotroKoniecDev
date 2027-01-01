@@ -27,6 +27,10 @@ internal static class TranslationListItemDisplay
     public static bool IsApprovable(TranslationListItemResponse item) =>
         item.ProposalToApprove?.Links.HasLink(Rels.Approve) == true;
 
+    /// <summary>As <see cref="IsApprovable"/>: never the caller's own text, and never one that is already decided.</summary>
+    public static bool IsRejectable(TranslationListItemResponse item) =>
+        item.ProposalToApprove?.Links.HasLink(Rels.Reject) == true;
+
     public static bool HasChangeWaiting(TranslationListItemResponse item) =>
         item.Status is TranslationStatus.Approved && item.ProposalToApprove is not null;
 }

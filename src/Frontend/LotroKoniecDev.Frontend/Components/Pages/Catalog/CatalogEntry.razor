@@ -481,7 +481,11 @@
                                                     @TranslationListItemDisplay.ShownText(item)
                                                 }
                                             </td>
-                                            <td class="col-status"><TranslationStatusBadges Item="@item"/></td>
+                                            <td class="col-status">
+                                                <TranslationStatusBadges Status="item.Status"
+                                                                         HasChangeWaiting="TranslationListItemDisplay.HasChangeWaiting(item)"
+                                                                         RejectedAt="item.RejectedAt"/>
+                                            </td>
                                             <td class="col-author"><TranslationAuthorName Item="@item"/></td>
                                             <td class="col-actions">
                                                 @if (item.Links.HasLink(Rels.Upsert))

@@ -121,7 +121,7 @@ internal sealed class ListSameSourceTextTranslations : IEndpoint
             _readDbContext = readDbContext;
         }
 
-        /// <param name="ShownText">The text the row's form starts from: the waiting one, else the live one.</param>
+        /// <param name="ShownText">The Polish the row has: the waiting text, else the live one.</param>
         private sealed record AskedRow(string SourceText, string? ArgsOrder, string? ArgsId, string? ShownText);
 
         private sealed record GroupSummary(

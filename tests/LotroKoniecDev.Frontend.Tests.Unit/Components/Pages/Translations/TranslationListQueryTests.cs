@@ -432,8 +432,52 @@ public sealed class TranslationListQueryTests
 
         PropertyInfo[] fields = typeof(TranslationListQuery).GetProperties(BindingFlags.Public | BindingFlags.Instance);
 
+        // „Odrzucone” and „Poprawka czeka” are two values of one field, so one query never has both.
+        TranslationListQuery rejected = TranslationListQuery.From(search: null, status: "Rejected", page: 1);
         fields.ShouldNotBeEmpty();
-        fields.ShouldAllBe(field => !Equals(field.GetValue(EveryFieldSet), field.GetValue(defaults)));
+        fields.ShouldAllBe(field => !Equals(field.GetValue(EveryFieldSet), field.GetValue(defaults))
+                                    || !Equals(field.GetValue(rejected), field.GetValue(defaults)));
+    }
+
+    [Theory]
+    [InlineData("Rejected")]
+    [InlineData(" rejected ")]
+    public void From_WithTheRejectedStatusValue_AsksTheApiForTheSentBackRowsOfEveryStatus(string status)
+    {
+        TranslationListQuery query = TranslationListQuery.From(search: null, status: status, page: 1);
+
+        ListTranslationsRequest request = query.ToApiRequest();
+        request.Rejected.ShouldBeTrue();
+        request.Status.ShouldBeNull();
+        request.ChangeWaiting.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void RejectedFilter_SurvivesEveryAddressAndTheStepToAnotherPage()
+    {
+        TranslationListQuery query = TranslationListQuery.From(search: null, status: "Rejected", page: 2);
+
+        query.ToPageRelativeUri(2).ShouldBe("/translations?page=2&status=Rejected");
+        TranslationListQuery.FromPageQuery(query.ToEditorRelativeUri(RowId)).ShouldBe(query);
+        query.AtPage(3).Rejected.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void ToSendBackRelativeUri_KeepsEveryFilterOfTheList()
+    {
+        string uri = EveryFieldSet.ToSendBackRelativeUri(3);
+
+        uri.ShouldStartWith("/translations/send-back?page=3&");
+        TranslationListQuery.FromPageQuery(uri).ShouldBe(EveryFieldSet);
+    }
+
+    [Fact]
+    public void ToSendBackRelativeUriWithResult_KeepsTheListAndCarriesTheCounts()
+    {
+        TranslationListQuery query = TranslationListQuery.From(search: null, status: "Draft", page: 2);
+
+        query.ToSendBackRelativeUriWithResult(rejected: 12, skipped: 3, skippedOwn: 1)
+            .ShouldBe("/translations/send-back?page=2&status=Draft&rejected=12&skipped=3&skippedOwn=1");
     }
 
     [Fact]

@@ -162,4 +162,19 @@ internal sealed class TranslationEditorLoader
             request,
             cancellationToken);
     }
+
+    /// <summary>Follows the waiting proposal's <c>reject</c> href, with the proposal the page rendered (#1345).</summary>
+    public Task<ApiResult> RejectAsync(
+        string rejectHref,
+        RejectTranslationProposalRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(rejectHref);
+        ArgumentNullException.ThrowIfNull(request);
+
+        return _client.PostApiResultAsync(
+            rejectHref,
+            request,
+            cancellationToken);
+    }
 }

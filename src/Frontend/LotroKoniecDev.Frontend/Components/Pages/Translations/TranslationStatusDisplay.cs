@@ -15,6 +15,14 @@ internal static class TranslationStatusDisplay
 
     public const string ChangeWaitingBadgeClass = "badge-info";
 
+    /// <summary>A row with nothing in the game whose last text was sent back. Also the filter for both labels.</summary>
+    public const string RejectedLabel = "Odrzucone";
+
+    /// <summary>The approved text stays, and a newer one was sent back.</summary>
+    public const string ChangeRejectedLabel = "Poprawka odrzucona";
+
+    public const string RejectedBadgeClass = "badge-danger";
+
     /// <summary>In the order they are shown.</summary>
     public static IReadOnlyList<TranslationStatus> FilterableStatuses { get; } =
     [

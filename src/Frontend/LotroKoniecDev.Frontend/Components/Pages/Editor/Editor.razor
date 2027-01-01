@@ -6,6 +6,7 @@
 @using LotroKoniecDev.Frontend.Components.Pages.Catalog
 @using LotroKoniecDev.Frontend.Components.Pages.Translations
 @using LotroKoniecDev.Frontend.Infrastructure.Errors
+@using LotroKoniecDev.Frontend.Infrastructure.Formatting
 @using LotroKoniecDev.Frontend.Infrastructure.Forms
 @using LotroKoniecDev.Frontend.Infrastructure.Hateoas
 @using LotroKoniecDev.Frontend.Infrastructure.HttpClients
@@ -104,6 +105,7 @@
                 </div>
             }
             @RestoredLine()
+            @SentBackLine()
             @NextRowLines()
             <div class="error-message" role="alert">
                 <span class="em-ico" aria-hidden="true">
@@ -119,7 +121,24 @@
                 </div>
             </div>
 
-            <PostedFormTarget IsPageForm="@(static formName => formName is ApproveFormName or RestoreFormName)"/>
+            @if (_postedFormName == RejectFormName && HasTypedReason)
+            {
+                @* The row did not load, so nothing was sent, and the typed reason stays in a form that can be sent
+                   again (#1122). *@
+                <section class="panel">
+                    <header class="panel-head">
+                        <h2>Odesłanie z powodem</h2>
+                    </header>
+                    <div class="panel-body">
+                        <p>Niczego nie odesłano. Wpisany powód jest poniżej.</p>
+                        @RejectForm(RejectProposalIdField, ReasonField)
+                    </div>
+                </section>
+            }
+            else
+            {
+                <PostedFormTarget IsPageForm="@(static formName => formName is ApproveFormName or RestoreFormName or RejectFormName)"/>
+            }
         }
         else
         {
@@ -131,9 +150,10 @@
     else
     {
         TranslationDetailResponse detail = _detail;
-        string? shownText = ShownText(detail);
+        string? fieldText = FieldText(detail);
+        TranslationProposalResponse? sentBack = SentBackProposal(detail);
         // The warnings read a typed text in the form the save stores and counts; the textarea keeps it as typed.
-        string? checkedText = _draftText is null ? shownText : StoredPolish.From(_draftText, detail.SourceText);
+        string? checkedText = _draftText is null ? fieldText : StoredPolish.From(_draftText, detail.SourceText);
         PlaceholderComparison comparison = PlaceholderAnalyzer.Compare(detail.SourceText, checkedText);
         IReadOnlyList<TranslationSlip> slips = TranslationWarnings.For(detail, checkedText);
         // A row with nothing to translate has no stored Polish and takes none, so a warning could only ask for a
@@ -148,15 +168,9 @@
         <div class="results-meta">
             <span class="count">FileId <strong class="mono"><FileIdLink FileId="detail.FileId"/></strong></span>
             <span class="count">GossipId <strong class="mono">@detail.GossipId</strong></span>
-            <span class="badge @TranslationStatusDisplay.BadgeClass(detail.Status)">
-                <span class="dot"></span>@TranslationStatusDisplay.Label(detail.Status)
-            </span>
-            @if (HasChangeWaiting(detail))
-            {
-                <span class="badge @TranslationStatusDisplay.ChangeWaitingBadgeClass">
-                    <span class="dot"></span>@TranslationStatusDisplay.ChangeWaitingLabel
-                </span>
-            }
+            <TranslationStatusBadges Status="detail.Status"
+                                     HasChangeWaiting="HasChangeWaiting(detail)"
+                                     RejectedAt="sentBack?.DecidedAt"/>
         </div>
 
         @* A success flag stays in the URL after its redirect. It shows only on a GET, and it is hidden when the
@@ -167,7 +181,7 @@
                 <ApiProblemAlert Problem="@_saveProblem" Fallback="Nie udało się zapisać tłumaczenia."/>
                 @if (_showsCurrentText)
                 {
-                    <CurrentRowText Text="@shownText"/>
+                    <CurrentRowText Text="@ShownText(detail)"/>
                 }
                 @if (_fillOutcomeUnknown)
                 {
@@ -208,6 +222,14 @@
             </div>
         }
         @RestoredLine()
+
+        @if (_rejectProblem is not null)
+        {
+            <div class="status-message status-error" role="alert">
+                <ApiProblemAlert Problem="@_rejectProblem" Fallback="Nie udało się odesłać tekstu."/>
+            </div>
+        }
+        @SentBackLine()
 
         @NextRowLines()
 
@@ -305,21 +327,34 @@
                         LinkDto? upsertLink = detail.Links.FindLink(Rels.Upsert);
                     }
                     @* A save never changes what players get, so the live text stays on screen next to the
-                       newer text that waits (spec 0014). *@
-                    @if (detail.LiveProposal is { } liveProposal && detail.WaitingProposal is not null)
+                       newer text that waits or was sent back (spec 0014). *@
+                    @if (detail.LiveProposal is { } liveProposal && (detail.WaitingProposal ?? sentBack) is not null)
                     {
                         <div class="editor-live">
                             <h3 class="editor-pane-subtitle">@LiveHeading(detail)</h3>
                             <div class="editor-source"><HighlightedText Text="@liveProposal.Text"/></div>
                             @ProposalCaption(liveProposal.Author, detail.Status is TranslationStatus.Approved ? detail.Approver : null)
                         </div>
-                        <h3 class="editor-pane-subtitle">Czeka na zatwierdzenie</h3>
+                        @if (detail.WaitingProposal is not null)
+                        {
+                            <h3 class="editor-pane-subtitle">Czeka na zatwierdzenie</h3>
+                        }
                     }
-                    @if (CaptionsShownText(detail, upsertLink is not null))
+                    @if (sentBack is not null)
+                    {
+                        <div class="editor-sent-back">
+                            <h3 class="editor-pane-subtitle">Tekst odesłany do poprawy</h3>
+                            <p class="text-dim">@SentBackCaption(sentBack)</p>
+                            <p class="rejection-reason"><strong>Powód:</strong> @sentBack.RejectionReason</p>
+                        </div>
+                    }
+                    @if (CaptionsFieldText(detail, upsertLink is not null))
                     {
                         @ProposalCaption(
-                            ShownAuthor(detail),
-                            detail is { Status: TranslationStatus.Approved, WaitingProposal: null } ? detail.Approver : null)
+                            FieldAuthor(detail),
+                            detail is { Status: TranslationStatus.Approved, WaitingProposal: null } && sentBack is null
+                                ? detail.Approver
+                                : null)
                     }
                     @if (upsertLink is not null)
                     {
@@ -335,12 +370,12 @@
                             <label class="visually-hidden" for="translated">Tłumaczenie polskie</label>
                             <textarea id="translated" name="DraftField" class="editor-textarea mono" rows="8"
                                       maxlength="@DatFormatConstants.MaxTranslatedTextLength"
-                                      placeholder="Wpisz tłumaczenie…">@TextareaContent(_draftText ?? shownText)</textarea>
+                                      placeholder="Wpisz tłumaczenie…">@TextareaContent(_draftText ?? fieldText)</textarea>
                             @if (OffersNext)
                             {
                                 @* What the field showed before any typing, so "Zapisz i następny" can tell an
                                    unchanged text (owner decision of 2026-11-25 on #1490). *@
-                                <input type="hidden" name="ShownTextField" value="@(_postedShownText ?? shownText)"/>
+                                <input type="hidden" name="ShownTextField" value="@(_postedShownText ?? fieldText)"/>
                             }
                             <div class="editor-actions editor-save-actions" style="margin-top: 12px;">
                                 <button type="submit" class="btn btn-primary">Zapisz</button>
@@ -370,9 +405,9 @@
                     else
                     {
                         @* A removed row still shows its Polish (spec 0014). *@
-                        @if (!string.IsNullOrEmpty(shownText))
+                        @if (!string.IsNullOrEmpty(fieldText))
                         {
-                            <div class="editor-source editor-read-only"><HighlightedText Text="@shownText"/></div>
+                            <div class="editor-source editor-read-only"><HighlightedText Text="@fieldText"/></div>
                         }
                         <p class="text-dim">@ReadOnlyLine(detail)</p>
                         @if (_postedFormName == SaveFormName)
@@ -406,7 +441,7 @@
                             }
                             @if (liveApprovable)
                             {
-                                <button type="submit" class="btn btn-ghost" name="ProposalIdField" value="@detail.LiveProposal!.Id">@(waitingApprovable ? ApproveAgainLabel : "Zatwierdź")</button>
+                                <button type="submit" class="btn btn-ghost" name="ProposalIdField" value="@detail.LiveProposal!.Id">@(waitingApprovable || sentBack is not null ? ApproveAgainLabel : "Zatwierdź")</button>
                             }
                         </form>
                     }
@@ -415,6 +450,26 @@
                         @* The text was approved or replaced after the page was shown. Blazor sends a post only to a
                            form on the page, so the form stays, hidden, and its handler shows the conflict (#1488). *@
                         <form method="post" @formname="@ApproveFormName" @onsubmit="ApproveAsync" hidden></form>
+                    }
+
+                    @if (RejectLink(detail) is not null)
+                    {
+                        <details class="editor-reject" open="@(_reasonInTheForm is not null)">
+                            <summary>Odeślij do poprawy</summary>
+                            @RejectForm(detail.WaitingProposal!.Id.Value, _reasonInTheForm)
+                        </details>
+                    }
+                    else if (_postedFormName == RejectFormName)
+                    {
+                        @* The text was decided or replaced after the page was shown, so the form stays, hidden, as the
+                           one above does (#1488). *@
+                        <form method="post" @formname="@RejectFormName" @onsubmit="RejectAsync" hidden></form>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(_reasonNotSent))
+                    {
+                        @* Never in the form: that one is about a newer text by now. *@
+                        <label class="editor-pane-subtitle" for="unsent-reason">Powód, którego nie wysłano</label>
+                        <textarea id="unsent-reason" class="editor-textarea" rows="3" readonly>@_reasonNotSent</textarea>
                     }
                 </div>
             </section>
@@ -568,6 +623,8 @@
 
     private const string RestoreFormName = "restore-translation";
 
+    private const string RejectFormName = "reject-translation";
+
     /// <summary>The value of the "Zapisz i następny" button; "Zapisz" sends none (spec 0018).</summary>
     private const string NextSaveAction = "next";
 
@@ -592,6 +649,7 @@
     private const string NextFailedFlag = "nextFailed";
     private const string FilledFlag = "filled";
     private const string RestoredFlag = "restored";
+    private const string RejectedFlag = "rejected";
 
     /// <summary>The history's page in the editor's address (#50).</summary>
     private const string HistoryPageName = "historyPage";
@@ -608,6 +666,7 @@
     private ProblemDetails? _saveProblem;
     private ProblemDetails? _approveProblem;
     private ProblemDetails? _restoreProblem;
+    private ProblemDetails? _rejectProblem;
     private string? _draftText;
     private string? _postedFormName;
 
@@ -652,6 +711,13 @@
     private bool _historyLoaded;
 
     private bool _restored;
+    private bool _sentBack;
+
+    /// <summary>A refused reason goes back into the form only while the text it was written for still waits.</summary>
+    private string? _reasonInTheForm;
+
+    /// <summary>A reason typed for a text that no longer waits. The page only shows it, to copy.</summary>
+    private string? _reasonNotSent;
 
     /// <summary>
     /// What the editor's address says about where the translator came from, for every way out of the editor (#1452,
@@ -698,6 +764,12 @@
     [SupplyParameterFromForm(FormName = RestoreFormName)]
     private string? RestoreUpdatedAtField { get; set; }
 
+    [SupplyParameterFromForm(FormName = RejectFormName)]
+    private Guid RejectProposalIdField { get; set; }
+
+    [SupplyParameterFromForm(FormName = RejectFormName)]
+    private string? ReasonField { get; set; }
+
     /// <summary>
     /// Set by the redirect, so the confirmation needs no per-user state on the server (#321). A manual
     /// reload shows it again, which is harmless.
@@ -726,11 +798,16 @@
     [SupplyParameterFromQuery(Name = RestoredFlag)]
     private string? Restored { get; set; }
 
+    [SupplyParameterFromQuery(Name = RejectedFlag)]
+    private string? Rejected { get; set; }
+
     /// <summary>
     /// Read as text, so a value that is not a page number shows the newest entries instead of failing (#1356).
     /// </summary>
     [SupplyParameterFromQuery(Name = HistoryPageName)]
     private string? HistoryPage { get; set; }
+
+    private bool HasTypedReason => TranslationRejectionReasonText.Clean(ReasonField).Length > 0;
 
     private CatalogEntryAddress? OriginEntry => _origin as CatalogEntryAddress;
 
@@ -796,6 +873,7 @@
         _previousSaved = _postedFormName is null && IsOn(PreviousSaved);
         _nextFailed = _postedFormName is null && IsOn(NextFailed);
         _restored = _postedFormName is null && IsOn(Restored);
+        _sentBack = _postedFormName is null && IsOn(Rejected);
         _filledCount = _postedFormName is null
                        && int.TryParse(Filled, NumberStyles.None, CultureInfo.InvariantCulture, out int filled)
             ? filled
@@ -846,6 +924,9 @@
 
     private Task RestoreAsync() =>
         PostAsync(RestoreOrRedirectAsync);
+
+    private Task RejectAsync() =>
+        PostAsync(RejectOrRedirectAsync);
 
     /// <summary>
     /// Every form of this page posts through here. A good post redirects to a GET that loads the panel, the history and
@@ -1082,6 +1163,80 @@
     }
 
     /// <summary>
+    /// Sends the text the reviewer saw back with their reason (#1345). Only the href comes from the row read on this
+    /// post. A second click finds the text sent back already: with the same reason that is the outcome asked for,
+    /// and with another one the first reason stays (spec 0014).
+    /// </summary>
+    /// <returns><c>true</c> when the page redirects as sent back.</returns>
+    private async Task<bool> RejectOrRedirectAsync()
+    {
+        string reason = ReasonField ?? string.Empty;
+
+        // The page says so already, next to the load error, and keeps the reason.
+        if (_detail is not { } detail)
+        {
+            return false;
+        }
+
+        if (SentBackProposal(detail) is { } sentBack && sentBack.Id.Value == RejectProposalIdField)
+        {
+            if (TranslationRejectionReasonText.Clean(reason) == sentBack.RejectionReason)
+            {
+                Navigation.NavigateTo(EditorUriWithFlags(RejectedFlag));
+                return true;
+            }
+
+            _rejectProblem = TranslationRejectProblems.AlreadySentBack();
+            _reasonNotSent = reason;
+            return false;
+        }
+
+        if (RejectLink(detail) is not { } rejectLink)
+        {
+            _rejectProblem = TranslationRejectProblems.NotOffered();
+            _reasonNotSent = reason;
+            return false;
+        }
+
+        if (HasTypedReason)
+        {
+            ApiResult result = await Loader.RejectAsync(
+                rejectLink.Href, new RejectTranslationProposalRequest(RejectProposalIdField, reason), CancellationToken.None);
+            if (result.IsSuccess)
+            {
+                Navigation.NavigateTo(EditorUriWithFlags(RejectedFlag));
+                return true;
+            }
+
+            _rejectProblem = TranslationRejectProblems.FromEditor(result.ProblemDetails);
+
+            // A save can land between this post's read and its reject, and the sentence points at the row as it is now.
+            if (detail.WaitingProposal?.Id.Value == RejectProposalIdField
+                && ApiProblemCopy.IsStaleProposalRefusal(result.ProblemDetails)
+                && await Loader.LoadAsync(detail.Id, CancellationToken.None) is { IsSuccess: true } current)
+            {
+                detail = current.Value;
+                _detail = detail;
+            }
+        }
+        else
+        {
+            _rejectProblem = TranslationRejectProblems.BlankReason();
+        }
+
+        if (detail.WaitingProposal?.Id.Value == RejectProposalIdField)
+        {
+            _reasonInTheForm = reason;
+        }
+        else
+        {
+            _reasonNotSent = reason;
+        }
+
+        return false;
+    }
+
+    /// <summary>
     /// A second click, or another admin, already made the posted proposal live, or put a copy of it live (an
     /// approval again or a restore): that is the outcome asked for, so nothing is sent.
     /// </summary>
@@ -1175,7 +1330,7 @@
         // A copy of the stored text leaves out the drafts that already hold it (#1648).
         int rowsToFill = IsStoredText(_detail, _draftText) ? panel.FillableWithOtherTextCount : panel.FillableIdenticalCount;
         await ShowFailedSaveAsync(FillProblem(result.ProblemDetails, rowsToFill));
-        if (IsOutcomeUnknown(result.ProblemDetails))
+        if (ApiProblemCopy.IsOutcomeUnknown(result.ProblemDetails))
         {
             // The rows may be saved already, so the panel shows them as they are now.
             _fillOutcomeUnknown = true;
@@ -1449,17 +1604,20 @@
             : null;
 
     /// <summary>
-    /// An old text refused for its marker count, while a newer one waits, gets its own sentence: the text field
-    /// shows the newer text, so the usual "fix it and save" would point at the wrong text (#1524).
+    /// An old text refused for its marker count, while the field shows another one, gets its own sentence: the
+    /// usual "fix it and save" would point at the wrong text (#1524).
     /// </summary>
     private ProblemDetails? ApproveProblem(ProblemDetails? problem) =>
         problem is not null
         && ApiProblemCopy.ReadErrorCode(problem) == ApiProblemCopy.PlaceholderCountMismatchCode
-        && _detail is { WaitingProposal: not null, LiveProposal: { } live }
+        && _detail is { LiveProposal: { } live } detail
         && live.Id.Value == ProposalIdField
+        && (detail.WaitingProposal ?? SentBackProposal(detail)) is not null
             ? ApiProblemCopy.FrontendAuthored(
                 $"Nie można ponownie zatwierdzić starego tekstu, bo ma inną liczbę znaczników {PlaceholderAnalyzer.Placeholder} niż obecny tekst angielski.",
-                "Sprawdź nowszy tekst, który czeka na zatwierdzenie.",
+                detail.WaitingProposal is not null
+                    ? "Sprawdź nowszy tekst, który czeka na zatwierdzenie."
+                    : "W polu jest odesłany tekst. Popraw go i zapisz.",
                 StatusCodes.Status400BadRequest)
             : problem;
 
@@ -1470,14 +1628,6 @@
                 $"Kopia do {RowsGenitive(rowsToFill)} nie mieści się w dziennym limicie zapisów. Sam ten wiersz możesz zapisać przyciskiem „Zapisz”.",
                 status: StatusCodes.Status429TooManyRequests)
             : problem;
-
-    /// <summary>
-    /// A server error or a timeout can come after the commit. Only a failure the website knows never left (a
-    /// connection that was never made) is known to have changed nothing.
-    /// </summary>
-    private static bool IsOutcomeUnknown(ProblemDetails? problem) =>
-        problem?.Status is >= StatusCodes.Status500InternalServerError
-        && !ApiProblemCopy.WasNeverSent(problem);
 
     /// <summary>The panel sentence only when the panel read after the failure worked.</summary>
     private string UnknownOutcomeLine() =>
@@ -1493,7 +1643,7 @@
 
     /// <summary>
     /// "Unchanged" as the API decides it for the fill: the typed text, in the form the save stores, is the
-    /// text the form shows (spec 0014).
+    /// text the row has (spec 0014).
     /// </summary>
     private static bool IsStoredText(TranslationDetailResponse detail, string typedText) =>
         ShownText(detail) is { } shownText
@@ -1503,23 +1653,53 @@
             StringComparison.Ordinal);
 
     /// <summary>
-    /// The text the form starts from: the waiting proposal, else the live text (spec 0014). A row the previous
-    /// app revision wrote carries no proposals, so it shows the row's own text.
+    /// The Polish the row has, as the API reads it: the waiting proposal, else the live text (spec 0014). A text
+    /// that was sent back is not the row's text any more, so the form can start from another one:
+    /// <see cref="FieldText"/>.
     /// </summary>
     private static string? ShownText(TranslationDetailResponse detail) =>
         detail.WaitingProposal?.Text ?? detail.TranslatedText;
 
-    /// <summary>The author of <see cref="ShownText"/>, from the same object as the text (#1544).</summary>
-    private static TranslatorSummaryResponse? ShownAuthor(TranslationDetailResponse detail) =>
-        detail.WaitingProposal is { } waiting ? waiting.Author : detail.Submitter;
+    /// <summary>The text that was sent back last, while no newer one waits.</summary>
+    private static TranslationProposalResponse? SentBackProposal(TranslationDetailResponse detail) =>
+        detail.WaitingProposal is null ? detail.RejectedProposal : null;
 
     /// <summary>
-    /// A text typed over the stored one is not its author's, so the caption hides while the form holds it. A
-    /// read-only row shows the stored text on its own, and the typed text in its own box.
+    /// The text the form starts from: the waiting one, else the one sent back, so its author can correct it, else
+    /// the live one (#1345).
     /// </summary>
-    private bool CaptionsShownText(TranslationDetailResponse detail, bool drawsForm) =>
-        !string.IsNullOrEmpty(ShownText(detail))
-        && (!drawsForm || _draftText is null || IsStoredText(detail, _draftText));
+    private static string? FieldText(TranslationDetailResponse detail) =>
+        SentBackProposal(detail)?.Text ?? ShownText(detail);
+
+    /// <summary>The author of <see cref="FieldText"/>, from the same object as the text (#1544).</summary>
+    private static TranslatorSummaryResponse? FieldAuthor(TranslationDetailResponse detail) =>
+        (detail.WaitingProposal ?? SentBackProposal(detail))?.Author ?? detail.Submitter;
+
+    private static bool IsFieldText(TranslationDetailResponse detail, string typedText) =>
+        string.Equals(
+            StoredPolish.From(typedText, detail.SourceText),
+            FieldText(detail),
+            StringComparison.Ordinal);
+
+    /// <summary>The server decides: only a waiting text that somebody else wrote carries <c>reject</c> (ADR-0040).</summary>
+    private static LinkDto? RejectLink(TranslationDetailResponse detail) =>
+        detail.WaitingProposal?.Links.FindLink(Rels.Reject);
+
+    private static string SentBackCaption(TranslationProposalResponse sentBack)
+    {
+        string when = sentBack.DecidedAt is { } decidedAt ? $" {decidedAt.ToPolandTimeText()}" : string.Empty;
+        string who = sentBack.DecidedBy is { } reviewer ? $" przez: {reviewer.DisplayName}" : string.Empty;
+
+        return $"Odesłano{when}{who}";
+    }
+
+    /// <summary>
+    /// A text typed over the one the form started from is not its author's, so the caption hides while the form
+    /// holds it. A read-only row shows that text on its own, and the typed text in its own box.
+    /// </summary>
+    private bool CaptionsFieldText(TranslationDetailResponse detail, bool drawsForm) =>
+        !string.IsNullOrEmpty(FieldText(detail))
+        && (!drawsForm || _draftText is null || IsFieldText(detail, _draftText));
 
     private static bool HasChangeWaiting(TranslationDetailResponse detail) =>
         detail.Status is TranslationStatus.Approved && detail.WaitingProposal is not null;
@@ -1537,6 +1717,7 @@
         detail switch
         {
             { WaitingProposal: not null } => "Do zatwierdzenia",
+            { RejectedProposal: not null } => "Odesłany do poprawy",
             { LiveProposal: not null } => IsLiveTextInTheGame(detail) ? "W grze" : "Poza grą",
             { Status: TranslationStatus.NothingToTranslate } => "Tylko do odczytu",
             _ => "Edycja"
@@ -1613,6 +1794,35 @@
                 </div>
             }
         </text>;
+
+    /// <summary>As <see cref="RestoredLine"/>: in both states of the page, and only on a GET.</summary>
+    private RenderFragment SentBackLine() =>
+        @<text>
+            @if (_sentBack)
+            {
+                <div class="status-message status-success" role="status">
+                    <p>Tekst odesłano z powodem.</p>
+                </div>
+            }
+        </text>;
+
+    /// <summary>
+    /// After Back, Chromium gives a typed reason back only to a form whose first two named fields have the same
+    /// names. The first name holds the text's id, so an old reason never lands next to a newer text, as in the
+    /// save form (#1589).
+    /// </summary>
+    private RenderFragment RejectForm(Guid proposalId, string? reason) =>
+        @<form method="post" class="editor-reject-form" @formname="@RejectFormName" @onsubmit="RejectAsync" data-submit-once>
+            <input type="hidden" name="seen-proposal-@proposalId"/>
+            <AntiforgeryToken/>
+            <input type="hidden" name="RejectProposalIdField" value="@proposalId"/>
+            <label for="reject-reason">Powód odesłania (najwyżej @TranslationRejectionLimits.MaxReasonLength znaków)</label>
+            <textarea id="reject-reason" name="ReasonField" class="editor-textarea" rows="3"
+                      maxlength="@TranslationRejectionLimits.MaxReasonLength">@reason</textarea>
+            <div>
+                <button type="submit" class="btn btn-ghost" data-busy-label="Odsyłanie…">Odeślij z powodem</button>
+            </div>
+        </form>;
 
     /// <summary>The lines after "Zapisz i następny" and "Następny" (spec 0018). Their flags are read only on a GET.</summary>
     private RenderFragment NextRowLines() =>

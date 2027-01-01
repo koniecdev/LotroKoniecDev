@@ -35,26 +35,9 @@
             (true, true) => "Zanim wystąpił błąd, zatwierdzono",
             (true, false) => "Zanim wystąpił błąd, nie zatwierdzono"
         };
-        string approved = Approved > 0 ? $"{Approved} {TranslationsPlural(Approved)}" : "żadnego tłumaczenia";
+        string approved = Approved > 0 ? $"{Approved} {TranslationsPlural.For(Approved)}" : "żadnego tłumaczenia";
         string skipped = Skipped > 0 ? $" Pominięto {Skipped}." : string.Empty;
 
         return $"{start} {approved}.{skipped}";
-    }
-
-    /// <summary>
-    /// The auth API has its own copy of this rule (<c>AuthSystem.API.Common.PolishPlural</c>, #1032).
-    /// </summary>
-    private static string TranslationsPlural(int count)
-    {
-        if (count == 1)
-        {
-            return "tłumaczenie";
-        }
-
-        int lastTwo = count % 100;
-        int last = count % 10;
-        return last is >= 2 and <= 4 && lastTwo is not (>= 12 and <= 14)
-            ? "tłumaczenia"
-            : "tłumaczeń";
     }
 }

@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Headers;
+using System.Text.RegularExpressions;
 using LotroKoniecDev.Frontend.Tests.Integration.Shared;
 using LotroKoniecDev.Hateoas.Abstractions;
 using LotroKoniecDev.SharedKernel.Authorization;
@@ -184,6 +185,45 @@ public sealed class FormBodyLimitTests : IClassFixture<FormBodyLimitTests.Kestre
         // Assert
         response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         form.BytesSent.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task Post_OfAWholePageOfTheLongestReasons_FitsAndIsReadWhole()
+    {
+        // Arrange: the biggest form of the site (#1345): 100 texts, each with a reason of 1,000 characters that the
+        // form's encoding writes with nine bytes each. The list cannot load here, so the page shows what it read.
+        string cookies = $"{SignedInSession.CookieName}={SignedInSession.ProtectedTicketWithRole(_factory, AuthConstants.Roles.Admin)}";
+        using HttpClient client = _factory.CreateBrowser();
+        using HttpRequestMessage tokenRequest = new(HttpMethod.Get, "/terms");
+        tokenRequest.Headers.Add("X-Forwarded-Proto", "https");
+        tokenRequest.Headers.Add("Cookie", cookies);
+        using HttpResponseMessage tokenPage = await client.SendAsync(tokenRequest);
+        string token = CookieJarBrowser.AntiforgeryTokenIn(await tokenPage.Content.ReadAsStringAsync()).ShouldNotBeNull();
+        cookies = string.Join(
+            "; ", CookieJarBrowser.SetCookiesOf(tokenPage).Select(cookie => cookie.Split(';', 2)[0]).Prepend(cookies));
+        Dictionary<string, string> fields = new()
+        {
+            ["_handler"] = "bulk-reject",
+            ["__RequestVerificationToken"] = token
+        };
+        for (int row = 0; row < 100; row++)
+        {
+            Guid text = Guid.CreateVersion7();
+            fields[$"RowIds[{text}]"] = Guid.CreateVersion7().ToString();
+            fields[$"RowNames[{text}]"] = $"FileId 620756992, GossipId {268_435_000 + row}";
+            fields[$"Reasons[{text}]"] = new string('…', 1000);
+        }
+
+        CountedContent form = new(new FormUrlEncodedContent(fields));
+
+        // Act
+        using HttpResponseMessage response = await client.SendAsync(PostOf("/translations/send-back", form, cookies));
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        form.BytesSent.ShouldBeInRange(900_000, LimitOfAnOrdinaryForm);
+        string page = await response.Content.ReadAsStringAsync();
+        Regex.Count(page, "<textarea id=\"reason-").ShouldBe(100);
     }
 
     public FormBodyLimitTests(KestrelFrontendFactory factory)

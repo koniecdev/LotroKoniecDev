@@ -51,6 +51,10 @@
                                     <p class="text-dim">@decisionLine</p>
                                 }
                             </div>
+                            @if (proposal.RejectionReason is { } rejectionReason)
+                            {
+                                <p class="rejection-reason"><strong>Powód:</strong> @rejectionReason</p>
+                            }
                             <div class="editor-source"><HighlightedText Text="@proposal.Text"/></div>
                             @if (OffersRestore(entry))
                             {

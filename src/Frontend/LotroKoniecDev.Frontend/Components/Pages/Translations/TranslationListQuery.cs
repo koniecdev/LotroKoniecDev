@@ -15,7 +15,7 @@ namespace LotroKoniecDev.Frontend.Components.Pages.Translations;
 /// list's and the editor's own addresses and reads the state back from them (#1452). Kept apart from the
 /// component so it can be unit-tested without rendering.
 /// </summary>
-internal sealed record TranslationListQuery : IEditorOrigin
+public sealed record TranslationListQuery : IEditorOrigin
 {
     /// <summary>Must be one of <see cref="PageSizeOptions"/>.</summary>
     internal const int DefaultPageSize = 50;
@@ -25,6 +25,9 @@ internal sealed record TranslationListQuery : IEditorOrigin
 
     internal const string SavedAfterName = "savedAfter";
     internal const string SavedSlipsName = "savedSlips";
+
+    /// <summary>The list's send-back view (#1345).</summary>
+    internal const string SendBackPath = "/translations/send-back";
 
     /// <summary>
     /// The row's place in the list, in the editor's address (#1490, ADR-0077). "Edytuj" on the list writes
@@ -47,6 +50,12 @@ internal sealed record TranslationListQuery : IEditorOrigin
     /// filter, not a status, so the API gets <c>Approved</c> plus <c>changeWaiting</c> (spec 0014).
     /// </summary>
     internal const string ChangeWaitingStatusValue = "ChangeWaiting";
+
+    /// <summary>
+    /// The status filter's value for „Odrzucone”: every row whose last text was sent back, with or without a text in
+    /// the game. A filter, not a status, as <see cref="ChangeWaitingStatusValue"/> is (#1345).
+    /// </summary>
+    internal const string RejectedStatusValue = "Rejected";
 
     private const string PagePath = "/translations";
     private const string RowElementIdPrefix = "row-";
@@ -91,6 +100,9 @@ internal sealed record TranslationListQuery : IEditorOrigin
     /// </summary>
     public bool ChangeWaiting { get; }
 
+    /// <summary>Only the rows whose last text was sent back. It comes with no <see cref="Status"/> (#1345).</summary>
+    public bool Rejected { get; }
+
     /// <summary>
     /// Only <c>true</c>, in any case, turns the filter on. Any other value means off, as an unknown status
     /// means "all".
@@ -133,7 +145,8 @@ internal sealed record TranslationListQuery : IEditorOrigin
             Match: Match,
             Mine: Mine,
             After: after,
-            ChangeWaiting: ChangeWaiting);
+            ChangeWaiting: ChangeWaiting,
+            Rejected: Rejected);
 
     /// <summary>
     /// The API's option names come from <see cref="ListTranslationsRequest"/>, the record the API binds,
@@ -148,7 +161,7 @@ internal sealed record TranslationListQuery : IEditorOrigin
 
     /// <summary>The same list on another page, for the row "Zapisz i następny" or "Następny" opens (#1490).</summary>
     public TranslationListQuery AtPage(int page) =>
-        new(Search, Status, page, PageSize, ConflictsOnly, Match, Mine, ChangeWaiting);
+        new(Search, Status, page, PageSize, ConflictsOnly, Match, Mine, ChangeWaiting, Rejected);
 
     /// <summary>
     /// For the pager links. The page's own address is the website's contract with the browser, so it keeps
@@ -168,6 +181,21 @@ internal sealed record TranslationListQuery : IEditorOrigin
         parameters["skipped"] = skipped.ToString(CultureInfo.InvariantCulture);
 
         return QueryHelpers.AddQueryString(PagePath, parameters);
+    }
+
+    /// <summary>The send-back view of this list (#1345), with the same filters.</summary>
+    public string ToSendBackRelativeUri(int page) =>
+        QueryHelpers.AddQueryString(SendBackPath, PageQueryParameters(Math.Max(page, 1)));
+
+    /// <summary>The redirect after a bulk send-back. The counts ride in the query string, as an approve's do.</summary>
+    public string ToSendBackRelativeUriWithResult(int rejected, int skipped, int skippedOwn)
+    {
+        Dictionary<string, string?> parameters = PageQueryParameters(Page);
+        parameters["rejected"] = rejected.ToString(CultureInfo.InvariantCulture);
+        parameters["skipped"] = skipped.ToString(CultureInfo.InvariantCulture);
+        parameters["skippedOwn"] = skippedOwn.ToString(CultureInfo.InvariantCulture);
+
+        return QueryHelpers.AddQueryString(SendBackPath, parameters);
     }
 
     /// <summary>
@@ -260,7 +288,8 @@ internal sealed record TranslationListQuery : IEditorOrigin
     /// <summary>
     /// An unknown status or <see cref="TranslationStatus.Unset"/> means "all", the choice „Wszystkie”, which
     /// leaves the rows with nothing to translate out (#1421);
-    /// <see cref="ChangeWaitingStatusValue"/> means „Poprawka czeka”.
+    /// <see cref="ChangeWaitingStatusValue"/> means „Poprawka czeka” and <see cref="RejectedStatusValue"/>
+    /// „Odrzucone”.
     /// </summary>
     public static TranslationListQuery From(
         string? search,
@@ -279,7 +308,8 @@ internal sealed record TranslationListQuery : IEditorOrigin
             conflictsOnly,
             match,
             mine,
-            IsChangeWaiting(status));
+            Is(status, ChangeWaitingStatusValue),
+            Is(status, RejectedStatusValue));
     }
 
     /// <summary>
@@ -299,7 +329,8 @@ internal sealed record TranslationListQuery : IEditorOrigin
             ParseConflictsOnly(PageQuery.FirstValue(query, ConflictsOnlyName)),
             ParseMatch(PageQuery.FirstValue(query, MatchName)),
             ParseMine(PageQuery.FirstValue(query, MineName)),
-            IsChangeWaiting(PageQuery.FirstValue(query, StatusName)));
+            Is(PageQuery.FirstValue(query, StatusName), ChangeWaitingStatusValue),
+            Is(PageQuery.FirstValue(query, StatusName), RejectedStatusValue));
     }
 
     private TranslationListQuery(
@@ -310,7 +341,8 @@ internal sealed record TranslationListQuery : IEditorOrigin
         bool conflictsOnly,
         TranslationSearchMatch match,
         bool mine,
-        bool changeWaiting)
+        bool changeWaiting,
+        bool rejected)
     {
         Search = string.IsNullOrWhiteSpace(search) ? null : search.Trim();
         Status = changeWaiting ? TranslationStatus.Approved : status;
@@ -320,6 +352,7 @@ internal sealed record TranslationListQuery : IEditorOrigin
         Match = Enum.IsDefined(match) ? match : TranslationSearchMatch.Contains;
         Mine = mine;
         ChangeWaiting = changeWaiting;
+        Rejected = rejected;
     }
 
     /// <summary>
@@ -349,6 +382,10 @@ internal sealed record TranslationListQuery : IEditorOrigin
         {
             parameters[StatusName] = ChangeWaitingStatusValue;
         }
+        else if (Rejected)
+        {
+            parameters[StatusName] = RejectedStatusValue;
+        }
         else if (Status is { } status)
         {
             parameters[StatusName] = status.ToString();
@@ -374,8 +411,8 @@ internal sealed record TranslationListQuery : IEditorOrigin
 
     private int? PageUnlessFirst() => Page > 1 ? Page : null;
 
-    private static bool IsChangeWaiting(string? status) =>
-        string.Equals(status?.Trim(), ChangeWaitingStatusValue, StringComparison.OrdinalIgnoreCase);
+    private static bool Is(string? status, string filterValue) =>
+        string.Equals(status?.Trim(), filterValue, StringComparison.OrdinalIgnoreCase);
 
     private static TranslationStatus? ParseStatus(string? status)
     {

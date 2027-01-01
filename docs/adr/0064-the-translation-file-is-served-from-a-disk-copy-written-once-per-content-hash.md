@@ -378,9 +378,9 @@ All players at the same moment, each with a full compressed download:
   0.017 s of CPU. So compression is behind about half of both. This comes from one extra run with a changed copy of
   `crowd.js`, which is not in the repo.
 - **The 304 answers are flat:** at most 0.03 MB for each player, and no more CPU per player with 2,000 than with 50.
-- **A rebuild** took 3.3 s with a peak of 177 MB for the small file, and 17 s with a peak of 1,388 MB for the big one.
-  The first download after it loads the new file from the database. With it the peak was 186 MB and 1,609 MB, and that
-  player waited 0.7 s and 2.6 s.
+- **A rebuild** took 3.5 s with a peak of 177 MB for the small file. For the big one it took 17 s with 1,388 MB in one
+  run, and 21 s with 1,359 MB in another. The first download after it loads the new file from the database. With it the
+  peak was 186 MB for the small file, and 1,609 and 1,632 MB for the big one. That player waited 0.7 s, and 2.6 and 3.4 s.
 - **At two and four times the peak**, with the translators at work, all 19,200 downloads of the four runs were good.
 
 ### Does today's design hold?
@@ -439,6 +439,10 @@ database does not run there.
   faster, so we took 300 to 1,000.
 - "0.5 MB for each open download" is how the highest point grew. .NET had memory to spare and no reason to clean up, so
   the real need can be smaller.
+- The database was a local PostgreSQL held at 0.25 CPU. The real one runs in another place, with a network between it and
+  the API and with slower storage, and the translators' answer rests on it.
+- A "good" download in the ladder came whole. k6 cannot see 10 s of silence in the middle of one, and the app gives up
+  on that. The answer for players does not need it: at the peak, every download was short enough to have no such gap.
 - The made-up texts compress to 35%, the real file to 27.5%, so the CPU numbers are a little too high.
 - All ten translators used the one admin account, each with a session of their own.
 - Visits to the home page are not in the crowd.
@@ -450,5 +454,8 @@ database does not run there.
 - **S3-like storage, or a CDN in front of the same address.** They remove the link limit, and the link did not fail.
   Storage also needs a new app version (see the amendment above), and a CDN puts a part between the client and the API,
   which ADR-0041 §1 rules out.
+- **A bigger database.** Its size is a setting, and a bigger one would make the count and the pages faster. It costs more
+  for every hour it is awake, so it is a question for the owner. #1980 comes first, because it costs nothing. Look at
+  the size when the run after #1980 still misses the limit.
 - **A longer pause between two rebuilds.** It would help the translators, but every approval would reach the players
   later. #1980 removes two thirds of the work instead.

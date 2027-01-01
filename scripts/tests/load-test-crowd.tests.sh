@@ -313,6 +313,15 @@ test('the last translator only approves, in the pace of the setting', async () =
     assert.deepEqual([k6.times.baseline1_approve.length, k6.counts.baseline1_approve_failed], [16, 0]);
 });
 
+test('the time of a page counts up to its last byte', async () => {
+    // The list sends a first frame at once and its data later.
+    await translate(3, site((method, url) => method === 'POST' || k6.now < START + 300_000 ? undefined
+        : { body: url.includes('/editor/') ? '<textarea id="translated">' : '<table class="data-table">', receiving: 500 }));
+
+    assert.deepEqual([...new Set(k6.times.baseline1_list)], [520]);
+    assert.deepEqual([...new Set(k6.times.baseline1_editor)], [520]);
+});
+
 test('a page without its data, and a save that changes nothing, count as failed', async () => {
     await translate(3, site((method, url) => k6.now < START + 300_000 ? undefined
         : method === 'POST' ? { status: 302, headers: { Location: url.slice(SITE.length) } }

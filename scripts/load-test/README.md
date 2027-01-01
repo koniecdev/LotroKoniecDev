@@ -145,7 +145,8 @@ careful CPU time or the link time is over 240 s; a page whose `b` is under 1 s g
 of `f` = 2 and `f` = 4); the careful memory line fails, but passes without 500 × `mem`. Otherwise no, and the
 size to look again is the file × 240 ÷ the larger of the two times.
 
-**9. Downloads at once at the peak** = 1.67 × the file in MB × 0.275 × 8 ÷ the player's line in Mbit/s.
+**9. Downloads at once at the peak** = 1.67 × the file in MB × 0.275 × 8 ÷ the player's line in Mbit/s. Work it out for
+lines of 3 and 10 Mbit/s.
 
 **10. The 304 answers** are the control. From 50 to 2,000 players, the API's memory grows by at most 0.1 MB a
 player, and the CPU seconds per player grow at most 1.5 times. Longer times alone are no fault: they come

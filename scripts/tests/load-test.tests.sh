@@ -153,6 +153,11 @@ case "$*" in
         [ "$RESULT" != first-download ] || memory=400
         container_uses "$(cat "$STUB/id-tms-api")" "$memory" 4000000
         wait_for_a_sample "\$2 == ${memory}000000"
+        # Given back at once, or a sample at the start of the ladder can still hold it.
+        if [ "$RESULT" = first-download ]; then
+            container_uses "$(cat "$STUB/id-tms-api")" 100 4000000
+            wait_for_a_sample '$2 == 100000000'
+        fi
         results="$LOAD_TEST_RESULTS/$RESULT"
         cat "$STUB/sent_bytes" > "$results.received"
         printf 'baseline1\t1\t9999999999\n' > "$results.parts.tsv"
@@ -384,12 +389,21 @@ while read -r setting; do
     pass 'is refused, and nothing starts'
 done <<'CASES'
 LOAD_TEST_SERVER_CPUS=0-1
+LOAD_TEST_SERVER_CPUS=0,
 LOAD_TEST_CROWD_CPUS=2-3
 LOAD_TEST_SECONDS_BETWEEN_APPROVALS=1m
 LOAD_TEST_SECONDS_BETWEEN_APPROVALS=0
 LOAD_TEST_SECONDS_BETWEEN_APPROVALS=-5
+LOAD_TEST_SECONDS_BETWEEN_APPROVALS=7.5
 LOAD_TEST_SECONDS_BETWEEN_APPROVALS=6
 CASES
+
+new_case 'a crowd on a CPU of the server'
+run_kit LOAD_TEST_CROWD_CPUS=1,2 small
+[ "$LAST_STATUS" -eq 2 ] || fail 'it must end with 2'
+says 'must not share a CPU: server 0,1, crowd 1,2' || fail 'it must name both lists'
+! called compose || fail 'it must not touch a stack'
+pass 'is refused'
 
 new_case 'the shortest pace' build
 run_kit LOAD_TEST_SECONDS_BETWEEN_APPROVALS=7 small
@@ -499,7 +513,7 @@ new_case 'a run that someone stops' slow down
 LAST_STATUS=0
 # `timeout` signals the kit it started itself, so the test handles no process number. TERM and not Ctrl-C's
 # INT: run-script-checks.sh starts each test in the background, where bash ignores INT.
-PATH="$BIN:$PATH" timeout --preserve-status --signal=TERM 5 "$BASH" "$REPO/scripts/load-test/run.sh" small \
+PATH="$BIN:$PATH" timeout --preserve-status --signal=TERM 10 "$BASH" "$REPO/scripts/load-test/run.sh" small \
     > "$STUB/output.log" 2>&1 < /dev/null || LAST_STATUS=$?
 LAST_OUTPUT="$(cat "$STUB/output.log")"
 : > "$STUB/over"

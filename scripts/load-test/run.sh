@@ -245,6 +245,8 @@ SIBLINGS=$(tr - , < /sys/devices/system/cpu/cpu0/topology/thread_siblings_list)
 export LOAD_TEST_SERVER_CPUS="${LOAD_TEST_SERVER_CPUS:-$SIBLINGS}"
 OTHER_CPUS=$(comm -23 <(seq 0 "$(($(nproc --all) - 1))" | sort) <(tr , '\n' <<< "$LOAD_TEST_SERVER_CPUS" | sort) | paste -sd, -)
 export LOAD_TEST_CROWD_CPUS="${LOAD_TEST_CROWD_CPUS:-$OTHER_CPUS}"
+SHARED_CPUS=$(comm -12 <(tr , '\n' <<< "$LOAD_TEST_SERVER_CPUS" | sort) <(tr , '\n' <<< "$LOAD_TEST_CROWD_CPUS" | sort))
+[ -z "$SHARED_CPUS" ] || stop_with 2 "the server and the crowd must not share a CPU: server $LOAD_TEST_SERVER_CPUS, crowd $LOAD_TEST_CROWD_CPUS"
 LOAD_TEST_USER="$(id -u):$(id -g)"
 export LOAD_TEST_USER
 RESULTS="$PWD/logs/load-test/$(date +%Y-%m-%d-%H%M)-$1"

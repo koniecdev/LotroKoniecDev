@@ -11,8 +11,8 @@ from them, are in ADR-0064.
 ## How to run it
 
 ```bash
-scripts/load-test/run.sh small   # 65,000 approved texts, about 8 MB, with ten translators: about an hour
-scripts/load-test/run.sh full    # all 824,000 texts approved, about 100 MB, without translators
+scripts/load-test/run.sh small   # 65,000 approved texts, about 7 MB, with ten translators: about an hour
+scripts/load-test/run.sh full    # all 824,000 texts approved, about 92 MB, without translators
 ```
 
 It needs Linux, Docker, openssl, python3 and about 20 GB of free disk. Run nothing else meanwhile: no
@@ -41,7 +41,9 @@ the end.
    minutes.
 6. **Mix** (small only): ten translators work, each on their own session. Nine of them open the list, open
    the editor or save, one action every 10 to 20 seconds. The tenth approves a text every 10 seconds. Four
-   parts of 8 minutes: no players, twice the peak, four times the peak, no players. It stops before them when
+   parts of 8 minutes: no players, twice the peak, four times the peak, no players. An approval every 10
+   seconds is far more than real work, so it can support "holds", never "does not hold". Set
+   `LOAD_TEST_SECONDS_BETWEEN_APPROVALS` for another pace. The mix stops before them when
    half of 15 editor pages need over 200 ms with nobody else on the site. On production half of them open in
    under 90 ms, so the made-up texts would then be too hard for the database.
 

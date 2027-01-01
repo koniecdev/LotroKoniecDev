@@ -4,8 +4,8 @@
 # copy of the parity stack (compose.prod.yaml), fills it with made-up texts, sends a crowd of k6 clients
 # at it, writes the numbers and removes everything again.
 #
-#   scripts/load-test/run.sh small   65,000 approved texts, a file of about 8 MB, with the translators
-#   scripts/load-test/run.sh full    every text approved, a file of about 100 MB, without them
+#   scripts/load-test/run.sh small   65,000 approved texts, a file of about 7 MB, with the translators
+#   scripts/load-test/run.sh full    every text approved, a file of about 92 MB, without them
 #
 # NEVER point it at staging or production. The addresses are constants in crowd.js, and the network of
 # the stack has no way out, so a mistake cannot reach them.

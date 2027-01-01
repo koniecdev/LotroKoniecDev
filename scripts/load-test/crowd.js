@@ -207,7 +207,8 @@ export function translate(data) {
     if (translator === 0) {
         checkTheEditorIsRealistic();
     }
-    sleep(Math.max(0, FIRST_PART_AT - elapsed()));
+    // Spread over 15 seconds, or all of them open the list at the same moment.
+    sleep(Math.max(0, FIRST_PART_AT - elapsed()) + translator * 15 / TRANSLATORS);
 
     const approves = translator === TRANSLATORS - 1;
     for (let round = 0; elapsed() < lastPart.startsAt + PART_SECONDS; round++) {

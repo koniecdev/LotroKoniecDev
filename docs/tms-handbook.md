@@ -1069,8 +1069,8 @@ API instance** (written down as a blocker to revisit before scaling out).
   download streams a copy from the API's own disk, written once per content hash (ADR-0064).
 - The patcher stores the ETag next to its cached copy. Next time it sends
   `If-None-Match: <etag>`; if nothing changed, the server answers **304 Not Modified** with no
-  body. The current hash is held in memory, so this answer does not touch the database, and a click on
-  „Graj” never wakes it just to ask (#1941).
+  body. The current hash is held in memory, so this answer does not touch the database (#1941). Only right
+  after a start, or while no file exists, does a click on „Graj” still ask it.
 - The endpoint does **no work per request** — no query over translations, no serialization. A
   thousand players hitting it on patch day cost one read of the file from the database: the first
   download writes the copy on the disk, and the others use it (ADR-0064).

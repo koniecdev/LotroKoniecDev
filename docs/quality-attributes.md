@@ -39,8 +39,8 @@ one, the gap is in the system, not on this page.
   sees the bill. The servers cost the same every month, so the sign is the warning mail about the
   database bill, once the owner sets it to a lower number. A click on „Graj” no longer asks the database
   whether the file has changed (#1941), so 2,000 players a day do not keep it awake by themselves. The
-  first download of a new file, or after a restart, still wakes it. Nobody has measured the bill with
-  that many players.
+  first download of a new file, or after a restart, still wakes it (ADR-0064 lists every case). Nobody
+  has measured the bill with that many players.
 
 ## When a plan breaks a limit
 

@@ -293,6 +293,9 @@ keeps it:
 - A request uses the held hash. With nothing held, which is the case between a start and the rebuild of that start,
   it reads the stored hash and holds it, unless a rebuild has set one in the meantime. So a slow read can never
   replace a newer hash.
+- A full download that finds a newer file in the database than the held hash also moves the held hash on, unless a
+  rebuild has done it in the meantime. Else a player who has the newer file would get all of it again on every
+  click, and each click would read the database.
 
 Two statements above change:
 
@@ -312,8 +315,8 @@ Two statements above change:
 when that copy is not on the disk, the new file under its own tag (§4). Body and tag match in both cases.
 
 **A change from outside the process is not noticed.** SQL by hand on the stored row, or a restore of the database,
-leaves the old hash in memory until the next rebuild or a restart. Any check would be a query, and so a wake-up. So
-such a change needs a restart of `tms-api`. Both restore procedures in the runbook stop and start it already. A
+leaves the old hash in memory until the next rebuild, a restart, or a full download that does not find the old copy on
+the disk. Any check would be a query, and so a wake-up. So such a change needs a restart of `tms-api`. Both restore procedures in the runbook stop and start it already. A
 second API process would never hear about the first one's new file (ADR-0021 §5).
 
 **Not chosen**

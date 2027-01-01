@@ -2190,7 +2190,8 @@ details[open] > summary.catalog-row > .catalog-name::before {
 
 /* The fill button's label ends with a count of up to five digits (#1587), and no wrap of the row helps a label
    wider than the row. The save row is 304 px wide at 390 px and 274 px at 360 px. With these values the widest
-   label, "(60000)", needs 271.5 px, so it fits from 358 px up. */
+   label, "(60000)", needs 271.5 px, so it fits from 358 px up. That is its width on a phone: a browser that
+   rounds each letter to whole pixels, as the one of our browser tests does, draws it about 13 px wider. */
 @media (max-width: 480px) {
     .editor-fill {
         padding-left: 8px;

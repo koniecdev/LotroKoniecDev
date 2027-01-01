@@ -150,10 +150,11 @@ One test class per flow, in `Flows/`:
   too, and at 1024 px signed in, where the links take a second row, the hero jump still lands below the
   bar (#1590); at 300 px with larger text a visitor's links take two rows instead of scrolling sideways, and
   the jump lands below that bar too (#1955); every button of the hero and of both boxes keeps its label on one
-  line inside its row, at 360 px for a visitor and signed in, and at 900 px signed in, where the boxes are at
-  their narrowest side by side, and the signed-in pair shares one row at 1280 px (#1582).
+  line inside its row, at 360 px for a visitor and signed in, and at 900 px signed in, where the boxes have just
+  moved side by side, and the signed-in pair shares one row at 1280 px (#1582).
 - `ActionRowLayoutTests`: on a 360 px phone the two buttons of the e-mail change form and the two above the
-  history of one glossary term keep their labels on one line inside their row (#1582).
+  history of one glossary term keep their labels on one line and stay in the form and on the screen, and at
+  1280 px each pair shares one row (#1582).
 - `TopBarLayoutTests`: the Discord pill sits at the right end of the logo's row on a 360 px phone and on
   a row of its own at 320 px, the bar never scrolls sideways, and the links take a second row only when
   they do not fit, with "Wyloguj" as tall as the other links (#1590); signed in, that second row still

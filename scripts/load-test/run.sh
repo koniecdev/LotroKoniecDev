@@ -13,15 +13,18 @@
 # The results land in logs/load-test/<date>-<size>/. README.md says what they mean.
 #
 # Settings (environment):
-#   LOAD_TEST_SERVER_CPUS   the two CPUs that play the server, default the two threads of CPU 0's core
+#   LOAD_TEST_SERVER_CPUS   the two CPUs that play the server, such as 0,1. Default: the two threads of
+#                           CPU 0's core
 #   LOAD_TEST_CROWD_CPUS    the CPUs of k6 and the database, default all the others
-#   LOAD_TEST_SECONDS_BETWEEN_APPROVALS   how often the reviewer of the mix approves a text, default 10
+#   LOAD_TEST_SECONDS_BETWEEN_APPROVALS   how often the reviewer of the mix approves a text, default 10.
+#                           At least 7, or the mix runs out of texts that wait for an approval
 #
 # Needs Docker, openssl and python3. Linux only, because it reads the memory and the CPU time of the
 # containers from the cgroup files of the host. So it has no .ps1 twin.
 #
-# Exit: 0 = all phases ran, whatever the numbers say; 1 = a phase could not run; 2 = a missing tool, a
-#       bad argument or a stack in the way.
+# Exit: 0 = the run has its result, whatever the numbers say. A rebuild that never ends is a result too,
+#       and ends the run; 1 = a phase could not run; 2 = a missing tool, a bad argument or setting, or a
+#       stack in the way.
 set -euo pipefail
 # In a Polish locale, bash and awk write 0,5 instead of 0.5, and cannot read each other's numbers.
 export LC_ALL=C
@@ -34,6 +37,7 @@ ENV_FILE=.env.load-test
 ADMIN_EMAIL=load-test@example.com
 CONTAINERS=(tms-api caddy auth-api frontend rabbitmq postgres)
 REBUILD_LIMIT_SECONDS=600
+SHORTEST_PAUSE_BETWEEN_APPROVALS=7
 BUILT_LINE='Precomputed translation file for'
 SCHEDULED_LINE='Scheduled the start-up rebuild'
 COUNTED_LINE='catalog entries counted'
@@ -165,7 +169,7 @@ crowd() {
     compose run --rm --no-deps -T \
         -e RESULT="$1" -e CROWD="$2" -e CLIENTS="$3" -e FIRST_PLAYER="$NEXT_PLAYER" \
         -e APPROVED_ROWS="$APPROVED" -e WAITING_ROWS="$WAITING" -e FILE_HASH="${FILE_HASH:-}" \
-        -e SECONDS_BETWEEN_APPROVALS="${LOAD_TEST_SECONDS_BETWEEN_APPROVALS:-10}" \
+        -e SECONDS_BETWEEN_APPROVALS="$SECONDS_BETWEEN_APPROVALS" \
         k6 run --quiet /load-test/crowd.js > "$RESULTS/$1.log" 2>&1 || status=$?
     NEXT_PLAYER=$((NEXT_PLAYER + $3 + 1))
     if [ "$status" -ne 0 ] || [ ! -s "$RESULTS/$1.players.tsv" ]; then
@@ -200,7 +204,7 @@ climb() {
         printf '%s\t%s\n' "$line" "$(measure_between "$started_at" "$EPOCHREALTIME")" >> "$RESULTS/$table"
         bad=$(cut -f 4 <<< "$line")
         if [ "$((bad * 100))" -gt "$clients" ]; then
-            say "Stopping here: $bad of $clients did not get an answer in time"
+            say "Stopping here: $bad of $clients were bad"
             return
         fi
         sleep 5
@@ -215,6 +219,16 @@ esac
 [ "$(uname)" = Linux ] || stop_with 2 'this runs on Linux only'
 for tool in docker openssl python3; do
     command -v "$tool" > /dev/null || stop_with 2 "$tool is missing"
+done
+
+# A wrong setting would not stop the run, it would only give wrong numbers.
+SECONDS_BETWEEN_APPROVALS="${LOAD_TEST_SECONDS_BETWEEN_APPROVALS:-10}"
+if ! [[ "$SECONDS_BETWEEN_APPROVALS" =~ ^[1-9][0-9]{0,3}$ ]] \
+    || [ "$SECONDS_BETWEEN_APPROVALS" -lt "$SHORTEST_PAUSE_BETWEEN_APPROVALS" ]; then
+    stop_with 2 "LOAD_TEST_SECONDS_BETWEEN_APPROVALS must be a whole number, $SHORTEST_PAUSE_BETWEEN_APPROVALS or more"
+fi
+for cpus in "${LOAD_TEST_SERVER_CPUS:-0}" "${LOAD_TEST_CROWD_CPUS:-0}"; do
+    [[ "$cpus" =~ ^[0-9]+(,[0-9]+)*$ ]] || stop_with 2 "write CPUs with commas, such as 0,1 (not '$cpus')"
 done
 
 cd -- "$(CDPATH='' cd -- "$(dirname "$0")/../.." && pwd)"
@@ -244,6 +258,8 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 say "Preparing: server CPUs $LOAD_TEST_SERVER_CPUS, crowd CPUs $LOAD_TEST_CROWD_CPUS"
+printf 'size\t%s\nserver_cpus\t%s\ncrowd_cpus\t%s\nseconds_between_approvals\t%s\n' \
+    "$1" "$LOAD_TEST_SERVER_CPUS" "$LOAD_TEST_CROWD_CPUS" "$SECONDS_BETWEEN_APPROVALS" > "$RESULTS/settings.tsv"
 (
     umask 077
     # The empty lines go, because the generator writes the same names with a value.
@@ -319,13 +335,19 @@ STARTED_AT=$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)
 REBUILD_FROM=$EPOCHREALTIME
 compose up -d --no-deps --force-recreate tms-api >> "$RESULTS/up.log" 2>&1 \
     || stop_with 1 "it did not start again, see $RESULTS/up.log"
-if ! wait_for_the_file "$STARTED_AT"; then
+FILE_CAME=yes
+wait_for_the_file "$STARTED_AT" || FILE_CAME=no
+SCHEDULED_AT=$(log_time "$SCHEDULED_LINE" "$STARTED_AT")
+# Without this line no rebuild was asked for, so neither its time nor its failure says anything.
+[ -n "$SCHEDULED_AT" ] || stop_with 1 'the translation API did not schedule a rebuild at its start'
+if [ "$FILE_CAME" = no ]; then
     printf 'rebuild\tfailed\n' > "$RESULTS/rebuild.tsv"
     say "No new file after $REBUILD_LIMIT_SECONDS seconds: the rebuild fails at this size"
     exit 0
 fi
-SCHEDULED_AT=$(log_time "$SCHEDULED_LINE" "$STARTED_AT")
 BUILT_AT=$(log_time "$BUILT_LINE" "$STARTED_AT")
+# The first download reads the whole file from the database, so it has a peak of its own.
+REBUILD_TO=$EPOCHREALTIME
 crowd first-download download 1
 wait_for_the_catalog "$STARTED_AT"
 COUNTED_AT=$(log_time "$COUNTED_LINE" "$STARTED_AT")
@@ -334,8 +356,10 @@ COUNTED_AT=$(log_time "$COUNTED_LINE" "$STARTED_AT")
         printf "rebuild_s\t%.1f\ncatalog_counted_after_s\t%.1f\n", built - scheduled, counted ? counted - built : -1 }'
     awk -v from="$REBUILD_FROM" -v to="$SCHEDULED_AT" '$1 > from && $1 <= to { api = $2; both = $2 + $4 }
         END { printf "idle_api_mb\t%.1f\nidle_both_mb\t%.1f\n", api / 1e6, both / 1e6 }' "$RESULTS/samples.txt"
+    measure_between "$SCHEDULED_AT" "$REBUILD_TO" \
+        | awk '{ printf "rebuild_peak_api_mb\t%s\nrebuild_peak_both_mb\t%s\nrebuild_api_cpu_s\t%s\n", $1, $3, $8 }'
     measure_between "$SCHEDULED_AT" "$EPOCHREALTIME" \
-        | awk '{ printf "peak_api_mb\t%s\npeak_both_mb\t%s\nrebuild_api_cpu_s\t%s\n", $1, $3, $8 }'
+        | awk '{ printf "peak_with_first_download_api_mb\t%s\npeak_with_first_download_both_mb\t%s\n", $1, $3 }'
     printf 'first_download_first_answer_ms\t%s\n' "$(cut -f 7 "$RESULTS/first-download.players.tsv")"
 } > "$RESULTS/rebuild.tsv"
 cat "$RESULTS/rebuild.tsv"

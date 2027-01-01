@@ -45,7 +45,7 @@ the end.
    the editor or save, one action every 10 to 20 seconds. The tenth approves a text every 10 seconds. Four
    parts of 8 minutes: no players, twice the peak, four times the peak, no players. An approval every 10
    seconds is far more than real work, so it can support "holds", never "does not hold". Set
-   `LOAD_TEST_SECONDS_BETWEEN_APPROVALS` for another pace. The mix stops before them when
+   `LOAD_TEST_SECONDS_BETWEEN_APPROVALS` for another pace, 7 or more. The mix stops before them when
    half of 15 editor pages need over 200 ms with nobody else on the site. On production half of them open in
    under 90 ms, so the made-up texts would then be too hard for the database.
 
@@ -56,6 +56,7 @@ translators work at the same moment.
 **The server** is played by the two threads of one CPU core. The real one (2 vCPU, 4 GB) is 2 to 4 times
 slower than the PC of the first run (a Ryzen 5 7600X). So twice the peak here keeps the CPU as busy as the
 peak does on a server that is 2 times slower, and four times the peak stands for one that is 4 times slower.
+On a computer with one thread per core, name two CPUs in `LOAD_TEST_SERVER_CPUS`, such as `0,1`.
 
 ## The results
 
@@ -63,8 +64,9 @@ They land in `logs/load-test/<date>-<size>/`, which git ignores.
 
 | File | What is in it |
 |---|---|
+| `settings.tsv` | The size, the CPUs and the pace of the approvals of this run |
 | `file.tsv` | The size of the file, and of one compressed download |
-| `rebuild.tsv` | Seconds and memory of the rebuild, and the first answer of the first download |
+| `rebuild.tsv` | Seconds and memory of the rebuild, its memory together with the first download, and the first answer of that download |
 | `ladder.tsv`, `unchanged.tsv` | One line per step: good, unclear and bad downloads, times in ms, peak memory, CPU seconds |
 | `mix.players.tsv` | The same for the players of the mix, without memory and CPU |
 | `mix.pages.tsv` | Per part and action: how many got an answer, how many failed, and min, p50, p95, p99, max in ms |
@@ -103,7 +105,8 @@ download, at the largest step with no bad downloads.
   free of the two CPUs (59% used).
 - Kind CPU time = 500 × `cpu` × `f` ÷ 2.
 - Link time = 500 × the file in MB × 0.275 × 8 ÷ the link in Mbit/s. The real file compresses to 27.5%. The
-  link gives 300 to 1,000 Mbit/s, and the hosting company promises neither.
+  link gives 300 to 1,000 Mbit/s. The hosting company says to expect 300 to 500 and promises nothing, and public
+  tests of this server type were faster.
 
 **4. Pages** (the list and the editor). `b` is the higher p95 of the two parts without players, `low` the
 lower one, and `c` the fastest view in both. On the server the p95 is `b` + (`f` − 1) × `c` + `f` × max(0,
@@ -111,8 +114,8 @@ p95 of the part − `low`). It passes under 1 second. Saves and approvals count 
 
 **5. Memory on the server.** 1.6 GB is what the server had free.
 
-- Careful: 500 × `mem` + (the highest peak of the rebuild and the parts without players − idle) + 0.4 GB for
-  sockets is at most 1.6 GB.
+- Careful: 500 × `mem` + (the highest peak of the rebuild, the first download and the parts without players −
+  idle) + 0.4 GB for sockets is at most 1.6 GB.
 - Kind: the same with the players of rule 9 (on 3 Mbit/s lines) instead of 500, and at most 3.6 GB, which
   counts the swap too.
 

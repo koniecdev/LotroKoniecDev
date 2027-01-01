@@ -5,7 +5,7 @@
 # Node runs the real crowd.js here. Its five k6 modules are small stand-ins with a clock of their own, so no
 # request leaves the computer and the 41 minutes of the mix pass at once.
 #
-# Without node (the container of run-script-checks.sh on Windows) it skips. CI's runners have node.
+# Without node (the container of run-script-checks.sh on Windows) it skips, but never in CI.
 # pr-verify and CI run this with the other self-tests, all at the same time (#1622).
 set -euo pipefail
 
@@ -13,6 +13,10 @@ set -euo pipefail
 SCRIPTS_DIR="$(CDPATH='' cd -- "$(dirname "$0")/.." && pwd)"
 
 if ! command -v node > /dev/null 2>&1; then
+    if [ "${GITHUB_ACTIONS:-}" = true ]; then
+        printf '✗ node not found in CI, and nothing else checks load-test/crowd.js.\n'
+        exit 1
+    fi
     printf 'i node not found: skipped the tests of load-test/crowd.js.\n'
     exit 0
 fi
@@ -93,16 +97,18 @@ Math.random = () => 0.5;
 async function load(crowd, settings = {}) {
     globalThis.__ENV = {
         CROWD: crowd, CLIENTS: '100', FIRST_PLAYER: '0', RESULT: 'r', FILE_HASH: 'ABC', APPROVED_ROWS: '65000',
-        WAITING_ROWS: '300', SECONDS_BETWEEN_APPROVALS: '30', ...settings,
+        WAITING_ROWS: '300', SECONDS_BETWEEN_APPROVALS: '30', FRONTEND_CALLER_KEY: 'the-key', ...settings,
     };
     globalThis.k6 = { now: START, requests: [], counts: {}, times: {}, scenario: { iterationInTest: 0 } };
     return import(`./crowd.mjs?${++loads}`);
 }
 
-function reply({ status = 200, body = '', headers = {}, url = '', links, waiting = 20, receiving = 0, error = 0 } = {}) {
+function reply({
+    status = 200, body = '', headers = {}, url = '', links, blocked = 0, waiting = 20, receiving = 0, error = 0,
+} = {}) {
     return {
         status, body, headers, url, error_code: error,
-        timings: { blocked: 0, sending: 0, waiting, receiving, duration: waiting + receiving },
+        timings: { blocked, sending: 0, waiting, receiving, duration: waiting + receiving },
         // The real k6 throws here too when no answer came, and its body is null then.
         html: () => {
             if (body === null) {
@@ -158,14 +164,52 @@ const named = requests => requests.map(request => `${request.method} ${request.u
 test('each crowd sends the right clients', async () => {
     const download = (await load('download')).options.scenarios;
     const unchanged = (await load('unchanged')).options.scenarios;
-    const { translators, ...crowds } = (await load('mix')).options.scenarios;
+    const mix = (await load('mix')).options;
+    const { translators, ...crowds } = mix.scenarios;
 
     assert.deepEqual([download.players.vus, download.players.exec], [100, 'downloadAtOnce']);
     assert.deepEqual([unchanged.players.vus, unchanged.players.exec], [100, 'askAgain']);
     assert.equal(translators.vus, 10);
     assert.deepEqual(
-        Object.entries(crowds).map(([name, { rate, startTime, duration }]) => [name, rate, startTime, duration]),
-        [['peak2x', 200, '840s', '480s'], ['peak4x', 400, '1380s', '480s']]);
+        Object.entries(crowds).map(([name, { rate, timeUnit, startTime, duration }]) =>
+            [name, rate, timeUnit, startTime, duration]),
+        [['peak2x', 200, '1m', '840s', '480s'], ['peak4x', 400, '1m', '1380s', '480s']]);
+    // A player who takes over the connection of another one skips the TLS handshake.
+    assert.equal(mix.noVUConnectionReuse, true);
+});
+
+// --- Who a player is ---------------------------------------------------------------------------------
+
+// The address the API gets from one player. It allows five calls a minute for each.
+async function addressOf(kind, number, firstPlayer = 0, part = kind) {
+    const crowd = await load(kind === 'unchanged' ? 'unchanged' : part === kind ? 'download' : 'mix', { FIRST_PLAYER: `${firstPlayer}` });
+    k6.scenario = { name: part, iterationInTest: number };
+    k6.answer = api({ status: kind === 'unchanged' ? 304 : 200 });
+    kind === 'unchanged' ? crowd.askAgain() : part === kind ? crowd.downloadAtOnce() : crowd.downloadInTheMix();
+
+    const headers = k6.requests.map(request => request.params.headers);
+    assert.deepEqual(headers.map(header => header['X-LOTRO-Frontend-Key']), ['the-key', 'the-key']);
+    assert.deepEqual(headers.map(header => header['Accept-Encoding']), ['gzip, br', 'gzip, br']);
+    assert.equal(headers[0]['X-LOTRO-Client-Address'], headers[1]['X-LOTRO-Client-Address']);
+    // The app follows no redirect either.
+    assert.deepEqual(k6.requests.map(request => request.params.redirects), [0, 0]);
+    return headers[0]['X-LOTRO-Client-Address'];
+}
+
+test('every player has an address of their own, and sends the caller key and the compression with it', async () => {
+    assert.equal(await addressOf('download', 0), '198.18.0.1');
+    assert.equal(await addressOf('download', 254), '198.18.0.255');
+    assert.equal(await addressOf('download', 255), '198.18.1.0');
+    assert.equal(await addressOf('download', 0, 65_535), '198.19.0.0');
+    assert.equal(await addressOf('unchanged', 0, 300), '198.18.1.45');
+});
+
+test('the two crowds of the mix share no address', async () => {
+    const lastOfTheFirst = await addressOf('download', 1_600, 0, 'peak2x');
+    const firstOfTheSecond = await addressOf('download', 0, 0, 'peak4x');
+
+    assert.equal(lastOfTheFirst, '198.18.6.64');
+    assert.equal(firstOfTheSecond, '198.18.78.32');
 });
 
 // --- How a download counts (README.md, rule 0) -------------------------------------------------------
@@ -176,6 +220,7 @@ const DOWNLOADS = [
     ['with a body over 10 s', 'download', { receiving: 10_001 }, {}, 0, 1],
     ['with a body over 10 minutes', 'download', { receiving: 600_001 }, {}, 0, 0],
     ['with a first answer after 10 s', 'download', { waiting: 10_001 }, {}, 0, 0],
+    ['after 10 s for the connection', 'download', {}, { blocked: 10_001 }, 0, 0],
     ['after a slow answer with the links', 'download', {}, { waiting: 10_001 }, 0, 0],
     ['that gets an error page', 'download', { status: 503 }, {}, 0, 0],
     ['that is cut off', 'download', { error: 1_211 }, {}, 0, 0],
@@ -244,6 +289,16 @@ test('a translator opens the list, opens a row, saves it, and counts that in the
         ['baseline1', 'peak2x', 'peak4x', 'baseline2'].map(part => k6.times[`${part}_list`].length),
         [300, 840, 1380, 1920].map(start => lists.filter(at => at >= start && at < start + 480).length));
     assert.equal(k6.counts.baseline1_list_failed + k6.counts.baseline1_editor_failed + k6.counts.baseline1_save_failed, 0);
+});
+
+test('the translators start one after another', async () => {
+    const starts = [];
+    for (const translator of [0, 3, 9]) {
+        await translate(translator, site());
+        starts.push(Math.round(secondsIn(workOf(k6.requests)[0]) * 10) / 10);
+    }
+
+    assert.deepEqual(starts, [300, 304.5, 313.5]);
 });
 
 test('the last translator only approves, in the pace of the setting', async () => {

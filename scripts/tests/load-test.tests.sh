@@ -127,7 +127,7 @@ case "$*" in
         wait_for_a_sample '$2 == 100000000'
         "$REAL_SLEEP" 0.01
         now="$(date +%s.%N)"
-        api_line 0 'Scheduled the start-up rebuild'
+        broken schedule || api_line 0 'Scheduled the start-up rebuild'
         wait_for_a_sample "\$1 > $now"
         container_uses second-api 300 4000000
         wait_for_a_sample '$2 == 300000000'
@@ -147,9 +147,12 @@ case "$*" in
                 RESULT=* | CROWD=* | CLIENTS=*) declare "$argument" ;;
             esac
         done
-        # The API holds 100 MB, and 1 MB more for each client.
-        container_uses "$(cat "$STUB/id-tms-api")" "$((100 + CLIENTS))" 4000000
-        wait_for_a_sample "\$2 == $((100 + CLIENTS))000000"
+        # The API holds 100 MB, and 1 MB more for each client. The first download of a new file takes more
+        # than the rebuild did.
+        memory=$((100 + CLIENTS))
+        [ "$RESULT" != first-download ] || memory=400
+        container_uses "$(cat "$STUB/id-tms-api")" "$memory" 4000000
+        wait_for_a_sample "\$2 == ${memory}000000"
         results="$LOAD_TEST_RESULTS/$RESULT"
         cat "$STUB/sent_bytes" > "$results.received"
         printf 'baseline1\t1\t9999999999\n' > "$results.parts.tsv"
@@ -263,6 +266,16 @@ called() {
     grep -qF -- "$1" "$STUB/calls.log"
 }
 
+# in_order <call>...: each of these calls came, and each one after the one before.
+in_order() {
+    local call line last=0
+    for call; do
+        line="$(awk -v call="$call" -v last="$last" 'NR > last && index($0, call) && !found { found = NR } END { print found + 0 }' "$STUB/calls.log")"
+        [ "$line" -gt 0 ] || fail "this call did not come, or came too early: $call"
+        last="$line"
+    done
+}
+
 says() {
     grep -qF -- "$1" <<< "$LAST_OUTPUT"
 }
@@ -293,11 +306,26 @@ has_numbers rebuild.tsv 'rebuild_s 30.0
 catalog_counted_after_s 12.0
 idle_api_mb 100.0
 idle_both_mb 120.0
-peak_api_mb 300.0
-peak_both_mb 320.0
+rebuild_peak_api_mb 300.0
+rebuild_peak_both_mb 320.0
 rebuild_api_cpu_s 3.00
+peak_with_first_download_api_mb 400.0
+peak_with_first_download_both_mb 420.0
 first_download_first_answer_ms 2'
 pass 'writes the time and the memory of the rebuild, also in a new container'
+has_numbers settings.tsv 'size small
+server_cpus 0,1
+crowd_cpus 2,3
+seconds_between_approvals 30'
+pass 'writes down its settings'
+in_order 'RESULT=check' 'update --cpus 0.25 --memory 1g --memory-swap 1g postgres' '--force-recreate tms-api' \
+    'CROWD=download' 'restart --no-deps tms-api caddy' 'CROWD=unchanged' 'restart --no-deps tms-api caddy' 'CROWD=mix'
+pass "gives the database production's size first, and starts the API again before each later phase"
+# The API allows five calls a minute for each address, so no two crowds may share a player.
+sed -n 's/.*CLIENTS=\([0-9]*\) -e FIRST_PLAYER=\([0-9]*\).*/\2 \1/p' "$STUB/calls.log" > "$STUB/players"
+[ "$(wc -l < "$STUB/players")" -eq 12 ] || fail 'this run has 12 crowds'
+awk '$1 < next_player { exit 1 } { next_player = $1 + $2 + 1 }' "$STUB/players" || fail 'two crowds share a player'
+pass 'gives every crowd players of its own'
 columns='good unclear bad first_min first_p50 first_p95 first_p99 first_max whole_min whole_p50 whole_p95 whole_p99 whole_max'
 columns="$columns api_mb caddy_mb both_mb auth_mb site_mb broker_mb database_mb api_cpu_s caddy_cpu_s"
 has_numbers ladder.tsv "clients $columns
@@ -305,7 +333,7 @@ has_numbers ladder.tsv "clients $columns
 50 50 0 0 1 2 3 4 5 6 7 8 9 10 150.0 20.0 170.0 0.0 0.0 0.0 0.0 0.00 0.00
 100 99 0 1 1 2 3 4 5 6 7 8 9 10 200.0 20.0 220.0 0.0 0.0 0.0 0.0 0.00 0.00
 200 190 7 3 1 2 3 4 5 6 7 8 9 10 300.0 20.0 320.0 0.0 0.0 0.0 0.0 0.00 0.00"
-says 'Stopping here: 3 of 200' || fail 'it must say why it stopped'
+says 'Stopping here: 3 of 200 were bad' || fail 'it must say why it stopped'
 [ "$(cut -d ' ' -f 6-13 "$RESULTS/samples.txt" | sort -u)" = '0 0 0 0 0 0 0 0' ] || fail 'a container that is away must be 0 in the samples'
 pass 'writes each step, and stops after the first one with more than 1% bad'
 called '-v rows=824000 -v approved=65000 -v waiting=300' || fail 'the seed must get 65,000 approved and 300 waiting rows'
@@ -346,6 +374,48 @@ says 'lotro_default 10.60.0.0/24' || fail 'it must show the network in the way'
 ! called compose || fail 'it must not touch a stack'
 pass 'starts nothing'
 
+# Each case: a setting that would only give wrong numbers.
+while read -r setting; do
+    new_case "$setting"
+    run_kit "$setting" small
+    [ "$LAST_STATUS" -eq 2 ] || fail 'it must end with 2'
+    says 'load-test: ' || fail 'it must say what is wrong'
+    [ ! -s "$STUB/calls.log" ] || fail 'nothing may start'
+    pass 'is refused, and nothing starts'
+done <<'CASES'
+LOAD_TEST_SERVER_CPUS=0-1
+LOAD_TEST_CROWD_CPUS=2-3
+LOAD_TEST_SECONDS_BETWEEN_APPROVALS=1m
+LOAD_TEST_SECONDS_BETWEEN_APPROVALS=0
+LOAD_TEST_SECONDS_BETWEEN_APPROVALS=-5
+LOAD_TEST_SECONDS_BETWEEN_APPROVALS=6
+CASES
+
+new_case 'the shortest pace' build
+run_kit LOAD_TEST_SECONDS_BETWEEN_APPROVALS=7 small
+[ "$LAST_STATUS" -eq 1 ] || fail 'the run must start'
+pass 'is taken'
+
+new_case 'another system'
+printf '#!/usr/bin/env bash\necho Darwin\n' > "$STUB/uname"
+chmod +x "$STUB/uname"
+run_kit "PATH=$STUB:$BIN:$PATH" small
+[ "$LAST_STATUS" -eq 2 ] || fail 'it must end with 2'
+says 'load-test: this runs on Linux only' || fail 'it must say why'
+[ ! -s "$STUB/calls.log" ] || fail 'nothing may start'
+pass 'is refused'
+
+new_case 'a missing tool'
+mkdir "$STUB/few-tools"
+for tool in bash dirname uname docker openssl; do
+    ln -s "$(PATH="$BIN:$PATH" command -v "$tool")" "$STUB/few-tools/$tool"
+done
+run_kit "PATH=$STUB/few-tools" small
+[ "$LAST_STATUS" -eq 2 ] || fail 'it must end with 2'
+says 'load-test: python3 is missing' || fail 'it must name the tool'
+[ ! -s "$STUB/calls.log" ] || fail 'nothing may start'
+pass 'is named, and nothing starts'
+
 # Each case: the settings, then the CPUs that the server and the crowd must get.
 while IFS='|' read -r settings server crowd; do
     new_case "CPUs '$settings'" build
@@ -381,6 +451,7 @@ stopped-check|the crowd 'check' did not run to its end (k6 exit 108)|octet_lengt
 no-result-check|the crowd 'check' did not run to its end (k6 exit 0)|update --cpus
 database-limit|the database did not survive its new limit|--force-recreate
 recreate|it did not start again|RESULT=first-download
+schedule|the translation API did not schedule a rebuild at its start|RESULT=first-download
 restart|the translation API did not build the file after a restart|RESULT=warm-up
 CASES
 
@@ -408,6 +479,13 @@ has_numbers rebuild.tsv 'rebuild failed'
 ! called 'RESULT=first-download' || fail 'without a file there is nothing to download'
 stack_is_gone || fail 'the stack or the file with its secrets is still there'
 pass 'is a result, and ends the run'
+
+new_case 'a rebuild that nobody asked for' schedule rebuild
+run_kit small
+[ "$LAST_STATUS" -eq 1 ] || fail 'without the rebuild the run has no result, so it must end with 1'
+says 'load-test: the translation API did not schedule a rebuild' || fail 'it must say why'
+[ ! -e "$RESULTS/rebuild.tsv" ] || fail 'a rebuild that never started did not fail'
+pass 'is no failed rebuild'
 
 new_case 'a stack that does not go away' build logs down
 run_kit small

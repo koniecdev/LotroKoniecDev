@@ -2,7 +2,7 @@
 
 This kit answers one question: does today's design hold **2,000 players a day and 100 translators a
 month** (`docs/quality-attributes.md`, the Capacity row)? The results of each run, and what we decided
-from them, are in ADR-0064.
+from them, are in ADR-0064 ("Amendment: what the load test showed").
 
 > **Never point this kit at staging or production.** Staging's server also runs production's monitoring,
 > and its database costs money for every hour it is awake. The addresses in `crowd.js` are constants, and

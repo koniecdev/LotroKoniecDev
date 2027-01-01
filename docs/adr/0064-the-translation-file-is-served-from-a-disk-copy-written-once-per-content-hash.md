@@ -117,8 +117,8 @@ is on for `text/plain`, so a client that sends `Accept-Encoding` (a browser) get
 on the fly, which costs CPU per download. The CLI sends no `Accept-Encoding`, so the update-day crowd
 does not pay it. And the rebuild and the first load after it use separate gates, so the worst peak is
 one rebuild plus one load, about 500 MB at full size. That is bounded and does not grow with the crowd.
-*(2027-01-01, #716: this section is out of date. A download holds memory now, and a rebuild at full size takes 1.6 GB.
-See "Amendment: what the load test showed".)*
+*(2027-01-01, #716: this section is out of date. A download holds memory now, and one rebuild plus one load at full size
+took 1.6 GB. See "Amendment: what the load test showed".)*
 
 ### 7. The frontend's public download streams the file too
 
@@ -369,39 +369,53 @@ All players at the same moment, each with a full compressed download:
 - **No download failed**, not even with 2,000 at once. The first step where a download takes longer than 10 s is 800
   players with the small file, so 200 to 400 on the server, and 50 with the big one, so about 12 to 25.
 - **Memory is not flat.** With the small file the API holds about 0.5 MB for each open download, and Caddy about
-  0.2 MB. About 2,300 downloads at once would fill 1.2 GB. With the big file the rebuild before the test had already
-  taken the memory, so those numbers show no growth.
+  0.2 MB. By the memory rule of the README, which also counts the sockets, a rebuild and the translators, the 1.6 GB
+  that the server has free are full at about 1,260 downloads at once. Our peak has 3 to 9 of them. With the big file
+  the rebuild before the test had already taken the memory, so those numbers show no growth.
 - One download costs 0.038 s of CPU with the small file and 0.45 s with the big one, the API and Caddy together.
-- **Without compression** the API holds about 0.2 MB for each download of the small file, and the API and Caddy need
-  0.017 s of CPU (one extra run). So compression is behind more than half of both.
+- **Without compression** the API holds about 0.3 MB for each download of the small file, and the API and Caddy need
+  0.017 s of CPU. So compression is behind about half of both. This comes from one extra run with a changed copy of
+  `crowd.js`, which is not in the repo.
 - **The 304 answers are flat:** at most 0.03 MB for each player, and no more CPU per player with 2,000 than with 50.
-- **A rebuild** took 3.3 s with a peak of 186 MB for the small file, and 17 s with a peak of 1,609 MB for the big one.
-  The first player after it waited 0.7 s and 2.6 s.
-- **At two and four times the peak**, with the translators at work, all 9,600 downloads of two runs were good.
+- **A rebuild** took 3.3 s with a peak of 177 MB for the small file, and 17 s with a peak of 1,388 MB for the big one.
+  The first download after it loads the new file from the database. With it the peak was 186 MB and 1,609 MB, and that
+  player waited 0.7 s and 2.6 s.
+- **At two and four times the peak**, with the translators at work, all 19,200 downloads of the four runs were good.
 
 ### Does today's design hold?
 
-| | 7 MB file, more than we expect at version 1.0 | 92 MB file, the whole game |
+| | 7 MB file: 65,000 approved texts | 92 MB file: the whole game |
 |---|---|---|
-| **Players** | **Holds.** On a server 4 times slower, serving the first 500 takes 92 s of CPU time and 26 s on a 300 Mbit/s link, and the app waits up to 600 s. Memory needs 1.1 of 1.6 GB | **Not certain.** The rebuild alone takes all free memory (#1981). CPU time is 227 to 1,105 s, and the link time 101 to 336 s |
+| **Players** | **Holds.** On a server 4 times slower, serving the first 500 takes 92 s of CPU time and 26 s on a 300 Mbit/s link, and the app waits up to 600 s. Memory needs 1.1 of 1.6 GB | **Not certain.** A rebuild and the first download after it take all free memory (#1981). CPU time is 227 to 1,105 s, and the link time 101 to 336 s |
 | **Translators** | **Not certain**, and not because of the players | **Not certain.** There was no run with translators, because the CPU alone is too slow for a yes |
 
-**What holds the translators back is the database after each approval.** With an approval every 10 seconds the editor's
-slowest 5% took 1.0 to 1.4 s, with and without players. After an approval the worker builds the file (about 1 s) and
-counts the whole catalog (about 2 s), and about every third editor page opened during that count took more than 1
-second. With an approval every 60 seconds, a pace we added after the first results, the editor was right at the limit:
-the rules gave 0.86 s in one run and 1.05 s in the next. The list passed at both paces. Real work is calmer: the
-busiest 10 minutes on production between 18 December and 1 January had 4 rebuilds, and the test made 60.
+The small file stands for version 1.0. Production had 32,165 approved texts on 29 December 2026, and we expect fewer than
+65,000 when the starting zones are done. That is our estimate.
+
+**What holds the translators back is the database after each approval.** After an approval the worker builds the file
+(about 1 s) and counts the whole catalog (about 2 s), and about every third editor page opened during that count took more
+than 1 second. There were four runs with translators, two for each pace. The table has the time of the slowest 5% on the
+server, worked out with rule 4 for a server 2 and 4 times slower:
+
+| | An approval every 10 s | An approval every 60 s, a pace we added after the first results |
+|---|---|---|
+| Editor | 1.4 and 1.4 s, then 1.4 and 1.8 s | 0.83 and 0.86 s, then 1.02 and 1.05 s |
+| List | 0.7 and 0.9 s | 0.5 and 0.6 s |
+
+Players are not the reason: without a single one, the slowest 5% of the editor pages took 1.2 to 1.4 s here with an
+approval every 10 seconds. The list has only the second run of each pace. In the two first runs all translators opened
+it in the same second, a fault of the kit that is fixed, and it missed the limit there (1.8 to 2.4 s). Real work is
+calmer: the busiest 10 minutes on production between 18 December and 1 January had 4 rebuilds, and the test made 60.
 So the next step is #1980, and then the small run again. A test on a rented server would not help, because the
 database does not run there.
 
 ### Decisions
 
-- **No cap on downloads at once.** For bandwidth it pays only when the first 500 players need more than 600 s on the
+- **The expected crowd needs no cap on downloads at once.** For bandwidth it pays only when the first 500 players need more than 600 s on the
   link, and even the largest file the app accepts (128 MiB) needs 492 s at 300 Mbit/s. That is arithmetic, not a
   measurement. Below that line a cap only makes players wait, and one who waits 10 s for the first byte goes on
   without the new file.
-- **No ready-compressed copy now.** It would save more than half of the CPU and the API's memory of each download, and
+- **No ready-compressed copy now.** It would save about half of the CPU and of the API's memory of each download, and
   neither is short. Look again when the file reaches about 25 MB: from there the CPU time at the peak is over 240 s on
   a server 3 times slower. At full size the answer is already yes.
 - **No bigger server.** Nothing at the size of version 1.0 asks for one.
@@ -411,14 +425,18 @@ database does not run there.
 - **§6, "After the copy exists, a download allocates nothing that grows with the file, so there is no per-request
   memory left to size a limit by".** Each open download holds its own memory, with and without compression. At
   full size the test could not show how much, because the rebuild hides it.
-- **§6, "about 500 MB at full size".** 1.6 GB. Since ADR-0047's amendment for #1728 the rebuild also loads every
+- **§6, one rebuild plus one load, "about 500 MB at full size".** 1.6 GB. Since ADR-0047's amendment for #1728 the rebuild also loads every
   approved text a second time. #1981 is the ticket.
 - **"Good", "a crowd of players costs about the same as one".** It costs about 0.7 MB for each download that is open.
 
 ### How sure this is
 
-- The CPU factor of 2 to 4 comes from public benchmarks of the server's type. The link of 300 to 1,000 Mbit/s is what
-  the hosting company says to expect, not a promise.
+- The CPU factor of 2 to 4 comes from public Geekbench 6 results for one core: 740 to 1,373 for the server's type, and
+  about 2,800 to 2,900 for the PC's processor. Nobody ran it on our server.
+- The hosting company says to expect 300 to 500 Mbit/s and promises nothing. Public tests of this server type were
+  faster, so we took 300 to 1,000.
+- "0.5 MB for each open download" is how the highest point grew. .NET had memory to spare and no reason to clean up, so
+  the real need can be smaller.
 - The made-up texts compress to 35%, the real file to 27.5%, so the CPU numbers are a little too high.
 - All ten translators used the one admin account, each with a session of their own.
 - Visits to the home page are not in the crowd.

@@ -86,6 +86,20 @@ public sealed partial class DashboardTests : BunitContext
             ]);
     }
 
+    [Fact]
+    public void Render_WithACatalog_SaysInTheHeaderWhatThePercentCounts()
+    {
+        // Arrange
+        StubStatistics();
+        StubCatalog(Story);
+
+        // Act
+        IRenderedComponent<DashboardComponent> component = Render<DashboardComponent>();
+
+        // Assert
+        component.FindAll(".panel").Last().QuerySelector(".panel-aside").ShouldNotBeNull().TextContent.ShouldBe("Zatwierdzone teksty");
+    }
+
     /// <summary>Right after its start the API waits for its first count of the catalog.</summary>
     [Fact]
     public async Task Render_WhileTheCatalogLoads_AlreadyShowsTheNumbersAndNoSection()

@@ -310,7 +310,8 @@ nothing is held, one after another, and the worker waits for its turn.
 - **A count of the changed entries only, after an approval.** It takes a few milliseconds instead of seconds, but
   the signal must carry the approved rows and the result must be merged into the held numbers. The rule was to
   build it when a view reached 1 second while the full count runs, and none did. It is the first thing to try when
-  event 1407 shows long counts on production.
+  event 1407 shows long counts on production. *(2027-01-01, #716: with ten translators at work the editor did reach it,
+  so #1980 builds this count.)*
 - **The held numbers sent into the SQL query as arrays.** EF Core can translate it, and the order was the same. But
   PostgreSQL knows nothing about the values in an array and picks a slow plan: 15.6 s for
   `category,progress:desc` at row 10,000 on a quarter of a CPU.

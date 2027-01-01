@@ -1,0 +1,55 @@
+# Turns compose.prod.yaml into the stack of the load test (#716). scripts/load-test/run.sh uses it
+# together with that file, so every path here starts at the repo root.
+#
+# The stack has no published port, and its network has no way out. So the crowd can reach only this
+# stack, never staging or production.
+
+services:
+  postgres:
+    cpuset: ${LOAD_TEST_CROWD_CPUS:?run.sh sets it}
+
+  # The containers of the server share the two threads of one core. The server has two slower ones, and
+  # the README says how to turn the numbers into the server's.
+  rabbitmq:
+    ports: !reset []
+    cpuset: ${LOAD_TEST_SERVER_CPUS:?run.sh sets it}
+
+  auth-api:
+    cpuset: ${LOAD_TEST_SERVER_CPUS:?run.sh sets it}
+
+  tms-api:
+    cpuset: ${LOAD_TEST_SERVER_CPUS:?run.sh sets it}
+    # The memory of the 4 GB server, with no swap.
+    mem_limit: 3700m
+    memswap_limit: 3700m
+
+  frontend:
+    cpuset: ${LOAD_TEST_SERVER_CPUS:?run.sh sets it}
+
+  caddy:
+    ports: !reset []
+    cpuset: ${LOAD_TEST_SERVER_CPUS:?run.sh sets it}
+
+  k6:
+    image: grafana/k6:2.4.0@sha256:d41bb79cd8de5a7ad619b53570e3712633e8bff0937010a5c6c57a4747e7a276
+    profiles: ["crowd"]
+    cpuset: ${LOAD_TEST_CROWD_CPUS:?run.sh sets it}
+    # The user who runs the script, so the results belong to them.
+    user: ${LOAD_TEST_USER:?run.sh sets it}
+    environment:
+      # Go reads this file instead of the system's list, so the certificates are still checked.
+      SSL_CERT_FILE: /load-test/rootCA.crt
+      # The app speaks HTTP/1.1, and so do its players here.
+      GODEBUG: http2client=0
+      K6_NO_USAGE_REPORT: "true"
+      FRONTEND_CALLER_KEY: ${FRONTEND_CALLER_KEY}
+      ADMIN_EMAIL: ${AUTH_ADMIN_EMAIL}
+      ADMIN_PASSWORD: ${LOAD_TEST_ADMIN_PASSWORD:-}
+    volumes:
+      - ./.docker/prod-https/rootCA.crt:/load-test/rootCA.crt:ro
+      - ./scripts/load-test/crowd.js:/load-test/crowd.js:ro
+      - ${LOAD_TEST_RESULTS:?run.sh sets it}:/results
+
+networks:
+  default:
+    internal: true

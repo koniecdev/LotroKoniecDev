@@ -2,7 +2,7 @@
 
 **Status:** Accepted (amended 2026-11-14 — see "Amendment: the download has its own rate limit"; amended
 2026-12-23 — see "Amendment: the patcher asks for a compressed file and waits longer"; amended 2027-01-01 — see
-"Amendment: the hash of the current file is held in memory")
+"Amendment: the hash of the current file is held in memory" and "Amendment: what the load test showed")
 **Date:** 2026-10-07
 **Decision-makers:** Solo maintainer (ticket #715)
 **Related:** TranslationSystem.API (`Features/TranslationFiles/GetTranslationFile.cs`,
@@ -117,6 +117,8 @@ is on for `text/plain`, so a client that sends `Accept-Encoding` (a browser) get
 on the fly, which costs CPU per download. The CLI sends no `Accept-Encoding`, so the update-day crowd
 does not pay it. And the rebuild and the first load after it use separate gates, so the worst peak is
 one rebuild plus one load, about 500 MB at full size. That is bounded and does not grow with the crowd.
+*(2027-01-01, #716: this section is out of date. A download holds memory now, and one rebuild plus one load at full size
+took 1.6 GB. See "Amendment: what the load test showed".)*
 
 ### 7. The frontend's public download streams the file too
 
@@ -337,3 +339,126 @@ file (ADR-0021 §5).
   replace a newer hash (ADR-0021, amendment of 2026-12-29).
 - **The copy on the disk as the source of the current hash.** The folder can outlive a restart, so after a restore of
   the database it could name an old file as the current one.
+
+## Amendment: what the load test showed (2027-01-01, #716)
+
+§6 left one question open: do downloads need a cap on how many run at once? The amendment of 2026-12-23 left another
+one: is a ready-compressed copy on the disk worth it? The owner added a third on 2026-12-29: does today's design hold
+2,000 players a day and 100 translators a month? `scripts/load-test/` now measures this on a closed copy of the
+production stack. Its README has the setup, the model of the peak and the rules that turn numbers into answers. The
+rules were written before the first run.
+
+**The peak is our own model.** Nobody has data on players yet. 2,000 players come in one hour, 500 of them in the first
+5 minutes, and each one downloads the whole file. Ten translators work meanwhile.
+
+### The numbers
+
+Two threads of one core of a Ryzen 5 7600X played the server. The real one is 2 to 4 times slower, so divide the
+number of players by 2 to 4. The database had 0.25 CPU and 1 GB, like the one on production.
+
+All players at the same moment, each with a full compressed download:
+
+| Players at once | 7.2 MB file: slowest 5% take | API memory | 91.7 MB file: slowest 5% take | API memory |
+|---|---|---|---|---|
+| 25 | 0.5 s | 196 MB | 5.8 s | 1,635 MB |
+| 100 | 2.3 s | 233 MB | 22 s | 1,780 MB |
+| 400 | 7.3 s | 373 MB | 87 s | 1,909 MB |
+| 800 | 16 s | 608 MB | 183 s | 1,984 MB |
+| 2,000 | 40 s | 1,222 MB | 477 s | 1,658 MB |
+
+- **No download failed**, not even with 2,000 at once. The first step where a download takes longer than 10 s is 800
+  players with the small file, so 200 to 400 on the server, and 50 with the big one, so about 12 to 25.
+- **Memory is not flat.** With the small file the API holds about 0.5 MB for each open download, and Caddy about
+  0.2 MB. By the memory rule of the README, which also counts the sockets, a rebuild and the translators, the 1.6 GB
+  that the server has free are full at about 1,260 downloads at once. Our peak has 3 to 9 of them, for players with
+  lines of 10 to 3 Mbit/s. With the big file the API already held 1.6 GB from the rebuild and the first download. It
+  still grew by about 0.45 MB for each download up to 800 players. With 2,000 it was lower, because .NET had cleaned up.
+- One download costs 0.038 s of CPU with the small file and 0.45 s with the big one, the API and Caddy together.
+- **Without compression** the API holds about 0.3 MB for each download of the small file, and the API and Caddy need
+  0.017 s of CPU. So compression is behind about half of both. This comes from one extra run with a changed copy of
+  `crowd.js`, which is not in the repo.
+- **The 304 answers are flat:** the API holds at most 0.03 MB for each player and Caddy about 0.12 MB, and a player
+  costs no more CPU with 2,000 than with 50.
+- **A rebuild** took 3.5 s with a peak of 177 MB for the small file. For the big one it took 17 s with 1,388 MB in one
+  run, and 21 s with 1,359 MB in another. In each of these times, 2 s are the planned pause before the work. The first download after it loads the new file from the database. With it the
+  peak was 186 MB for the small file, and 1,609 and 1,632 MB for the big one. That player waited 0.7 s, and 2.6 and 3.4 s.
+- **At two and four times the peak**, with the translators at work, all 19,200 downloads of the four runs were good.
+
+### Does today's design hold?
+
+| | 7 MB file: 65,000 approved texts | 92 MB file: the whole game |
+|---|---|---|
+| **Players** | **Holds.** On a server 4 times slower, serving the first 500 takes 92 s of CPU time and 26 s on a 300 Mbit/s link, and the app waits up to 600 s. Memory needs 1.1 of 1.6 GB | **Not certain.** A rebuild and the first download after it take all free memory (#1981). CPU time is 227 to 1,105 s, and the link time 101 to 336 s |
+| **Translators** | **Not certain**, and not because of the players | **Not certain.** There was no run with translators, because the CPU alone is too slow for a yes |
+
+The small file stands for version 1.0. Production had 32,165 approved texts on 29 December 2026, and we expect fewer than
+65,000 when the starting zones are done. That is our estimate.
+
+**What holds the translators back is the database after each approval.** After an approval the worker builds the file
+(about 1 s) and counts the whole catalog (about 2 s), and about every third editor page opened during that count took more
+than 1 second. There were four runs with translators, two for each pace. The table has the time of the slowest 5% on the
+server, worked out with rule 4 for a server 2 and 4 times slower:
+
+| | An approval every 10 s | An approval every 60 s, a pace we added after the first results |
+|---|---|---|
+| Editor | 1.4 and 1.4 s, then 1.4 and 1.8 s | 0.83 and 0.86 s, then 1.02 and 1.05 s |
+| List | 0.7 and 0.9 s | 0.5 and 0.6 s |
+
+Players are not the reason: without a single one, the slowest 5% of the editor pages took 1.2 to 1.4 s here with an
+approval every 10 seconds. The list has only the second run of each pace. In the two first runs all translators opened
+it in the same second, a fault of the kit that is fixed, and it missed the limit there (1.8 to 2.4 s). Real work is
+calmer: the busiest 10 minutes on production between 18 December and 1 January had 4 rebuilds. The test made 60 with an
+approval every 10 seconds, and 10 with one every 60 seconds.
+So the next step is #1980, and then the small run again. A test on a rented server would not help, because the
+database does not run there.
+
+### Decisions
+
+- **The expected crowd needs no cap on downloads at once.** For bandwidth it pays only when the first 500 players need more than 600 s on the
+  link, and even the largest file the app accepts (128 MiB) needs 492 s at 300 Mbit/s. That is arithmetic, not a
+  measurement. Below that line a cap only makes players wait, and one who waits 10 s for the first byte goes on
+  without the new file.
+- **No ready-compressed copy now.** It would save about half of the CPU and of the API's memory of each download, and
+  neither is short. Look again when the file reaches about 25 MB: from there the CPU time at the peak is over 240 s on
+  a server 3 times slower. At full size the answer is already yes.
+- **No bigger server.** Nothing at the size of version 1.0 asks for one.
+
+### Statements above that change
+
+- **§6, "After the copy exists, a download allocates nothing that grows with the file, so there is no per-request
+  memory left to size a limit by".** Each open download holds its own memory, with and without compression. It
+  was about the same for the small and the big file.
+- **§6, one rebuild plus one load, "about 500 MB at full size".** 1.6 GB. Since ADR-0047's amendment for #1728 the rebuild also loads every
+  approved text a second time. #1981 is the ticket.
+- **"Good", "a crowd of players costs about the same as one".** It costs about 0.7 MB for each download that is open.
+
+### How sure this is
+
+- The CPU factor of 2 to 4 comes from public Geekbench 6 results for one core: 740 to 1,373 for the server's type, and
+  about 2,800 to 2,900 for the PC's processor. Nobody ran it on our server.
+- The hosting company says to expect 300 to 500 Mbit/s and promises nothing. Public tests of this server type were
+  faster, so we took 300 to 1,000.
+- "0.5 MB for each open download" is how the highest point grew. .NET had memory to spare and no reason to clean up, so
+  the real need can be smaller.
+- The database was a local PostgreSQL held at 0.25 CPU. The real one runs in another place, with a network between it and
+  the API and with slower storage, and the translators' answer rests on it.
+- In the ladder, a download that took longer than 10 s came whole, and that is all we know: k6 cannot see 10 s of
+  silence in the middle of one, and the app gives up on that. This is about the steps from 800 players on with the small
+  file, and from 50 on with the big one. The answer for players does not need them: at two and four times the peak,
+  every download was too short for such a gap.
+- The made-up texts compress to 35%, the real file to 27.5%, so the CPU numbers are a little too high.
+- All ten translators used the one admin account, each with a session of their own.
+- Visits to the home page are not in the crowd.
+
+**Not chosen**
+
+- **A test on staging.** Its server also runs production's monitoring (ADR-0050), and its database costs money for
+  every hour it is awake.
+- **S3-like storage, or a CDN in front of the same address.** They remove the link limit, and the link did not fail.
+  Storage also needs a new app version (see the amendment above), and a CDN puts a part between the client and the API,
+  which ADR-0041 §1 rules out.
+- **A bigger database.** Its size is a setting, and a bigger one would make the count and the pages faster. It costs more
+  for every hour it is awake, so it is a question for the owner. #1980 comes first, because it costs nothing. Look at
+  the size when the run after #1980 still misses the limit.
+- **A longer pause between two rebuilds.** It would help the translators, but every approval would reach the players
+  later. #1980 removes two thirds of the work instead.

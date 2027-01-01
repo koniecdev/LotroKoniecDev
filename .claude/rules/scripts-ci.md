@@ -48,6 +48,12 @@ report" and "CI runs what the diff can break". This file holds the reasons and t
   early (`head`, `grep -m`, `awk '… exit'`) does the same to a writer that is still writing: one
   that writes line by line (`printf`, `ip`), or one whose output is bigger than its buffer. When a
   command's output can be that big, capture it first and check the variable.
+- **A self-test signals only a process that it knows is its own and alive** (#716): `$!` of its own
+  shell, or a file where that process wrote its own `$$`. A stub may signal its `$PPID` only when the
+  script under test waits for that stub. Never `kill` a `$PPID` that a background process wrote down:
+  when its parent is already gone, `$PPID` is the session manager of the user (`systemd --user`), and
+  the `kill` closes the whole desktop. That happened on the maintainer's PC on 2027-01-01. To see
+  whether a process was left behind, look at what it writes, not at its number.
 - `scripts/claude/verify-copy.sh` (+ `.ps1` twin), the backlog-loop copy check, is not one of these
   guards: it is part of the copy of the loop engine, whose own CI runs its tests and both twins.
   `pr-verify` runs it on every PR, with no verdict, and `ci` runs it too; there is no self-test of

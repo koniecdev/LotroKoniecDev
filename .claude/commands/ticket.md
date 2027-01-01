@@ -542,7 +542,10 @@ rebase brings them.
     its argument in place of the revert, then build and test as above. One worktree serves several
     mutants: run `git -C <folder> checkout -- .` between them. For a bash self-test, run
     `scripts/run-script-checks.sh <path>` from the ticket's worktree (green) and from the proof folder (red:
-    the runner names that file failing). A test that this OS cannot run, or a proof build that
+    the runner names that file failing). When the script or its test starts or signals a process, the red
+    run happens in a container, as rule 6 of `.claude/agents/test-gap-hunter.md` says, and so does the
+    first run of a draft the hunter wrote: a wrong process number closed the maintainer's whole desktop
+    (#716). A test that this OS cannot run, or a proof build that
     fails, cannot be proven here. Remove the folder with `git worktree remove --force` afterwards,
     and its E2E images by their `-<folder>-<hash>` tag as above: the short name does not carry
     `-ticket-<n>-`, so the loop's cleanup does not find them.

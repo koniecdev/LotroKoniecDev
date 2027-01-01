@@ -7,6 +7,7 @@ public sealed class CurrentTranslationFileHashTests
     private const string Language = "pl";
     private const string OlderHash = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
     private const string NewerHash = "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB";
+    private const string NewestHash = "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC";
 
     private readonly CurrentTranslationFileHash _currentHash = new();
 
@@ -56,6 +57,32 @@ public sealed class CurrentTranslationFileHashTests
 
         // Assert
         _currentHash.Find(Language).ShouldBe(NewerHash);
+    }
+
+    [Fact]
+    public void ReplaceIfStillHeld_WhenTheAskedHashIsHeld_ShouldHoldTheStoredOne()
+    {
+        // Arrange
+        _currentHash.Set(Language, OlderHash);
+
+        // Act
+        _currentHash.ReplaceIfStillHeld(Language, askedHash: OlderHash, storedHash: NewerHash);
+
+        // Assert
+        _currentHash.Find(Language).ShouldBe(NewerHash);
+    }
+
+    [Fact]
+    public void ReplaceIfStillHeld_AfterARebuildSetANewerHash_ShouldKeepThatOne()
+    {
+        // Arrange: the rebuild finished after the download had read the database.
+        _currentHash.Set(Language, NewestHash);
+
+        // Act
+        _currentHash.ReplaceIfStillHeld(Language, askedHash: OlderHash, storedHash: NewerHash);
+
+        // Assert
+        _currentHash.Find(Language).ShouldBe(NewestHash);
     }
 
     [Fact]

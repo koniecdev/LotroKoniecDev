@@ -31,7 +31,7 @@ public abstract class E2ETestBase : IAsyncLifetime
 
     /// <summary>
     /// An empty catalog per test, so counts are deterministic. The download is not: until the next rebuild the
-    /// running API still serves the file of the test before (#1941), so wait for the test's own text in it.
+    /// running API still serves the file of the test before (#1941), so wait in it for a text no other test uses.
     /// </summary>
     public virtual async Task InitializeAsync() => await Fixture.ResetTranslationDataAsync();
 

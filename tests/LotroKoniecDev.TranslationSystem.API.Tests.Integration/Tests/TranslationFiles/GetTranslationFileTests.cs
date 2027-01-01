@@ -376,6 +376,29 @@ public sealed class GetTranslationFileTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Get_AfterADownloadFoundANewerFileInTheDatabase_ShouldAnswerTheNextClickWithoutTheDatabase()
+    {
+        // Arrange: the stored file is newer than the held hash, as after a save whose answer got lost.
+        await SeedAsync(gossipId: 1, polish: "Alfa", status: SeedStatus.Approved);
+        await RebuildAsync();
+        string oldHash = CurrentHash().Find("pl")!;
+        await SeedAsync(gossipId: 2, polish: "Beta", status: SeedStatus.Approved);
+        await RebuildAsync();
+        CurrentHash().Set("pl", oldHash);
+        HttpResponseMessage download = await _factory.CreateClient().GetAsync(Route);
+        using HttpClient playerWithTheNewFile = _factory.CreateClient();
+        playerWithTheNewFile.DefaultRequestHeaders.IfNoneMatch.Add(download.Headers.ETag!);
+        ClearRecordedSql();
+
+        // Act
+        HttpResponseMessage response = await playerWithTheNewFile.GetAsync(Route);
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.NotModified);
+        _factory.ReadContextSqlRecorder.Commands.ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task Get_WithoutToken_ShouldBeAnonymousAndReturn200()
     {
         // Arrange
@@ -557,7 +580,7 @@ public sealed class GetTranslationFileTests : IAsyncLifetime
     [Fact]
     public async Task Get_WhenTheStoredHashIsMalformed_ShouldAnswer500NotBlameTheClient()
     {
-        // Arrange: a fault in our own data, not in the request.
+        // Arrange: a fault in our own data, not in the request, and a request that reads it after a start.
         await SeedAsync(gossipId: 1, polish: "Alfa", status: SeedStatus.Approved);
         await RebuildAsync();
         using (IServiceScope scope = _factory.Services.CreateScope())
@@ -566,6 +589,8 @@ public sealed class GetTranslationFileTests : IAsyncLifetime
             await dbContext.Database.ExecuteSqlAsync(
                 $"UPDATE translation.\"TranslationArtifacts\" SET \"ContentHash\" = {"not-a-content-hash"}");
         }
+
+        CurrentHash().Clear();
 
         // Act
         HttpResponseMessage response = await _factory.CreateClient().GetAsync(Route);

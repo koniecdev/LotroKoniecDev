@@ -8,6 +8,8 @@ public sealed class GetTranslationFileHandlerTests
     private const string AskedHash = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
     private const string NewerHash = "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB";
 
+    private readonly CurrentTranslationFileHash _currentHash = new();
+
     [Theory]
     [InlineData("de")]
     [InlineData("")]
@@ -15,7 +17,7 @@ public sealed class GetTranslationFileHandlerTests
     public async Task Handle_WhenLanguageUnsupported_ShouldReturnValidationError(string language)
     {
         // Arrange
-        GetTranslationFile.Handler handler = new(new StubDiskCache(copy: null));
+        GetTranslationFile.Handler handler = new(_currentHash, new StubDiskCache(copy: null));
 
         // Act
         Result<GetTranslationFile.TranslationFileResult> result =
@@ -30,7 +32,7 @@ public sealed class GetTranslationFileHandlerTests
     public async Task Handle_WhenNoFileWasBuilt_ShouldReturnNotFound()
     {
         // Arrange: the artifact row is gone between the hash lookup and the copy.
-        GetTranslationFile.Handler handler = new(new StubDiskCache(copy: null));
+        GetTranslationFile.Handler handler = new(_currentHash, new StubDiskCache(copy: null));
 
         // Act
         Result<GetTranslationFile.TranslationFileResult> result =
@@ -47,7 +49,7 @@ public sealed class GetTranslationFileHandlerTests
         // Arrange: a rebuild landed after the hash lookup. The ETag must name the bytes sent, or the
         // patcher's integrity check refuses them.
         await using MemoryStream body = new("2||1||Nowszy||NULL||NULL||1"u8.ToArray());
-        GetTranslationFile.Handler handler = new(new StubDiskCache(new TranslationFileCopy(body, NewerHash)));
+        GetTranslationFile.Handler handler = new(_currentHash, new StubDiskCache(new TranslationFileCopy(body, NewerHash)));
 
         // Act
         Result<GetTranslationFile.TranslationFileResult> result =
@@ -62,13 +64,30 @@ public sealed class GetTranslationFileHandlerTests
     [Theory]
     [InlineData("pl")]
     [InlineData("PL")]
+    public async Task Handle_WhenTheCopyIsNewerThanTheHeldHash_ShouldHoldTheCopysHash(string language)
+    {
+        // Arrange
+        _currentHash.Set("pl", AskedHash);
+        await using MemoryStream body = new("2||1||Nowszy||NULL||NULL||1"u8.ToArray());
+        GetTranslationFile.Handler handler = new(_currentHash, new StubDiskCache(new TranslationFileCopy(body, NewerHash)));
+
+        // Act
+        await handler.Handle(new GetTranslationFile.Query(language, AskedHash), CancellationToken.None);
+
+        // Assert
+        _currentHash.Find("pl").ShouldBe(NewerHash);
+    }
+
+    [Theory]
+    [InlineData("pl")]
+    [InlineData("PL")]
     [InlineData("Pl")]
     public async Task Handle_WithAnyCasingOfTheLanguage_ShouldAskTheCacheForTheSupportedCode(string language)
     {
         // Arrange: the copy's file name comes from the supported code, never the route value. The stub
         // answers only for "pl".
         await using MemoryStream body = new("1||1||Alfa||NULL||NULL||1"u8.ToArray());
-        GetTranslationFile.Handler handler = new(new StubDiskCache(new TranslationFileCopy(body, AskedHash)));
+        GetTranslationFile.Handler handler = new(_currentHash, new StubDiskCache(new TranslationFileCopy(body, AskedHash)));
 
         // Act
         Result<GetTranslationFile.TranslationFileResult> result =

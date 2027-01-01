@@ -74,10 +74,12 @@ internal sealed class GetTranslationFile : IEndpoint
 
     internal sealed class Handler : IQueryHandler<Query, Result<TranslationFileResult>>
     {
+        private readonly CurrentTranslationFileHash _currentHash;
         private readonly ITranslationFileDiskCache _diskCache;
 
-        public Handler(ITranslationFileDiskCache diskCache)
+        public Handler(CurrentTranslationFileHash currentHash, ITranslationFileDiskCache diskCache)
         {
+            _currentHash = currentHash;
             _diskCache = diskCache;
         }
 
@@ -90,9 +92,16 @@ internal sealed class GetTranslationFile : IEndpoint
 
             TranslationFileCopy? copy = await _diskCache.OpenAsync(SupportedLanguage, query.ContentHash, cancellationToken);
 
-            return copy is null
-                ? Result.Failure<TranslationFileResult>(NotFound())
-                : Result.Success(new TranslationFileResult(copy.Content, copy.ContentHash));
+            if (copy is null)
+            {
+                return Result.Failure<TranslationFileResult>(NotFound());
+            }
+
+            // The copy can be newer than the held hash. Keeping the old hash would send the whole file again on
+            // every click of a player who already has the newer one.
+            _currentHash.ReplaceIfStillHeld(SupportedLanguage, query.ContentHash, copy.ContentHash);
+
+            return Result.Success(new TranslationFileResult(copy.Content, copy.ContentHash));
         }
     }
 

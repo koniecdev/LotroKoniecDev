@@ -26,6 +26,13 @@ internal sealed class CurrentTranslationFileHash
     public string HoldIfNone(string language, string contentHash) => _hashes.GetOrAdd(language, contentHash);
 
     /// <summary>
+    /// For a download that found a newer file in the database than the hash it asked for. It changes nothing
+    /// when a rebuild has set another hash in the meantime.
+    /// </summary>
+    public void ReplaceIfStillHeld(string language, string askedHash, string storedHash)
+        => _hashes.TryUpdate(language, storedHash, askedHash);
+
+    /// <summary>
     /// For the integration tests, which truncate the tables under a running host.
     /// </summary>
     internal void Clear() => _hashes.Clear();

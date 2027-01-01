@@ -17,20 +17,26 @@ public sealed class DashboardTranslationSystem : HttpMessageHandler
 
     private const string TmsOrigin = "https://tms.staging.invalid";
     private const string StatsHref = $"{TmsOrigin}/advertised/translation-stats";
+    private const string CatalogHref = $"{TmsOrigin}/advertised/catalog-categories";
 
     private int _unauthorized;
 
     public bool AcceptsTheToken { get; set; } = true;
 
+    /// <summary>
+    /// The answer with the numbers of the catalog, made once per call. Null, as by default, offers no such link.
+    /// </summary>
+    public Func<Task<HttpResponseMessage>>? CatalogAnswer { get; init; }
+
     /// <summary>So a test can tell which path marked the session.</summary>
     public int Unauthorized => _unauthorized;
 
-    protected override Task<HttpResponseMessage> SendAsync(
+    protected override async Task<HttpResponseMessage> SendAsync(
         HttpRequestMessage request,
         CancellationToken cancellationToken)
     {
         Uri uri = request.RequestUri ?? throw new InvalidOperationException("A call with no address.");
-        HttpResponseMessage response = uri.GetLeftPart(UriPartial.Path) switch
+        return uri.GetLeftPart(UriPartial.Path) switch
         {
             $"{TmsOrigin}/" => StubAnswers.HateoasJson(new DiscoveryResponse("tms")
             {
@@ -38,16 +44,16 @@ public sealed class DashboardTranslationSystem : HttpMessageHandler
                     ?
                     [
                         new LinkDto(StatsHref, Rels.TranslationStats, "GET"),
-                        new LinkDto($"{TmsOrigin}/advertised/contributions", Rels.ContributionDataExport, "GET")
+                        new LinkDto($"{TmsOrigin}/advertised/contributions", Rels.ContributionDataExport, "GET"),
+                        .. CatalogAnswer is null ? [] : new[] { new LinkDto(CatalogHref, Rels.CatalogCategories, "GET") }
                     ]
                     : []
             }),
             StatsHref when AcceptsTheToken => StubAnswers.HateoasJson(new TranslationStatsResponse(4, 3, 2, 1, 0)),
             StatsHref => Refuse(),
+            CatalogHref when CatalogAnswer is not null => await CatalogAnswer().WaitAsync(cancellationToken),
             _ => new HttpResponseMessage(HttpStatusCode.NotFound)
         };
-
-        return Task.FromResult(response);
     }
 
     private HttpResponseMessage Refuse()

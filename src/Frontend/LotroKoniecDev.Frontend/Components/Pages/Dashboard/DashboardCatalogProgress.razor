@@ -1,0 +1,74 @@
+@using System.Globalization
+@using LotroKoniecDev.Frontend.Components.Pages.Catalog
+@using LotroKoniecDev.Frontend.Infrastructure.HttpClients
+@using LotroKoniecDev.TranslationSystem.Contracts.CatalogEntries
+@using LotroKoniecDev.TranslationSystem.Contracts.Common
+@inject CatalogLoader Loader
+
+@* It loads by itself, because the API can take a few seconds right after its start, and the numbers at the top of the
+   page must not wait for it. It shows nothing until then: with an empty catalog there is no section. *@
+@if (_hasFailed || _rows.Count > 0)
+{
+    <section class="panel">
+        <header class="panel-head">
+            <h2>Postęp w katalogu</h2>
+            @if (!_hasFailed)
+            {
+                <span class="panel-aside">Zatwierdzone teksty</span>
+            }
+        </header>
+        <div class="panel-body">
+            @if (_hasFailed)
+            {
+                <p class="status-line status-warning" role="status">
+                    <span class="dot"></span> Postęp w katalogu jest chwilowo niedostępny — odśwież stronę za chwilę.
+                </p>
+            }
+            else
+            {
+                @* Full page loads. When Blazor changes the page in place, it puts the focus on the heading, so the next Tab
+                   goes back to the top and not on from the place of the row. *@
+                <ul class="catalog-sums" data-enhance-nav="false">
+                    @foreach (DashboardCatalogRow row in _rows)
+                    {
+                        <li>
+                            <a class="catalog-sum" href="@row.Address">
+                                <span class="catalog-sum-name">
+                                    <span class="catalog-sum-label">@row.Label</span>
+                                    @if (row.Lands is { } lands)
+                                    {
+                                        <span> · @lands</span>
+                                    }
+                                </span>
+                                <span class="catalog-sum-entries">Zadania i czyny: @row.Entries</span>
+                                @if (row.Progress.HasTextsToTranslate)
+                                {
+                                    string percent = row.Progress.ApprovedPercent.ToString(CultureInfo.InvariantCulture);
+
+                                    <span class="progress" role="progressbar" aria-label="Zatwierdzone teksty" aria-valuenow="@percent">
+                                        <span class="progress-bar" style="width: @percent%"></span>
+                                    </span>
+                                    <span class="catalog-percent">@percent%</span>
+                                }
+                            </a>
+                        </li>
+                    }
+                </ul>
+            }
+        </div>
+    </section>
+}
+
+@code
+{
+    private bool _hasFailed;
+    private IReadOnlyList<DashboardCatalogRow> _rows = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        ApiResult<CollectionResponse<CatalogCategoryGroupResponse>> result =
+            await Loader.LoadCategoriesAsync(CancellationToken.None);
+        _hasFailed = result.IsFailure;
+        _rows = result.IsSuccess ? DashboardCatalogRow.From(result.Value.Items) : [];
+    }
+}

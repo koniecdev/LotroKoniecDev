@@ -1,6 +1,5 @@
 using System.Buffers.Binary;
 using System.Net;
-using System.Text;
 using System.Text.RegularExpressions;
 using LotroKoniecDev.Frontend.Tests.Integration.Shared;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -199,7 +198,7 @@ public sealed partial class LinkPreviewTagsTests : IClassFixture<ProductionFront
             // Act
             using HttpResponseMessage response = await client.GetAsync("/", HttpCompletionOption.ResponseHeadersRead, timeout.Token);
             using StreamReader body = new(await response.Content.ReadAsStreamAsync(timeout.Token));
-            firstFrame = await ReadUntilAsync(body, "</head>", timeout.Token);
+            firstFrame = await StreamedPage.ReadUntilAsync(body, "</head>", timeout.Token);
             server.Release();
             update = await body.ReadToEndAsync(timeout.Token);
         }
@@ -232,24 +231,6 @@ public sealed partial class LinkPreviewTagsTests : IClassFixture<ProductionFront
         using HttpResponseMessage response = await browser.GetAsync(path);
 
         return HeadOf(await response.Content.ReadAsStringAsync());
-    }
-
-    private static async Task<string> ReadUntilAsync(StreamReader body, string marker, CancellationToken cancellationToken)
-    {
-        StringBuilder text = new();
-        char[] buffer = new char[4096];
-        while (!text.ToString().Contains(marker, StringComparison.Ordinal))
-        {
-            int read = await body.ReadAsync(buffer, cancellationToken);
-            if (read == 0)
-            {
-                throw new InvalidOperationException($"The page ended before {marker}.");
-            }
-
-            text.Append(buffer, 0, read);
-        }
-
-        return text.ToString();
     }
 
     private static string HeadOf(string markup)

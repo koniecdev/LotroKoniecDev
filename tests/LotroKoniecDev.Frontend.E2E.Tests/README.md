@@ -217,6 +217,9 @@ One test class per flow, in `Flows/`:
   accent, opens what has a match and says when nothing does; Enter, which looks for quests, also with our script file
   blocked; Back, after which every name is there again; what is typed before the names load, on a full load and on a
   page that Blazor changes in place; and no sideways scroll with everything open.
+- `DashboardCatalogTests`: the sums of the catalog on „Panel” (#372) have the names, the order and the numbers of the
+  start page; a click on „Fabuła”, and its address on a full load, scroll to that closed group below the navbar; the
+  keyboard goes on from there; and no row is cut, and no name covers a number, on a phone.
 - `CatalogImportTests`: the admin sends a file that is not a zip and reads why it was refused, then sends the
   zip of `CatalogSeed` and reads its counts; a double click sends the zip once; and the button works again
   after a stopped upload, and when the page comes back from the browser's cache or Blazor draws it again (#1952).
@@ -227,7 +230,7 @@ One test class per flow, in `Flows/`:
 - `EditorCatalogEntryTests`: a whole quest walked in the editor, from a filtered catalog list to its last text and
   back to the same list; a typed text does not follow a link to another text; and on a phone a long name breaks and
   the links to the neighbours share a line (#371). Its quest has a token of its own too.
-- Both list flows, `CatalogTests`, `CatalogStartTests`, `CatalogEntryTests`, `EditorCatalogEntryTests`, `EditorLayoutTests`, `EditorSaveAndNextTests`, `EditorHistoryTests`, `EditorStaleSaveTests` and `GlossaryTests` get their rows from `TranslationRowsSeed`
+- Both list flows, `CatalogTests`, `CatalogStartTests`, `DashboardCatalogTests`, `CatalogEntryTests`, `EditorCatalogEntryTests`, `EditorLayoutTests`, `EditorSaveAndNextTests`, `EditorHistoryTests`, `EditorStaleSaveTests` and `GlossaryTests` get their rows from `TranslationRowsSeed`
   (`PlaywrightStackFixture.TranslationRows`):
   the first flow that needs them signs in as the admin the auth host seeds
   (`PlaywrightStackFixture.Admin`), registers a game version and uploads one `exported.txt` built in

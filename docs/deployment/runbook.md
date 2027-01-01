@@ -1609,10 +1609,10 @@ these numbers, counted there on 2026-12-26 (282 of the 59,742 marked rows are re
   with Ctrl+C, and wait for a deploy that contains #1822. The web server also ends with exit code 0, and
   nothing was marked.
 
-The website keeps working while the step runs, and players' files do not change. The translator's panel shows the new
-numbers within 30 seconds. The home page, the start page of the catalog and its progress filter keep the old ones
-until their next count, because the step runs outside the API's process ("The home page numbers come from memory" and
-the point after it, in [Gotchas](#gotchas)). On a local database with as many untranslated rows as prod the first run
+The website keeps working while the step runs, and players' files do not change. The numbers at the top of the
+translator's panel are new within 30 seconds. The home page, the start page of the catalog, its sums on the panel and
+its progress filter keep the old ones until their next count, because the step runs outside the API's process ("The
+home page numbers come from memory" and the point after it, in [Gotchas](#gotchas)). On a local database with as many untranslated rows as prod the first run
 took 32 seconds and used about 320 MB, and the second run took 12 seconds. The boxes are further from their database,
 so expect it to take longer there (not measured).
 
@@ -5001,8 +5001,8 @@ works for `up` too. It does not.
   `Could not count the home page numbers` (a Warning, event 1405) means that the home page shows the last good
   count for now. The API tries again by itself every few seconds, so the Warning repeats until the database
   answers. When it repeats and the database is fine, the count itself is broken.
-- **The progress on the catalog's start page, and its progress filter and sort, come from memory too** (#1968, #1974,
-  ADR-0021). The API counts it again after an approval, a text import, a catalog import and a start with a stored
+- **The progress on the catalog's start page, its sums on „Panel” (#372), and the progress filter and sort of the list
+  come from memory too** (#1968, #1974, ADR-0021). The API counts it again after an approval, a text import, a catalog import and a start with a stored
   players' file. SQL by hand and the step of #1822 do not count again, and here „Popraw numer” does **not** help: it
   counts only the home page numbers. To count after one, restart `tms-api`, or wait for the next approval or import.
 

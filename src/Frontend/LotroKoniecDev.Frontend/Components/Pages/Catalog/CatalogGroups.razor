@@ -24,14 +24,14 @@ else
     {
         bool hasZones = group.Group is CatalogCategoryGroup.Zones;
 
-        <details class="panel catalog-group" open="@hasZones" data-catalog-group>
+        <details id="@CatalogGroupDisplay.ElementId(group.Group)" class="panel catalog-group" open="@hasZones" data-catalog-group>
             <summary class="panel-head"><h2>@CatalogGroupDisplay.Label(group.Group)</h2></summary>
             <div class="panel-body">
                 @if (hasZones)
                 {
                     @foreach ((CatalogLevelRange? range, IReadOnlyList<CatalogCategoryRowResponse> zones) in ByRange(group.Rows))
                     {
-                        <section class="catalog-range" data-catalog-range>
+                        <section id="@CatalogGroupDisplay.ElementId(range)" class="catalog-range" data-catalog-range>
                             <h3>
                                 @CatalogGroupDisplay.Label(range)
                                 @if (CatalogGroupDisplay.Lands(range) is { } lands)

@@ -18,7 +18,7 @@ internal sealed class CatalogLoader
     private readonly IDiscoveryCache _discoveryCache;
     private readonly ITranslationSystemClient _client;
 
-    /// <summary>The groups and the zones of the start page.</summary>
+    /// <summary>The groups and the zones of the start page. „Panel” adds up their numbers (#372).</summary>
     public async Task<ApiResult<CollectionResponse<CatalogCategoryGroupResponse>>> LoadCategoriesAsync(
         CancellationToken cancellationToken = default)
     {

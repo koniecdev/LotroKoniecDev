@@ -13,7 +13,8 @@
   catalog page does not wait for the upload page, #369, how the page of one entry orders its texts and approves
   them, #370, and the upload page with warnings that a client can translate, #1952. Amended 2026-12-31: the catalog
   starts with the zones and the groups, the list filters by a zone, and an upload without the lists of the category
-  names is refused, #1974)
+  names is refused, #1974. Amended 2027-01-01: „Panel” shows the sums of the start page, with no address of their own
+  in the API, and every level range and group of that page has an address, #372)
 - **Date:** 2026-07-06
 - **Author:** Artur Koniec (vision) — researched & structured by Claude
 - **Ticket:** epic **#362** (M7-00) + #363–#375 (M7-01…M7-13), #1895 (M7-14), #1952 (M7-16), #1968
@@ -92,15 +93,15 @@ catalog entry covers.
   `GET /api/v1/catalog-entries` (kind/zone/category/search/progress filters, paged, per-entry progress
   counters), `GET /api/v1/catalog-entries/{kind}/{did}` (ordered slots joined to translation rows, then the other
   texts of the entry's own file),
-  `GET /api/v1/catalog-entries/categories` (the start page: the groups and the zones with their numbers, #1974), and
-  coverage by kind+category for the dashboard (#372, which decides first whether it still needs an address of its
-  own next to the start page's numbers). Entry **memberships are on `GET /api/v1/translations/{id}`**, which
-  needs a translator's login, as before the catalog.
+  `GET /api/v1/catalog-entries/categories` (the start page: the groups and the zones with their numbers, #1974, which
+  „Panel” adds up, #372). Entry **memberships are on `GET /api/v1/translations/{id}`**, which needs a translator's
+  login, as before the catalog.
 - **Frontend (Blazor SSR, purity-gated):** catalog browser page (`/catalog` — the start page with the zones and the
   groups, #1974, and behind it the list, with a kind dropdown and not tabs: the kind list is registry-sized), catalog
   entry page (`/catalog/{kind}/{did}`: slots in their order under a heading per step, with a role label and status
   badges, links into the existing editor, **entry-scoped bulk approve** posting to the existing bulk endpoint), editor
-  gains catalog context (breadcrumb + prev/next slot + "next untranslated in this entry").
+  gains catalog context (breadcrumb + prev/next slot + "next untranslated in this entry"), and „Panel” (`/dashboard`)
+  gains the progress of each level range and group (#372).
 - **Attribution (decided Q4):** a visible credit in the frontend footer/about — "catalog
   structure data: LOTRO Companion" with a link; reaching out to the maintainer (Discord/forum) is
   an epic-level human checklist item for Artur, not a code ticket.
@@ -285,6 +286,28 @@ catalog entry covers.
   ("Moria: The Great Delving"), and it closes again only the zones and groups that it opened itself.
 - The progress is the held count of the list's filter (ADR-0021), so it can be a few seconds behind an approval. After
   an import a new name shows its entries and no bar until the next count.
+- **Every level range and every group has an address** (#372), such as `/catalog#range-UpTo50` and
+  `/catalog#group-Story`. It is made from the key of the API and not from the Polish name: Blazor's script looks for
+  the text after `#` as it stands in the address, where a Polish letter is encoded. The address of a closed group
+  leads to its header, and the reader opens it with one click.
+
+### „Panel”: the sums of the start page (#372)
+
+- **„Postęp w katalogu” stands under „Postęp zatwierdzania”**: one row for each level range of the zones, then one for
+  each other group, with the names and the order of the start page. A row has a bar and a per cent of approved texts,
+  and one number for its quests and deeds together. A click opens the start page at the place of that row.
+- **That click loads the whole page**, not only its content as Blazor does by itself. So the next Tab goes on from the
+  place of the row and not from the top, and the place survives a website session that ended meanwhile. Only a sign-in
+  with the password loses it: then the start page opens at its top.
+- **The website adds up the numbers of the start page.** It adds the entries and the texts, never the per cents, and
+  only the top rows, because the numbers of a zone already hold its parts. The per cent follows the rule of the
+  catalog's bars: never 0 when one text is approved, and never 100 when one is missing. The one number for the whole
+  game above it still rounds in the usual way.
+- **With an empty catalog the section is not there.** When the numbers do not load, one sentence says so and the rest
+  of „Panel” stays. A row that nobody counted yet has its number and no bar.
+- **The four numbers at the top never wait for it.** The section loads after them, and nothing stands in its place
+  until then, because a line that says "loading" would vanish on an empty catalog. When the four numbers themselves
+  fail, „Panel” shows only that error.
 
 ### Browsing & progress
 
@@ -312,7 +335,7 @@ catalog entry covers.
   (#1968, ADR-0021). They are counted again in the background after an approval, a text import, a catalog import and a
   start, never after a save. So the filter can be a few seconds behind an approval, and an entry can stand under
   `InProgress` for a moment with a full bar. A new entry is in none of the three filters until the first count after
-  its import. Coverage by kind+category for the dashboard (#372) reads the same held counts.
+  its import. „Panel” (#372) adds up the numbers of the start page, so it is as far behind.
 - Only signed-in people browse the catalog (Q5 as replaced below). A link appears only for a caller who may
   follow it (ADR-0040).
 
@@ -380,7 +403,7 @@ catalog entry covers.
   start page in its order, for the same callers as the list. `Group` and `LevelRange` are keys, and the website has
   their Polish names. A zone has no `Category`: the list is then asked with `zone` and the name of the row. An entry
   with no category is not in it.
-- **Stats:** #372 decides whether the dashboard needs an address of its own next to the numbers above.
+- **Stats:** no address of their own. „Panel” adds up the numbers above (#372).
 - **Membership:** `GetTranslation` response gains
   `Memberships: [{ Did, Kind, Name, Role, ObjectiveIndex? }]` (empty list for uncategorized), each with a
   `catalog-entry` link to the entry. One item per slot, so an entry can be there twice. A quest or a deed
@@ -392,7 +415,7 @@ catalog entry covers.
   2026-10-11 on #933). After a catalog import the page loads nothing again, and the warnings can be too long for an
   address.
 - **Frontend routes:** `/catalog` (the start page and the list), `/catalog/{kind}/{did}` (entry incl. the bulk-approve
-  form), editor `?entry=` context. All SSR-pure (forms + GET links only).
+  form), editor `?entry=` context, and a section on `/dashboard`. All SSR-pure (forms + GET links only).
 - **Files touched:** none outside the TMS. No `||` format change, no patcher change, no artifact
   schema change. New EF migration is **additive only** (three new tables + indexes) — trivially
   N-1 compatible (ADR-0023).
@@ -416,6 +439,9 @@ catalog entry covers.
       Angmar stands once, under „Poziom 1–50”, with 209 quests and 127 deeds; its first zones are Ered Luin, Shire,
       Swanfleet and Bree-land; Book 9 stands before Book 10; the quests of Moria are the same 438 on the start page
       and in their list; and with our script blocked every zone, every group and the search still work (#1974).
+- [x] „Panel” has one row for each level range and each group of the start page, in its order, and every row adds up the
+      rows that stand there. With an empty catalog the section is not there, and when its numbers fail the rest of
+      „Panel” still shows (#372).
 - [ ] Catalog entry detail: slots in document order, dangling slots flagged, translation snippets
       and statuses correct; a kind and DID that no entry has → 404.
 - [ ] "The Bird and Baby" shows all 9 texts of its file: the 7 that Companion names, then the other 2 with the
@@ -533,7 +559,7 @@ catalog entry covers.
   contribution) is Artur's checklist item on the epic issue.
 - **Q5 — Anonymous browsing: replaced on 2026-12-29 (owner decision, #1955).** The answer of July 2026 was
   "yes". Now only signed-in people see the texts and the catalog, because the texts belong to the maker of the
-  game. The list, its categories (#367) and the address of one entry (#1955) follow it, and the stats must too (#372).
+  game. The list, its categories (#367) and the address of one entry (#1955) follow it, and so does „Panel” (#372).
   Writes stay role-gated.
 - **Naming (amendment, same day):** the layer's concept is **CatalogEntry** (tables
   `CatalogEntries`/`CatalogTextSlots`, routes `/api/v1/catalog-entries` + `/catalog`) — the word
@@ -577,11 +603,11 @@ catalog entry covers.
 | M7-07 | #369 | FE: catalog browser `/catalog` + Companion credit | #367 | SSR list, filters, progress bars |
 | M7-08 | #370 | FE: catalog entry `/catalog/{kind}/{did}` + entry bulk approve | #367, #368, #369, #1895 | slots by step with a role label, status badges, editor links, bulk-approve form |
 | M7-09 | #371 | FE: editor catalog context | #368, #1895 | breadcrumb, prev/next, next-untranslated |
-| M7-10 | #372 | Coverage stats endpoint + dashboard widget | #367, #1974 | by kind+category, from the numbers of the start page |
+| M7-10 | #372 | FE: the progress of each level range and group on „Panel” | #367, #1974 | sums of the numbers of the start page, no new endpoint; an address for each range and group |
 | M7-11 | #373 | E2E: atomic quest translation loop | #366, #369–#371, #1952 | Playwright scenario per the E2E acceptance criterion |
 | M7-12 | #374 | Harvester registry + items kind | #366 | generic token harvester over registry config; `items.xml` (152,275 records, 65,948 with texts — descriptions/pluralName, **no Name slot**); fixture + integration tests |
 | M7-13 | #375 | Long-tail kinds via registry | #374 | NPCs, skills, traits, titles, emotes, factions, effects, sets, … — one registry row + one `CatalogKind` line + one fixture each; kind dropdown fed from data |
-| M7-14 | #1895 | The texts of a quest's own file that Companion does not name | #368 | role `Other` in the detail and in the memberships, counted in the progress; one shared query for #367 and #372 |
+| M7-14 | #1895 | The texts of a quest's own file that Companion does not name | #368 | role `Other` in the detail and in the memberships, counted in the progress; one shared query for the list and the page of an entry |
 | M7-16 | #1952 | FE: the upload page for the catalog zip | #366 | a form on `/import-export`, admin only |
 | M7-18 | #1968 | Fast progress filter and sort of the list: the counts held in memory | #366, #367, #1954 | under 1 second on a quarter of a CPU, the same answers as before; done before the first import on production |
 | M7-19 | #1974 | The start page: zones and groups with levels, numbers, progress and a search box | #1968 | the rules that place a category, the `zone` filter, two notices and one refusal of the import |

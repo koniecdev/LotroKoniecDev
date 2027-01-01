@@ -34,9 +34,10 @@ nothing).
   contract shape not derivable from anything) — **STOP and return `STATUS: BLOCKED`** with every
   open question (in step 1: the triage's questions and one item per owner choice its challenge
   raised). There are two exceptions: a finding of the review whose question goes into its own ticket
-  (step 6), and, on a ticket with the `collective` label, a choice about one case. At every step of
-  this run, `/ticket`'s rule for it applies (steps 2, 3, 7 and 8 there): the case leaves the list, or
-  a small finding gets its own ticket and the case stays. It never ends the run. A wrong guess costs the
+  (step 6), and one case of a ticket with the `collective` label. A choice about it, an open ticket it
+  waits for, or any other reason it has to leave the list never ends the run: at every step,
+  `/ticket`'s rule for it applies (steps 1, 2, 3, 7 and 8 there). The case leaves the list, or a small
+  finding in its fix gets its own ticket and the case stays. A wrong guess costs the
   owner a review round and a rework; a paused ticket costs nothing. "The owner decides" in a ticket, unless a later owner comment answers it, is such a
   question: never pick the strictest option as "the ticket's default" (PR #1063).
 
@@ -52,7 +53,7 @@ nothing).
    number or the branch names, or `pr-state-unknown` when a lookup kept failing. When it names
    a branch the owner could pick, it ends with "Answer in a comment that starts with
    `**Owner decision:**`." For each `Depends on #X`, verify it is satisfied; an open blocking
-   dependency →
+   dependency (not one that only one case of a `collective` ticket waits for: Prime directive) →
    `STATUS: BLOCKED` (category: dependency). Issues predating the 2026-06 pivot may describe a dead
    world (MediatR, one shared Application, auth in M5) — **CLAUDE.md wins**; note the conflict and
    plan the current world. That plan still goes through the challenge below, like any other: a

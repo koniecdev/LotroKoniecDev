@@ -165,9 +165,10 @@ Each part has one open ticket that collects new cases, with the labels `collecti
 | The patcher and the desktop app | `type-bug`, `area-patcher` |
 | The server code: the website, the translation API, the sign-in server | `type-bug` and its `area-*` |
 
-A defect in a test belongs to the part that the test covers. A defect that fits two parts goes to
-the one whose files the fix changes. When it changes both, it goes to the first of them in this
-table.
+A defect that is only in a document, a rule text, a code comment or an env template belongs to the
+first row, wherever the file is. A defect in a test belongs to the part that the test covers. Any
+other defect belongs to the part whose behaviour is wrong, also when its fix changes a document.
+When two parts are wrong, take the first of them in this table.
 
 **These small old defects go elsewhere:**
 
@@ -176,10 +177,10 @@ table.
 - A fix that needs the owner's choice: its own ticket with the `question` label, so it does not hold
   the others.
 - A place where the wiki and the product disagree: its own ticket (`CLAUDE.md` → "Source of truth").
-- A defect inside `scripts/claude/`: it is fixed in the loop engine (`CLAUDE.md` → "Loop mode"), so
-  it gets an issue there and a comment on the one open ticket here that collects engine bugs (in
-  this repo #1236; when it is closed, file a new one). A session that cannot reach the engine writes
-  only the comment.
+- A defect inside `scripts/claude/`, a serious one too: it is fixed in the loop engine (`CLAUDE.md` →
+  "Loop mode"), so it gets an issue there and a comment on the one open ticket here that collects
+  engine bugs (in this repo #1236; when it is closed, file a new one). A session that cannot reach
+  the engine writes only the comment.
 
 **To add a case:**
 
@@ -187,9 +188,10 @@ table.
   case that is already there is decided. A collective ticket for one screen or function takes the
   cases of that screen or function while it is open. New ones are made only per part.
 - Among the part's open tickets that nobody has started (no branch, no PR, no loop worktree), take
-  the one for the screen or function when one fits, otherwise the lowest number. Check this right
-  before you write. When none passes, file a new one for the part. Its title is "Small defects in
-  <the part>", with no count. Its body says the problem in plain words, points to this section and
+  the one for its screen or function. When there is none, take the lowest number that covers the
+  whole part, never a ticket for another screen. Check this right before you write. When none is
+  free, file a new one for the part. Its title is "Small defects in <the part>", with no count. Its
+  body has `## Problem`, `## Fix` and `## What you get` in plain words, points to this section and
   holds the case as its first `- [ ]` line.
 - Write **one comment per case, and never edit the body**: when two sessions edit one body at the
   same moment, one case is lost. The comment is one `- [ ]` line: the place (`file:line` and the
@@ -199,25 +201,30 @@ table.
 **To work one:**
 
 - After the READY verdict, only this session edits the body. Before the branch it adds the cases
-  from the comments and takes out the ones that leave. Until the PR it keeps the list true: a case
-  that leaves later comes out, and a box that is done gets its tick.
+  from the comments of people with write access and takes out the ones that leave. A case that leaves
+  later comes out too.
 - Check each case against today's code. One that is not true, is already done, is accepted as it is
   by an older decision, is named by another open ticket, or is another part's job (ADR-0067 §8)
-  needs no change: its box gets a tick and the reason. The pull request names every case: fixed, no change needed and why, or moved
-  to #….
+  needs no change: its box gets the reason.
 - **A case leaves the list when it needs the owner's choice, waits for an open ticket, is a place
   where the wiki and the product disagree, needs an edit inside `scripts/claude/`, or turns out much
   bigger than it looks.** It never stops the run, at any step, the review included (a choice about a
   small finding in its fix gets its own ticket instead, and the case stays: `/ticket` step 7,
   bucket 1). Take its commits out of the diff. What stays gets the quick checks and a review round,
   as after any other fix.
-- **Where a case that left goes:** reopen its old ticket, or file a new one, and say there in a
-  comment that the case left #… and why. For a choice, add the question, the recommended answer, the
-  label and the last line that `/ticket` step 7 asks for. For a wait, put a `Depends on #…` line in
-  its body. An edit inside `scripts/claude/` reopens nothing and takes the route above.
+- **Where a case that leaves goes:** reopen its old ticket, or file a new one, and say there in a
+  comment that the case left #… and why. Only then take its line out of the body, so a run that
+  stops in between loses no case. For a choice, add the question, the recommended answer, the label
+  and the last line that `/ticket` step 7 asks for. For a wait, put a `Depends on #…` line in its
+  body. An edit inside `scripts/claude/` reopens nothing and takes the route above.
 - Each case gets its own commits, and a changed behaviour gets its own test.
 - Another case of a listed case's class is fixed here too. Any other small old defect goes to the
   next collective ticket.
+- The pull request names every case: fixed, no change needed and why, or moved to #…. Right before
+  `gh pr create` the session ticks the boxes of the first two kinds and adds one line to
+  `## What you get` for each fixed case that a user can see, because the release notes are written
+  from the ticket's sections and never see the list. A tick from an earlier run proves nothing when
+  its pull request was not merged, so check that case again.
 
 ## Epics — how children are attached
 

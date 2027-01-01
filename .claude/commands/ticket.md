@@ -123,7 +123,8 @@ checkout or pull first.
   comments-only view, so on a comment-free issue it prints nothing and still exits 0.
 - For each `Depends on #X` / `Blocks #X`: `gh issue view X` enough to know whether the dependency
   is satisfied. If an open dependency genuinely blocks this ticket, **stop and say so** — don't
-  build on missing foundations.
+  build on missing foundations. One case of a `collective` ticket that waits leaves the list instead
+  (step 2).
 - Issues created before the 2026-06 architecture pivot may describe a dead world (MediatR, one
   shared Application for all UIs, auth postponed to M5). If the body conflicts with `CLAUDE.md`,
   **CLAUDE.md wins** — surface the conflict and align the ticket before implementing.
@@ -217,8 +218,8 @@ The agent's checklist, in this order of authority:
   turns out much bigger than it looks. The plan names each such case with the reason, and for a
   choice with its question and the recommended answer. No single case makes the verdict CLARIFY or
   BOUNCE, here or for a design bet in step 3, also when `/buddy` raises it: the verdict is about the
-  cases that are left to build. When none is left, it is BOUNCE, and the comment gives the state of
-  each case.
+  cases that are left to build. When none is left, it is BOUNCE: the plan still names the cases that
+  leave, they still go where that section says, and the comment gives the state of each case.
 - **Whose job is the check the ticket asks for? (ADR-0067)** A ticket that asks one part for a new
   check of what another of our own parts sends, for an answer that part never sends by design (our
   sign-in server sends a broken token, our own setting that its owner already checks at startup holds
@@ -618,7 +619,8 @@ rebase brings them.
         the issue, the reason for each alternative not taken, and each finding left alone, with its
         reason. A security finding that stays private appears only as the second pass's bucket 2
         says. Re-read the issue right before you post the comment: when its body changed, or a new
-        comment decides or asks for something, since you read it, the comment says so.
+        comment decides or asks for something, since you read it, the comment says so. Your own
+        edits of a `collective` ticket's body do not count.
       - **`HANDOFF.md`** in the worktree's root (gitignored) holds the same text, after this first
         line: "To go on, run `/ticket <n>`."
 
@@ -978,12 +980,13 @@ rebase brings them.
      `gh issue list --state all --search "<key words>"` finds no other open ticket that names this
      case (when a ticket closed as completed names it, the bug came back: file it again and link that
      ticket). A small one becomes a case of a collective ticket, whoever can meet it, unless
-     `docs/labels.md` → **Collective tickets** sends it elsewhere. File any other as the class of bug
-     it belongs to, not as one case (`docs/labels.md` → **One bug class per ticket**; its "Never drop
-     a finding" covers only what this sort files): a new ticket, or a new case added to an open ticket
-     of the same class that nobody has started, never a collective one. A case whose fix needs the
-     maintainer's choice always gets a new ticket, with the question, the recommended answer, the label and the
-     last line of bucket 1, and no `Depends on` line. List it under Follow-ups. "Out of scope" never ends a
+     `docs/labels.md` → **Collective tickets** sends it elsewhere. A defect inside `scripts/claude/`
+     takes that section's route whatever its size. File any other as the class of bug it belongs to,
+     not as one case (`docs/labels.md` → **One bug class per ticket**; its "Never drop a finding"
+     covers only what this sort files): a new ticket, or a new case added to an open ticket of the
+     same class that nobody has started, never a collective one. A case whose fix needs the
+     maintainer's choice always gets a new ticket, with the question, the recommended answer, the
+     label and the last line of bucket 1, and no `Depends on` line. List it under Follow-ups. "Out of scope" never ends a
      real finding: this bucket is where a blind reviewer earns its cost, because it reads the code
      around the diff that the ticket never looked at. "Another part's job" does end it: a real path
      that makes our own part break its contract is filed against **that** part, with the path.

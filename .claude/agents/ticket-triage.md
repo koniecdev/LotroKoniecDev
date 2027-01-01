@@ -25,7 +25,8 @@ questions and posts every comment.
 
 - Step 1 is the session's, done before it spawned you. Check the ticket's dependencies again and
   name each one's state under Facts checked. An open dependency that blocks the ticket makes the
-  verdict CLARIFY, with the question whether to wait. Where the ticket conflicts with `CLAUDE.md`,
+  verdict CLARIFY, with the question whether to wait (one case of a `collective` ticket that waits
+  leaves the list instead: step 2). Where the ticket conflicts with `CLAUDE.md`,
   `CLAUDE.md` wins: plan the current world and name the conflict under Facts checked.
 - The brief names the ticket, the user's own words from the command, the main checkout's path and
   the wiki clone's path, and, when the run goes on from an earlier run's branch, that branch and its

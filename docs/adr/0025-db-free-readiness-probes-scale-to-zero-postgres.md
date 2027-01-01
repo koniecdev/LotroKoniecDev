@@ -80,8 +80,8 @@ itself is what prevents the suspend. The probe defeats the platform feature it s
   endpoint (or dropping it from the public ingress) — not re-tagging the probe.
   **Superseded by ADR-0058 (#853):** the deep `/health` now needs the health check key, so a stranger
   can no longer run its checks. The keep-awake point still holds for the other anonymous endpoints
-  that read the database. *(2027-01-01: on the TMS API only the first download of a new file is left
-  (#1954, #1955, #1941). On the auth API the point still holds.)*
+  that read the database. *(2027-01-01: on the TMS API only the first download of a new file, or after a
+  start, is left (#1954, #1955, #1941). On the auth API the point still holds.)*
 
 ## Alternatives Considered
 

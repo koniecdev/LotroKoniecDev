@@ -43,13 +43,15 @@ public sealed class GetTranslationFileHashHandlerTests
         _currentHash.Find(Language).ShouldBeNull();
     }
 
-    [Fact]
-    public async Task Handle_WhenNothingIsHeld_ShouldReturnTheStoredHashAndHoldIt()
+    [Theory]
+    [InlineData("pl")]
+    [InlineData("PL")]
+    public async Task Handle_WhenNothingIsHeld_ShouldReturnTheStoredHashAndHoldIt(string language)
     {
         // Act
-        Result<string> result = await HandleAsync(Language, [StoredFile(OlderHash)]);
+        Result<string> result = await HandleAsync(language, [StoredFile(OlderHash)]);
 
-        // Assert
+        // Assert: held under the one supported code, whatever the address says.
         result.Value.ShouldBe(OlderHash);
         _currentHash.Find(Language).ShouldBe(OlderHash);
     }

@@ -370,8 +370,9 @@ All players at the same moment, each with a full compressed download:
   players with the small file, so 200 to 400 on the server, and 50 with the big one, so about 12 to 25.
 - **Memory is not flat.** With the small file the API holds about 0.5 MB for each open download, and Caddy about
   0.2 MB. By the memory rule of the README, which also counts the sockets, a rebuild and the translators, the 1.6 GB
-  that the server has free are full at about 1,260 downloads at once. Our peak has 3 to 9 of them. With the big file
-  the rebuild before the test had already taken the memory, so those numbers show no growth.
+  that the server has free are full at about 1,260 downloads at once. Our peak has 3 to 9 of them, for players with
+  lines of 10 to 3 Mbit/s. With the big file the API already held 1.6 GB from the rebuild and the first download. It
+  still grew by about 0.45 MB for each download up to 800 players. With 2,000 it was lower, because .NET had cleaned up.
 - One download costs 0.038 s of CPU with the small file and 0.45 s with the big one, the API and Caddy together.
 - **Without compression** the API holds about 0.3 MB for each download of the small file, and the API and Caddy need
   0.017 s of CPU. So compression is behind about half of both. This comes from one extra run with a changed copy of
@@ -405,7 +406,8 @@ server, worked out with rule 4 for a server 2 and 4 times slower:
 Players are not the reason: without a single one, the slowest 5% of the editor pages took 1.2 to 1.4 s here with an
 approval every 10 seconds. The list has only the second run of each pace. In the two first runs all translators opened
 it in the same second, a fault of the kit that is fixed, and it missed the limit there (1.8 to 2.4 s). Real work is
-calmer: the busiest 10 minutes on production between 18 December and 1 January had 4 rebuilds, and the test made 60.
+calmer: the busiest 10 minutes on production between 18 December and 1 January had 4 rebuilds. The test made 60 with an
+approval every 10 seconds, and 10 with one every 60 seconds.
 So the next step is #1980, and then the small run again. A test on a rented server would not help, because the
 database does not run there.
 
@@ -423,8 +425,8 @@ database does not run there.
 ### Statements above that change
 
 - **§6, "After the copy exists, a download allocates nothing that grows with the file, so there is no per-request
-  memory left to size a limit by".** Each open download holds its own memory, with and without compression. At
-  full size the test could not show how much, because the rebuild hides it.
+  memory left to size a limit by".** Each open download holds its own memory, with and without compression. It
+  was about the same for the small and the big file.
 - **§6, one rebuild plus one load, "about 500 MB at full size".** 1.6 GB. Since ADR-0047's amendment for #1728 the rebuild also loads every
   approved text a second time. #1981 is the ticket.
 - **"Good", "a crowd of players costs about the same as one".** It costs about 0.7 MB for each download that is open.

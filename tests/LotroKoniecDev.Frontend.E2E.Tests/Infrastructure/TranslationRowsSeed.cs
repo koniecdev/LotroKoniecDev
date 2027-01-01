@@ -23,12 +23,16 @@ internal sealed class TranslationRowsSeed
     internal const int CopyTextFileId = 620_757_000;
     internal const int HistoryFileId = 620_757_001;
     internal const int StaleSaveFileId = 620_757_002;
+    internal const int SendBackFileId = 620_757_003;
 
     /// <summary>One row the long-named author saves, and one that ends with a change waiting (#1544).</summary>
     internal const int AuthorColumnRows = 2;
 
     /// <summary>One row per flow of the stale save (#1589).</summary>
     internal const int StaleSaveRows = 2;
+
+    /// <summary>Two rows that go back together, and one for the flow of Back (#1345).</summary>
+    internal const int SendBackRows = 3;
 
     /// <summary>
     /// Each fill group's rows share one English, so a row of the group offers to fill the other ones (#1587).
@@ -89,6 +93,8 @@ internal sealed class TranslationRowsSeed
     public string HistoryToken { get; } = NewToken("histr");
 
     public string StaleSaveToken { get; } = NewToken("stlsv");
+
+    public string SendBackToken { get; } = NewToken("sndbk");
 
     /// <summary>The page must already be signed in as the admin.</summary>
     public async Task EnsureSeededAsync(IPage page, string frontendBaseUrl)
@@ -154,6 +160,8 @@ internal sealed class TranslationRowsSeed
             CultureInfo.InvariantCulture, $"{HistoryFileId}||1||Row 01 of {HistoryToken}||NULL||NULL||1");
         IEnumerable<string> staleSaveLines = Enumerable.Range(1, StaleSaveRows).Select(gossipId =>
             string.Create(CultureInfo.InvariantCulture, $"{StaleSaveFileId}||{gossipId}||Row {gossipId:00} of {StaleSaveToken}||NULL||NULL||1"));
+        IEnumerable<string> sendBackLines = Enumerable.Range(1, SendBackRows).Select(gossipId =>
+            string.Create(CultureInfo.InvariantCulture, $"{SendBackFileId}||{gossipId}||Row {gossipId:00} of {SendBackToken}||NULL||NULL||1"));
         // The catalog import names these rows as the quests' names (#369).
         IEnumerable<string> catalogLines = Enumerable.Range(1, CatalogSeed.Quests).Select(quest =>
             string.Create(CultureInfo.InvariantCulture, $"{CatalogSeed.FirstFileId + quest}||{CatalogSeed.NameGossipId}||{_catalog.NameOf(quest)}||NULL||NULL||1"));
@@ -175,6 +183,7 @@ internal sealed class TranslationRowsSeed
                 .Concat(copyTextLines)
                 .Append(historyLine)
                 .Concat(staleSaveLines)
+                .Concat(sendBackLines)
                 .Concat(catalogLines)
                 .Concat(fullQuestLines)
                 .Concat(walkQuestLines)

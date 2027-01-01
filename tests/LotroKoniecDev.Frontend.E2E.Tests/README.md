@@ -203,6 +203,10 @@ One test class per flow, in `Flows/`:
 - `EditorStaleSaveTests`: the same row open in two tabs: the second save is refused and shows the first
   one's text, and its second press saves; after a full page load, Back brings a typed text back only while
   the row still shows the same Polish (#1589).
+- `SendBackTests`: on a phone the admin opens „Odsyłanie z powodem” from the list and sends two texts of another
+  account back with one press; their author finds them with the „Odrzucone” filter, reads the reason, and the field
+  starts with the sent-back text; and Back brings a typed reason back only while the same text waits (#1345). It
+  registers an author per flow, because nobody sends back their own text.
 - `GlossaryTests`: the admin adds a term, the editor lists it next to the English, a text without its
   Polish stops the save once and „Zapisz mimo to” saves it, and a text with the Polish saves at once; on a
   phone the glossary page never scrolls sideways; and Back never puts an old text into the form that changes
@@ -230,7 +234,7 @@ One test class per flow, in `Flows/`:
 - `EditorCatalogEntryTests`: a whole quest walked in the editor, from a filtered catalog list to its last text and
   back to the same list; a typed text does not follow a link to another text; and on a phone a long name breaks and
   the links to the neighbours share a line (#371). Its quest has a token of its own too.
-- Both list flows, `CatalogTests`, `CatalogStartTests`, `DashboardCatalogTests`, `CatalogEntryTests`, `EditorCatalogEntryTests`, `EditorLayoutTests`, `EditorSaveAndNextTests`, `EditorHistoryTests`, `EditorStaleSaveTests` and `GlossaryTests` get their rows from `TranslationRowsSeed`
+- Both list flows, `CatalogTests`, `CatalogStartTests`, `DashboardCatalogTests`, `CatalogEntryTests`, `EditorCatalogEntryTests`, `EditorLayoutTests`, `EditorSaveAndNextTests`, `EditorHistoryTests`, `EditorStaleSaveTests`, `SendBackTests` and `GlossaryTests` get their rows from `TranslationRowsSeed`
   (`PlaywrightStackFixture.TranslationRows`):
   the first flow that needs them signs in as the admin the auth host seeds
   (`PlaywrightStackFixture.Admin`), registers a game version and uploads one `exported.txt` built in

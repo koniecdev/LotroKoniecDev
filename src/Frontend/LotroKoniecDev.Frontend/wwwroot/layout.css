@@ -344,8 +344,8 @@ code {
     gap: 10px;
 }
 
-/* The translators' wiki pages (#1579). A FileId link (#1756) looks the same. nowrap keeps a link name
-   whole on a phone. */
+/* The translators' wiki pages (#1579). A FileId link (#1756) and the links of the send-back (#1345) look
+   the same. nowrap keeps a link name whole on a phone. */
 .guide-links {
     font-size: 14px;
     color: var(--text-mute);
@@ -353,7 +353,8 @@ code {
 
 .guide-links a,
 .page-head .lede a,
-.file-id-link {
+.file-id-link,
+.send-back-link {
     color: var(--accent-hi);
     text-decoration: underline;
     text-underline-offset: 2px;
@@ -376,6 +377,7 @@ code {
 .guide-links a:hover,
 .page-head .lede a:hover,
 .file-id-link:hover,
+.send-back-link:hover,
 .col-entry-name a:hover,
 .catalog-path a:hover,
 .catalog-place-list a:hover,
@@ -1294,6 +1296,7 @@ main:has(> .home-banner) {
     max-width: 24ch;
     margin-top: 6px;
     white-space: normal;
+    text-wrap: balance;
 }
 
 /* The catalog list (#369): on a phone the table scrolls sideways, so the name and the bar keep a readable width. */
@@ -2250,6 +2253,12 @@ details[open] > summary.catalog-row > .catalog-name::before {
     margin: 0;
 }
 
+/* The dim colour is hard to read on the red. */
+.editor-sent-back .text-dim,
+.editor-sent-back .editor-pane-subtitle {
+    color: var(--text-mute);
+}
+
 /* A reason can have lines of its own, and a pasted link with no place to break. */
 .rejection-reason {
     margin: 0;
@@ -2271,6 +2280,10 @@ details[open] > summary.catalog-row > .catalog-name::before {
 
 .editor-reject > .editor-reject-form {
     margin-top: 10px;
+}
+
+.editor-reject-form .editor-textarea {
+    margin-bottom: 8px;
 }
 
 /* A name of 150 letters has no place to break, and the panel cuts what overflows it. */

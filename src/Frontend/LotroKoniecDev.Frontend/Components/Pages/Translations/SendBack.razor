@@ -83,7 +83,7 @@
             @SendButton()
         </form>
         <p class="send-back-reload">
-            <a href="@_query.ToSendBackRelativeUri(_query.Page)">Wczytaj listę jeszcze raz</a>
+            <a class="send-back-link" href="@_query.ToSendBackRelativeUri(_query.Page)">Wczytaj listę jeszcze raz</a>
             <span class="text-dim">Wczytanie listy od nowa kasuje wpisane powody.</span>
         </p>
     }
@@ -334,7 +334,7 @@
 
     /// <summary>In a new tab, so the typed reasons stay.</summary>
     private RenderFragment EditorLink(TranslationId rowId) =>
-        @<a class="send-back-editor" href="@_query.ToEditorRelativeUri(rowId)" target="_blank" rel="noopener">Otwórz w edytorze<span class="visually-hidden"> (nowa karta)</span></a>;
+        @<a class="send-back-link send-back-editor" href="@_query.ToEditorRelativeUri(rowId)" target="_blank" rel="noopener">Otwórz w edytorze<span class="visually-hidden"> (nowa karta)</span></a>;
 
     private static string RowName(TranslationListItemResponse item) =>
         string.Create(CultureInfo.InvariantCulture, $"FileId {item.FileId}, GossipId {item.GossipId}");

@@ -46,6 +46,7 @@ const PARTS = [
     { name: 'baseline2', slowdown: 0 },
 ].map((part, index) => ({ ...part, startsAt: FIRST_PART_AT + index * (PART_SECONDS + SECONDS_BETWEEN_PARTS) }));
 const ACTIONS = ['list', 'editor', 'save', 'approve'];
+const SECONDS_BETWEEN_APPROVALS = Number(__ENV.SECONDS_BETWEEN_APPROVALS || 10);
 
 const APPROVED_ROWS = Number(__ENV.APPROVED_ROWS || 0);
 const WAITING_ROWS = Number(__ENV.WAITING_ROWS || 0);
@@ -216,7 +217,7 @@ export function translate(data) {
         const record = part ? (action, time, worked) => count(part.name, action, time, worked) : () => {};
         if (approves) {
             approve(APPROVED_ROWS + 1 + round % WAITING_ROWS, record);
-            sleep(Math.max(0, 10 - (elapsed() - startedAt)));
+            sleep(Math.max(0, SECONDS_BETWEEN_APPROVALS - (elapsed() - startedAt)));
             continue;
         }
 

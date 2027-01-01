@@ -15,6 +15,7 @@
 # Settings (environment):
 #   LOAD_TEST_SERVER_CPUS   the two CPUs that play the server, default the two threads of CPU 0's core
 #   LOAD_TEST_CROWD_CPUS    the CPUs of k6 and the database, default all the others
+#   LOAD_TEST_SECONDS_BETWEEN_APPROVALS   how often the reviewer of the mix approves a text, default 10
 #
 # Needs Docker, openssl and python3. Linux only, because it reads the memory and the CPU time of the
 # containers from the cgroup files of the host. So it has no .ps1 twin.
@@ -163,6 +164,7 @@ crowd() {
     compose run --rm --no-deps -T \
         -e RESULT="$1" -e CROWD="$2" -e CLIENTS="$3" -e FIRST_PLAYER="$NEXT_PLAYER" \
         -e APPROVED_ROWS="$APPROVED" -e WAITING_ROWS="$WAITING" -e FILE_HASH="${FILE_HASH:-}" \
+        -e SECONDS_BETWEEN_APPROVALS="${LOAD_TEST_SECONDS_BETWEEN_APPROVALS:-10}" \
         k6 run --quiet /load-test/crowd.js > "$RESULTS/$1.log" 2>&1 || status=$?
     NEXT_PLAYER=$((NEXT_PLAYER + $3 + 1))
     if [ "$status" -ne 0 ] || [ ! -s "$RESULTS/$1.players.tsv" ]; then

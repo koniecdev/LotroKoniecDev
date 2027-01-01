@@ -10,6 +10,7 @@ namespace LotroKoniecDev.Frontend.E2E.Tests.Flows;
 /// The gap between the boxes and between the sections is never wider than the page's side padding (#1572).
 /// A step is as tall as its number badge, and a visitor's top bar fits a phone (#1575). The hero jump lands
 /// below the top bar, also where the Discord pill or the signed-in links take a row of their own (#1590).
+/// A button that does not fit its row goes under the first one, and no label breaks inside its button (#1582).
 /// </summary>
 public sealed class HomeLayoutTests : E2ETestBase
 {
@@ -20,7 +21,7 @@ public sealed class HomeLayoutTests : E2ETestBase
 
     [Theory]
     [InlineData(1920)]
-    // At 960 px the boxes are narrow, so their texts and buttons wrap to different heights.
+    // At 960 px the boxes are narrow, so their texts wrap to different heights.
     [InlineData(960)]
     public async Task Player_and_translator_boxes_side_by_side_have_the_same_height(int width)
     {
@@ -221,6 +222,61 @@ public sealed class HomeLayoutTests : E2ETestBase
 
         // Assert
         players.Y.ShouldBeGreaterThanOrEqualTo(navbar.Y + navbar.Height - 1);
+    }
+
+    [Theory]
+    [InlineData(360, false, 4)]
+    [InlineData(360, true, 6)]
+    // The boxes have just moved side by side here, so each one is almost as narrow as on a phone.
+    [InlineData(900, true, 6)]
+    public async Task Every_button_of_the_hero_and_the_boxes_keeps_its_label_on_one_line_inside_its_row(
+        int width, bool signedIn, int expectedButtons)
+    {
+        // Arrange
+        if (signedIn)
+        {
+            await AuthActions.LoginAsync(Page, Fixture, Fixture.Admin);
+        }
+
+        await OpenHomeAsync(width, 800);
+
+        // Act
+        List<(string Label, LocatorBoundingBoxResult Row, LocatorBoundingBoxResult Box, int LabelLines)> buttons = [];
+        foreach (ILocator row in await Page.Locator(".hero-actions, .home-duo .editor-actions").AllAsync())
+        {
+            LocatorBoundingBoxResult rowBox = await row.RequireBoundingBoxAsync();
+            foreach (ILocator button in await row.Locator(".btn").AllAsync())
+            {
+                buttons.Add((
+                    await button.InnerTextAsync(), rowBox, await button.RequireBoundingBoxAsync(), await button.CountTextLinesAsync()));
+            }
+        }
+
+        // Assert
+        buttons.Count.ShouldBe(expectedButtons);
+        foreach ((string label, LocatorBoundingBoxResult row, LocatorBoundingBoxResult box, int labelLines) in buttons)
+        {
+            labelLines.ShouldBe(1, label);
+            box.X.ShouldBeGreaterThanOrEqualTo(row.X - 0.5f, label);
+            (box.X + box.Width).ShouldBeLessThanOrEqualTo(row.X + row.Width + 0.5f, label);
+        }
+    }
+
+    [Fact]
+    public async Task Signed_in_translators_two_buttons_share_one_row_on_a_wide_screen()
+    {
+        // Arrange
+        await AuthActions.LoginAsync(Page, Fixture, Fixture.Admin);
+        await OpenHomeAsync(1280, 900);
+        ILocator buttons = Page.Locator("#dla-tlumaczy .editor-actions .btn");
+
+        // Act
+        LocatorBoundingBoxResult panel = await buttons.First.RequireBoundingBoxAsync();
+        LocatorBoundingBoxResult list = await buttons.Last.RequireBoundingBoxAsync();
+
+        // Assert
+        list.Y.ShouldBe(panel.Y, 1d);
+        list.X.ShouldBe(panel.X + panel.Width + 10, 1d);
     }
 
     public HomeLayoutTests(PlaywrightStackFixture fixture) : base(fixture)

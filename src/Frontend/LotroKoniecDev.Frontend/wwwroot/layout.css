@@ -340,6 +340,7 @@ code {
 
 .page-head .head-actions {
     display: inline-flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 10px;
 }
@@ -2180,23 +2181,19 @@ details[open] > summary.catalog-row > .catalog-name::before {
     box-shadow: 0 0 0 3px oklch(0.78 0.11 84 / 0.18);
 }
 
+/* Without the wrap, a label breaks inside its button when the buttons do not fit one line (#1582). */
 .editor-actions {
     display: flex;
+    flex-wrap: wrap;
     gap: 10px;
 }
 
-/* Three buttons do not fit one line on a phone; without the wrap a label breaks inside its button (#1585). */
-.editor-save-actions {
-    flex-wrap: wrap;
-}
-
-/* The fill button's label ends with a count of up to five digits (#1587). At 390 px the save row is 304 px
-   wide, and the label with "(14000)" needs 311 px at 13 px, so on a phone it gets 12 px and less padding
-   (spec 0018's 390 px rule). */
+/* A wrap does not help a label wider than its row. With these values the fill button's widest label, "(60000)",
+   fits a phone from 358 px up (spec 0018, #1582). */
 @media (max-width: 480px) {
     .editor-fill {
-        padding-left: 12px;
-        padding-right: 12px;
+        padding-left: 8px;
+        padding-right: 8px;
         font-size: 12px;
     }
 }
@@ -2855,6 +2852,7 @@ details[open] > summary.catalog-row > .catalog-name::before {
 
 .form-actions {
     display: flex;
+    flex-wrap: wrap;
     gap: 10px;
     align-items: center;
 }

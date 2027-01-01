@@ -10,14 +10,6 @@ namespace LotroKoniecDev.Frontend.E2E.Tests.Flows;
 /// </summary>
 public sealed class EditorCatalogEntryTests : E2ETestBase
 {
-    private const string LabelLineCountScript = """
-        control => {
-            const range = document.createRange();
-            range.selectNodeContents(control);
-            return new Set(Array.from(range.getClientRects(), rect => Math.round(rect.top))).size;
-        }
-        """;
-
     private static readonly LocatorWaitForOptions LongWait = new() { Timeout = 30_000 };
 
     private ILocator PolishField => Page.GetByLabel("Tłumaczenie polskie", new() { Exact = true });
@@ -87,7 +79,12 @@ public sealed class EditorCatalogEntryTests : E2ETestBase
         // Act
         LocatorBoundingBoxResult previous = await StepOf("← Poprzedni tekst").RequireBoundingBoxAsync();
         LocatorBoundingBoxResult next = await StepOf("Następny tekst →").RequireBoundingBoxAsync();
-        int[] labelLines = await Page.Locator(".catalog-steps .btn").EvaluateAllAsync<int[]>($"steps => steps.map({LabelLineCountScript})");
+        List<int> labelLines = [];
+        foreach (ILocator step in await Page.Locator(".catalog-steps .btn").AllAsync())
+        {
+            labelLines.Add(await step.CountTextLinesAsync());
+        }
+
         bool scrollsSideways = await Page.EvaluateAsync<bool>(
             "document.scrollingElement.scrollWidth > document.scrollingElement.clientWidth");
 

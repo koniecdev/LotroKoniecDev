@@ -407,8 +407,9 @@ while read -r setting; do
 done <<'CASES'
 LOAD_TEST_SERVER_CPUS=0-1
 LOAD_TEST_SERVER_CPUS=0,
-LOAD_TEST_SERVER_CPUS=00,01
-LOAD_TEST_SERVER_CPUS=0,0
+LOAD_TEST_SERVER_CPUS=00,1
+LOAD_TEST_SERVER_CPUS=0,01
+LOAD_TEST_SERVER_CPUS=0,1,0
 LOAD_TEST_CROWD_CPUS=2-3
 LOAD_TEST_SECONDS_BETWEEN_APPROVALS=1m
 LOAD_TEST_SECONDS_BETWEEN_APPROVALS=0
@@ -439,10 +440,12 @@ says 'the server takes every CPU (0,1,2,3)' || fail 'it must say why'
 ! called compose || fail 'it must not touch a stack'
 pass 'is refused'
 
-new_case 'the shortest pace' build
-run_kit LOAD_TEST_SECONDS_BETWEEN_APPROVALS=7 small
-[ "$LAST_STATUS" -eq 1 ] || fail 'the run must start'
-pass 'is taken'
+for pace in 7 9999; do
+    new_case "a pace of $pace seconds" build
+    run_kit "LOAD_TEST_SECONDS_BETWEEN_APPROVALS=$pace" small
+    [ "$LAST_STATUS" -eq 1 ] || fail 'the run must start'
+    pass 'is taken'
+done
 
 new_case 'another system'
 printf '#!/usr/bin/env bash\necho Darwin\n' > "$STUB/uname"
@@ -558,7 +561,7 @@ stack_is_gone || fail 'the stack or the file with its secrets is still there'
 says 'load-test: the stack is not gone, see' || fail 'the person must see that the stack is still there'
 pass 'cleans up, and says on the screen what is left'
 
-# --- Two functions alone --------------------------------------------------------------------------
+# --- Three functions alone ------------------------------------------------------------------------
 new_case 'measure_between'
 cat > "$STUB/samples.txt" <<'SAMPLES'
 9 900000000 1 900000000 1 900000000 1 900000000 1 900000000 1 900000000 1
@@ -570,6 +573,17 @@ SAMPLES
 run_functions 'measure_between 10 12'
 [ "$LAST_OUTPUT" = "$(printf '300.0\t90.0\t320.0\t11.0\t21.0\t31.0\t41.0\t4.50\t0.25')" ] || fail 'wrong peaks'
 pass 'takes the peak of each container and the CPU time between the two times'
+
+new_case 'log_time'
+echo first-api > "$STUB/id-tms-api"
+cat > "$STUB/api.log" <<'LINES'
+2027-01-01T00:00:00.071234567Z Precomputed translation file for pl
+2027-01-01T00:00:09.500000000Z Precomputed translation file for pl
+LINES
+# shellcheck disable=SC2016 # the kit's own shell reads the variable
+run_functions 'log_time "$BUILT_LINE" 2026-12-31T00:00:00.0Z'
+[ "$LAST_OUTPUT" = 1798761600.071234567 ] || fail 'it must print the time of the first line, with its fraction'
+pass 'gives the time of the first line, with its fraction'
 
 new_case 'wait_for_the_catalog'
 # shellcheck disable=SC2016 # the kit's own shell reads the variables

@@ -1,8 +1,9 @@
 namespace LotroKoniecDev.TranslationSystem.API.Features.Translations;
 
 /// <summary>
-/// Grafana rules match these prefixes (ADR-0072). The rules change at the merge and watch prod too, so
-/// they must match the old text until prod runs the new one (runbook, Observability).
+/// A Grafana rule matches the budget prefix (ADR-0072). The rule changes at the merge and watches prod too,
+/// so it must match the old text until prod runs the new one (runbook, Observability). The daily report
+/// counts an overwrite by its event id and its <c>TranslatorId</c> property.
 /// </summary>
 internal static class TranslationSaveBudgetLogText
 {
@@ -14,7 +15,7 @@ internal static class TranslationSaveBudgetLogText
         + " translator {TranslatorId} replaced the Polish of ({FileId}, {GossipId}), previous status {PreviousStatus}, budgeted {Budgeted}";
 
     /// <summary>
-    /// Starts with neither prefix above, so neither Grafana rule counts a fill (ADR-0072 amendment of
+    /// Starts with neither prefix above, so the Grafana rule does not count a fill (ADR-0072 amendment of
     /// 2026-11-27).
     /// </summary>
     public const string FilledTemplate =

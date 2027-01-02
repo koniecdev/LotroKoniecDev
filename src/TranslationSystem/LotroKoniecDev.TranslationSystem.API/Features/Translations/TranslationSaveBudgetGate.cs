@@ -209,8 +209,8 @@ internal sealed partial class TranslationSaveBudgetGate
     }
 
     /// <summary>
-    /// Only after the commit, so a refused or conflicting save never counts toward the owner's total alert
-    /// (ADR-0072 §6).
+    /// Only after the commit, so a refused or conflicting save never counts as an overwrite in the daily
+    /// report (ADR-0072 §6).
     /// </summary>
     public void LogOverwrite(
         ILogger logger,

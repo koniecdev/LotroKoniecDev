@@ -1,6 +1,6 @@
 # ADR-0088: A Daily Report Compares Yesterday with the Week Before and Pings Only When a Number Is Off
 
-**Status:** Accepted
+**Status:** Accepted (§9 amended 2027-01-02, #1693: the split is built)
 **Date:** 2026-12-24
 **Decision-makers:** Solo maintainer (ticket #1692, owner decisions of 2026-12-11 in the ticket and of
 2026-12-23 on the issue)
@@ -174,6 +174,23 @@ This is the split that #1693 builds, from the owner's decision in that ticket. A
   swap rules, CPU, less than 20 % disk, a translator's save budget, a sign-in to an unconfirmed account.
 - **Deleted:** more than 100 overwritten translations in 24 hours. The report shows saves and overwrites
   for each translator.
+
+*Built on 2027-01-02 (#1693).*
+
+- **How.** Every rule carries a level in its `severity` label: `page` mails, `warning` does not. One route
+  in Grafana takes our own rules with `warning` and is always muted. A muted alert still fires, keeps its
+  history in Grafana and writes the log line this report counts (§3). The route names our rule ids with the
+  same pattern as the report, so nothing is muted that the report does not show: another project shares this
+  Grafana, and its rules keep mailing. A rule with no level, or with an unknown one, mails.
+- **Three rules are newer than the lists above (#1087), and all three mail.** For a parked message and a
+  stuck account event the owner decided it on 2026-12-23. For a broker queue that nobody reads it is how
+  that ticket shipped it, and it stays so; the owner was not asked about that one.
+- **Not taken: a contact point that sends nothing.** Grafana cannot make one from a file: it does not start
+  with an empty one.
+- **Not taken: a mute for everything except `page`.** A rule with a misspelt level would then be silent.
+- **What is weaker now.** When the query of a report-only rule breaks, no mail comes. The report shows the
+  rule as it shows a real alert, and only Grafana's history tells them apart (runbook → "Which alerts
+  mail").
 
 ### 10. Two new log lines in the apps
 

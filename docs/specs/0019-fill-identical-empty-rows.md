@@ -123,8 +123,8 @@ From the ticket body of #1648 (2026-12-05; the wiki page `Wersje-systemu` says t
   not approved. Since #1384 no fill starts one: a changed text on an approved row is a waiting proposal,
   and the approved text stays in the file (spec 0014).
 - **Log.** One Information line per fill: the account, the row, the number of filled rows and how many of
-  them were drafts. Its text starts with neither alert prefix (`Translation save budget:`,
-  `Translation overwritten:`). One overwrite line (`Translation overwritten:`) is written per replaced
+  them were drafts. Its text starts neither with `Translation save budget:`, which an alert counts, nor
+  with `Translation overwritten:`. One overwrite line (`Translation overwritten:`) is written per replaced
   draft, and one for this row when it replaced Polish, all after the commit. A fill refused before it spent
   anything writes an Information line too (`Identical rows fill refused:`), with the numbers of the budget
   that refused it, not the budget Warning.

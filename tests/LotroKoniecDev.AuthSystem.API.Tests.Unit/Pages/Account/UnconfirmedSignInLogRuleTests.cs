@@ -51,7 +51,7 @@ public sealed class UnconfirmedSignInLogRuleTests
     }
 
     /// <summary>
-    /// The runbook's "resolved about an hour after the last attempt" rests on this window.
+    /// The runbook's "ends about an hour after the last attempt" rests on this window.
     /// </summary>
     [Fact]
     public async Task RuleFile_ShouldCountTheAttemptsOfTheLastHour()
@@ -65,11 +65,11 @@ public sealed class UnconfirmedSignInLogRuleTests
     }
 
     /// <summary>
-    /// A query Loki refuses (more than 500 accounts in an hour) must arrive as an error mail, never
-    /// as silence.
+    /// A query Loki refuses (more than 500 accounts in an hour) must show as this alert in the daily report,
+    /// never as silence.
     /// </summary>
     [Fact]
-    public async Task RuleFile_ShouldStayQuietWithNoLinesAndMailOnAQueryError()
+    public async Task RuleFile_ShouldStayQuietWithNoLinesAndFireOnAQueryError()
     {
         // Act
         string rule = AlertRuleFile.RuleBlock(await AlertRuleFile.ReadAsync(), RuleUid);
@@ -80,7 +80,7 @@ public sealed class UnconfirmedSignInLogRuleTests
     }
 
     /// <summary>
-    /// The runbook promises the first mail in about 90 seconds, which holds only in the one-minute group.
+    /// The runbook says that it fires within about 90 seconds, which holds only in the one-minute group.
     /// </summary>
     [Fact]
     public async Task RuleFile_ShouldPutTheRuleInTheOneMinuteGroup()

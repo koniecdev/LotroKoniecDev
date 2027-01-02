@@ -5,7 +5,8 @@
 # that did not cause it. These rules therefore live in their own folder, name the box rather than a
 # project, and say so in their descriptions.
 #
-# Delivery reuses the single `owner-email` contact point (#713 wanted exactly one channel).
+# The `severity` label decides who hears about a rule: `page` mails the single `owner-email` contact
+# point at once, `warning` shows only in the daily report (#1693, notification-policies.yaml).
 apiVersion: 1
 
 groups:
@@ -20,7 +21,10 @@ groups:
         condition: C
         for: 10m
         labels:
-          severity: page
+          # Only the live box mails. An alert with no box mails too: Prometheus is down or has no data.
+          # `.Labels.box` and not `$labels.box`: Grafana reads `$labels` in a label as an environment
+          # variable and replaces it with nothing.
+          severity: '{{ if eq .Labels.box "lotro-staging" }}warning{{ else }}page{{ end }}'
         annotations:
           summary: '{{ $labels.box }} has under 15% of its memory available'
           description: >-
@@ -58,11 +62,11 @@ groups:
         condition: C
         for: 3m
         labels:
-          severity: page
+          severity: warning
         annotations:
           summary: '{{ $labels.name }} on {{ $labels.box }} is above 85% of its own memory limit'
           description: >-
-            This is the early warning. A container that reaches its limit can lose a process to the
+            This is the early warning, and it shows only in the daily report. A container that reaches its limit can lose a process to the
             kernel, and the OOM kill rule reports that kill. Little else shows it. The box keeps its
             free memory, so the saturation rule stays quiet. Docker's restart policy brings the
             container back within seconds. The crash-loop rule covers only LotroKoniecDev's

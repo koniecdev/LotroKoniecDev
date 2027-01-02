@@ -3,15 +3,23 @@
 # ADR-0034 §Consequences named exactly what the Azure migration deleted: "the Azure Monitor alert
 # rules (replica restart, 5xx spike, memory/CPU saturation, log-error spike)". Three of the four are
 # project-scoped and live here; box saturation is not ours alone and lives in fleet-alerts.yaml.
-# The two translation save rules come from #687 (ADR-0072), the unconfirmed sign-in rule from #1510, and
+# The translation save rule comes from #687 (ADR-0072), the unconfirmed sign-in rule from #1510, and
 # the parked message, detached consumer and stuck account event rules from #1087.
 #
 # Both projects run on the same boxes, so every rule here is scoped to `lotrokoniecdev` — by
 # `service_namespace` for app metrics and `project` for logs and container metrics. TheKittySaver
 # ships the mirror-image set from its own repo (koniecdev/TheKittySaver#511).
 #
-# Delivery reuses the single `owner-email` contact point. There is deliberately no second channel.
+# The `severity` label decides who hears about a rule: `page` mails the single `owner-email` contact
+# point at once, `warning` shows only in the daily report (#1693, notification-policies.yaml).
 apiVersion: 1
+
+# Grafana keeps a rule that only disappears from a file, so this removes it from a database that holds it.
+# The entry can go once the staging Grafana has started with it. It must go before a rule uses this uid
+# again: Grafana adds the rules below first and then deletes this one, at every start and with no error.
+deleteRules:
+  - orgId: 1
+    uid: lotro-translation-overwrites-total
 
 groups:
   - orgId: 1
@@ -132,7 +140,7 @@ groups:
         for: 5m
         labels:
           project: lotrokoniecdev
-          severity: warning
+          severity: page
         annotations:
           summary: '{{ $labels.container }} is logging errors on {{ $labels.environment }}'
           description: >-
@@ -170,7 +178,7 @@ groups:
         execErrState: Error
 
       # The per-account save budget of ADR-0072 (#687). One alert instance per account, budget and
-      # outcome, so a second account, or a refusal after the threshold mail, sends a mail of its own.
+      # outcome, so the rule's history names each of them.
       - uid: lotro-translation-save-budget
         title: LOTRO — a translator account reached its save budget
         condition: C
@@ -185,13 +193,10 @@ groups:
             many times (Budget Overwrites) in the budget window. AlertThreshold means it passed the
             alert threshold and can still save; Refused means tms-api refused a save with 429. A
             hijacked account or a script looks like this; so does an honest translator after a large
-            game update. The mail names the account by its translator id; the runbook (Observability,
-            "The two translation save rules") shows how to turn it into a name. The first mail comes within
-            about 90 seconds, or up to 5 minutes when another instance of this rule already fired on
-            the same environment. A "resolved" mail follows about an hour after the account's last budget line, which does
-            not mean the account is back under its limit: the budget window is 24 hours by default.
-            A new mail follows when the account saves above the threshold again, and a repeat every
-            6 hours only while it keeps saving every hour.
+            game update. The alert names the account by its translator id; the runbook (Observability,
+            "The translation save rule") shows how to turn it into a name. It ends about an hour after
+            the account's last budget line, which does not mean the account is back under its limit:
+            the budget window is 24 hours by default.
         data:
           - refId: A
             relativeTimeRange: { from: 3600, to: 0 }
@@ -331,8 +336,8 @@ groups:
         execErrState: Error
 
       # A sign-in by an account that has not confirmed its e-mail yet (#1510). It is often the only
-      # trace of a confirmation mail that never arrived. The owner chose to mail every one, with no
-      # threshold. One alert instance per account, so a second account sends a mail of its own.
+      # trace of a confirmation mail that never arrived. The owner chose no threshold, so every attempt
+      # fires. One alert instance per account, so the rule's history names each of them.
       - uid: lotro-unconfirmed-sign-in
         title: LOTRO — an account that has not confirmed its e-mail tried to sign in
         condition: C
@@ -348,17 +353,12 @@ groups:
             Find the address with
             SELECT "Email", "EmailConfirmed" FROM authsystem."Users" WHERE "Id" = '{{ $labels.UserId }}';
             on the auth database, then follow the runbook (E-mail deliverability, "When someone says
-            an account mail never came") from step 2. The first mail comes within about 90 seconds,
-            or up to 5 minutes when another instance of this rule already fired on the same
-            environment, and that mail then lists both accounts. A "resolved" mail follows about an
-            hour after the account's last attempt, which does not mean the mail arrived. A repeat
-            comes every 6 hours only while the account keeps trying at least once an hour. This
-            alert does not fire for a person
+            an account mail never came") from step 2. The alert ends about an hour after the account's
+            last attempt, which does not mean the confirmation mail arrived. It does not fire for a person
             who never tries to sign in, one who only asks for a new link on the resend page, a wrong
             password, or an account locked after 5 wrong passwords (for 5 minutes even the right
             password is logged as a lockout). Anyone can fire it with an unconfirmed account of
-            their own, up to about one mail per 5 minutes per environment; to stop a flood, silence the
-            rule (matcher __alert_rule_uid__=lotro-unconfirmed-sign-in), which hides real cases too.
+            their own.
         data:
           - refId: A
             relativeTimeRange: { from: 3600, to: 0 }
@@ -535,61 +535,6 @@ groups:
               expression: A
               conditions:
                 - evaluator: { type: gt, params: [0] }
-                  operator: { type: and }
-                  query: { params: [C] }
-                  reducer: { type: last, params: [] }
-                  type: query
-        noDataState: OK
-        execErrState: Error
-
-  # A 24-hour query is heavier than the one-minute group needs, and a total over a day does not
-  # change much in five minutes.
-  - orgId: 1
-    name: lotrokoniecdev-daily
-    folder: LotroKoniecDev
-    interval: 5m
-    rules:
-
-      # The owner's total alert on #687: overwrites from all accounts together, admins included, so
-      # several accounts that each stay under their own budget still show up. It never blocks a
-      # save. The threshold (100 in 24 hours) is set here, not in the box .env. A change in
-      # this file reaches the staging box with the deploy after the merge.
-      - uid: lotro-translation-overwrites-total
-        title: LOTRO — more than 100 translations overwritten in 24 hours
-        condition: C
-        for: 0s
-        labels:
-          project: lotrokoniecdev
-          severity: warning
-        annotations:
-          summary: 'More than 100 saves replaced existing Polish in 24 hours on {{ $labels.environment }}'
-          description: >-
-            Saves that replaced Polish text already on a row, from all accounts together, admins
-            included, passed 100 in the last 24 hours. One account, several accounts or an admin's
-            own corrections can cause it; the per-account budget rule names an account when one
-            passes its own threshold. Look at the "Translation overwritten:" lines of tms-api in
-            Grafana to see who saved what. This sends one mail when the total passes 100, a repeat
-            every 6 hours while the 24-hour total stays above it, and a resolved mail when it drops.
-        data:
-          - refId: A
-            relativeTimeRange: { from: 86400, to: 0 }
-            datasourceUid: loki
-            model:
-              refId: A
-              instant: true
-              queryType: instant
-              editorMode: code
-              # Anchored on the template key for the same reason as the budget rule above.
-              expr: >-
-                sum by (environment) (count_over_time({project="lotrokoniecdev", container=~".*tms-api.*"} |= `"@mt":"Translation overwritten:` [24h]))
-          - refId: C
-            datasourceUid: __expr__
-            model:
-              refId: C
-              type: threshold
-              expression: A
-              conditions:
-                - evaluator: { type: gt, params: [100] }
                   operator: { type: and }
                   query: { params: [C] }
                   reducer: { type: last, params: [] }

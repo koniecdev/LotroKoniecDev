@@ -396,7 +396,7 @@ public sealed class FillIdenticalTranslationsHandlerTests
     [Fact]
     public async Task Handle_WithDraftsAmongTheTwins_ShouldLogOneOverwritePerReplacedRowAndNoneForAnEmptyOne()
     {
-        // Arrange: this row, two drafts and one empty row. Every overwrite counts in the owner's alert
+        // Arrange: this row, two drafts and one empty row. Every overwrite counts in the daily report
         // (ADR-0072 §6).
         Translation row = Row(1, polish: "Stara włócznia", approve: true);
         GivenRows(row, Row(2, polish: "Inna włócznia"), Row(3), Row(4, polish: "Cudza włócznia", author: OtherTranslator));
@@ -718,7 +718,7 @@ public sealed class FillIdenticalTranslationsHandlerTests
     [Fact]
     public async Task Handle_WhenTheCallerIsAnAdmin_ShouldNeitherSpendNorBeRefusedButLogEveryOverwrite()
     {
-        // Arrange: the alert across accounts counts the overwrites of a caller with no budget too (ADR-0072 §6).
+        // Arrange: the daily report counts the overwrites of a caller with no budget too (ADR-0072 §6).
         _callerIsAdmin = true;
         _budgetSettings = SmallBudget(saveLimit: 1);
         Translation row = Row(1);
@@ -738,7 +738,7 @@ public sealed class FillIdenticalTranslationsHandlerTests
     public async Task Handle_WhenTheWriteFails_ShouldHandEveryPermitBackAndRethrow()
     {
         // Arrange: a 409 on one row changes no row, so the action spent nothing (ADR-0072 amendment). A draft
-        // that was not replaced must not count toward the overwrite alert (§6).
+        // that was not replaced must not count as an overwrite (§6).
         Translation row = Row(1);
         GivenRows(row, Row(2), Row(3, polish: "Inna włócznia"));
         _unitOfWork.SaveChangesInTransactionAsync(Arg.Any<Func<CancellationToken, Task<bool>>>(), Arg.Any<CancellationToken>())

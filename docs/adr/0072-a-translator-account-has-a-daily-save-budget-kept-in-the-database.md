@@ -1,6 +1,6 @@
 # ADR-0072: A translator account has a daily save budget, kept in the database
 
-**Status:** Accepted (amended 2026-11-21 — see "Amendment: a Reviewer has no budget either"; amended 2026-11-27 — see "Amendment: a copy into identical rows counts each saved row"; two sentences amended 2026-11-28, #1384; amended 2026-12-24 — see "Amendment: a copy into a draft is an overwrite" and "Amendment: a save that changes nothing spends nothing"; the lines about the alert rules' deploy amended 2026-12-26, #1910)
+**Status:** Accepted (amended 2026-11-21 — see "Amendment: a Reviewer has no budget either"; amended 2026-11-27 — see "Amendment: a copy into identical rows counts each saved row"; two sentences amended 2026-11-28, #1384; amended 2026-12-24 — see "Amendment: a copy into a draft is an overwrite" and "Amendment: a save that changes nothing spends nothing"; the lines about the alert rules' deploy amended 2026-12-26, #1910; amended 2027-01-02, #1693 — see "Amendment: the alert shows in the daily report, and the total alert is gone")
 **Date:** 2026-11-13
 **Decision-makers:** Solo maintainer (owner decision recorded in #687, 2026-11-13)
 **Related:** `TranslationSystem.API/Features/Translations/UpsertTranslation.cs`,
@@ -110,10 +110,10 @@ editor shows a Polish sentence for each code and keeps the typed text. The 429 c
 `Retry-After`: in a rolling window a permit comes back when the oldest save ages out, and there is no
 single moment to name.
 
-### 6. The owner learns about it from log lines and two Grafana rules
+### 6. The owner learns about it from log lines, one Grafana rule and the daily report
 
-The TMS sends no mail, so the alert is a log line that a Grafana rule turns into a mail to the existing
-`owner-email` contact point (ADR-0050).
+The TMS sends no mail, so the alert is a log line that a Grafana rule counts. The rule shows in the daily
+report (ADR-0088) and sends no mail (changed 2027-01-02, #1693).
 
 - Every saved overwrite, by any account, admins included, writes an **Information** line
   `Translation overwritten: …`, after the save is committed. A refused or conflicting save writes none.
@@ -122,13 +122,13 @@ The TMS sends no mail, so the alert is a log line that a Grafana rule turns into
   written on every such save, not only the one that crosses: two parallel saves can both skip the exact
   number, and the rule looks back one hour.
 - Rule `lotro-translation-save-budget` makes one alert per account, budget and outcome from the Warning
-  lines. Rule `lotro-translation-overwrites-total` mails when the Information lines from all accounts
-  together pass 100 in 24 hours. It blocks nothing, and it catches several accounts that each stay under
-  their own budget. Its 100 and 24 hours live in the rule file, because Grafana reads no app setting.
+  lines. The daily report counts the saves and the overwrites of every translator on the live site from
+  the Information lines, so several accounts that each stay under their own budget are seen there. A second
+  rule for the overwrites of all accounts together is deleted (changed 2027-01-02, #1693).
 
-Both rules match the template key (`"@mt":"Translation …`), never the bare text. tms-api writes a
+The rule matches the template key (`"@mt":"Translation …`), never the bare text. tms-api writes a
 caller's `X-Correlation-ID` header and request path into its log lines, so a bare-text filter would let
-any anonymous request fire the rules. A unit test ties the rule file to the C# text, and the rule file
+any anonymous request fire the rule. A unit test ties the rule file to the C# text, and the rule file
 is a code input in `scripts/ci/classify-changes.sh`, so an edit to either runs the test.
 
 ### 7. The admin endpoints need no such guard
@@ -136,7 +136,7 @@ is a code input in `scripts/ci/classify-changes.sh`, so an edit to either runs t
 - `BulkApproveTranslations` changes at most 100 rows per call. Since #1384 it can change the text in
   the game, but only to a proposal that someone already saved within the save budget, and every
   older proposal stays in the history (amended 2026-11-28). #1368 checks this section again when a
-  Reviewer may approve.
+  Reviewer may approve, and the amendment of 2027-01-02 with it.
 - `ImportExportedTexts` never touches Polish text and keeps its 20 % removal check.
 - `DeleteGameVersion` deletes only a version that no translation uses.
 
@@ -145,9 +145,10 @@ is a code input in `scripts/ci/classify-changes.sh`, so an edit to either runs t
 ### Positive
 
 - One account, stolen or new, can replace at most 100 Polish texts a day, and save at most 1,000.
-- The owner gets a mail the same day, per account, and one for many overwrites across accounts.
+- The owner sees it in the next daily report: the alert, and the saves and overwrites of each account
+  (changed 2027-01-02, #1693).
 - The budget survives deploys and restarts, and parallel requests cannot pass it.
-- The overwrite budget and its alerts can be deleted as a unit once the review flow ships.
+- The overwrite budget and its alert can be deleted as a unit once the review flow ships.
 
 ### Negative / Accepted Trade-offs
 
@@ -226,7 +227,8 @@ again and spend the same permit.
 - Migration `AddTranslationSaveLedger` only creates the table (ADR-0023). Its foreign key to
   `Translators` cascades, unlike the `Restrict` keys on `Translations`: a budget row is not work.
 - The deploy after the merge brings the rule to the staging box (#1910). Setting a
-  threshold of 1 in staging's `.env` for a moment proves the rule end to end.
+  threshold of 1 in staging's `.env` for a moment proves the rule end to end. The proof is in the rule's
+  history in Grafana, no longer in a mail (changed 2027-01-02, #1693).
 
 ## Amendment: a Reviewer has no budget either (2026-11-21, #1488)
 
@@ -238,10 +240,10 @@ translators only": the budget applies to an account that holds neither Admin nor
 
 - **What the alerts see (§6).** A Reviewer, like the admin, writes no `Translation save budget`
   Warning line, so the per-account rule never fires for one. Its overwrites still write the
-  `Translation overwritten` Information line, which ignores the budget, so the all-accounts rule
-  (`lotro-translation-overwrites-total`, 100 in 24 hours) still counts them. That rule is the one alarm
-  for a stolen Reviewer account with 300 requests a minute and no daily cap. A stolen Reviewer is a
-  sign-in problem, as a stolen admin is (§1).
+  `Translation overwritten` Information line, which ignores the budget, so the daily report still counts
+  them. No alarm of its own is left for a stolen Reviewer account with 300 requests a minute and no daily
+  cap: the numbers are there a day later, and nothing pings for them (changed 2027-01-02, #1693). A
+  stolen Reviewer is a sign-in problem, as a stolen admin is (§1).
 - **Saves made while exempt are not in the ledger.** A Reviewer whose role is taken away starts with
   a full budget.
 - **Every save deletes the expired rows, budgeted or not (§3).** §3 accepted that old rows wait for
@@ -256,7 +258,7 @@ translators only": the budget applies to an account that holds neither Admin nor
   that survives a restart (§3), and plain accounts stay per address by the owner's ruling.
 
 Tests: `TranslationSaveBudgetTests` (a Reviewer is never refused and spends nothing; its save deletes
-rows older than the window; its overwrite still writes the line the total alert counts),
+rows older than the window; its overwrite still writes the line the daily report counts),
 `CurrentUserAccessorTests`.
 
 ## Amendment: a copy into identical rows counts each saved row (2026-11-27, #1587)
@@ -301,8 +303,8 @@ as a whole. A fill saves this row (only when its text changes) and N empty rows 
 - **Alerts (§6).** A fill writes the overwrite line for this row only, when this row replaced Polish
   (changed by the amendment of 2026-12-24). A
   fill at or above the alert threshold writes one Warning line for the whole fill, so a fill of 1,500 rows
-  by one plain translator sends the alert mail; that is wanted. Each fill writes one Information line
-  `Identical rows filled: …`, which neither rule matches.
+  by one plain translator shows as the alert in the daily report; that is wanted (changed 2027-01-02, #1693).
+  Each fill writes one Information line `Identical rows filled: …`, which the rule does not match.
 
 Tests: `FillIdenticalTranslationsTests` (one permit per saved row, a refusal and a 409 leave none, a lost
 commit answer, the admin and a Reviewer), `FillIdenticalTranslationsHandlerTests`.
@@ -328,10 +330,10 @@ rows and rows in "Do ponownego sprawdzenia" are still never filled.
   one for this row when it replaced Polish. A fill that fails writes none. What one press can then do:
   - The rule for one account (the budget Warning): a fill writes at most one Warning per budget, so at most
     two, never one per row. A plain translator whose press reaches the overwrite threshold (50 by default)
-    sends the alert mail, as the same number of single saves would.
-  - The rule for all accounts (more than 100 overwrites in 24 hours): with the default limits one press of a
-    plain translator cannot pass it alone, because more than 100 overwrites are refused first. The admin,
-    a Reviewer or a server with a higher overwrite limit can, with a group of more than 100 drafts.
+    fires the alert, as the same number of single saves would. It shows in the daily report
+    (changed 2027-01-02, #1693).
+  - The rule for all accounts is deleted (changed 2027-01-02, #1693). The daily report counts every one of
+    these lines under the account that pressed the button.
 - **Not taken: a permit that counts only as a save.** A replaced draft leaves the reviewer's queue, and
   nobody can put the old text back with one click yet (#50), so the overwrite limit still protects
   something.
@@ -354,8 +356,27 @@ Since #1589 a save names the text it replaces, and a save of the text the row al
   attempt still running can still spend a second permit and end as a 409.
 - **The second press after a refusal** is a save over Polish, so it counts as an overwrite.
 
+## Amendment: the alert shows in the daily report, and the total alert is gone (2027-01-02, #1693)
+
+In the 30 days to 2026-12-11 both rules of §6 mailed, and no mail needed an action: 12 mails about more
+than 100 overwrites were normal work, such as many drafts fixed after a review, and 7 about the save budget
+came before the live limit was raised. The owner decided on 2026-12-11 (#1693):
+
+- **The save budget rule sends no mail.** It still fires, with the same numbers, and shows in the daily
+  report (ADR-0088 §9).
+- **The rule for the overwrites of all accounts is deleted.** The daily report shows the saves and the
+  overwrites of each account instead. The Information line stays, because the report counts it.
+
+**What this costs.** Many overwrites by a Reviewer, or by several accounts that each stay under their
+budget, are seen the next morning at the earliest, and nothing pings for them. Before, one mail came the
+same day. This is accepted because a save no longer changes the text in the game: it is a proposal
+(ADR-0078), only the admin approves one today, and the older proposals stay in the history. **#1368 lets a
+Reviewer approve, so it has to look at this again.**
+
+What stops a stolen translator account is unchanged: the budget in the database refuses the save.
+
 ## References
 
 - #687 and its owner decision of 2026-11-13
 - ADR-0053 (the per-account budget in the sign-in server), ADR-0050 (alerts), ADR-0038 §7 (TMS mail)
-- `docs/deployment/runbook.md` → tms-api settings, Observability → Alerts
+- `docs/deployment/runbook.md` → tms-api settings, Observability → "Which alerts mail"

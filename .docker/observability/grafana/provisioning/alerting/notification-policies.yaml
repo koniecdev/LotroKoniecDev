@@ -1,7 +1,24 @@
 # Grouping is what keeps a shared box from turning one bad night into fifty e-mails: alerts are
 # grouped by project and environment first, so a memory event that trips three containers in one
 # stack arrives as one message naming three.
+#
+# The `severity` label of a rule decides who hears about it (#1693). A new rule picks one:
+#
+# - `page`: someone must act now. It mails at once.
+# - `warning`: it shows only in the daily report (ADR-0088).
+#
+# The route below mutes `warning` and nothing else, so a rule with no level or a misspelt one still
+# mails. It also names our own rule ids, with the same pattern as the daily report (day-numbers.sh): a rule
+# of the guest stack is not in that report, so muting it would hide it everywhere.
 apiVersion: 1
+
+# Grafana has no contact point that sends nothing, so the route uses the normal one and is always muted.
+# A muted alert still fires, keeps its history and writes the log line that the report counts.
+muteTimes:
+  - orgId: 1
+    name: report-only
+    time_intervals:
+      - weekdays: ['sunday:saturday']
 
 policies:
   - orgId: 1
@@ -13,3 +30,10 @@ policies:
     group_wait: 30s
     group_interval: 5m
     repeat_interval: 6h
+    routes:
+      - receiver: owner-email
+        object_matchers:
+          - ['severity', '=', 'warning']
+          - ['__alert_rule_uid__', '=~', '(lotro|fleet)-.+']
+        mute_time_intervals:
+          - report-only

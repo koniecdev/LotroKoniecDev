@@ -68,7 +68,7 @@ fi
 
 # A file that is already the same is not written, so one that deploy cannot write is no false error. A
 # failed copy must not stop a verified image rollback, so only the config-only path exits on it.
-restore_config="cd ${STACK_DIR} || exit 1; not_restored=0; for f in compose.hetzner.yaml .docker/hetzner/Caddyfile deploy.sh; do [ ! -f \".previous/\$f\" ] || cmp -s \".previous/\$f\" \"\$f\" || cp \".previous/\$f\" \"\$f\" || not_restored=1; done"
+restore_config="cd ${STACK_DIR} || exit 1; not_restored=0; for f in compose.hetzner.yaml .docker/hetzner/Caddyfile deploy.sh; do [ ! -f \".previous/\$f\" ] || cmp -s \".previous/\$f\" \"\$f\" || cp \".previous/\$f\" \"\$f\" || not_restored=1; done; [ \$not_restored -eq 0 ] || echo '::error::A config file was not restored from .previous/. The line above names it.'"
 rc=0
 
 # SC2029 (both ssh lines): the RUNNER must expand the tag, the digests and the stack dir into the

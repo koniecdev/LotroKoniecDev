@@ -92,6 +92,7 @@ STUB
 # changed yet:
 #   fails             it exits 7
 #   fails-env-edited  the same, after somebody added a line to .env by hand
+#   fails-env-new     the same, but the edit made a new file, as `sed -i` does
 #   fails-read-only   the same, after the live Caddyfile became read-only
 #   reboot            the box goes down: systemd sends a login session SIGHUP and SIGTERM. The shell on the
 #                     box and deploy.sh are alive and ours: the shell wrote its own number and waits for
@@ -105,6 +106,7 @@ case "$*" in
     *' run --rm --no-deps migrator')
         case "${STUB_MIGRATION:-}" in
             fails-env-edited) echo 'ADDED_BY_HAND=1' >> .env ;;
+            fails-env-new) sed -i '$a ADDED_BY_HAND=1' .env ;;
             fails-read-only) chmod 444 .docker/hetzner/Caddyfile ;;
             reboot)
                 kill -HUP "$(< "$BOX/shell.pid")"
@@ -231,7 +233,8 @@ resolve_tag() {
     LAST_OUTPUT="$(INPUT_IMAGE_TAG="$1" GATE_SHORT_SHA="$2" GITHUB_OUTPUT="$BOX/github-output" bash -c "$tag_step" 2>&1)" || LAST_STATUS=$?
 }
 new_box
-for refused in latest v0.19.0 sha-12345 sha-1a2b3cX "sha-1a2b3c4';id;'" 1a2b3c4; do
+for refused in latest v0.19.0 1a2b3c4 sha-1a2b3c sha-0123456789abcdef0123456789abcdef012345678 sha-1a2b3cX \
+    "sha-1a2b3c4';id;'" "';id;'sha-1a2b3c4"; do
     resolve_tag "$refused" 1a2b3c4
     expect_status 1
     [ ! -s "$BOX/github-output" ] || fail "the tag $refused reached the next steps"
@@ -270,7 +273,7 @@ pass 'the upload changes no live file, then the roll swaps them and saves the ol
 
 CASE='a new box'
 new_box
-for file in $STACK_FILES; do rm -f "$STACK/$file"; done
+rm -rf "$STACK/compose.hetzner.yaml" "$STACK/.docker" "$STACK/deploy.sh"
 deploy B
 expect_status 0
 expect_live B
@@ -321,6 +324,18 @@ expect_live C
 expect_saved A
 pass 'changes no live file and no saved one, and the next deploy works'
 
+CASE='a stack folder that deploy cannot write to'
+if ! runs_as_root; then
+    new_box
+    chmod 555 "$STACK"
+    upload B
+    chmod 755 "$STACK"
+    expect_status 1
+    expect_live A
+    says "::error::The deploy user cannot write to $STACK"
+    pass 'the upload stops and names the repair'
+fi
+
 CASE='a live file that deploy cannot write'
 if ! runs_as_root; then
     new_box
@@ -329,7 +344,7 @@ if ! runs_as_root; then
     expect_status 1
     expect_no_docker
     expect_live A
-    says "::error::Could not copy $STACK/.incoming/.docker/hetzner/Caddyfile to $STACK/./.docker/hetzner/Caddyfile."
+    says "::error::Could not copy .docker/hetzner/Caddyfile from .incoming to . in $STACK."
     says 'ensure_stack_directories'
     if grep -qF 'was not put back' <<< "$LAST_OUTPUT"; then fail 'the file never changed, so nothing is missing'; fi
     pass 'the file before it goes back, and the error names the file and the repair'
@@ -376,19 +391,30 @@ if ! runs_as_root; then
     expect_status 1
     expect_no_docker
     expect_live A
+    expect_saved 0
     says "::error::Could not save the live config to $STACK/.previous"
-    pass 'nothing is swapped'
+    pass 'nothing is swapped, and the older saved config is still whole'
 fi
 
-CASE='a failed migration, and an .env edited meanwhile'
+for edit in fails-env-edited fails-env-new; do
+    CASE="a failed migration, and an .env edited meanwhile ($edit)"
+    new_box
+    deploy B STUB_MIGRATION="$edit"
+    expect_status 7
+    expect_live A
+    expect_saved A
+    expect_pinned A
+    expect_target sha-aaaaaaa
+    pass 'the old files are back, the exit code is that of deploy.sh, and CD learns the previous tag'
+done
+
+CASE='a failed roll of the tag the box already runs'
+# A run with an image_tag brings the config of the newest commit, so the files can differ.
 new_box
-deploy B STUB_MIGRATION=fails-env-edited
+deploy B STUB_MIGRATION=fails TAG=sha-aaaaaaa
 expect_status 7
 expect_live A
-expect_saved A
-expect_pinned A
-expect_target sha-aaaaaaa
-pass 'the old files are back, the exit code is that of deploy.sh, and CD learns the previous tag'
+pass 'the old files are back, although .env names the tag'
 
 CASE='a failed roll and no tag in .env'
 new_box
@@ -416,7 +442,8 @@ if ! runs_as_root; then
     expect_status 7
     says '::error::The old config was not put back.'
     expect_saved A
-    pass 'the error says so, and the exit code stays that of deploy.sh'
+    cmp -s "$STACK/.previous/deploy.sh" "$STACK/deploy.sh" || fail 'one file that cannot be written must not stop the one after it'
+    pass 'the error says so, the other files go back, and the exit code stays that of deploy.sh'
 fi
 
 CASE='the connection drops during the roll'
@@ -456,6 +483,13 @@ expect_live B
 expect_saved A
 expect_target sha-aaaaaaa
 pass 'the new files stay next to the new release'
+
+CASE='a failure after the pin of the tag the box already ran'
+new_box
+deploy B STUB_LAST_CALL_FAILS=1 TAG=sha-aaaaaaa
+expect_status 3
+expect_live B
+pass 'the new files stay, although the tag did not change'
 
 CASE='an earlier deploy still runs'
 new_box

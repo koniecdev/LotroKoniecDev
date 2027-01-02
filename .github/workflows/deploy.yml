@@ -399,6 +399,10 @@ jobs:
               echo '::error::This box has no 14-day limit on its logs, so nothing was deployed. Run the ensure_log_retention leg of scripts/hetzner/bootstrap.sh on it first (runbook, Gotchas: every log on a box is deleted after 14 days).' >&2
               exit 1
             fi
+            if [ ! -w ${STACK_DIR} ]; then
+              echo '::error::The deploy user cannot write to ${STACK_DIR}, so nothing was deployed. Run the ensure_stack_directories leg of scripts/hetzner/bootstrap.sh on this box (runbook, Gotchas).' >&2
+              exit 1
+            fi
             mkdir -p ${STACK_DIR}/.docker/hetzner ${STACK_DIR}/backups/metrics
             rm -rf ${STACK_DIR}/.incoming
             mkdir -p ${STACK_DIR}/.incoming/.docker/hetzner
@@ -439,14 +443,17 @@ jobs:
           on_the_box="$(cat << 'BOX'
           cd "$STACK_DIR" || exit 1
           # Writes into the existing file: Caddy mounts its Caddyfile, and a rename would leave it on the
-          # old one. A file that is missing in the source is skipped (a new box has no live files).
+          # old one. A file that is missing in the source is skipped (a new box has no live files). One
+          # that cannot be written does not stop the others.
           copy() {
+            failed=0
             for f in compose.hetzner.yaml .docker/hetzner/Caddyfile deploy.sh; do
               [ ! -f "$1/$f" ] || cmp -s "$1/$f" "$2/$f" || cp "$1/$f" "$2/$f" || {
-                echo "::error::Could not copy $STACK_DIR/$1/$f to $STACK_DIR/$2/$f. When its owner is wrong, run the ensure_stack_directories leg of scripts/hetzner/bootstrap.sh on this box (runbook, Gotchas)."
-                return 1
+                echo "::error::Could not copy $f from $1 to $2 in $STACK_DIR. When its owner is wrong, run the ensure_stack_directories leg of scripts/hetzner/bootstrap.sh on this box (runbook, Gotchas)."
+                failed=1
               }
             done
+            return "$failed"
           }
           # A cancelled job can leave its deploy running here. It would later put its own old files back
           # over ours. Everything it started holds the lock until it ends.
@@ -458,16 +465,19 @@ jobs:
           # Nobody reads the output of a cancelled job, and the box may reboot during a deploy. Both can
           # stop deploy.sh, and the old files must still go back.
           trap : TERM HUP PIPE
-          if ! rm -rf .previous || ! mkdir -p .previous/.docker/hetzner || ! copy . .previous; then
-            echo "::error::Could not save the live config to $STACK_DIR/.previous, so nothing was changed."
+          # The new copy is complete before the older one goes.
+          if ! { rm -rf .previous.new && mkdir -p .previous.new/.docker/hetzner && copy . .previous.new \
+            && rm -rf .previous && mv .previous.new .previous; }; then
+            echo "::error::Could not save the live config to $STACK_DIR/.previous, so no live file was changed."
             exit 1
           fi
           env_file="$(ls -i .env 2> /dev/null)"
           copy .incoming . && bash deploy.sh && exit 0
           rc=$?
-          # deploy.sh pins the tag in a new .env as its last change. With the old .env the release in it
-          # is the old one, so the old config goes back. With a new .env both are new, and they stay.
-          if [ "$(ls -i .env 2> /dev/null)" = "$env_file" ]; then
+          # deploy.sh pins the tag in a new .env as its last change. From then on the new config stays with
+          # the new release. Before that, the old config goes back. The tag alone is no sign, because the
+          # box may already run it. A new file alone is none either, because `sed -i` makes one too.
+          if [ "$(ls -i .env 2> /dev/null)" = "$env_file" ] || ! grep -qx "IMAGE_TAG=$IMAGE_TAG" .env; then
             copy .previous . || echo "::error::The old config was not put back. Copy the files of $STACK_DIR/.previous by hand before the next deploy."
           fi
           exit "$rc"
@@ -545,8 +555,8 @@ jobs:
       # Auto-rollback — restore the WHOLE previous deploy unit, not just its images: the config is put
       # back from the .previous/ snapshot first (a broken Caddyfile in this commit would otherwise
       # survive the rollback and re-break the re-run), then the previous deploy.sh is re-run with the
-      # previous tag. After a failed rollout the box has already put the config back itself, so the first
-      # part only finds the same files. After a red smoke it does the work.
+      # previous tag. When the rollout failed before it pinned its tag, the box has already put the config
+      # back itself, and the first part only finds the same files. Otherwise it does the work.
       #
       # The previous tag gets the same provenance check as the rollout; when it fails, only the config is
       # restored. Why and every outcome: scripts/ci/rollback-to-previous-tag.sh (#1336).

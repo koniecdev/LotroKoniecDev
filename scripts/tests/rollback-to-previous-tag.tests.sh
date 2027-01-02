@@ -34,7 +34,7 @@ REPO_PREFIX='ghcr.io/koniecdev'
 DIGEST="sha256:$(printf '%064d' 7)"
 # The remote command as the box receives it: $f is the box's variable, so it stays unexpanded here.
 # shellcheck disable=SC2016
-RESTORE='cd /opt/lotro || exit 1; not_restored=0; for f in compose.hetzner.yaml .docker/hetzner/Caddyfile deploy.sh; do [ ! -f ".previous/$f" ] || cmp -s ".previous/$f" "$f" || cp ".previous/$f" "$f" || not_restored=1; done'
+RESTORE='cd /opt/lotro || exit 1; not_restored=0; for f in compose.hetzner.yaml .docker/hetzner/Caddyfile deploy.sh; do [ ! -f ".previous/$f" ] || cmp -s ".previous/$f" "$f" || cp ".previous/$f" "$f" || not_restored=1; done; [ $not_restored -eq 0 ] || echo '"'::error::A config file was not restored from .previous/. The line above names it.'"
 
 fail() {
     printf '✗ [%s] %s\n' "$CASE" "$1"
@@ -177,7 +177,7 @@ if grep -q 'trying again' "$OUT"; then fail 'a usage error must not be tried aga
 pass 'a misconfigured check is reported as such, is not retried, and only the config is restored'
 
 CASE='hostile tag'
-run_rollback PREVIOUS_IMAGE_TAG="sha-1;id"
+run_rollback PREVIOUS_IMAGE_TAG='sha-1a2b3c4;id'
 [ "$LAST_STATUS" -eq 1 ] || fail "expected exit 1, got $LAST_STATUS"
 expect_restore_only
 grep -q 'does not name one fixed release' "$SUMMARY" || fail 'the summary must say why the tag is refused'
@@ -186,8 +186,8 @@ if grep '^ssh ' "$CALLS" | grep -q ';id'; then fail 'a hostile tag must never re
 pass 'a hostile tag is never looked up and never reaches ssh; only the config is restored'
 
 # `latest` passes the provenance check, and on a normal merge it names the build that has just failed
-# (#1124). No image has a version tag (ADR-0070).
-for tag in latest v0.19.0; do
+# (#1124). No image has a version tag (ADR-0070), and a sha tag has 7 to 40 characters.
+for tag in latest v0.19.0 'id;sha-1a2b3c4' sha-1a2b3c sha-0123456789abcdef0123456789abcdef012345678; do
     CASE="the tag $tag"
     run_rollback PREVIOUS_IMAGE_TAG="$tag"
     [ "$LAST_STATUS" -eq 1 ] || fail "expected exit 1, got $LAST_STATUS"
@@ -249,7 +249,8 @@ else
     run_rollback STUB_SSH_RUNS=1 STACK_DIR="$STACK"
     [ "$LAST_STATUS" -eq 0 ] || fail "expected exit 0, got $LAST_STATUS"
     grep -qx 'deploy.sh sha-1a2b3c4' "$CALLS" || fail 'the images must still be rolled back'
-    pass 'the images are still rolled back'
+    grep -qF '::error::A config file was not restored' "$OUT" || fail 'the log must say that a config file is missing'
+    pass 'the images are still rolled back, and an error line names the problem'
 
     CASE='a read-only file that never changed'
     new_stack
@@ -257,6 +258,7 @@ else
     chmod 444 "$STACK/compose.hetzner.yaml"
     run_rollback STUB_SSH_RUNS=1 STACK_DIR="$STACK" PREVIOUS_IMAGE_TAG=latest
     grep -q 'was restored from' "$SUMMARY" || fail 'the file already is the old one, so nothing failed'
+    if grep -q 'was not restored' "$OUT"; then fail 'the log must not report a file that is right'; fi
     pass 'is no false error'
 fi
 

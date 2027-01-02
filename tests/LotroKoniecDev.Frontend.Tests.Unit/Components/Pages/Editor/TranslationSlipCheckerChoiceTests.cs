@@ -369,6 +369,10 @@ public sealed class TranslationSlipCheckerChoiceTests
         "...a #-1:{miły...dzień[D]|dzień...tak[U]}...oto.",
         "Więcej miejsc bez spacji po wielokropku niż w angielskim (3 zamiast 2).")]
     [InlineData(
+        "#-1:{...a[D]|...b[U]} c.",
+        "#-1:{...a[D]|...b[U]}...c.",
+        "Więcej miejsc bez spacji po wielokropku niż w angielskim (2 zamiast 1).")]
+    [InlineData(
         "A.",
         "#-1:{a,b,c,d[D]|a,b,c,d[U]}.",
         "Brakuje spacji po przecinku (pierwsze 5 z 6): „#-1:{a,”, „#-1:{a,b,”, „#-1:{a,b,c,”, „#-1:{a,b,c,d[D]|a,”, „#-1:{a,b,c,d[D]|a,b,”.")]
@@ -390,7 +394,8 @@ public sealed class TranslationSlipCheckerChoiceTests
     [InlineData("You did well.", "#-1:{Dobrze zrobiłeś.[D ]|Dobrze zrobiłaś.[U ]}")]
     [InlineData("You did well.", "#-1:{Dobrze zrobiłeś.[D ]|Dobrze zrobiłaś.[U]}")]
     [InlineData("You did well.", "#-1:{Dobrze zrobiłeś.[D]|Dobrze zrobiłaś.[U ]}")]
-    [InlineData("You did well.", "#-1:{Dobrze zrobiłeś.[]|Dobrze zrobiłaś.[]}")]
+    [InlineData("You did well.", "#-1:{Dobrze zrobiłeś.[]|Dobrze zrobiłaś.[U]}")]
+    [InlineData("You did well.", "#-1:{Dobrze zrobiłeś.[D]|Dobrze zrobiłaś.[]}")]
     [InlineData("You did well.", "#-1:{Dobrze zrobiłeś.[D] tak|Dobrze zrobiłaś.[U]}")]
     [InlineData("You did well.", "#-1:{Dobrze.[D]|#-1:{zrobiłeś.[D]|zrobiłaś.[U]}}")]
     [InlineData("You did well.", "#-1:{Dobrze.[D]|#-1:{zrobiłeś.[D]|zrobiłaś.[U]} tak.}")]
@@ -444,7 +449,9 @@ public sealed class TranslationSlipCheckerChoiceTests
     [InlineData("#-1:{A" + Br + "b[D]|A" + Br + "c[U]}.", "#-1:{A" + Br + "b[D]\n|A" + Br + "c[U]}.")]
     [InlineData("A" + Br + "b.", "#-1:{A" + Br + "b[D]|A" + Br + "c[U]\r\n}.")]
     [InlineData("...a.", "#-1:{...a[D]\n|...b[U]}.")]
-    public void Check_WhenAnEnterFollowsTheMarkOfAVersion_FindsOnlyTheEnter(string sourceText, string translatedText)
+    [InlineData("A" + Br + "b.", "#-1:{A" + Br + "b[U,\nD]|A" + Br + "c[L]}.")]
+    [InlineData("A" + Br + "b.", "#-1:{A" + Br + "b[D]|A" + Br + "c[U\r\n]}.")]
+    public void Check_WhenAnEnterStandsInOrAfterTheMarkOfAVersion_FindsOnlyTheEnter(string sourceText, string translatedText)
     {
         IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
 
@@ -455,19 +462,12 @@ public sealed class TranslationSlipCheckerChoiceTests
     [InlineData("A" + Br + "b.", "#-1:{A" + Br + "b[D]\u200B|A" + Br + "c[U]}.")]
     [InlineData("#-1:{...a[D]|...b[U]}.", "#-1:{...a[D]|...b[U]\u200B}.")]
     [InlineData("...a.", "#-1:{...a[D]|...b[U]\u200B}.")]
-    public void Check_WhenAnInvisibleCharacterFollowsTheMarkOfAVersion_FindsOnlyThatCharacter(string sourceText, string translatedText)
+    [InlineData("A" + Br + "b.", "#-1:{A" + Br + "b[D\u200B]|A" + Br + "c[U]}.")]
+    [InlineData("A" + Br + "b.", "#-1:{A" + Br + "b[D]|A" + Br + "c[\u200BU]}.")]
+    [InlineData("You did well.", "#-1:{Dobrze zrobiłeś.[D\u200B]|Dobrze zrobiłaś.[U]}")]
+    public void Check_WhenAnInvisibleCharacterStandsInOrAfterTheMarkOfAVersion_FindsOnlyThatCharacter(string sourceText, string translatedText)
     {
         IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
-
-        slips.Select(slip => slip.Kind).ShouldBe([TranslationSlipKind.InvisibleCharacter]);
-    }
-
-    [Fact]
-    public void Check_WhenAnInvisibleCharacterStandsInTheMarkOfAVersion_FindsOnlyThatCharacter()
-    {
-        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(
-            "You did well.",
-            "#-1:{Dobrze zrobiłeś.[D\u200B]|Dobrze zrobiłaś.[U]}");
 
         slips.Select(slip => slip.Kind).ShouldBe([TranslationSlipKind.InvisibleCharacter]);
     }
@@ -491,7 +491,7 @@ public sealed class TranslationSlipCheckerChoiceTests
     [Fact]
     public void Check_AVeryLongTextOfChoicesThatCanBeRead_AllocatesLittle()
     {
-        // A copy of the text for every version would take over ten times the memory of the text.
+        // A copy of the text for every version would take several times the memory of the text.
         string translatedText = string.Concat(Enumerable.Repeat("#-1:{a|b}", 110_000)) + ".";
         TranslationSlipChecker.Check("Warm-up.", "#-1:{Rozgrzewka}.");
 

@@ -4174,13 +4174,15 @@ docker logs obs-grafana 2>&1 | grep -c 'msg="Notify for alerts failed"'
 
 Both must be above 0.
 
-Since #1693 the report also depends on a third thing: a muted alert still writes the first line. Look
-for the `rule_uid` of a firing rule with `severity: warning`. `fleet-cpu-saturation` fires when the
-agent is stopped, because it has no data then. It must be in that line, and no mail may name it:
+A muted alert must still write the first line (#1693), or the daily report loses every alert that sends no
+mail. So also look for a rule with `severity: warning`. `fleet-cpu-saturation` fires when the agent is
+stopped, because it has no data then:
 
 ```bash
 docker logs obs-grafana 2>&1 | grep -c 'rule_uid=fleet-cpu-saturation .*msg="Sending alerts to local notifier"'
 ```
+
+This must be above 0 too. The mute itself needs no check here: if it stopped working, the mails would show it.
 
 After the merge, staging runs the new images at once and prod after the next release. The daily image
 scan reads the pins on `main`, not what a box runs, so it is green while prod still runs an older

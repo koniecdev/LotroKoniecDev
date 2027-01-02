@@ -59,12 +59,17 @@ mkdir -p "$STUBS"
 
 # STUB_READER_GONE — the connection drops right after the line with the previous tag: nobody reads the
 # rest of the output, and the command on the box only notices when it writes again.
+# STUB_NO_READER — the connection is gone from the start. The command begins once a write fails.
 cat > "$STUBS/ssh" << 'STUB'
 #!/usr/bin/env bash
 [ "$1" = box ] || exit 255
 shift
 if [ -n "${STUB_READER_GONE:-}" ]; then
     bash -c "$*" 2>&1 | sed '/^PREVIOUS_IMAGE_TAG=/q'
+    exit 255
+fi
+if [ -n "${STUB_NO_READER:-}" ]; then
+    { (trap '' PIPE; while echo; do :; done) 2> /dev/null; exec bash -c "$*"; } 2>&1 | true
     exit 255
 fi
 echo "$$" > "$BOX/shell.pid"
@@ -88,8 +93,9 @@ STUB
 #   fails             it exits 7
 #   fails-env-edited  the same, after somebody added a line to .env by hand
 #   fails-read-only   the same, after the live Caddyfile became read-only
-#   reboot            the box goes down: the shell on the box and deploy.sh get SIGTERM. Both are alive
-#                     and ours: the shell wrote its own number, and deploy.sh waits for this stub.
+#   reboot            the box goes down: systemd sends a login session SIGHUP and SIGTERM. The shell on the
+#                     box and deploy.sh are alive and ours: the shell wrote its own number and waits for
+#                     deploy.sh, which waits for this stub.
 # STUB_LAST_CALL_FAILS — the last docker call of deploy.sh, after the pin, fails.
 cat > "$STUBS/docker" << 'STUB'
 #!/usr/bin/env bash
@@ -100,7 +106,10 @@ case "$*" in
         case "${STUB_MIGRATION:-}" in
             fails-env-edited) echo 'ADDED_BY_HAND=1' >> .env ;;
             fails-read-only) chmod 444 .docker/hetzner/Caddyfile ;;
-            reboot) kill -TERM "$(< "$BOX/shell.pid")" "$PPID" ;;
+            reboot)
+                kill -HUP "$(< "$BOX/shell.pid")"
+                kill -TERM "$(< "$BOX/shell.pid")" "$PPID"
+                ;;
         esac
         [ -z "${STUB_MIGRATION:-}" ] || exit 7
         ;;
@@ -290,6 +299,16 @@ expect_live C
 expect_saved A
 pass 'saves the config that really ran, never the one that was not applied'
 
+CASE='the stack folder is gone'
+new_box
+upload B
+rm -rf "$STACK"
+roll B
+expect_status 1
+expect_no_docker
+[ ! -e "$TMP_ROOT/checkout-B/.previous" ] || fail 'the command ran in the folder where ssh starts'
+pass 'the command stops, and never runs in the folder where ssh starts'
+
 CASE='the upload breaks half-way'
 new_box
 upload B STUB_SCP_DIES_AT=/Caddyfile
@@ -329,6 +348,38 @@ if ! runs_as_root; then
     pass 'nothing is swapped'
 fi
 
+CASE='an older saved config that cannot be removed, on a box with no stack files'
+# There is no live file to save, so nothing would write over the older files, and a failed roll would
+# put them on the box as the old config.
+if ! runs_as_root; then
+    new_box
+    for file in $STACK_FILES; do rm -f "$STACK/$file"; done
+    chmod 555 "$STACK/.previous"
+    deploy B STUB_MIGRATION=fails
+    chmod 755 "$STACK/.previous"
+    expect_status 1
+    expect_no_docker
+    says "::error::Could not save the live config to $STACK/.previous"
+    for file in $STACK_FILES; do
+        [ ! -e "$STACK/$file" ] || fail "$file was put in place"
+    done
+    pass 'nothing is put in place'
+fi
+
+CASE='a live file that cannot be saved'
+# The file can still be written, so without the check the swap would go through with no copy of it.
+if ! runs_as_root; then
+    new_box
+    chmod 200 "$STACK/.docker/hetzner/Caddyfile"
+    deploy B
+    chmod 644 "$STACK/.docker/hetzner/Caddyfile"
+    expect_status 1
+    expect_no_docker
+    expect_live A
+    says "::error::Could not save the live config to $STACK/.previous"
+    pass 'nothing is swapped'
+fi
+
 CASE='a failed migration, and an .env edited meanwhile'
 new_box
 deploy B STUB_MIGRATION=fails-env-edited
@@ -348,6 +399,16 @@ expect_live A
 expect_target ''
 pass 'the old files are back without the rollback step'
 
+CASE='a failed roll and a tag in .env that is no image tag'
+new_box
+echo 'IMAGE_TAG=sha-1a2b3c4;id' > "$STACK/.env"
+deploy B STUB_MIGRATION=fails
+expect_status 7
+expect_live A
+expect_target ''
+says '::warning::Ignoring an unusable previous image tag'
+pass 'the rollback step gets no tag, and a warning says so'
+
 CASE='the old files cannot go back'
 if ! runs_as_root; then
     new_box
@@ -365,6 +426,18 @@ deploy B STUB_READER_GONE=1
 expect_live A
 expect_pinned A
 pass 'the box puts the old files back by itself'
+
+CASE='the connection is gone, and a live file cannot be written'
+# The error line about that file has no reader, and the shell on the box writes it itself.
+if ! runs_as_root; then
+    new_box
+    chmod 444 "$STACK/.docker/hetzner/Caddyfile"
+    deploy B STUB_NO_READER=1
+    [ "$LAST_STATUS" -ne 0 ] || fail 'the step must be red'
+    expect_no_docker
+    expect_live A
+    pass 'the file before it still goes back'
+fi
 
 CASE='the box reboots during the roll'
 new_box

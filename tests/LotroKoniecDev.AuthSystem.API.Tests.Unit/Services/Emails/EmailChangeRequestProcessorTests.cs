@@ -17,6 +17,8 @@ public sealed class EmailChangeRequestProcessorTests
 {
     private const string CurrentEmail = "frodo@shire.me";
     private const string NewEmail = "frodo@rivendell.example";
+    private const string StampAtTheRequest = "stamp-at-the-request";
+    private const string StampAfterAPasswordChange = "stamp-after-a-password-change";
 
     private static readonly DateTimeOffset ArmedAt = new(2026, 11, 3, 9, 30, 0, TimeSpan.Zero);
 
@@ -32,6 +34,10 @@ public sealed class EmailChangeRequestProcessorTests
         _userManager.NormalizeEmail(Arg.Any<string?>())
             .Returns(callInfo => callInfo.Arg<string?>()?.ToUpperInvariant());
         _userManager.FindByEmailAsync(Arg.Any<string>()).Returns((ApplicationUser?)null);
+
+        // An unstubbed substitute gives every user the same empty stamp, so no stamp would ever change.
+        _userManager.GetSecurityStampAsync(Arg.Any<ApplicationUser>())
+            .Returns(callInfo => callInfo.Arg<ApplicationUser>().SecurityStamp!);
         _revertReservation.IsReservedAsync(Arg.Any<string>(), Arg.Any<Guid?>(), Arg.Any<CancellationToken>())
             .Returns(false);
     }
@@ -44,7 +50,8 @@ public sealed class EmailChangeRequestProcessorTests
         EmailChangeRequestProcessor sut = CreateSut();
 
         Result result = await sut.ProcessAsync(
-            new EmailChangeRequested(userId, CurrentEmail, NewEmail), CancellationToken.None);
+            new EmailChangeRequested(userId, CurrentEmail, NewEmail, SecurityStampDigest.Of(StampAtTheRequest)),
+            CancellationToken.None);
 
         result.IsSuccess.ShouldBeTrue();
         await _emailSender.DidNotReceiveWithAnyArgs().SendVerificationAsync(default, default!, default!, default);
@@ -54,16 +61,16 @@ public sealed class EmailChangeRequestProcessorTests
     [Fact]
     public async Task ProcessAsync_AddressAlreadyMovedOn_SendsNothing()
     {
-        // A late or replayed delivery. Without this check the warning would go to user.Email, which by now
-        // is the address the request was aiming at, so the "somebody wants to move your account" e-mail
-        // would land in the mailbox that asked for the move.
+        // A late or replayed delivery. Every address change sets a new stamp too, and the moved address has
+        // to win: a stamp check in front of it would still send the warning.
         ApplicationUser user = CreateUser();
+        EmailChangeRequested message = RequestOf(user);
         user.Email = NewEmail;
+        user.SecurityStamp = "stamp-after-the-move";
         _userManager.FindByIdAsync(user.Id.ToString()).Returns(user);
         EmailChangeRequestProcessor sut = CreateSut();
 
-        Result result = await sut.ProcessAsync(
-            new EmailChangeRequested(user.Id, CurrentEmail, NewEmail), CancellationToken.None);
+        Result result = await sut.ProcessAsync(message, CancellationToken.None);
 
         result.IsSuccess.ShouldBeTrue();
         await _emailSender.DidNotReceiveWithAnyArgs().SendVerificationAsync(default, default!, default!, default);
@@ -81,8 +88,7 @@ public sealed class EmailChangeRequestProcessorTests
         _userManager.FindByIdAsync(user.Id.ToString()).Returns(user);
         EmailChangeRequestProcessor sut = CreateSut();
 
-        Result result = await sut.ProcessAsync(
-            new EmailChangeRequested(user.Id, CurrentEmail, NewEmail), CancellationToken.None);
+        Result result = await sut.ProcessAsync(RequestOf(user), CancellationToken.None);
 
         result.IsSuccess.ShouldBeTrue();
         await _emailSender.DidNotReceiveWithAnyArgs().SendVerificationAsync(default, default!, default!, default);
@@ -104,8 +110,7 @@ public sealed class EmailChangeRequestProcessorTests
             .Returns(Result.Success());
         EmailChangeRequestProcessor sut = CreateSut();
 
-        Result result = await sut.ProcessAsync(
-            new EmailChangeRequested(user.Id, CurrentEmail, NewEmail), CancellationToken.None);
+        Result result = await sut.ProcessAsync(RequestOf(user), CancellationToken.None);
 
         result.IsSuccess.ShouldBeTrue();
         await _emailSender.Received(1)
@@ -127,8 +132,7 @@ public sealed class EmailChangeRequestProcessorTests
             .Returns(Result.Success());
         EmailChangeRequestProcessor sut = CreateSut();
 
-        Result result = await sut.ProcessAsync(
-            new EmailChangeRequested(user.Id, CurrentEmail, NewEmail), CancellationToken.None);
+        Result result = await sut.ProcessAsync(RequestOf(user), CancellationToken.None);
 
         result.IsSuccess.ShouldBeTrue();
         await _emailSender.Received(1)
@@ -150,7 +154,7 @@ public sealed class EmailChangeRequestProcessorTests
             .Returns(Result.Success());
         EmailChangeRequestProcessor sut = CreateSut();
 
-        await sut.ProcessAsync(new EmailChangeRequested(user.Id, CurrentEmail, NewEmail), CancellationToken.None);
+        await sut.ProcessAsync(RequestOf(user), CancellationToken.None);
 
         Received.InOrder(() =>
         {
@@ -172,8 +176,7 @@ public sealed class EmailChangeRequestProcessorTests
             .Returns(Result.Success());
         EmailChangeRequestProcessor sut = CreateSut();
 
-        Result result = await sut.ProcessAsync(
-            new EmailChangeRequested(user.Id, CurrentEmail, NewEmail), CancellationToken.None);
+        Result result = await sut.ProcessAsync(RequestOf(user), CancellationToken.None);
 
         result.IsSuccess.ShouldBeTrue();
         await _emailSender.Received(1)
@@ -196,8 +199,7 @@ public sealed class EmailChangeRequestProcessorTests
             .Returns(Result.Failure(smtpError));
         EmailChangeRequestProcessor sut = CreateSut();
 
-        Result result = await sut.ProcessAsync(
-            new EmailChangeRequested(user.Id, CurrentEmail, NewEmail), CancellationToken.None);
+        Result result = await sut.ProcessAsync(RequestOf(user), CancellationToken.None);
 
         result.IsFailure.ShouldBeTrue();
         result.Error.ShouldBe(smtpError);
@@ -213,14 +215,100 @@ public sealed class EmailChangeRequestProcessorTests
             .Returns(Result.Success());
         EmailChangeRequestProcessor sut = CreateSut();
 
-        Result result = await sut.ProcessAsync(
-            new EmailChangeRequested(user.Id, CurrentEmail, NewEmail), CancellationToken.None);
+        Result result = await sut.ProcessAsync(RequestOf(user), CancellationToken.None);
 
         result.IsSuccess.ShouldBeTrue();
         await _emailSender.Received(1)
             .SendChangeRequestedWarningAsync(user.Id, CurrentEmail, NewEmail, null, Arg.Any<CancellationToken>());
         await _emailSender.DidNotReceiveWithAnyArgs().SendVerificationAsync(default, default!, default!, default);
         await _emailSender.DidNotReceiveWithAnyArgs().SendAddressTakenNoticeAsync(default, default!, default);
+    }
+
+    [Fact]
+    public async Task ProcessAsync_StampChangedAfterTheRequest_SendsOnlyTheWarning()
+    {
+        ApplicationUser user = CreateUser();
+        EmailChangeRequested message = RequestOf(user);
+        user.SecurityStamp = StampAfterAPasswordChange;
+        _userManager.FindByIdAsync(user.Id.ToString()).Returns(user);
+        StubSuccessfulSends();
+        EmailChangeRequestProcessor sut = CreateSut();
+
+        Result result = await sut.ProcessAsync(message, CancellationToken.None);
+
+        // A failure would bring the message back, and every try would warn the owner again.
+        result.IsSuccess.ShouldBeTrue();
+        await _emailSender.Received(1).SendChangeRequestedWarningAsync(
+            user.Id, CurrentEmail, NewEmail, null, Arg.Any<CancellationToken>());
+        await _emailSender.DidNotReceiveWithAnyArgs().SendVerificationAsync(default, default!, default!, default);
+    }
+
+    /// <summary>
+    /// The likely case of #1799: the warning arrives, the link does not, and the owner changes the password
+    /// as the warning says.
+    /// </summary>
+    [Fact]
+    public async Task ProcessAsync_StampChangedAfterTheLinkFailed_SendsNoLinkOnTheSecondTry()
+    {
+        ApplicationUser user = CreateUser();
+        EmailChangeRequested message = RequestOf(user);
+        _userManager.FindByIdAsync(user.Id.ToString()).Returns(user);
+        StubSuccessfulSends();
+        _emailSender.SendVerificationAsync(user.Id, NewEmail, Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(Result.Failure(new Error("Email.SendFailed", "SMTP relay refused the message.")));
+        EmailChangeRequestProcessor sut = CreateSut();
+        Result firstTry = await sut.ProcessAsync(message, CancellationToken.None);
+        _emailSender.ClearReceivedCalls();
+        user.SecurityStamp = StampAfterAPasswordChange;
+
+        Result secondTry = await sut.ProcessAsync(message, CancellationToken.None);
+
+        firstTry.IsFailure.ShouldBeTrue();
+        secondTry.IsSuccess.ShouldBeTrue();
+        await _emailSender.DidNotReceiveWithAnyArgs().SendVerificationAsync(default, default!, default!, default);
+    }
+
+    [Fact]
+    public async Task ProcessAsync_StampChangedAndNewAddressHasAnAccount_StillSendsTheNoticeToItsOwner()
+    {
+        ApplicationUser user = CreateUser();
+        ApplicationUser owner = new() { Id = Guid.NewGuid(), UserName = "sam", Email = NewEmail };
+        EmailChangeRequested message = RequestOf(user);
+        user.SecurityStamp = StampAfterAPasswordChange;
+        _userManager.FindByIdAsync(user.Id.ToString()).Returns(user);
+        _userManager.FindByEmailAsync(NewEmail).Returns(owner);
+        StubSuccessfulSends();
+        EmailChangeRequestProcessor sut = CreateSut();
+
+        Result result = await sut.ProcessAsync(message, CancellationToken.None);
+
+        result.IsSuccess.ShouldBeTrue();
+        await _emailSender.Received(1).SendChangeRequestedWarningAsync(
+            user.Id, CurrentEmail, NewEmail, null, Arg.Any<CancellationToken>());
+        await _emailSender.Received(1).SendAddressTakenNoticeAsync(owner.Id, NewEmail, Arg.Any<CancellationToken>());
+        await _emailSender.DidNotReceiveWithAnyArgs().SendVerificationAsync(default, default!, default!, default);
+    }
+
+    /// <summary>
+    /// The JSON is what an older version stored. Such a message can wait for days in the dead-letter queue.
+    /// </summary>
+    [Fact]
+    public async Task ProcessAsync_MessageWithoutADigest_SendsOnlyTheWarning()
+    {
+        ApplicationUser user = CreateUser();
+        _userManager.FindByIdAsync(user.Id.ToString()).Returns(user);
+        StubSuccessfulSends();
+        EmailChangeRequestProcessor sut = CreateSut();
+        string storedByAnOlderVersion =
+            $$"""{"IdentityUserId":"{{user.Id}}","CurrentEmail":"{{CurrentEmail}}","NewEmail":"{{NewEmail}}"}""";
+        object? message = sut.TryDeserialize(System.Text.Encoding.UTF8.GetBytes(storedByAnOlderVersion));
+
+        Result result = await sut.ProcessAsync(message!, CancellationToken.None);
+
+        result.IsSuccess.ShouldBeTrue();
+        await _emailSender.Received(1).SendChangeRequestedWarningAsync(
+            user.Id, CurrentEmail, NewEmail, null, Arg.Any<CancellationToken>());
+        await _emailSender.DidNotReceiveWithAnyArgs().SendVerificationAsync(default, default!, default!, default);
     }
 
     /// <summary>
@@ -245,8 +333,7 @@ public sealed class EmailChangeRequestProcessorTests
         StubSuccessfulSends();
         EmailChangeRequestProcessor sut = CreateSut();
 
-        Result result = await sut.ProcessAsync(
-            new EmailChangeRequested(user.Id, CurrentEmail, NewEmail), CancellationToken.None);
+        Result result = await sut.ProcessAsync(RequestOf(user), CancellationToken.None);
 
         result.IsSuccess.ShouldBeTrue();
         await _emailSender.Received(1).SendChangeRequestedWarningAsync(
@@ -266,7 +353,7 @@ public sealed class EmailChangeRequestProcessorTests
         StubSuccessfulSends();
         EmailChangeRequestProcessor sut = CreateSut();
 
-        await sut.ProcessAsync(new EmailChangeRequested(user.Id, CurrentEmail, NewEmail), CancellationToken.None);
+        await sut.ProcessAsync(RequestOf(user), CancellationToken.None);
 
         await _emailSender.Received(1).SendChangeRequestedWarningAsync(
             user.Id, CurrentEmail, NewEmail, ArmedAt + _revertWindow.Lifespan, Arg.Any<CancellationToken>());
@@ -285,7 +372,7 @@ public sealed class EmailChangeRequestProcessorTests
         StubSuccessfulSends();
         EmailChangeRequestProcessor sut = CreateSut();
 
-        await sut.ProcessAsync(new EmailChangeRequested(user.Id, CurrentEmail, NewEmail), CancellationToken.None);
+        await sut.ProcessAsync(RequestOf(user), CancellationToken.None);
 
         await _emailSender.Received(1).SendChangeRequestedWarningAsync(
             user.Id, CurrentEmail, NewEmail, null, Arg.Any<CancellationToken>());
@@ -301,7 +388,7 @@ public sealed class EmailChangeRequestProcessorTests
         StubSuccessfulSends();
         EmailChangeRequestProcessor sut = CreateSut();
 
-        await sut.ProcessAsync(new EmailChangeRequested(user.Id, CurrentEmail, NewEmail), CancellationToken.None);
+        await sut.ProcessAsync(RequestOf(user), CancellationToken.None);
 
         await _emailSender.Received(1).SendChangeRequestedWarningAsync(
             user.Id, CurrentEmail, NewEmail, null, Arg.Any<CancellationToken>());
@@ -319,8 +406,7 @@ public sealed class EmailChangeRequestProcessorTests
             .Returns(Result.Failure(smtpError));
         EmailChangeRequestProcessor sut = CreateSut();
 
-        Result result = await sut.ProcessAsync(
-            new EmailChangeRequested(user.Id, CurrentEmail, NewEmail), CancellationToken.None);
+        Result result = await sut.ProcessAsync(RequestOf(user), CancellationToken.None);
 
         result.IsFailure.ShouldBeTrue();
         result.Error.ShouldBe(smtpError);
@@ -339,8 +425,7 @@ public sealed class EmailChangeRequestProcessorTests
             .Returns(Result.Failure(smtpError));
         EmailChangeRequestProcessor sut = CreateSut();
 
-        Result result = await sut.ProcessAsync(
-            new EmailChangeRequested(user.Id, CurrentEmail, NewEmail), CancellationToken.None);
+        Result result = await sut.ProcessAsync(RequestOf(user), CancellationToken.None);
 
         result.IsFailure.ShouldBeTrue();
         result.Error.ShouldBe(smtpError);
@@ -370,12 +455,13 @@ public sealed class EmailChangeRequestProcessorTests
 
         object? message = sut.TryDeserialize(
             System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(
-                new EmailChangeRequested(userId, CurrentEmail, NewEmail)));
+                new EmailChangeRequested(userId, CurrentEmail, NewEmail, "digest-at-the-request")));
 
         EmailChangeRequested typed = message.ShouldBeOfType<EmailChangeRequested>();
         typed.IdentityUserId.ShouldBe(userId);
         typed.CurrentEmail.ShouldBe(CurrentEmail);
         typed.NewEmail.ShouldBe(NewEmail);
+        typed.SecurityStampDigest.ShouldBe("digest-at-the-request");
     }
 
     private static ApplicationUser CreateUser() =>
@@ -383,8 +469,15 @@ public sealed class EmailChangeRequestProcessorTests
         {
             Id = Guid.NewGuid(),
             UserName = "frodo",
-            Email = CurrentEmail
+            Email = CurrentEmail,
+            SecurityStamp = StampAtTheRequest
         };
+
+    /// <summary>
+    /// The message the request writes for the account as it is at the call.
+    /// </summary>
+    private static EmailChangeRequested RequestOf(ApplicationUser user) =>
+        new(user.Id, CurrentEmail, NewEmail, SecurityStampDigest.Of(user.SecurityStamp!));
 
     private void StubSuccessfulSends()
     {

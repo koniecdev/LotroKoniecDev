@@ -16,8 +16,9 @@ namespace LotroKoniecDev.AuthSystem.API.Services.Emails;
 /// its owner instead of the link, and a reserved one (#684) gets nothing. The warning goes out first on
 /// every branch, so its timing does not tell the requester which branch ran. Safe to run twice: a repeat
 /// re-sends with a fresh token.
-/// The stale check matters: after the change landed, the row holds the new address, and the warning
-/// would go to the very mailbox that asked for the change.
+/// When the account has already moved to another address, the request is settled and nothing is sent.
+/// The link is made now, not at the request, so a password change in between would not kill it. That is
+/// why any change of the security stamp since the request stops the link (#1799).
 /// </remarks>
 internal sealed partial class EmailChangeRequestProcessor : IEmailMessageProcessor
 {
@@ -131,6 +132,15 @@ internal sealed partial class EmailChangeRequestProcessor : IEmailMessageProcess
             return Result.Success();
         }
 
+        // The check and the token read the same loaded user, so a change that lands between them gives a
+        // link that is already dead. Loading the user again in between would break that.
+        string currentStampDigest = SecurityStampDigest.Of(await _userManager.GetSecurityStampAsync(user));
+        if (!string.Equals(message.SecurityStampDigest, currentStampDigest, StringComparison.Ordinal))
+        {
+            LogAccountChanged(_logger, user.Id);
+            return Result.Success();
+        }
+
         string verificationToken = await _userManager.GenerateUserTokenAsync(
             user,
             EmailChangeTokenProvider.ProviderName,
@@ -169,6 +179,12 @@ internal sealed partial class EmailChangeRequestProcessor : IEmailMessageProcess
         Level = LogLevel.Information,
         Message = "No e-mail change link for user {UserId}: the new address is still reserved as another account's undo target")]
     private static partial void LogAddressReserved(ILogger logger, Guid userId);
+
+    [LoggerMessage(
+        EventId = EventIds.EmailChangeDispatchAccountChanged,
+        Level = LogLevel.Information,
+        Message = "No e-mail change link for user {UserId}: the account changed after the request, or the message is older than this check")]
+    private static partial void LogAccountChanged(ILogger logger, Guid userId);
 
     [LoggerMessage(
         EventId = EventIds.EmailChangeDispatchWarningFailed,

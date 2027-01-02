@@ -2,10 +2,12 @@ using System.Net.Http.Headers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using LotroKoniecDev.AuthSystem.API.Outbox;
+using LotroKoniecDev.AuthSystem.API.Services.Accounts;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Bases;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Factories;
 using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Account;
+using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Password;
 using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Register;
 using LotroKoniecDev.AuthSystem.Domain.Aggregates.ApplicationUsers.Entities;
 using LotroKoniecDev.AuthSystem.Persistence.DbContexts;
@@ -20,6 +22,7 @@ namespace LotroKoniecDev.AuthSystem.API.Tests.Integration.Tests.Auth;
 public sealed class EmailChangeEndpointTests : EndpointsTestBase
 {
     private const string Password = "TestPass1!";
+    private const string NewPassword = "OtherPass2@";
 
     public EmailChangeEndpointTests(AuthSystemApiFactory appFactory) : base(appFactory) { }
 
@@ -59,6 +62,68 @@ public sealed class EmailChangeEndpointTests : EndpointsTestBase
 
         EmailChangeEmailSpy.VerificationsTo(newEmail).ShouldHaveSingleItem();
         EmailChangeEmailSpy.WarningsTo(registerRequest.Email).ShouldHaveSingleItem().TargetAddress.ShouldBe(newEmail);
+    }
+
+    /// <summary>
+    /// The link is made when the mail leaves, so only the digest in the message can tell that the password
+    /// has changed since (#1799).
+    /// </summary>
+    [Fact]
+    public async Task RequestEmailChange_ShouldSendOnlyTheWarning_WhenThePasswordIsChangedBeforeTheMailLeaves()
+    {
+        RegisterRequest registerRequest = await RegisterAsync();
+        string accessToken = await GetAccessTokenAsync(registerRequest.Email, Password);
+        string newEmail = UserFactory.GenerateUniqueEmail(Faker);
+        Guid messageId = await RequestChangeThatWaitsAsync(accessToken, newEmail);
+
+        using HttpResponseMessage passwordChange = await ChangePasswordAsync(accessToken);
+        ReleaseMessages();
+
+        passwordChange.StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await OutboxAssertions.WaitForInboxRowsAsync(Factory, messageId)).ShouldBe(1);
+        EmailChangeEmailSpy.WarningsTo(registerRequest.Email).ShouldHaveSingleItem().TargetAddress.ShouldBe(newEmail);
+        EmailChangeEmailSpy.VerificationsTo(newEmail).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task RequestEmailChange_ShouldSendOnlyTheWarning_WhenThePasswordIsResetBeforeTheMailLeaves()
+    {
+        RegisterRequest registerRequest = await RegisterAsync();
+        string accessToken = await GetAccessTokenAsync(registerRequest.Email, Password);
+        string newEmail = UserFactory.GenerateUniqueEmail(Faker);
+        Guid messageId = await RequestChangeThatWaitsAsync(accessToken, newEmail);
+
+        using HttpResponseMessage passwordReset = await ResetPasswordByLinkAsync(registerRequest.Email);
+        ReleaseMessages();
+
+        passwordReset.StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await OutboxAssertions.WaitForInboxRowsAsync(Factory, messageId)).ShouldBe(1);
+        EmailChangeEmailSpy.WarningsTo(registerRequest.Email).ShouldHaveSingleItem().TargetAddress.ShouldBe(newEmail);
+        EmailChangeEmailSpy.VerificationsTo(newEmail).ShouldBeEmpty();
+    }
+
+    /// <summary>
+    /// The outbox, the broker and the dead-letter queue all keep this payload, so neither the stamp nor a
+    /// token may be in it (ADR-0038 §2).
+    /// </summary>
+    [Fact]
+    public async Task RequestEmailChange_ShouldStoreADigestOfTheSecurityStampAndNothingElseNew()
+    {
+        RegisterRequest registerRequest = await RegisterAsync();
+        string accessToken = await GetAccessTokenAsync(registerRequest.Email, Password);
+
+        await RequestChangeAsync(accessToken, UserFactory.GenerateUniqueEmail(Faker), Password);
+
+        OutboxMessage? row = await OutboxAssertions.WaitForOutboxRowAsync(
+            Factory, message => message.Type == nameof(EmailChangeRequested));
+        row.ShouldNotBeNull();
+        using JsonDocument payload = JsonDocument.Parse(row.Payload);
+        payload.RootElement.EnumerateObject().Select(property => property.Name).ShouldBe(
+            ["IdentityUserId", "CurrentEmail", "NewEmail", "SecurityStampDigest"]);
+        string securityStamp = (await LoadUserAsync(registerRequest.Email)).SecurityStamp!;
+        string? digest = payload.RootElement.GetProperty("SecurityStampDigest").GetString();
+        digest.ShouldBe(SecurityStampDigest.Of(securityStamp));
+        digest.ShouldNotBe(securityStamp);
     }
 
     [Fact]
@@ -178,6 +243,43 @@ public sealed class EmailChangeEndpointTests : EndpointsTestBase
         request.Content = JsonContent.Create(new ChangeEmailRequest(newEmail, password));
 
         return await ApiClient.Http.SendAsync(request);
+    }
+
+    /// <summary>
+    /// Returns the message's id once the relay was refused, so the mail is really waiting.
+    /// </summary>
+    private async Task<Guid> RequestChangeThatWaitsAsync(string accessToken, string newEmail)
+    {
+        HoldMessages(nameof(EmailChangeRequested));
+        using HttpResponseMessage response = await RequestChangeAsync(accessToken, newEmail, Password);
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        OutboxMessage? waiting = await OutboxAssertions.WaitForOutboxRowAsync(
+            Factory, message => message.Type == nameof(EmailChangeRequested) && message.Attempts > 0);
+        waiting.ShouldNotBeNull();
+
+        return waiting.Id;
+    }
+
+    private async Task<HttpResponseMessage> ChangePasswordAsync(string accessToken)
+    {
+        using HttpRequestMessage request = new(HttpMethod.Post, "auth/change-password");
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+        request.Content = JsonContent.Create(new ChangePasswordRequest(Password, NewPassword));
+
+        return await ApiClient.Http.SendAsync(request);
+    }
+
+    private async Task<HttpResponseMessage> ResetPasswordByLinkAsync(string email)
+    {
+        using HttpResponseMessage forgotPassword = await ApiClient.Http.PostAsJsonAsync(
+            new Uri("auth/forgot-password", UriKind.Relative), new ForgotPasswordRequest(email));
+        forgotPassword.StatusCode.ShouldBe(HttpStatusCode.OK);
+        await PasswordResetEmailSpy.WaitForCaptureAsync(email);
+
+        return await ApiClient.Http.PostAsJsonAsync(
+            new Uri("auth/reset-password", UriKind.Relative),
+            new ResetPasswordRequest(email, PasswordResetEmailSpy.LastResetTokenSentTo(email)!, NewPassword));
     }
 
     private async Task<ApplicationUser> LoadUserAsync(string email)

@@ -6,6 +6,7 @@ using LotroKoniecDev.AuthSystem.API.ApiErrors;
 using LotroKoniecDev.AuthSystem.API.Common;
 using LotroKoniecDev.AuthSystem.API.Extensions;
 using LotroKoniecDev.AuthSystem.API.Outbox;
+using LotroKoniecDev.AuthSystem.API.Services.Accounts;
 using LotroKoniecDev.AuthSystem.API.Services.RateLimiting;
 using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Account;
 using LotroKoniecDev.AuthSystem.Domain.Aggregates.ApplicationUsers.Entities;
@@ -148,7 +149,11 @@ internal sealed partial class RequestEmailChange : IApiEndpoint
                 return Result.Failure(AuthErrors.EmailChangeRecipientThrottled);
             }
 
-            _outboxWriter.Enqueue(new EmailChangeRequested(user.Id, currentEmail, newEmail));
+            // Read after the password check, because a re-hash inside that check changes the stamp.
+            string securityStamp = await _userManager.GetSecurityStampAsync(user);
+
+            _outboxWriter.Enqueue(new EmailChangeRequested(
+                user.Id, currentEmail, newEmail, SecurityStampDigest.Of(securityStamp)));
             await _db.SaveChangesAsync(cancellationToken);
 
             LogChangeRequested(

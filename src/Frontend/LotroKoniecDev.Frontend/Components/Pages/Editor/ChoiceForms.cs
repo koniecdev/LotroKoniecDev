@@ -62,11 +62,18 @@ internal static partial class ChoiceForms
         int count = 1;
         foreach (ValueMatch choice in ChoicesIn(text))
         {
-            count = Math.Max(count, text.AsSpan(choice.Index, choice.Length).Count('|') + 1);
+            ReadOnlySpan<char> versions = text.AsSpan(choice.Index, choice.Length);
+            count = Math.Max(count, HasOneMarkedVersion(versions) ? 2 : versions.Count('|') + 1);
         }
 
         return Math.Min(count, MaxForms);
     }
+
+    /// <summary>
+    /// A player whom the mark of the only version does not fit sees nothing there, so such a choice has an empty
+    /// second version.
+    /// </summary>
+    private static bool HasOneMarkedVersion(ReadOnlySpan<char> choice) => choice.Contains('[') && !choice.Contains('|');
 
     private static string Read(string text, int form)
     {
@@ -89,6 +96,11 @@ internal static partial class ChoiceForms
     /// </summary>
     private static ReadOnlySpan<char> VersionOf(ReadOnlySpan<char> choice, int form)
     {
+        if (form > 0 && HasOneMarkedVersion(choice))
+        {
+            return [];
+        }
+
         ReadOnlySpan<char> versions = choice[(choice.IndexOf('{') + 1)..^1];
         ReadOnlySpan<char> version = versions;
         int index = 0;

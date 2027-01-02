@@ -107,19 +107,21 @@ internal static partial class TranslationSlipChecker
 
         bool reportsEnter = HasRealLineBreak(polish) && !HasRealLineBreak(english);
 
-        // Zero and zero when every form has the same number.
-        (int englishLineBreaks, int polishLineBreaks) = ChoiceForms.Pairs(english, polish)
-            .Select(form => (English: CountGameLineBreaks(form.English), Polish: CountGameLineBreaks(form.Polish)))
-            .FirstOrDefault(counts => counts.English != counts.Polish);
-        if (polishLineBreaks != englishLineBreaks)
+        // Each check below that reads the forms looks for its own first form with the slip, because two versions can
+        // have different ones. With no such form, both parts are null and the pattern does not match.
+        List<(string English, string Polish)> typedForms = ChoiceForms.Pairs(english, polish);
+        if (typedForms.Find(HasOtherLineBreakCount) is (string englishForm, string polishForm))
         {
+            int englishLineBreaks = CountGameLineBreaks(englishForm);
+            int polishLineBreaks = CountGameLineBreaks(polishForm);
+
             // The Enter line below says it already, so this line does not say it twice.
             string notEnter = reportsEnter ? string.Empty : @" Liczą się dwa wpisane znaki \n, nie Enter.";
             slips.Add(new TranslationSlip(
                 TranslationSlipKind.LineBreakCount,
                 string.Create(
                     CultureInfo.InvariantCulture,
-                    $@"Inna liczba \n niż w angielskim ({polishLineBreaks} zamiast {englishLineBreaks}).{notEnter}")));
+                    $@"Inna liczba \n niż w angielskim ({polishLineBreaks} zamiast {englishLineBreaks}).{notEnter}{VersionNote(typedForms, HasOtherLineBreakCount)}")));
         }
 
         if (reportsEnter)
@@ -151,37 +153,33 @@ internal static partial class TranslationSlipChecker
             slips.Add(new TranslationSlip(TranslationSlipKind.GrammarMark, GrammarMarkMessage(englishMark, polishMark)));
         }
 
-        // Each check looks for its own first form with the slip, because two versions can have different ones.
         List<(string English, string Polish)> forms = ChoiceForms.Pairs(english, visiblePolish);
-        if (forms.Exists(form => LosesOpeningApostrophe(form.English, form.Polish)))
+        if (forms.Exists(LosesOpeningApostrophe))
         {
             slips.Add(new TranslationSlip(
                 TranslationSlipKind.OpeningApostrophe,
-                "Tekst angielski zaczyna się apostrofem ', a tłumaczenie nie."));
+                $"Tekst angielski zaczyna się apostrofem ', a tłumaczenie nie.{VersionNote(forms, LosesOpeningApostrophe)}"));
         }
 
         List<(string English, string Polish)> tails = forms
             .ConvertAll(form => (TrimTail(form.English, englishMark), TrimTail(form.Polish, polishMark)));
-        if (tails.Exists(tail => LosesClosingQuote(tail.English, tail.Polish)))
+        if (tails.Exists(LosesClosingQuote))
         {
             slips.Add(new TranslationSlip(
                 TranslationSlipKind.ClosingQuote,
-                @"Tekst angielski kończy się apostrofem ', a tłumaczenie nie kończy się ani ', ani ”, ani \q."));
+                $@"Tekst angielski kończy się apostrofem ', a tłumaczenie nie kończy się ani ', ani ”, ani \q.{VersionNote(tails, LosesClosingQuote)}"));
         }
 
-        // With no such form, both parts are null and the pattern does not match.
-        if (tails.Find(tail => !HasSameFinalSign(tail.English, tail.Polish)) is (string englishTail, string polishTail))
+        if (tails.Find(HasOtherFinalSign) is (string englishTail, string polishTail))
         {
             slips.Add(new TranslationSlip(
                 TranslationSlipKind.FinalSign,
-                $"Inny znak na końcu niż w angielskim: {DescribeEnds(WithoutClosingQuote(englishTail), WithoutClosingQuote(polishTail))}."));
+                $"Inny znak na końcu niż w angielskim: {DescribeEnds(WithoutClosingQuote(englishTail), WithoutClosingQuote(polishTail))}." +
+                VersionNote(tails, HasOtherFinalSign)));
         }
 
-        List<TranslationSlip> typedParagraphSlips = ParagraphSlips(
-            TrimTail(english, englishMark),
-            TrimTail(visiblePolish, polishMark),
-            reportsDoubleSpace);
-        slips.AddRange(ParagraphSlipsOfForms(typedParagraphSlips, tails, reportsDoubleSpace));
+        (string English, string Polish) typedTail = (TrimTail(english, englishMark), TrimTail(visiblePolish, polishMark));
+        slips.AddRange(ParagraphSlipsOfForms(typedTail, tails, reportsDoubleSpace));
         slips.AddRange(MissingSpaceSlips(english, polish, visiblePolish));
         slips.AddRange(ChoiceSlips(english, visiblePolish));
         return slips;
@@ -526,6 +524,24 @@ internal static partial class TranslationSlipChecker
         return text[..end];
     }
 
+    /// <summary>Says which version a line is about, when another version has no such slip.</summary>
+    private static string VersionNote(
+        List<(string English, string Polish)> forms,
+        Predicate<(string English, string Polish)> hasSlip) =>
+        forms.TrueForAll(hasSlip)
+            ? string.Empty
+            : string.Create(CultureInfo.InvariantCulture, $" Dotyczy {forms.FindIndex(hasSlip) + 1}. wersji wyboru.");
+
+    private static bool HasOtherLineBreakCount((string English, string Polish) form) =>
+        CountGameLineBreaks(form.English) != CountGameLineBreaks(form.Polish);
+
+    private static bool LosesOpeningApostrophe((string English, string Polish) form) =>
+        LosesOpeningApostrophe(form.English, form.Polish);
+
+    private static bool LosesClosingQuote((string English, string Polish) tail) => LosesClosingQuote(tail.English, tail.Polish);
+
+    private static bool HasOtherFinalSign((string English, string Polish) tail) => !HasSameFinalSign(tail.English, tail.Polish);
+
     private static bool LosesOpeningApostrophe(string english, string polish) =>
         english.TrimStart(EdgeBlanks).StartsWith('\'') && !polish.TrimStart(EdgeBlanks).StartsWith('\'');
 
@@ -655,18 +671,24 @@ internal static partial class TranslationSlipChecker
 
     /// <summary>
     /// Every kind of slip comes from the first form that has it. Only the space at the start comes from the typed
-    /// text: an empty version, such as the one in <c>#1:{[!n]} #1:</c>, leaves the space behind it at the start.
+    /// text: an empty version, such as the one in <c>#1:{[!n]} #1:</c>, leaves the space behind it at the start. But
+    /// a choice with a break inside gives the typed text other paragraphs, and then the forms tell this one too.
     /// </summary>
     private static IEnumerable<TranslationSlip> ParagraphSlipsOfForms(
-        List<TranslationSlip> typedSlips,
+        (string English, string Polish) typedTail,
         List<(string English, string Polish)> tails,
         bool reportsDoubleSpace)
     {
-        List<TranslationSlip> slips = typedSlips.FindAll(slip => slip.Kind is TranslationSlipKind.ParagraphStartSpace);
+        int typedBreaks = ParagraphBreak().Count(typedTail.Polish);
+        bool hasTypedParagraphs = tails.TrueForAll(tail => ParagraphBreak().Count(tail.Polish) == typedBreaks);
+        List<TranslationSlip> slips = hasTypedParagraphs
+            ? ParagraphSlips(typedTail.English, typedTail.Polish, reportsDoubleSpace)
+                .FindAll(slip => slip.Kind is TranslationSlipKind.ParagraphStartSpace)
+            : [];
         foreach ((string english, string polish) in tails)
         {
             List<TranslationSlip> formSlips = ParagraphSlips(english, polish, reportsDoubleSpace);
-            formSlips.RemoveAll(slip => slip.Kind is TranslationSlipKind.ParagraphStartSpace
+            formSlips.RemoveAll(slip => hasTypedParagraphs && slip.Kind is TranslationSlipKind.ParagraphStartSpace
                 || slips.Exists(earlier => earlier.Kind == slip.Kind));
             slips.AddRange(formSlips);
         }

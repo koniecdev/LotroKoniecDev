@@ -41,7 +41,11 @@ internal sealed class SecurityHeadersMiddleware
             ["Content-Security-Policy"] = BuildContentSecurityPolicy(AuthOrigin(authority)),
             ["X-Content-Type-Options"] = "nosniff",
             ["Referrer-Policy"] = "no-referrer",
-            ["X-Frame-Options"] = "DENY"
+            ["X-Frame-Options"] = "DENY",
+
+            // Another site that opens a page of ours loses the window. Otherwise it could make Blazor's script
+            // load the page again as our own request, and PageCompressionProvider would compress it (#1568).
+            ["Cross-Origin-Opener-Policy"] = "same-origin"
         };
 
     /// <summary>

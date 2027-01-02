@@ -12,6 +12,7 @@ using LotroKoniecDev.Frontend.Components.Pages.ImportExport;
 using LotroKoniecDev.Frontend.Components.Pages.Translations;
 using LotroKoniecDev.Frontend.Infrastructure.Auth;
 using LotroKoniecDev.Frontend.Infrastructure.Auth.DeadSession;
+using LotroKoniecDev.Frontend.Infrastructure.Compression;
 using LotroKoniecDev.Frontend.Infrastructure.DesktopReleases;
 using LotroKoniecDev.Frontend.Infrastructure.Discovery;
 using LotroKoniecDev.Frontend.Infrastructure.HttpClients;
@@ -27,6 +28,8 @@ public static class DependencyInjection
             services.AddValidatorsFromAssembly(Assembly.GetExecutingAssembly(), includeInternalTypes: true);
 
             services.AddAntiforgery(options => options.Cookie.Path = "/");
+
+            services.AddPageCompression();
 
             services.AddHttpClientDefaults();
             services.AddHttpClients();

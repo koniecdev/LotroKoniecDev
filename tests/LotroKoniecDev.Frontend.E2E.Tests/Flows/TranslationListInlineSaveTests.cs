@@ -249,6 +249,24 @@ public sealed class TranslationListInlineSaveTests : E2ETestBase
             .ShouldContain("Inny znak na końcu niż w angielskim");
     }
 
+    [Fact]
+    public async Task The_list_comes_compressed_and_shows_its_rows()
+    {
+        // Arrange
+        await AuthActions.LoginAsync(Page, Fixture, Fixture.Admin);
+        await Fixture.TranslationRows.EnsureSeededAsync(Page, Fixture.FrontendBaseUrl);
+
+        // Act: an address of its own, because the page right after the sign-in comes from another site and
+        // stays plain (#1568).
+        IResponse? response = await Page.GotoAsync(
+            $"{Fixture.FrontendBaseUrl}/translations?search={Fixture.TranslationRows.InlineSaveToken}&pageSize={PageSize}");
+        await Page.GetByText("Strona 1 z 2", new() { Exact = true }).WaitForAsync(LongWait);
+
+        // Assert
+        (await response.ShouldNotBeNull().HeaderValueAsync("content-encoding")).ShouldBe("br");
+        (await Page.Locator("table.data-table tbody tr:not(.row-note)").CountAsync()).ShouldBe(25);
+    }
+
     public TranslationListInlineSaveTests(PlaywrightStackFixture fixture) : base(fixture)
     {
     }

@@ -220,6 +220,13 @@ try
 
     app.UseHttpsRedirection();
 
+    // Inside the status code pages, so an error page comes compressed too. Not in Development, because
+    // dotnet watch cannot write its reload script into a compressed page.
+    if (!app.Environment.IsDevelopment())
+    {
+        app.UseResponseCompression();
+    }
+
     app.UseRouting();
 
     app.UseAuthentication();

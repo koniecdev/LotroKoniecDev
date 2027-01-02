@@ -1514,7 +1514,7 @@ away in real production too.
 | `smoke` | after deploys | health + a real OIDC token round trip + file distribution |
 | `health-ping` | daily cron | probes the three public origins once a day (deep `/health`, with the health check key) |
 | `image-scan` | daily cron | scans every image the servers run with the same Trivy gate as `cd`, so a vulnerability published after the build shows up: our four images (#1326) and the ten third-party images, with an exception file per image whose entries expire (ADR-0076) |
-| `delete-merged-dependabot-branches` | after a Dependabot merge + daily cron + manual | deletes the branch of a merged Dependabot pull request, because Dependabot loses its next pull request with the same branch name while the old branch exists; our own branches stay (#1763, ADR-0060) |
+| `delete-merged-dependabot-branches` | after a Dependabot merge + daily cron + manual | a safety net: GitHub's own setting deletes the branch of every merged pull request, and this workflow deletes a merged Dependabot branch the setting missed, because Dependabot loses its next pull request with the same branch name while the old branch exists (#1763, ADR-0060) |
 | `codeql` | PRs + weekly schedule | static security analysis; no PR merges with an open alert |
 | `gitleaks` | PRs/pushes | secret scanning |
 | `actionlint` | every PR | lints `.github/workflows/` so workflow-only PRs cannot merge broken |

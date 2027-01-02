@@ -4014,15 +4014,20 @@ names an environment"). To drop a waiting run, choose *Reject* in the same dialo
   deployed commits, so scan a new pin of theirs locally with the exception file from the branch:
   `docker run --rm -v "$PWD/.github/trivy:/ign:ro" aquasec/trivy:0.70.0 image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --ignorefile /ign/caddy.trivyignore.yaml <image>:<tag>@<digest>`.
 - **The Dependabot branch sweep**: [`.github/workflows/delete-merged-dependabot-branches.yml`](../../.github/workflows/delete-merged-dependabot-branches.yml)
-  (#1763, ADR-0060 amendment of 2026-12-19). While the branch of a merged Dependabot pull request
-  exists, Dependabot's next pull request with the same branch name is lost with no error, so this
-  workflow deletes it. It runs about a minute after a Dependabot merge, every day at 05:17 UTC
-  (before the daily Dependabot runs at 06:00 UTC; GitHub may start it late), and on demand:
-  `gh workflow run delete-merged-dependabot-branches.yml`. Every run checks every branch under
-  `dependabot/` and deletes one only when no pull request is open on it, its newest pull request is a
-  merged Dependabot one, and the branch still points at that pull request's head commit. Its job
-  summary has one line per branch: `DELETED`, `GONE` (deleted before this run reached it), `KEPT`
-  with the reason, or `FAIL`.
+  (#1763, ADR-0060 amendments of 2026-12-19 and 2027-01-02). While the branch of a merged Dependabot
+  pull request exists, Dependabot's next pull request with the same branch name is lost with no
+  error. The repository setting "Automatically delete head branches" deletes the branch of every
+  merged pull request, ours too, within seconds
+  (`gh api repos/{owner}/{repo} --jq .delete_branch_on_merge` must print `true`). This workflow is
+  the safety net for a Dependabot branch the setting missed. It runs about a minute after a
+  Dependabot merge, every day (cron 05:17 UTC), and on demand:
+  `gh workflow run delete-merged-dependabot-branches.yml`. GitHub can start the daily run many hours
+  late, after that morning's Dependabot runs, so of these runs only the one after the merge is sure to
+  come before Dependabot's next pull request. Every run checks every branch under `dependabot/` and
+  deletes one only when no pull request is open on it, its newest pull request is a merged Dependabot
+  one, and the branch still points at that pull request's head commit. Its job summary has one line
+  per branch: `DELETED`, `GONE` (deleted before this run reached it), `KEPT` with the reason, or
+  `FAIL`.
   - A `KEPT` line with a warning (no pull request, closed without a merge, opened by someone else)
     leaves the run green, because the owner's ruling covers merged branches only. Such a branch still
     makes Dependabot lose its next pull request with that name. When one blocks a pull request you

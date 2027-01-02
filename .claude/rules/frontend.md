@@ -56,8 +56,8 @@ detail a session needs when it changes the website.
   compresses an answer only when `Sec-Fetch-Site` is `same-origin` or `none`, because of the BREACH attack:
   another site could load a page many times with its own guesses in the address, and read a text on it, such as
   an e-mail address, from the sizes. `same-site` stays out too, because the session cookie goes with requests from every host of our
-  domain. So the page after a sign-in that began with a click on our site is plain, and so is every page for
-  `curl`, unless it sends the header.
+  domain. So the page after the login form is plain, and so is the one after a silent sign-in that began with a
+  click on our site, and every page for `curl`, unless it sends the header.
   - The rule holds only together with `Cross-Origin-Opener-Policy: same-origin` in `SecurityHeadersMiddleware`.
     Without it, a site that opened our page in a popup can make Blazor's script load it again as our own
     request. Never drop or loosen one of the two alone.

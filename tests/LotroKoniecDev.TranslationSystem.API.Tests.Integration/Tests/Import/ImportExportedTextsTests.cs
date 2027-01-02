@@ -758,6 +758,34 @@ public sealed class ImportExportedTextsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Import_ExportWithAnOlderApprovedTextOfARowWithAWaitingText_ShouldCountAnEchoAndKeepItWaiting()
+    {
+        // Arrange
+        GameVersionId firstVersion = await SeedVersionAsync("48.0");
+        using HttpClient client = AdminClient();
+        await client.PostAsync(ImportRoute(firstVersion), ExportContent(Line(1, "Alpha")));
+        await ApproveInTurnAsync(1, "Alfa stara", "Alfa");
+        await AttachPolishAsync(gossipId: 1, polish: "Alfa czekająca");
+        TranslationProposalId? waiting = (await GetTranslationAsync(1))!.WaitingProposalId;
+        GameVersionId secondVersion = await SeedVersionAsync("48.1");
+
+        // Act
+        HttpResponseMessage response = await client.PostAsync(ImportRoute(secondVersion), ExportContent(Line(1, "Alfa stara")));
+        ImportSummary? summary = await response.Content.ReadFromJsonAsync<ImportSummary>();
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        summary.ShouldNotBeNull();
+        summary.Echoed.ShouldBe(1);
+        summary.SourceChanged.ShouldBe(0);
+        waiting.ShouldNotBeNull();
+        Translation? row = await GetTranslationAsync(1);
+        row!.Source.Text.ShouldBe("Alpha");
+        row.Status.ShouldBe(TranslationStatus.Approved);
+        row.WaitingProposalId.ShouldBe(waiting);
+    }
+
+    [Fact]
     public async Task Import_RealEnglishChangeOfARowWithOlderTexts_ShouldInvalidateIt()
     {
         // Arrange

@@ -114,6 +114,10 @@ public static partial class AppStart
                 : await RunSafelyAsync(viewModel, startedAfterFailedInstall);
             await minimum;
 
+            // The lifetime shows the start window only after Wire returns, and a question needs an owner that is
+            // shown. When nothing above had to wait, the rest would run before that.
+            await Task.Yield();
+
             // A close the start window let through ends the app, and never opens the main window: no
             // close may skip the update (owner decision of 2026-12-08 on #1679).
             if (_startWindowClosed)

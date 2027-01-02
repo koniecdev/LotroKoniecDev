@@ -314,6 +314,41 @@ public sealed class AppStartTests
     }
 
     [Fact]
+    public async Task Wire_NothingToWaitFor_ReturnsBeforeTheHandOver()
+    {
+        // Arrange: no update check and no minimum time, so nothing makes the start wait.
+        FakeServiceProvider services = new FakeServiceProvider()
+            .Add<StartWindowViewModel>(() => throw new InvalidOperationException("The start window's code is broken."))
+            .Add(() => new InstalledAppVersion("0.2.0"))
+            .Add(() => ViewModelBuilder.WithASavedGame().MainWindow());
+
+        object? mainWindowAfterWire = await _fixture.Session.Dispatch(
+            async () =>
+            {
+                IClassicDesktopStyleApplicationLifetime desktop = Substitute.For<IClassicDesktopStyleApplicationLifetime>();
+
+                // Act
+                AppStart.Wire(desktop, services, new InMemoryCrashReportStore().Recorder(), startedAfterFailedInstall: false, TimeSpan.Zero);
+                Window start = desktop.MainWindow.ShouldNotBeNull();
+                start.Show();
+                try
+                {
+                    await WaitUntil(() => desktop.MainWindow is MainWindow);
+                    return start;
+                }
+                finally
+                {
+                    desktop.MainWindow?.Close();
+                    start.Close();
+                }
+            },
+            CancellationToken.None);
+
+        // Assert: the lifetime shows the start window only after Wire returns.
+        mainWindowAfterWire.ShouldBeOfType<StartWindow>();
+    }
+
+    [Fact]
     public async Task Wire_AMainWindowThatCannotBeBuilt_EndsTheAppWithAnErrorCode()
     {
         // Arrange
@@ -431,6 +466,46 @@ public sealed class AppStartTests
         state.HandedOver.ShouldBeTrue();
         store.Marker.ShouldBeNull();
         reports.SendReportHandler.ReceivedCalls().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Wire_AfterACrashWithNothingToWaitFor_AsksOverTheStartWindow()
+    {
+        // Arrange: a question over a window that is not shown yet fails, and the app goes on without it.
+        InMemoryCrashReportStore store = new() { Marker = InMemoryCrashReportStore.Crash() };
+        FakeServiceProvider services = new FakeServiceProvider()
+            .Add<StartWindowViewModel>(() => throw new InvalidOperationException("The start window's code is broken."))
+            .Add(() => new InstalledAppVersion("0.2.0"))
+            .Add(() => ViewModelBuilder.WithASavedGame().MainWindow())
+            .Add(new ViewModelBuilder().ErrorReport);
+
+        // Act
+        (Window Owner, Window Question) state = await _fixture.Session.Dispatch(
+            async () =>
+            {
+                IClassicDesktopStyleApplicationLifetime desktop = Substitute.For<IClassicDesktopStyleApplicationLifetime>();
+                AppStart.Wire(desktop, services, store.Recorder(), startedAfterFailedInstall: false, TimeSpan.Zero);
+                Window start = desktop.MainWindow.ShouldNotBeNull();
+                start.Show();
+                try
+                {
+                    await WaitUntil(() => start.OwnedWindows.Count > 0);
+                    Window question = start.OwnedWindows[0];
+                    question.Close();
+                    await WaitUntil(() => desktop.MainWindow is MainWindow);
+                    return (start, question);
+                }
+                finally
+                {
+                    desktop.MainWindow?.Close();
+                    start.Close();
+                }
+            },
+            CancellationToken.None);
+
+        // Assert
+        state.Owner.ShouldBeOfType<StartWindow>();
+        state.Question.ShouldBeOfType<ErrorReportWindow>();
     }
 
     [Fact]

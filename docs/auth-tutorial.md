@@ -239,8 +239,8 @@ Tokeny potwierdzenia e-maila i resetu hasła żyją 24 h (`DataProtectionTokenPr
 Rejestracja ma dwa kroki (ADR-0093), bo anonimowy formularz nie może ani założyć konta, ani zdradzić,
 czy adres ma konto.
 
-**Krok 1: formularz.** `POST auth/register` i strona `/Account/Register` (`RequestRegistration.cs`,
-`AllowAnonymous`, `register-limit`):
+**Krok 1: formularz.** `POST auth/register` (`AllowAnonymous`, `register-limit`) i strona
+`/Account/Register` (`auth-page-limit`), oba przez `RequestRegistration.cs`:
 1. walidacja: e-mail pasuje do regexu i ma ≤250 znaków; **obie akceptacje `true`** (polityka prywatności
    i regulamin). Zgody na przetwarzanie danych nie ma (#1073, ADR-0068);
 2. limit 3 maili na 15 minut na jedną skrzynkę (ADR-0057);

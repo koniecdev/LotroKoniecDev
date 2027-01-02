@@ -112,8 +112,6 @@ public sealed class ResendEmailConfirmationEndpointTests : EndpointsTestBase
         (TestAccount request, _) =
             await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker);
 
-        AccountConfirmationEmailSpy.Reset();
-
         ResendEmailConfirmationRequest resendRequest = new(request.Email);
 
         // Act

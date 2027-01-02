@@ -15,8 +15,7 @@ namespace LotroKoniecDev.AuthSystem.API.Tests.Integration.Tests.Auth;
 /// <summary>
 /// Every answer that hides whether an address has an account leaves no sooner than its floor, on every
 /// branch reachable without the password or the mailed token (ADR-0059). The rest of the suite runs with a
-/// floor that never waits. Each test sends its branches at once, so it costs one floor; they are arranged
-/// one after another, because the registration helpers share one mail spy.
+/// floor that never waits. Each test sends its branches at once, so it costs one floor.
 /// </summary>
 public sealed partial class ResponseTimeFloorEndpointTests : EndpointsTestBase
 {

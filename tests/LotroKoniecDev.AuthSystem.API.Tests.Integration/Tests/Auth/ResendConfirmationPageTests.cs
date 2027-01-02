@@ -115,9 +115,6 @@ public sealed partial class ResendConfirmationPageTests : EndpointsTestBase
         (TestAccount request, _) =
             await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker);
 
-        // Drops the activation mail, which the helper waited for.
-        AccountConfirmationEmailSpy.Reset();
-
         // Act
         HttpResponseMessage response = await PostToResendConfirmationPageAsync(request.Email);
 

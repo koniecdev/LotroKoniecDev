@@ -26,10 +26,10 @@ internal static class MessagePublisherExtensions
 
     /// <summary>
     /// Tries again like the relay in production when the broker does not answer within the publisher's own
-    /// limit, 10 seconds for a connect and 20 for a declaration (#1471), or cannot create a queue yet (#1856).
-    /// No queue has the message at that point, so it never goes out twice, and any other failure is thrown at
-    /// once. The publisher waits for the confirmation with no limit, so <paramref name="waitLimit"/> ends
-    /// everything.
+    /// limit, 10 seconds for a connect and 20 for a declaration (#1471), cannot create a queue yet, or refuses
+    /// the message (#1856). No queue has the message at that point, so it never goes out twice, and any other
+    /// failure is thrown at once. The publisher waits for the confirmation with no limit, so
+    /// <paramref name="waitLimit"/> ends everything.
     /// </summary>
     /// <param name="waitLimit"><see cref="RabbitMqBrokerFixture.WaitLimit"/> when not given.</param>
     public static async Task PublishWhenReachableAsync(

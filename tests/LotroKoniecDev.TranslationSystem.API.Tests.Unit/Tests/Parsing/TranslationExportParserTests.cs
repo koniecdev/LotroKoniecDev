@@ -1,11 +1,15 @@
 using System.Text;
 using LotroKoniecDev.TranslationSystem.API.Parsing;
 using LotroKoniecDev.TranslationSystem.API.Tests.Unit.Shared;
+using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Services;
 
 namespace LotroKoniecDev.TranslationSystem.API.Tests.Unit.Tests.Parsing;
 
 public sealed class TranslationExportParserTests
 {
+    /// <summary>A seven-column row after its two ids. The digest was computed outside our code.</summary>
+    private const string ColumnsWithDigest = "Witaj w Srodziemiu!||NULL||NULL||1||a37cc1683216cd32";
+
     private static async Task<CollectedLines> ParseTextAsync(string content)
     {
         using MemoryStream stream = new(Encoding.UTF8.GetBytes(content));
@@ -230,7 +234,7 @@ public sealed class TranslationExportParserTests
     [Fact]
     public async Task ParseLinesAsync_WithUtf8BomAndAnInvalidByteInTheDigestColumn_ShouldRejectTheUpload()
     {
-        // Arrange: with a damaged digest the row reads as a six-column one, so no digest check stops it.
+        // Arrange: the encoding is checked before the columns, so the error names the real reason.
         byte[] content =
         [
             0xEF, 0xBB, 0xBF,
@@ -476,5 +480,270 @@ public sealed class TranslationExportParserTests
         // Assert
         parsed.Errors.ShouldBeEmpty();
         parsed.Rows.ShouldHaveSingleItem().SourceDigest.ShouldBe("a37cc1683216cd32");
+    }
+
+    [Theory]
+    [InlineData("||1||a37cc1683216cd3")]
+    [InlineData("||1||a3")]
+    [InlineData("||1||a")]
+    [InlineData("||1||7")]
+    [InlineData("||1||")]
+    [InlineData("||1||a37cc1683216cd3g")]
+    [InlineData("||1||a37cc1683216cd321")]
+    [InlineData("||1|| a37cc1683216cd32")]
+    [InlineData("||1||a37cc1683216cd32\0")]
+    [InlineData("||1||a37cc168\0216cd32")]
+    [InlineData("||1|")]
+    [InlineData("||1|a37cc1683216cd32")]
+    [InlineData("||1a37cc1683216cd32")]
+    [InlineData("||")]
+    public async Task ParseLinesAsync_WithADamagedLastColumn_ShouldRejectTheRowAndNameItsLine(string lineEnd)
+    {
+        // Arrange: no row of the file has a digest, so only the check of the column itself can refuse line 2.
+        string content = $"620756992||1||Alpha||NULL||NULL||1\n620756992||2||Witaj w Srodziemiu!||NULL||NULL{lineEnd}";
+
+        // Act
+        CollectedLines result = await ParseTextAsync(content);
+
+        // Assert
+        result.Rows.ShouldHaveSingleItem().GossipId.ShouldBe(1);
+        ExportParseError error = result.Errors.ShouldHaveSingleItem();
+        error.LineNumber.ShouldBe(2);
+        error.Message.ShouldContain("approved column");
+    }
+
+    [Theory]
+    [InlineData("7", "")]
+    [InlineData("", "")]
+    [InlineData("   ", "")]
+    [InlineData("11", "")]
+    [InlineData("-1", "")]
+    [InlineData("true", "")]
+    [InlineData("1\0", "")]
+    [InlineData("\uFF11", "")]
+    [InlineData("7", "||a37cc1683216cd32")]
+    [InlineData("", "||a37cc1683216cd32")]
+    [InlineData("   ", "||a37cc1683216cd32")]
+    [InlineData("11", "||a37cc1683216cd32")]
+    [InlineData("-1", "||a37cc1683216cd32")]
+    [InlineData("true", "||a37cc1683216cd32")]
+    [InlineData("1\0", "||a37cc1683216cd32")]
+    [InlineData("\uFF11", "||a37cc1683216cd32")]
+    public async Task ParseLinesAsync_WithAnApprovedColumnOtherThanZeroOrOne_ShouldRejectTheRow(
+        string approved, string digestColumn)
+    {
+        // Act: the digest covers only the text and the args, so a matching one does not excuse the column.
+        CollectedLines result = await ParseTextAsync(
+            $"620756992||1001||Witaj w Srodziemiu!||NULL||NULL||{approved}{digestColumn}");
+
+        // Assert
+        result.Rows.ShouldBeEmpty();
+        ExportParseError error = result.Errors.ShouldHaveSingleItem();
+        error.LineNumber.ShouldBe(1);
+        error.Message.ShouldBe(
+            $"The approved column '{approved}' is neither 0 nor 1. "
+            + "A source_digest that is not 16 hex characters is read as this column too.");
+    }
+
+    [Theory]
+    [InlineData("0", "", false)]
+    [InlineData("1", "", true)]
+    [InlineData("1 ", "", true)]
+    [InlineData("0\t", "", false)]
+    [InlineData(" 1", "", true)]
+    [InlineData("0", "||a37cc1683216cd32", false)]
+    [InlineData("1", "||a37cc1683216cd32", true)]
+    [InlineData("1 ", "||a37cc1683216cd32", true)]
+    [InlineData("0\t", "||a37cc1683216cd32", false)]
+    public async Task ParseLinesAsync_WithZeroOrOneInTheApprovedColumn_ShouldAcceptTheRow(
+        string approved, string digestColumn, bool expectedApproved)
+    {
+        // Act
+        CollectedLines result = await ParseTextAsync(
+            $"620756992||1001||Witaj w Srodziemiu!||NULL||NULL||{approved}{digestColumn}");
+
+        // Assert
+        result.Errors.ShouldBeEmpty();
+        ParsedExportRow row = result.Rows.ShouldHaveSingleItem();
+        row.Content.ShouldBe("Witaj w Srodziemiu!");
+        row.Approved.ShouldBe(expectedApproved);
+    }
+
+    [Theory]
+    [InlineData("||1||0")]
+    [InlineData("||1||1")]
+    [InlineData("||1")]
+    public async Task ParseLinesAsync_WithARowThatLostItsDigestAfterRowsWithOne_ShouldNameThatRowAndStop(string lineEnd)
+    {
+        // Arrange: a digest cut down to 0 or 1, and a line cut right before it, read as good six-column rows.
+        string content =
+            $"620756992||1||{ColumnsWithDigest}\n"
+            + $"620756992||2||{ColumnsWithDigest}\n"
+            + $"620756992||3||Witaj w Srodziemiu!||NULL||NULL{lineEnd}\n"
+            + $"620756992||4||{ColumnsWithDigest}";
+
+        // Act
+        CollectedLines result = await ParseTextAsync(content);
+
+        // Assert
+        result.Rows.Select(row => row.GossipId).ShouldBe([1L, 2L]);
+        ExportParseError error = result.Errors.ShouldHaveSingleItem();
+        error.LineNumber.ShouldBe(3);
+        error.Message.ShouldBe(
+            "The row has no source_digest, but line 1 has one. In an export every row has it or none does.");
+    }
+
+    [Theory]
+    [InlineData("||1||0")]
+    [InlineData("||1||1")]
+    [InlineData("||1")]
+    public async Task ParseLinesAsync_WithAFirstRowThatLostItsDigest_ShouldNameTheFirstRow(string lineEnd)
+    {
+        // Arrange: the damage shows only on line 2, but line 1 is the damaged one.
+        string content =
+            $"620756992||1||Witaj w Srodziemiu!||NULL||NULL{lineEnd}\n"
+            + $"620756992||2||{ColumnsWithDigest}\n"
+            + $"620756992||3||{ColumnsWithDigest}";
+
+        // Act
+        CollectedLines result = await ParseTextAsync(content);
+
+        // Assert
+        ExportParseError error = result.Errors.ShouldHaveSingleItem();
+        error.LineNumber.ShouldBe(1);
+        error.Message.ShouldContain("line 2 has one");
+    }
+
+    [Fact]
+    public async Task ParseLinesAsync_WithSeveralRowsWithoutADigestBeforeTheFirstOneWithIt_ShouldNameTheFirstOfThem()
+    {
+        // Arrange
+        string content =
+            "620756992||1||Alpha||NULL||NULL||1\n"
+            + "620756992||2||Beta||NULL||NULL||1\n"
+            + "620756992||3||Gamma||NULL||NULL||1\n"
+            + $"620756992||4||{ColumnsWithDigest}\n"
+            + $"620756992||5||{ColumnsWithDigest}";
+
+        // Act
+        CollectedLines result = await ParseTextAsync(content);
+
+        // Assert
+        ExportParseError error = result.Errors.ShouldHaveSingleItem();
+        error.LineNumber.ShouldBe(1);
+        error.Message.ShouldContain("line 4 has one");
+    }
+
+    [Fact]
+    public async Task ParseLinesAsync_WithABomACommentAndABlankLineBeforeTheRows_ShouldNameTheRealLinesOfBothRows()
+    {
+        // Arrange
+        string content =
+            "\uFEFF# LOTRO Text Export\r\n"
+            + "\r\n"
+            + $"620756992||1||{ColumnsWithDigest}\r\n"
+            + "# a comment\r\n"
+            + "620756992||2||Beta||NULL||NULL||1\r\n";
+
+        // Act
+        CollectedLines result = await ParseTextAsync(content);
+
+        // Assert
+        ExportParseError error = result.Errors.ShouldHaveSingleItem();
+        error.LineNumber.ShouldBe(5);
+        error.Message.ShouldContain("line 3 has one");
+    }
+
+    [Fact]
+    public async Task ParseLinesAsync_WithARefusedRowBeforeGoodRowsWithADigest_ShouldReportOnlyTheRefusedRow()
+    {
+        // Arrange: a refused row says nothing about the width of the file.
+        string content =
+            "620756992||1||Alpha||NULL||NULL||7\n"
+            + $"620756992||2||{ColumnsWithDigest}\n"
+            + $"620756992||3||{ColumnsWithDigest}";
+
+        // Act
+        CollectedLines result = await ParseTextAsync(content);
+
+        // Assert
+        result.Rows.Select(row => row.GossipId).ShouldBe([2L, 3L]);
+        result.Errors.ShouldHaveSingleItem().LineNumber.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task ParseLinesAsync_WithARefusedRowBetweenTheTwoWidths_ShouldReportTheRefusedRowFirst()
+    {
+        // Arrange
+        string content =
+            "620756992||1||Alpha||NULL||NULL||1\n"
+            + "620756992||2||Beta||NULL||NULL||7\n"
+            + $"620756992||3||{ColumnsWithDigest}";
+
+        // Act
+        CollectedLines result = await ParseTextAsync(content);
+
+        // Assert
+        result.Errors.Select(error => error.LineNumber).ShouldBe([2, 1]);
+        result.Errors[0].Message.ShouldContain("approved column");
+        result.Errors[1].Message.ShouldContain("line 3 has one");
+    }
+
+    [Fact]
+    public async Task ParseLinesAsync_WhenOneParserReadsFilesOfBothWidths_ShouldAcceptEachFile()
+    {
+        // Arrange: the API holds one parser for its whole life, so one file must not change how the next is read.
+        TranslationExportParser parser = new();
+        using MemoryStream sevenColumns = new(Encoding.UTF8.GetBytes($"620756992||1||{ColumnsWithDigest}"));
+        using MemoryStream sixColumns = new(Encoding.UTF8.GetBytes("620756992||1||Alpha||NULL||NULL||1"));
+
+        // Act
+        CollectedLines first = await parser.ParseLinesAsync(sevenColumns, CancellationToken.None).CollectAsync();
+        CollectedLines second = await parser.ParseLinesAsync(sixColumns, CancellationToken.None).CollectAsync();
+
+        // Assert
+        first.Errors.ShouldBeEmpty();
+        first.Rows.ShouldHaveSingleItem();
+        second.Errors.ShouldBeEmpty();
+        second.Rows.ShouldHaveSingleItem();
+    }
+
+    [Theory]
+    [InlineData("Gamma", null)]
+    [InlineData("Moria", null)]
+    [InlineData("a||b", null)]
+    [InlineData("a||1", "1")]
+    [InlineData("Koniec rury|", null)]
+    [InlineData("Tekst z <--DO_NOT_TOUCH!--> i <--DO_NOT_TOUCH!-->", "1-2")]
+    public async Task ParseLinesAsync_WithARowCutAtAnyPosition_ShouldReportExactlyThatRow(string text, string? args)
+    {
+        // Arrange: the digest of "Gamma" starts with 0 and the one of "Moria" with 1, so one of their cuts
+        // leaves a value that is legal in the approved column.
+        string argsColumn = args ?? "NULL";
+        string digest = SourceHash.Compute(text, args, args).ToWireDigest();
+        string row = $"620756992||3||{text}||{argsColumn}||{argsColumn}||1||{digest}";
+        string goodRows = $"620756992||1||{ColumnsWithDigest}\n620756992||2||{ColumnsWithDigest}";
+        List<string> missedCuts = [];
+
+        // Act
+        for (int length = 1; length < row.Length; length++)
+        {
+            string cutRow = row[..length];
+            CollectedLines cutRowLast = await ParseTextAsync($"{goodRows}\n{cutRow}");
+            CollectedLines cutRowFirst = await ParseTextAsync($"{cutRow}\n{goodRows}");
+
+            if (cutRowLast.Errors is not [{ LineNumber: 3 }])
+            {
+                missedCuts.Add($"last: {cutRow}");
+            }
+
+            if (cutRowFirst.Errors is not [{ LineNumber: 1 }])
+            {
+                missedCuts.Add($"first: {cutRow}");
+            }
+        }
+
+        // Assert
+        missedCuts.ShouldBeEmpty();
     }
 }

@@ -79,10 +79,9 @@ internal static class TranslationLineCarver
             return false;
         }
 
-        // The last field is checked with trailing spaces removed: the readers trim `approved`, and a
-        // digest followed by a stray space or tab must not make the line read as six columns. Then
-        // the content would swallow `||NULL`, the approved column would be the digest, and the TMS
-        // import would quietly store that as the row's source.
+        // The last field is checked with trailing spaces removed: a digest followed by a stray space or
+        // tab must not make the line read as six columns. Then the patcher would never write the row, and
+        // the import, which cuts lines the same way, would refuse the file.
         string lastField = line[(beforeLastField + FieldSeparator.Length)..].TrimEnd();
 
         string? sourceDigest = null;

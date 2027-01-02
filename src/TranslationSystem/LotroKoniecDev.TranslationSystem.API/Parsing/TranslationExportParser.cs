@@ -15,9 +15,9 @@ namespace LotroKoniecDev.TranslationSystem.API.Parsing;
 /// and round-trip tests keep it in step with the patcher's own parser.
 /// </summary>
 /// <remarks>
-/// <c>source_digest</c> (ADR-0047) is optional. When present it is checked against the row, so a wrong
-/// file, or digest code that differs between the contexts, fails here instead of producing an artifact
-/// every player's patcher would refuse.
+/// <c>source_digest</c> (ADR-0047) stands on every row of a file or on none. When present it is checked
+/// against the row, so a wrong file, or digest code that differs between the contexts, fails here instead
+/// of producing an artifact every player's patcher would refuse.
 /// </remarks>
 internal sealed class TranslationExportParser : ITranslationExportParser
 {
@@ -46,6 +46,8 @@ internal sealed class TranslationExportParser : ITranslationExportParser
             stream, Encoding.Latin1, detectEncodingFromByteOrderMarks: false, leaveOpen: true);
 
         int lineNumber = 0;
+        int? firstLineWithDigest = null;
+        int? firstLineWithoutDigest = null;
         while (await reader.ReadLineAsync(cancellationToken) is { } undecodedLine)
         {
             lineNumber++;
@@ -66,9 +68,32 @@ internal sealed class TranslationExportParser : ITranslationExportParser
                 continue;
             }
 
-            yield return TryParseLine(line, out ParsedExportRow? row, out string? error)
-                ? ParsedExportLine.ForRow(row!)
-                : ParsedExportLine.ForError(new ExportParseError(lineNumber, error!));
+            if (!TryParseLine(line, out ParsedExportRow? row, out string? error))
+            {
+                yield return ParsedExportLine.ForError(new ExportParseError(lineNumber, error!));
+                continue;
+            }
+
+            if (row!.SourceDigest is null)
+            {
+                firstLineWithoutDigest ??= lineNumber;
+            }
+            else
+            {
+                firstLineWithDigest ??= lineNumber;
+            }
+
+            // A row that lost its source_digest reads as a good six-column row. Only a row that still has
+            // one shows the damage (ADR-0047).
+            if (firstLineWithDigest is { } lineWithDigest && firstLineWithoutDigest is { } lineWithoutDigest)
+            {
+                yield return ParsedExportLine.ForError(new ExportParseError(
+                    lineWithoutDigest,
+                    $"The row has no source_digest, but line {lineWithDigest} has one. In an export every row has it or none does."));
+                yield break;
+            }
+
+            yield return ParsedExportLine.ForRow(row);
         }
     }
 
@@ -98,6 +123,14 @@ internal sealed class TranslationExportParser : ITranslationExportParser
         if (!TranslationLineCarver.TryCarve(line, out CarvedTranslationLine? carved))
         {
             error = $"Expected at least {SeparatorCount} '{FieldSeparator}' separators outside the content.";
+            return false;
+        }
+
+        string approved = carved.Approved.Trim();
+        if (approved is not ("0" or "1"))
+        {
+            error = $"The approved column '{carved.Approved}' is neither 0 nor 1. "
+                + "A source_digest that is not 16 hex characters is read as this column too.";
             return false;
         }
 
@@ -141,7 +174,7 @@ internal sealed class TranslationExportParser : ITranslationExportParser
             Content: content,
             ArgsOrder: carved.ArgsOrder,
             ArgsId: carved.ArgsId,
-            Approved: carved.Approved.Trim() == "1",
+            Approved: approved == "1",
             SourceDigest: carved.SourceDigest);
 
         error = null;

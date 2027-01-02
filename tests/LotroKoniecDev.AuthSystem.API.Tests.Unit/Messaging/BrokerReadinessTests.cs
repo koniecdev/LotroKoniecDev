@@ -1,3 +1,4 @@
+using System.Threading.Channels;
 using LotroKoniecDev.Tests.Shared;
 using NSubstitute;
 using RabbitMQ.Client;
@@ -29,7 +30,8 @@ public sealed class BrokerReadinessTests
     public static TheoryData<Exception> NotReadyYet() => new()
     {
         Refused(Constants.InternalError, Refusal, classId: 50, methodId: 10),
-        new OperationInterruptedException(new ShutdownEventArgs(ShutdownInitiator.Library, 0, "End of stream"))
+        new OperationInterruptedException(new ShutdownEventArgs(ShutdownInitiator.Library, 0, "End of stream")),
+        new ChannelClosedException(new IOException("Broken pipe"))
     };
 
     [Theory]
@@ -68,11 +70,17 @@ public sealed class BrokerReadinessTests
         declarations.ShouldBe(1);
     }
 
-    [Fact]
-    public async Task DeclareWhenReadyAsync_BrokerRefusesUntilTheLimit_ThrowsWithTheQueuesTheTimeAndItsAnswer()
+    public static TheoryData<Exception, string> AnswersUntilTheLimit() => new()
     {
-        Exception refusal = Refused(Constants.InternalError, Refusal, classId: 50, methodId: 10);
+        { Refused(Constants.InternalError, Refusal, classId: 50, methodId: 10), "cluster_not_formed" },
+        { new BrokerUnreachableException(new IOException("Connection refused")), "endpoints were reachable" }
+    };
 
+    [Theory]
+    [MemberData(nameof(AnswersUntilTheLimit))]
+    public async Task DeclareWhenReadyAsync_BrokerRefusesUntilTheLimit_ThrowsWithTheQueuesTheTimeAndItsAnswer(
+        Exception refusal, string answer)
+    {
         TimeoutException exception = await Should.ThrowAsync<TimeoutException>(() => BrokerReadiness.DeclareWhenReadyAsync(
             ConnectAsync,
             (_, _) => Task.FromException(refusal),
@@ -80,7 +88,7 @@ public sealed class BrokerReadinessTests
             ShortLimit).WaitAsync(TestLimit));
 
         exception.Message.ShouldContain("emails, emails.dlq within 1 s");
-        exception.Message.ShouldContain("cluster_not_formed");
+        exception.Message.ShouldContain(answer);
         exception.InnerException.ShouldBe(refusal);
     }
 
@@ -138,16 +146,26 @@ public sealed class BrokerReadinessTests
     }
 
     /// <summary>
-    /// The publish helper counts a cancellation as "not ready yet", so the answer before it must stay.
+    /// How the client reports its own limit on a call, and its own limit on a connect.
     /// </summary>
-    [Fact]
-    public async Task TryUntilReadyAsync_BrokerRefusesAndThenTheClientGivesUp_StillReportsTheRefusal()
+    public static TheoryData<Exception> LimitsOfTheClient() => new()
+    {
+        new OperationCanceledException("The client gave up."),
+        new BrokerUnreachableException(new OperationCanceledException("The handshake timed out."))
+    };
+
+    /// <summary>
+    /// The publish helper counts them as "not ready yet", so the answer before them must stay.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(LimitsOfTheClient))]
+    public async Task TryUntilReadyAsync_BrokerRefusesAndThenTheClientGivesUp_StillReportsTheRefusal(Exception clientLimit)
     {
         Exception refusal = Refused(Constants.InternalError, Refusal, classId: 50, methodId: 10);
         int tries = 0;
 
         TimeoutException exception = await Should.ThrowAsync<TimeoutException>(() => BrokerReadiness.TryUntilReadyAsync(
-            _ => Task.FromException(++tries == 1 ? refusal : new OperationCanceledException("The client gave up.")),
+            _ => Task.FromException(++tries == 1 ? refusal : clientLimit),
             _ => true,
             "The broker did not take the message",
             ShortLimit).WaitAsync(TestLimit));

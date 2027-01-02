@@ -27,7 +27,7 @@ internal static class MessagePublisherExtensions
     /// <summary>
     /// Tries again like the relay in production when the broker does not answer within the publisher's own
     /// limit, 10 seconds for a connect and 20 for a declaration (#1471), or cannot create a queue yet (#1856).
-    /// Nothing is sent at that point, so the message never goes out twice, and any other failure is thrown at
+    /// No queue has the message at that point, so it never goes out twice, and any other failure is thrown at
     /// once. The publisher waits for the confirmation with no limit, so <paramref name="waitLimit"/> ends
     /// everything.
     /// </summary>
@@ -49,9 +49,11 @@ internal static class MessagePublisherExtensions
                 attemptStart = Stopwatch.GetTimestamp();
                 return publisher.PublishAsync(exchange, routingKey, type, payload, messageId, cancellationToken);
             },
-            exception => IsRefusedDeclaration(exception) || IsTimedOut(exception, Stopwatch.GetElapsedTime(attemptStart)),
-            $"The broker did not create the queues {RabbitMqTopology.EmailQueue}, {RabbitMqTopology.EmailDeadLetterQueue} "
-            + $"and take the {type} message",
+            exception => IsRefusedDeclaration(exception)
+                || IsRefusedMessage(exception)
+                || IsTimedOut(exception, Stopwatch.GetElapsedTime(attemptStart)),
+            $"The broker did not take the {type} message (queues {RabbitMqTopology.EmailQueue}, "
+            + $"{RabbitMqTopology.EmailDeadLetterQueue})",
             waitLimit ?? RabbitMqBrokerFixture.WaitLimit);
     }
 
@@ -60,6 +62,13 @@ internal static class MessagePublisherExtensions
         {
             ShutdownReason: { ReplyCode: Constants.InternalError, ClassId: ExchangeClassId or QueueClassId }
         };
+
+    /// <summary>
+    /// The broker can still be creating the queue for a try that timed out. The next try is then told that the
+    /// queue is there, and its message is refused. A message with no route is a <see cref="MessageNotRoutedException"/>.
+    /// </summary>
+    private static bool IsRefusedMessage(Exception exception) =>
+        exception is PublishException { IsReturn: false };
 
     private static bool IsTimedOut(Exception exception, TimeSpan attemptDuration) =>
         exception is BrokerUnreachableException or OperationCanceledException

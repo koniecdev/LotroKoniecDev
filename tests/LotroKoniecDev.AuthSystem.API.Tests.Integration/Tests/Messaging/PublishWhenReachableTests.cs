@@ -31,6 +31,16 @@ public sealed class PublishWhenReachableTests
         _tries.ShouldBe(2);
     }
 
+    [Fact]
+    public async Task PublishWhenReachableAsync_BrokerRefusesTheMessage_TriesAgain()
+    {
+        Answer(_ => Task.FromException(new PublishException(publishSequenceNumber: 1, isReturn: false)));
+
+        await PublishAsync();
+
+        _tries.ShouldBe(2);
+    }
+
     /// <summary>
     /// How the real publisher reports its limit on a declaration, and its limit on a connect.
     /// </summary>
@@ -66,7 +76,7 @@ public sealed class PublishWhenReachableTests
         TimeoutException exception = await Should.ThrowAsync<TimeoutException>(
             () => PublishAsync(waitLimit: TimeSpan.FromSeconds(1)));
 
-        exception.Message.ShouldContain($"{RabbitMqTopology.EmailQueue}, {RabbitMqTopology.EmailDeadLetterQueue}");
+        exception.Message.ShouldContain($"queues {RabbitMqTopology.EmailQueue}, {RabbitMqTopology.EmailDeadLetterQueue}");
         exception.Message.ShouldContain("within 1 s");
     }
 
@@ -81,6 +91,8 @@ public sealed class PublishWhenReachableTests
         Refused(Constants.PreconditionFailed, classId: 50),
         Refused(Constants.NotFound, classId: 40),
         Refused(replyCode: 0, classId: 0),
+        new PublishException(publishSequenceNumber: 1, isReturn: true),
+        new MessageNotRoutedException(RabbitMqTopology.EmailsExchange, "billing.invoice"),
         new BrokerUnreachableException(new IOException("Connection refused"))
     };
 

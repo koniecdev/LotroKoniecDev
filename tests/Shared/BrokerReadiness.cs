@@ -1,3 +1,4 @@
+using System.Threading.Channels;
 using RabbitMQ.Client;
 using RabbitMQ.Client.Exceptions;
 
@@ -59,14 +60,14 @@ internal static class BrokerReadiness
             }
             catch (Exception exception) when (limit.IsCancellationRequested)
             {
-                lastAnswer = exception is OperationCanceledException ? lastAnswer : exception;
+                lastAnswer = IsSilence(exception) ? lastAnswer : exception;
                 throw new TimeoutException(
                     $"{failure} within {waitLimit.TotalSeconds:0} s. The broker's last answer: {lastAnswer?.Message ?? "none"}",
                     lastAnswer ?? exception);
             }
             catch (Exception exception) when (isNotReadyYet(exception))
             {
-                lastAnswer = exception is OperationCanceledException ? lastAnswer : exception;
+                lastAnswer = IsSilence(exception) ? lastAnswer : exception;
                 await Task.Delay(RetryPause);
             }
         }
@@ -85,9 +86,19 @@ internal static class BrokerReadiness
     }
 
     /// <summary>
-    /// A wrong declaration comes back as 404 or 406, and trying again would only hide it.
+    /// A wrong declaration comes back as 404 or 406, and trying again would only hide it. The client throws a
+    /// <see cref="ChannelClosedException"/> when the connection breaks between two calls.
     /// </summary>
     private static bool IsNotReadyYet(Exception exception) =>
         exception is BrokerUnreachableException
+            or ChannelClosedException
             or OperationInterruptedException { ShutdownReason.ReplyCode: NoReplyCode or Constants.InternalError };
+
+    /// <summary>
+    /// A wait that ran out is no answer, so it never replaces the last one. The client wraps its own limit on a
+    /// connect.
+    /// </summary>
+    private static bool IsSilence(Exception exception) =>
+        exception is OperationCanceledException
+            or BrokerUnreachableException { InnerException: OperationCanceledException };
 }

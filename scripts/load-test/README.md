@@ -43,7 +43,9 @@ the end.
    Caddy start again before this phase and before the next one, because they keep the memory of a crowd for
    minutes.
 6. **Mix** (small only): ten translators work, each on their own session. Nine of them open the list, open
-   the editor or save, one action every 10 to 20 seconds. The tenth approves a text every 10 seconds. Four
+   the editor or save, one action every 10 to 20 seconds. The tenth approves a text every 10 seconds. They
+   ask for each page as a browser on our own site does, so the pages come compressed (#1568). The runs of
+   #716 had uncompressed pages, so do not compare page times with them one to one. Four
    parts of 8 minutes: no players, twice the peak, four times the peak, no players. An approval every 10
    seconds is far more than real work, so pages that are slow at this pace never mean "does not hold". Set
    `LOAD_TEST_SECONDS_BETWEEN_APPROVALS` for another pace, 7 or more. The mix stops before them when

@@ -73,6 +73,7 @@ public sealed class SecurityHeadersMiddlewareTests
         headers["X-Content-Type-Options"].ShouldBe("nosniff");
         headers["Referrer-Policy"].ShouldBe("no-referrer");
         headers["X-Frame-Options"].ShouldBe("DENY");
+        headers["Cross-Origin-Opener-Policy"].ShouldBe("same-origin");
         headers["Content-Security-Policy"].ShouldBe(SecurityHeadersMiddleware.BuildContentSecurityPolicy(AuthAuthority));
     }
 
@@ -92,6 +93,7 @@ public sealed class SecurityHeadersMiddlewareTests
         headers["X-Content-Type-Options"].ToString().ShouldBe("nosniff");
         headers["Referrer-Policy"].ToString().ShouldBe("no-referrer");
         headers["X-Frame-Options"].ToString().ShouldBe("DENY");
+        headers["Cross-Origin-Opener-Policy"].ToString().ShouldBe("same-origin");
     }
 
     [Fact]

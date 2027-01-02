@@ -310,6 +310,22 @@ test('a translator opens the list, opens a row, saves it, and counts that in the
     assert.equal(k6.counts.baseline1_list_failed + k6.counts.baseline1_editor_failed + k6.counts.baseline1_save_failed, 0);
 });
 
+test('a translator asks for every page as a browser does', async () => {
+    await translate(3, site());
+
+    assert.deepEqual(
+        [...new Set(k6.requests.map(({ method, params }) =>
+            `${method} ${params.headers['Accept-Encoding']} ${params.headers['Sec-Fetch-Site']} ${params.responseType}`))].sort(),
+        ['GET gzip, br same-origin text', 'POST gzip, br same-origin text']);
+});
+
+test('a save reads the answer to the save itself, not the page after the redirect', async () => {
+    await translate(3, site());
+
+    const saves = k6.requests.filter(({ method, url }) => method === 'POST' && url.includes('/editor/'));
+    assert.deepEqual([...new Set(saves.map(({ params }) => params.redirects))], [0]);
+});
+
 test('the translators start one after another', async () => {
     const starts = [];
     for (const translator of [0, 3, 9]) {

@@ -107,6 +107,27 @@ public sealed partial class TranslationListInlineSaveTests : IClassFixture<Produ
     }
 
     [Fact]
+    public async Task Post_InlineSave_WhenTheBrowserAsksForCompression_StreamsTheRedirectCompressed()
+    {
+        // Arrange
+        StubTranslationSystem translationSystem = new() { UpsertAnswer = HttpStatusCode.OK };
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(
+            CompressedPage.AskFor(InlineSavePost(antiforgeryToken, "Witaj, wędrowcze!"), "br"));
+        using StreamReader body = await CompressedPage.OpenAsync(posted, CancellationToken.None);
+        using HttpResponseMessage redirect = await browser.GetAsync(StreamedRedirectTarget(await body.ReadToEndAsync()));
+
+        // Assert
+        posted.StatusCode.ShouldBe(HttpStatusCode.OK);
+        posted.Content.Headers.ContentEncoding.ShouldBe(["br"]);
+        redirect.Headers.Location.ShouldNotBeNull().OriginalString.ShouldEndWith($"#saved-{RowId}");
+    }
+
+    [Fact]
     public async Task Post_InlineSave_WithSlips_SendsNoSaveAndStopsInTheOpenRowWithAWarning()
     {
         // Arrange: two spaces in a row, which the English of the row does not have.

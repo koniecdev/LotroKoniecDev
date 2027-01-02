@@ -41,7 +41,10 @@ internal sealed class SecurityHeadersMiddleware
             ["Content-Security-Policy"] = BuildContentSecurityPolicy(AuthOrigin(authority)),
             ["X-Content-Type-Options"] = "nosniff",
             ["Referrer-Policy"] = "no-referrer",
-            ["X-Frame-Options"] = "DENY"
+            ["X-Frame-Options"] = "DENY",
+
+            // The rule of PageCompressionProvider holds only with it (#1568).
+            ["Cross-Origin-Opener-Policy"] = "same-origin"
         };
 
     /// <summary>

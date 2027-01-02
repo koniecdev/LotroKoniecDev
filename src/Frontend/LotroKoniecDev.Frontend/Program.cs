@@ -220,6 +220,13 @@ try
 
     app.UseHttpsRedirection();
 
+    // Before the routing, so every page goes through it, the error pages too. Not in Development, because
+    // dotnet watch cannot write its reload script into a compressed page.
+    if (!app.Environment.IsDevelopment())
+    {
+        app.UseResponseCompression();
+    }
+
     app.UseRouting();
 
     app.UseAuthentication();

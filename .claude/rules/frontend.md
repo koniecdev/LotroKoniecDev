@@ -52,6 +52,24 @@ detail a session needs when it changes the website.
 - `scripts/check-ssr-purity.sh` (+ `.ps1` twin) gates all of it in **both** `pr-verify` and `ci`,
   and its self-test proves the guard still fires. Smoke leg 2 fails if a deployed page serves an
   inline script its own CSP blocks.
+- **A page is compressed in the app, and only for our own site and the person (#1568).** `PageCompressionProvider`
+  compresses an answer only when `Sec-Fetch-Site` is `same-origin` or `none`, because of the BREACH attack:
+  another site could load a page many times with its own guesses in the address, and read a text on it, such as
+  an e-mail address, from the sizes. `same-site` stays out too, because the session cookie goes with requests from every host of our
+  domain. So the page after the login form is plain, and so is the one after a silent sign-in that began with a
+  click on our site, and every page for `curl`, unless it sends the header.
+  - The rule holds only together with `Cross-Origin-Opener-Policy: same-origin` in `SecurityHeadersMiddleware`.
+    Without it, a site that opened our page in a popup can make Blazor's script load it again as our own
+    request. Never drop or loosen one of the two alone.
+  - Blazor writes `Content-Encoding: identity` on a streamed page that still waits for its data, and the
+    framework's compression skips every answer with an encoding. So the provider removes that value first.
+  - Both levels are `Optimal`, unlike in the two APIs. Brotli's fastest level packs each part of a streamed page
+    almost without the parts before it, and the list comes out twice as big.
+  - Only `text/html`: the static files have compressed copies from the build, and the translation file keeps
+    the length that the browser's progress bar needs.
+  - No cache stands in front of the website, so an answer does not say that it depends on `Sec-Fetch-Site`. A cache
+    or a CDN put there later needs that header in `Vary`, or it gives the compressed page to another site.
+  - A test that asks for a compressed page uses `CompressedPage` in `Frontend.Tests.Integration`.
 - **A form takes at most 1 MB** (`FormBodyLimits.MaxBytes`), which holds the biggest one the site has. A
   page that needs more raises the limit for itself and for the accounts that need it, never for the whole
   site, as `ImportUploadSizeMiddleware` does for the two imports of `/import-export`. On a page that needs a login it also

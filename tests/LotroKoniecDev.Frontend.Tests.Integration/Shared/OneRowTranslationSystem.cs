@@ -76,6 +76,9 @@ public sealed class OneRowTranslationSystem : HttpMessageHandler
     /// <summary>How many empty rows with the same English the panel offers to fill. Null: no panel.</summary>
     public int? EmptyRows { get; init; }
 
+    /// <summary>Every answer waits for it, so a test sees the page while its data still loads.</summary>
+    public Task HeldUntil { get; init; } = Task.CompletedTask;
+
     public IReadOnlyList<SentText> Saves => [.. _saves];
 
     public IReadOnlyList<SentText> Fills => [.. _fills];
@@ -111,6 +114,7 @@ public sealed class OneRowTranslationSystem : HttpMessageHandler
 
         // As a real call does, so a streamed page's answer has started before the save ends.
         await Task.Yield();
+        await HeldUntil.WaitAsync(cancellationToken);
 
         return $"{request.Method.Method} {uri.GetLeftPart(UriPartial.Path)}" switch
         {

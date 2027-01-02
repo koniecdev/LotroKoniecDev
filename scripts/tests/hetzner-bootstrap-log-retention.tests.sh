@@ -400,7 +400,7 @@ chmod +x "$BOX/bin/ssh" "$BOX/bin/scp"
 run_sync_step
 [ "$LAST_STATUS" -ne 0 ] || fail 'CD deployed containers that write to a journal with no age limit'
 ! grep -q '^scp' "$BOX/calls.log" || fail 'CD copied files to a box it then refused'
-[ ! -e "$BOX/opt/lotro/.previous" ] || fail 'CD wrote its rollback copy on a box it then refused (#1205)'
+[ ! -e "$BOX/opt/lotro/.incoming" ] || fail 'CD made its upload folder on a box it then refused (#1205)'
 grep -qF '::error::' <<< "$LAST_OUTPUT" || fail 'the refusal is not a GitHub error line'
 grep -qF 'ensure_log_retention' <<< "$LAST_OUTPUT" || fail 'the refusal does not name the leg to run'
 pass 'stops before it changes any file and names the leg to run'
@@ -421,8 +421,8 @@ expect_success
 : > "$BOX/calls.log"
 run_sync_step
 [ "$LAST_STATUS" -eq 0 ] || fail "the step failed (exit $LAST_STATUS)"
-[ "$(cat "$BOX/opt/lotro/.previous/compose.hetzner.yaml")" = 'live' ] || fail 'the rollback copy is not the live file'
-[ "$(cat "$BOX/opt/lotro/compose.hetzner.yaml")" = 'new' ] || fail 'the new compose file did not arrive'
-pass 'copies the files'
+[ "$(cat "$BOX/opt/lotro/compose.hetzner.yaml")" = 'live' ] || fail 'the upload changed a live file'
+[ "$(cat "$BOX/opt/lotro/.incoming/compose.hetzner.yaml")" = 'new' ] || fail 'the new compose file did not arrive'
+pass 'uploads the files'
 
 printf '\n%d assertions passed.\n' "$cases"

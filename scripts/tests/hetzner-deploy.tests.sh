@@ -235,6 +235,11 @@ fi
 exec "$@"
 STUB
     chmod +x "$bin/timeout"
+    # macOS has no `flock` either. The cases about the lock need the real one and run only on Linux.
+    if ! command -v flock > /dev/null; then
+        printf '#!/bin/sh\n' > "$bin/flock"
+        chmod +x "$bin/flock"
+    fi
     PATH="$bin:$PATH"
     export PATH
 }
@@ -339,11 +344,59 @@ pass 'a broker wait, retry or time limit that is not a whole number is a usage e
 
 CASE='hostile IMAGE_TAG'
 stack="$(new_stack hostile)"
-run_deploy "$stack" IMAGE_TAG='sha-abc; rm -rf /'
+run_deploy "$stack" IMAGE_TAG='sha-abc1234; rm -rf /'
 [ "$LAST_STATUS" -eq 2 ] || fail 'expected exit 2 on a tag carrying shell metacharacters' "got $LAST_STATUS"
 [ "$(env_tag "$stack")" = 'sha-0000000' ] || fail '.env was rewritten with a rejected tag'
 called 'pull' && fail 'a rejected tag still reached docker'
-pass 'a tag outside [A-Za-z0-9._-] is rejected and nothing runs'
+pass 'a tag with shell characters is rejected and nothing runs'
+
+CASE='a tag that names no fixed release'
+# `latest` moves with every green CI run, and CD's next rollback returns to the tag in .env (#1124). No
+# image has a version tag (ADR-0070).
+stack="$(new_stack nofixed)"
+for tag in latest v0.19.0 main abc1234 'x;sha-abc1234' sha-0123456789abcdef0123456789abcdef012345678; do
+    run_deploy "$stack" IMAGE_TAG="$tag"
+    [ "$LAST_STATUS" -eq 2 ] || fail "expected exit 2 on the tag $tag" "got $LAST_STATUS"
+    [ -s "$TMP_ROOT/calls.log" ] && fail "the tag $tag reached docker"
+    grep -q 'PREVIOUS_IMAGE_TAG=' <<<"$LAST_OUTPUT" && fail 'CD must get no rollback target when nothing rolled'
+    [ "$(env_tag "$stack")" = 'sha-0000000' ] || fail ".env was rewritten with the tag $tag"
+done
+pass 'latest, a version and a malformed sha are rejected, and nothing runs'
+
+CASE='a sha that is too short or in capitals'
+for tag in sha-abc123 sha-ABC1234; do
+    run_deploy "$stack" IMAGE_TAG="$tag"
+    [ "$LAST_STATUS" -eq 2 ] || fail "expected exit 2 on the tag $tag" "got $LAST_STATUS"
+    [ -s "$TMP_ROOT/calls.log" ] && fail "the tag $tag reached docker"
+done
+pass 'is rejected, and nothing runs'
+
+CASE='the first roll on a new box'
+# The template has an IMAGE_TAG line with no value. A second line would hide the pinned tag from the next
+# run, and CD would never get a rollback target on that box.
+stack="$(new_stack firstroll)"
+printf 'IMAGE_TAG=\nOTHER=value\n' > "$stack/.env"
+run_deploy "$stack" IMAGE_TAG=sha-abc1234 STUB_DIGEST="$GOOD_DIGEST"
+[ "$LAST_STATUS" -eq 0 ] || fail 'an empty IMAGE_TAG line should roll' "status $LAST_STATUS"
+grep -qx 'PREVIOUS_IMAGE_TAG=' <<<"$LAST_OUTPUT" || fail 'there is no release to roll back to'
+[ "$(grep '^IMAGE_TAG=' "$stack/.env")" = 'IMAGE_TAG=sha-abc1234' ] || fail 'the .env must name the new tag, in one line'
+pass 'fills the empty IMAGE_TAG line of the template'
+
+CASE='the full sha of a commit'
+run_deploy "$stack" IMAGE_TAG=sha-0123456789abcdef0123456789abcdef01234567 STUB_DIGEST="$GOOD_DIGEST"
+[ "$LAST_STATUS" -eq 0 ] || fail 'a full sha should roll' "status $LAST_STATUS"
+pass 'rolls like a short one'
+
+CASE='digits of another script'
+# Under a UTF-8 locale bash's [0-9] also matches digits such as ², and no image has such a tag.
+utf8_locale="$(locale -a 2> /dev/null | grep -iE '^(en_US|pl_PL)\.utf-?8$' | head -1 || true)"
+if [ -n "$utf8_locale" ]; then
+    run_deploy "$stack" IMAGE_TAG='sha-abc123²' LC_ALL="$utf8_locale"
+    [ "$LAST_STATUS" -eq 2 ] || fail 'expected exit 2 on a digit that is not 0-9' "got $LAST_STATUS"
+    pass 'are rejected under a UTF-8 locale'
+else
+    printf -- '- [%s] not run: no en_US or pl_PL UTF-8 locale on this machine\n' "$CASE"
+fi
 
 CASE='no .env'
 stack="$(new_stack noenv)"
@@ -734,6 +787,45 @@ cd "$here"
 [ "$LAST_STATUS" -eq 0 ] || fail 'a relative STACK_DIR should roll like a full one' "status $LAST_STATUS"
 [ "$(env_tag "$stack")" = 'sha-abc1234' ] || fail 'IMAGE_TAG was not pinned in the .env of the stack dir'
 pass 'a relative STACK_DIR means the stack dir seen from where the caller started'
+
+# --- One deploy at a time (#1205) ------------------------------------------------------------------
+
+if [ "$(uname -s)" != Linux ]; then
+    printf -- '- [the lock] not run: it needs Linux (flock)\n'
+else
+    CASE='another deploy still runs'
+    stack="$(new_stack locked)"
+    exec 8< "$stack"
+    flock -n 8 || fail 'the test could not take the lock'
+    run_deploy "$stack" IMAGE_TAG=sha-abc1234 STUB_DIGEST="$GOOD_DIGEST"
+    [ "$LAST_STATUS" -eq 2 ] || fail 'expected exit 2 while another deploy holds the lock' "got $LAST_STATUS"
+    grep -qF "another deploy still runs in $stack" <<<"$LAST_OUTPUT" || fail 'the message must say why'
+    [ -s "$TMP_ROOT/calls.log" ] && fail 'docker ran beside the other deploy'
+    pass 'a hand run is refused before any docker call'
+
+    CASE='the caller holds the lock'
+    run_deploy "$stack" IMAGE_TAG=sha-abc1234 STUB_DIGEST="$GOOD_DIGEST" STACK_LOCKED=1
+    exec 8<&-
+    [ "$LAST_STATUS" -eq 0 ] || fail 'a run of CD must not wait for its own lock' "status $LAST_STATUS"
+    pass 'CD and its rollback run the script under their own lock'
+
+    CASE='the lock of a hand run'
+    stack="$(new_stack holdslock)"
+    : > "$TMP_ROOT/calls.log"
+    (run_deploy "$stack" IMAGE_TAG=sha-abc1234 STUB_DIGEST="$GOOD_DIGEST" STUB_PULL_SECONDS=2; exit "$LAST_STATUS") &
+    rolling=$!
+    for _ in {1..300}; do
+        ! called ' pull' || break
+        sleep 0.1
+    done
+    lock=free
+    flock -n "$stack" true || lock=held
+    LAST_STATUS=0
+    wait "$rolling" || LAST_STATUS=$?
+    [ "$LAST_STATUS" -eq 0 ] || fail 'a clean roll should exit 0' "status $LAST_STATUS"
+    [ "$lock" = held ] || fail 'a CD deploy could start beside this hand run'
+    pass 'is held while the script runs'
+fi
 
 # --- A failed migration must be a NO-OP for the running site --------------------------------------
 

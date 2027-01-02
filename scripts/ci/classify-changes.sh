@@ -116,9 +116,10 @@ INERT='^[^/]*\.md$|(^|/)(README|CLAUDE)\.md$|^scripts/.*\.(md|sh|ps1)$|^scripts/
 # .github/workflows/desktop-release.yml is here because desktop-release-check.tests.sh reads its re-run
 # rules and where its write token goes, and the release job that uses them runs only on release day (#1709).
 # .github/workflows/deploy.yml is here because hetzner-bootstrap-log-retention.tests.sh runs its step
-# that copies the stack files (#1072), hetzner-deploy-observability.tests.sh its step for the
-# monitoring and deploy-neon-snapshot.tests.sh its step for the database snapshot (#1910), and only a
-# real deploy runs those steps otherwise.
+# that copies the stack files (#1072), deploy-config-swap.tests.sh that step, the tag check and the
+# rollout (#1205), hetzner-deploy-observability.tests.sh its step for the monitoring and
+# deploy-neon-snapshot.tests.sh its step for the database snapshot (#1910), and only a real deploy runs
+# those steps otherwise.
 # scripts/release.sh, scripts/release-changes.sh and the prompt of the release notes are here because the
 # owner runs them on his PC, and their self-tests are the only check before a real release (#1440).
 # .github/workflows/cd.yml is here because cd-gate.tests.sh checks that only a request reaches production,

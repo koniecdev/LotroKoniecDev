@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Roll the /opt/lotro stack to a given GHCR image tag. Runs ON a Hetzner box as the `deploy` user
-# (ADR-0034, epic #486, ticket #490) — CD (.github/workflows/deploy.yml) scp's this file next to the
-# stack and drives it over ssh, and an operator runs the very same command by hand to deploy or roll
-# back (docs/deployment/runbook.md → "Continuous deployment (CD over ssh)").
+# (ADR-0034, epic #486, ticket #490) — CD (.github/workflows/deploy.yml) uploads this file with the
+# other stack files, puts them in place and runs it over ssh, and an operator runs the same script by
+# hand to deploy or roll back (docs/deployment/runbook.md → "Continuous deployment (CD over ssh)").
 #
 #   IMAGE_TAG=sha-1a2b3c4 bash /opt/lotro/deploy.sh
 #
@@ -91,14 +91,14 @@ if [ -z "$IMAGE_TAG" ]; then
     exit 2
 fi
 
-# The tag is interpolated into compose refs and written to .env — keep it to what a GHCR tag may
-# actually contain, so nothing downstream can be talked into interpreting it as something else.
-case "$IMAGE_TAG" in
-    *[!A-Za-z0-9._-]* | '')
-        echo "deploy.sh: IMAGE_TAG '$IMAGE_TAG' is not a valid image tag ([A-Za-z0-9._-] only)." >&2
-        exit 2
-        ;;
-esac
+# The tag goes into compose refs and into .env, and CD's next rollback returns to the one in .env. So it
+# must name one fixed release (ADR-0070): `latest` moves with every green CI run, and a rollback to it
+# could bring back the build that has just failed (#1124). The characters are listed one by one, because
+# [0-9] also takes other digits under this box's locale (#1162).
+if [[ ! "$IMAGE_TAG" =~ ^sha-[0123456789abcdef]{7,40}$ ]]; then
+    echo "deploy.sh: IMAGE_TAG '$IMAGE_TAG' does not name one fixed release. Use the sha-<short sha> tag of a commit, never latest." >&2
+    exit 2
+fi
 
 # A typo here would only surface after the migrations ran: a wait that is not a number never ends the
 # loop of the broker steps, and a retry that is not one kills the script and sets off CD's rollback.
@@ -116,6 +116,17 @@ cd "$STACK_DIR" || { echo "deploy.sh: stack dir $STACK_DIR not found — is the 
 # point inside the stack dir, so from here on it is the folder the cd above went to (#1080).
 STACK_DIR="$PWD"
 
+# One deploy at a time (#1205): a CD deploy whose job was cancelled can still run here, and when it ends it
+# puts its own old files back. CD and its rollback hold this lock already, and STACK_LOCKED says so.
+if [ -z "${STACK_LOCKED:-}" ]; then
+    exec 9< .
+    if ! flock -n 9; then
+        echo "deploy.sh: another deploy still runs in $STACK_DIR (runbook → 'Deploy or roll back by hand')." >&2
+        echo "  Nothing was pulled and no container was touched." >&2
+        exit 2
+    fi
+fi
+
 # A root session can leave a stack file, or the stack dir itself, owned by root (#806). The site keeps
 # running, but this script then fails late, with a bare "Permission denied":
 #   - An .env it cannot read fails on the first `sed`. The trap is set by then, so it also prints a
@@ -123,7 +134,7 @@ STACK_DIR="$PWD"
 #   - A stack dir it cannot write to fails on the last step, after `up -d` has replaced the
 #     containers. CD's rollback then fails the same way.
 # So refuse it here, before the trap and before any docker call: no container and no .env has
-# changed yet. CD has already copied the new stack files by now, and it does not put them back
+# changed yet. In a CD run the command that started this script then puts the old stack files back
 # (#1205).
 reader="$(id -un 2>/dev/null || id -u)"
 # Usage: refuse_path <path in the stack dir> <what is wrong> <the mode it should have>

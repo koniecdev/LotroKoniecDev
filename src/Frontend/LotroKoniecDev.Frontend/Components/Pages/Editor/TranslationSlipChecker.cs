@@ -107,17 +107,21 @@ internal static partial class TranslationSlipChecker
 
         bool reportsEnter = HasRealLineBreak(polish) && !HasRealLineBreak(english);
 
-        int englishLineBreaks = CountGameLineBreaks(english);
-        int polishLineBreaks = CountGameLineBreaks(polish);
-        if (polishLineBreaks != englishLineBreaks)
+        // Each check below that reads the forms looks for its own first form with the slip, because two versions can
+        // have different ones. With no such form, both parts are null and the pattern does not match.
+        List<(string English, string Polish)> typedForms = ChoiceForms.Pairs(english, polish);
+        if (typedForms.Find(HasOtherLineBreakCount) is (string englishForm, string polishForm))
         {
+            int englishLineBreaks = CountGameLineBreaks(englishForm);
+            int polishLineBreaks = CountGameLineBreaks(polishForm);
+
             // The Enter line below says it already, so this line does not say it twice.
             string notEnter = reportsEnter ? string.Empty : @" Liczą się dwa wpisane znaki \n, nie Enter.";
             slips.Add(new TranslationSlip(
                 TranslationSlipKind.LineBreakCount,
                 string.Create(
                     CultureInfo.InvariantCulture,
-                    $@"Inna liczba \n niż w angielskim ({polishLineBreaks} zamiast {englishLineBreaks}).{notEnter}")));
+                    $@"Inna liczba \n niż w angielskim ({polishLineBreaks} zamiast {englishLineBreaks}).{notEnter}{VersionNote(typedForms, HasOtherLineBreakCount)}")));
         }
 
         if (reportsEnter)
@@ -136,7 +140,7 @@ internal static partial class TranslationSlipChecker
         }
 
         // The checks below read the text without the characters the two lines above report, so one slip gives one
-        // line. Only the spacing check counts in the text as typed: an Enter after a comma is not a missing space.
+        // line. Only the spacing check keeps those characters: an Enter after a comma is not a missing space.
         string visiblePolish = WithoutReportedCharacters(polish, reportsEnter, invisibleCharacters);
 
         // A long English mark leaves room for both gender letters in the Polish one, so a wrong letter there is named,
@@ -149,30 +153,32 @@ internal static partial class TranslationSlipChecker
             slips.Add(new TranslationSlip(TranslationSlipKind.GrammarMark, GrammarMarkMessage(englishMark, polishMark)));
         }
 
-        if (LosesOpeningApostrophe(english, visiblePolish))
+        List<(string English, string Polish)> forms = ChoiceForms.Pairs(english, visiblePolish);
+        if (forms.Exists(LosesOpeningApostrophe))
         {
             slips.Add(new TranslationSlip(
                 TranslationSlipKind.OpeningApostrophe,
-                "Tekst angielski zaczyna się apostrofem ', a tłumaczenie nie."));
+                $"Tekst angielski zaczyna się apostrofem ', a tłumaczenie nie.{VersionNote(forms, LosesOpeningApostrophe)}"));
         }
 
-        string englishTail = TrimTail(english, englishMark);
-        string polishTail = TrimTail(visiblePolish, polishMark);
-        if (LosesClosingQuote(englishTail, polishTail))
+        List<(string English, string Polish)> tails = forms
+            .ConvertAll(form => (TrimTail(form.English, englishMark), TrimTail(form.Polish, polishMark)));
+        if (tails.Exists(LosesClosingQuote))
         {
             slips.Add(new TranslationSlip(
                 TranslationSlipKind.ClosingQuote,
-                @"Tekst angielski kończy się apostrofem ', a tłumaczenie nie kończy się ani ', ani ”, ani \q."));
+                $@"Tekst angielski kończy się apostrofem ', a tłumaczenie nie kończy się ani ', ani ”, ani \q.{VersionNote(tails, LosesClosingQuote)}"));
         }
 
-        if (!HasSameFinalSign(englishTail, polishTail))
+        if (tails.Find(HasOtherFinalSign) is (string englishTail, string polishTail))
         {
             slips.Add(new TranslationSlip(
                 TranslationSlipKind.FinalSign,
-                $"Inny znak na końcu niż w angielskim: {DescribeEnds(WithoutClosingQuote(englishTail), WithoutClosingQuote(polishTail))}."));
+                $"Inny znak na końcu niż w angielskim: {DescribeEnds(WithoutClosingQuote(englishTail), WithoutClosingQuote(polishTail))}." +
+                VersionNote(tails, HasOtherFinalSign)));
         }
 
-        slips.AddRange(ParagraphSlips(englishTail, polishTail, reportsDoubleSpace));
+        slips.AddRange(ParagraphSlipsOfForms(tails, reportsDoubleSpace));
         slips.AddRange(MissingSpaceSlips(english, polish, visiblePolish));
         slips.AddRange(ChoiceSlips(english, visiblePolish));
         return slips;
@@ -517,6 +523,22 @@ internal static partial class TranslationSlipChecker
         return text[..end];
     }
 
+    /// <summary>Says which version a line is about, when another version has no such slip.</summary>
+    private static string VersionNote<TForm>(List<TForm> forms, Predicate<TForm> hasSlip) =>
+        forms.TrueForAll(hasSlip)
+            ? string.Empty
+            : string.Create(CultureInfo.InvariantCulture, $" Dotyczy {forms.FindIndex(hasSlip) + 1}. wersji wyboru.");
+
+    private static bool HasOtherLineBreakCount((string English, string Polish) form) =>
+        CountGameLineBreaks(form.English) != CountGameLineBreaks(form.Polish);
+
+    private static bool LosesOpeningApostrophe((string English, string Polish) form) =>
+        LosesOpeningApostrophe(form.English, form.Polish);
+
+    private static bool LosesClosingQuote((string English, string Polish) tail) => LosesClosingQuote(tail.English, tail.Polish);
+
+    private static bool HasOtherFinalSign((string English, string Polish) tail) => !HasSameFinalSign(tail.English, tail.Polish);
+
     private static bool LosesOpeningApostrophe(string english, string polish) =>
         english.TrimStart(EdgeBlanks).StartsWith('\'') && !polish.TrimStart(EdgeBlanks).StartsWith('\'');
 
@@ -644,9 +666,35 @@ internal static partial class TranslationSlipChecker
         };
     }
 
+    /// <summary>All lines of one kind come from the first form that has it, in check order.</summary>
+    private static IEnumerable<TranslationSlip> ParagraphSlipsOfForms(
+        List<(string English, string Polish)> tails,
+        bool reportsDoubleSpace)
+    {
+        List<List<TranslationSlip>> slipsOfForms = tails
+            .ConvertAll(tail => ParagraphSlips(tail.English, tail.Polish, reportsDoubleSpace));
+        return slipsOfForms
+            .SelectMany(slips => slips)
+            .Select(slip => slip.Kind)
+            .Distinct()
+            .Order()
+            .SelectMany(LinesOf);
+
+        IEnumerable<TranslationSlip> LinesOf(TranslationSlipKind kind)
+        {
+            string versionNote = VersionNote(slipsOfForms, HasKind);
+            return slipsOfForms
+                .First(slips => HasKind(slips))
+                .Where(slip => slip.Kind == kind)
+                .Select(slip => slip with { Message = slip.Message + versionNote });
+
+            bool HasKind(List<TranslationSlip> slips) => slips.Exists(slip => slip.Kind == kind);
+        }
+    }
+
     /// <summary>
-    /// Compares the texts paragraph by paragraph, when both have the same number. The start of the first one and
-    /// the end of the last one belong to the whole-text checks, so they are not read here again.
+    /// Compares one form of both texts paragraph by paragraph, when both have the same number. The start of the first
+    /// one and the end of the last one belong to the whole-text checks, so they are not read here again.
     /// </summary>
     private static List<TranslationSlip> ParagraphSlips(string englishTail, string polishTail, bool reportsDoubleSpace)
     {
@@ -771,13 +819,15 @@ internal static partial class TranslationSlipChecker
     }
 
     /// <summary>
-    /// Places are named only when the English has none of them. Otherwise the line could point at one that is
-    /// right, such as a copied <c>...a fine name</c>, so it gives the counts.
+    /// Places are named only when the English has none of them, and then every typed one, because each version of a
+    /// choice needs its space. Otherwise the line could point at one that is right, such as a copied
+    /// <c>...a fine name</c>, so it gives the counts as the player reads them.
     /// </summary>
     private static TranslationSlip? MissingSpaceSlip(Regex signBeforeLetter, string signName, string english, string polish)
     {
-        (int englishCount, _) = MissingSpacesIn(english, signBeforeLetter);
-        (int polishCount, List<int> firstLetters) = MissingSpacesIn(polish, signBeforeLetter);
+        bool readsChoices = ChoiceForms.CanRead(english, polish);
+        (int englishCount, _, _) = MissingSpacesIn(english, signBeforeLetter, readsChoices);
+        (int polishCount, int typedCount, List<int> firstLetters) = MissingSpacesIn(polish, signBeforeLetter, readsChoices);
         if (polishCount <= englishCount)
         {
             return null;
@@ -786,7 +836,7 @@ internal static partial class TranslationSlipChecker
         string message = englishCount == 0
             ? WithPlaces(
                 $"Brakuje spacji po {signName}",
-                polishCount,
+                typedCount,
                 firstLetters.Select(letter => $"„{VisibleTextBefore(polish, letter)}”"))
             : string.Create(
                 CultureInfo.InvariantCulture,
@@ -794,27 +844,66 @@ internal static partial class TranslationSlipChecker
         return new TranslationSlip(TranslationSlipKind.MissingSpace, message);
     }
 
-    /// <summary>The count, and the index of the letter at the first few places.</summary>
-    private static (int Count, List<int> FirstLetters) MissingSpacesIn(string text, Regex signBeforeLetter)
+    /// <summary>
+    /// The places as the player reads them, where a choice counts as its version with the most, then all the typed
+    /// ones, and the index of the letter at the first few typed ones. Both counts are the same when the choices are
+    /// not read.
+    /// </summary>
+    private static (int Count, int TypedCount, List<int> FirstLetters) MissingSpacesIn(
+        string text,
+        Regex signBeforeLetter,
+        bool readsChoices)
     {
         int count = 0;
+        int typedCount = 0;
         List<int> firstLetters = [];
-        foreach (ValueMatch match in signBeforeLetter.EnumerateMatches(text))
+        int start = 0;
+        if (readsChoices)
         {
-            // A whole mark, so none of its commas lacks a space.
-            if (text[match.Index] == '[')
+            foreach (ValueMatch choice in ChoiceForms.ChoicesIn(text))
             {
-                continue;
-            }
+                count += CountBetween(start, choice.Index);
+                start = choice.Index + choice.Length;
 
-            count++;
-            if (firstLetters.Count < MaxNamedPlaces)
-            {
-                firstLetters.Add(match.Index + match.Length - 1);
+                // The label stands in front of the first version and has no such place.
+                int most = 0;
+                int version = choice.Index;
+                while (version < start)
+                {
+                    int end = version + text.AsSpan(version).IndexOfAny('|', '}');
+                    most = Math.Max(most, CountBetween(version, end));
+                    version = end + 1;
+                }
+
+                count += most;
             }
         }
 
-        return (count, firstLetters);
+        count += CountBetween(start, text.Length);
+        return (count, typedCount, firstLetters);
+
+        int CountBetween(int from, int to)
+        {
+            int places = 0;
+            foreach (ValueMatch match in signBeforeLetter.EnumerateMatches(text.AsSpan(from, to - from)))
+            {
+                // A whole mark, so none of its commas lacks a space.
+                int index = from + match.Index;
+                if (text[index] == '[')
+                {
+                    continue;
+                }
+
+                places++;
+                if (firstLetters.Count < MaxNamedPlaces)
+                {
+                    firstLetters.Add(index + match.Length - 1);
+                }
+            }
+
+            typedCount += places;
+            return places;
+        }
     }
 
     /// <summary>

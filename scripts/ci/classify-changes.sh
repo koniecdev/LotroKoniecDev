@@ -147,12 +147,14 @@ GUARD_INPUTS='^scripts/tests/|^scripts/run-script-checks\.sh$|^scripts/check-ssr
 #   * the LotroKoniecDev Grafana alert rules, because TranslationSystem.API.Tests.Unit and
 #     AuthSystem.API.Tests.Unit copy them into their output, and the *RuleTests classes there check
 #     that they still match the log text and the metric names of tms-api and auth-api (#687, #1510,
-#     #1087). A rule edit that broke that tie would otherwise skip the test.
+#     #1087). A rule edit that broke that tie would otherwise skip the test;
+#   * the fleet alert rules and the notification policies, because TranslationSystem.API.Tests.Unit
+#     checks which alerts mail and which show only in the daily report (#1693).
 # When a unit or integration test reads a file that an INERT rule matches (a script under scripts/,
 # say), that file goes here. The E2E suites read Dockerfiles and scripts too, but they are not on
 # the PR gate, so their reads need no entry. windows-tests.yml reads the code verdict too, so a file
 # a Tests.Infrastructure test reads goes here as well.
-CODE_INPUTS='^\.github/workflows/(pr-verify|ci)\.yml$|^scripts/hetzner/deploy\.sh$|^compose\.hetzner\.yaml$|^\.docker/(caddy|hetzner)/Caddyfile$|^\.docker/observability/grafana/provisioning/alerting/lotrokoniecdev-alerts\.yaml$'
+CODE_INPUTS='^\.github/workflows/(pr-verify|ci)\.yml$|^scripts/hetzner/deploy\.sh$|^compose\.hetzner\.yaml$|^\.docker/(caddy|hetzner)/Caddyfile$|^\.docker/observability/grafana/provisioning/alerting/(lotrokoniecdev-alerts|fleet-alerts|notification-policies)\.yaml$'
 
 # Image-build inputs: ANY Dockerfile flavor (a dev-only flavor costs a redundant image build, never
 # a false skip), the build-context filter, and pr-verify.yml — the image job must validate its own

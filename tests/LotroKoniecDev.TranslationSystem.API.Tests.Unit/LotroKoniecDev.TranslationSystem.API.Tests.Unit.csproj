@@ -39,6 +39,14 @@
         <Content Include="..\..\.docker\observability\grafana\provisioning\alerting\lotrokoniecdev-alerts.yaml"
                  Link="TestData\lotrokoniecdev-alerts.yaml"
                  CopyToOutputDirectory="PreserveNewest" />
+        <!-- The box rules and the routing of the alert mails (#1693), for FleetAlertRuleLevelTests and
+             AlertRoutingTests. classify-changes.sh lists both files as code inputs. -->
+        <Content Include="..\..\.docker\observability\grafana\provisioning\alerting\fleet-alerts.yaml"
+                 Link="TestData\fleet-alerts.yaml"
+                 CopyToOutputDirectory="PreserveNewest" />
+        <Content Include="..\..\.docker\observability\grafana\provisioning\alerting\notification-policies.yaml"
+                 Link="TestData\notification-policies.yaml"
+                 CopyToOutputDirectory="PreserveNewest" />
     </ItemGroup>
 
     <ItemGroup>

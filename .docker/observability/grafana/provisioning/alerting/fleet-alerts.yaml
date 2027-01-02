@@ -66,7 +66,7 @@ groups:
         annotations:
           summary: '{{ $labels.name }} on {{ $labels.box }} is above 85% of its own memory limit'
           description: >-
-            This is the early warning. A container that reaches its limit can lose a process to the
+            This is the early warning, and it shows only in the daily report. A container that reaches its limit can lose a process to the
             kernel, and the OOM kill rule reports that kill. Little else shows it. The box keeps its
             free memory, so the saturation rule stays quiet. Docker's restart policy brings the
             container back within seconds. The crash-loop rule covers only LotroKoniecDev's

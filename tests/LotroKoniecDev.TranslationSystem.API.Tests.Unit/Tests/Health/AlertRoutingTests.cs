@@ -9,6 +9,7 @@ namespace LotroKoniecDev.TranslationSystem.API.Tests.Unit.Tests.Health;
 /// </summary>
 public sealed class AlertRoutingTests
 {
+    private const string ReceiverLine = @"^ +(- )?receiver: (?<receiver>.+)$";
     private const string MatcherLine = @"^ +- \['(?<label>[^']+)', '(?<operator>[^']+)', '(?<value>[^']+)'\]$";
 
     private static readonly string PolicyFilePath =
@@ -45,15 +46,20 @@ public sealed class AlertRoutingTests
     }
 
     /// <summary>
-    /// A second muted route could take a <c>page</c> alert, and the test above reads the matchers of one route.
+    /// The root policy mails the owner, and the muted route is the only other one. A second route could take a
+    /// <c>page</c> alert somewhere else, and the test above reads the matchers of one route.
     /// </summary>
     [Fact]
-    public async Task Policies_ShouldHoldOneMutedRouteWithTwoMatchers()
+    public async Task Policies_ShouldMailTheOwnerAndHoldOneRouteWithTwoMatchers()
     {
         // Act
         string policies = await File.ReadAllTextAsync(PolicyFilePath);
 
         // Assert
+        Regex.Matches(policies, ReceiverLine, RegexOptions.Multiline)
+            .Select(line => line.Groups["receiver"].Value)
+            .ShouldBe(["owner-email", "owner-email"]);
+        Regex.Count(policies, "_matchers:").ShouldBe(1);
         Regex.Count(policies, "(mute|active)_time_intervals:").ShouldBe(1);
         Regex.Count(policies, MatcherLine, RegexOptions.Multiline).ShouldBe(2);
     }

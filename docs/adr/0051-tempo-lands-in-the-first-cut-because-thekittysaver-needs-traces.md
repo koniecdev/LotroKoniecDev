@@ -159,6 +159,7 @@ The box has 3.7 GiB with 1.7 GiB available alongside both application stacks, pl
 > when `node_vmstat_oom_kill` goes up on either box, so a kill like Tempo's is no longer silent. The
 > 85% rule stays as the early warning. The runbook ("The OOM kill rule") says how to find the killed
 > process and which kills the rule still misses.
+> *(2027-01-02, #1693: the 85% rule sends no mail any more. It shows only in the daily report.)*
 
 ## Decision
 

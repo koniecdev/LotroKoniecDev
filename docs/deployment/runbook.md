@@ -4297,8 +4297,8 @@ It is best effort: tms-api logs every request before its rate limiter, so a floo
 delay or drop lines on the way to Loki. The block itself is in the database and does not depend on the
 log.
 
-How many translations each account saved and overwrote is in the daily report itself, admins and
-Reviewers included. No alert adds them up.
+How many translations each account saved and overwrote on the live site is in the daily report itself,
+admins and Reviewers included. No alert adds them up, and the report does not count staging.
 
 **The unconfirmed sign-in rule (#1510).** `lotro-unconfirmed-sign-in` (warning) reads auth-api's log
 line 2624, which the sign-in page writes when the right password meets an account whose e-mail is not

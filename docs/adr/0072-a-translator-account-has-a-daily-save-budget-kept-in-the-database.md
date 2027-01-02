@@ -122,9 +122,9 @@ report (ADR-0088) and sends no mail (changed 2027-01-02, #1693).
   written on every such save, not only the one that crosses: two parallel saves can both skip the exact
   number, and the rule looks back one hour.
 - Rule `lotro-translation-save-budget` makes one alert per account, budget and outcome from the Warning
-  lines. The daily report counts the saves and the overwrites of every translator from the Information
-  lines, so several accounts that each stay under their own budget are seen there. A second rule for the
-  overwrites of all accounts together is deleted (changed 2027-01-02, #1693).
+  lines. The daily report counts the saves and the overwrites of every translator on the live site from
+  the Information lines, so several accounts that each stay under their own budget are seen there. A second
+  rule for the overwrites of all accounts together is deleted (changed 2027-01-02, #1693).
 
 The rule matches the template key (`"@mt":"Translation …`), never the bare text. tms-api writes a
 caller's `X-Correlation-ID` header and request path into its log lines, so a bare-text filter would let
@@ -136,7 +136,7 @@ is a code input in `scripts/ci/classify-changes.sh`, so an edit to either runs t
 - `BulkApproveTranslations` changes at most 100 rows per call. Since #1384 it can change the text in
   the game, but only to a proposal that someone already saved within the save budget, and every
   older proposal stays in the history (amended 2026-11-28). #1368 checks this section again when a
-  Reviewer may approve.
+  Reviewer may approve, and the amendment of 2027-01-02 with it.
 - `ImportExportedTexts` never touches Polish text and keeps its 20 % removal check.
 - `DeleteGameVersion` deletes only a version that no translation uses.
 

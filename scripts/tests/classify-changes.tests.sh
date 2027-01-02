@@ -287,7 +287,7 @@ expect 'code=true guards=true images=false'  'the server stack (every test broke
 expect 'code=true guards=true images=false'  'the server Caddyfile (UnavailablePageTests runs it)' '.docker/hetzner/Caddyfile'
 expect 'code=true guards=true images=false'  'the parity Caddyfile (UnavailablePageTests compares it)' '.docker/caddy/Caddyfile'
 expect 'code=true guards=true images=false'  'the LOTRO alert rules (the unit rule tests read them)' '.docker/observability/grafana/provisioning/alerting/lotrokoniecdev-alerts.yaml'
-expect 'code=true guards=true images=false'  'the fleet alert rules (FleetAlertRuleLevelTests reads them)' '.docker/observability/grafana/provisioning/alerting/fleet-alerts.yaml'
+expect 'code=true guards=true images=false'  'the fleet alert rules (AlertRuleLevelTests reads them)' '.docker/observability/grafana/provisioning/alerting/fleet-alerts.yaml'
 expect 'code=true guards=true images=false'  'the alert mail routing (AlertRoutingTests reads it)' '.docker/observability/grafana/provisioning/alerting/notification-policies.yaml'
 expect 'code=false guards=true images=false'  'the daily report on the computer'              'scripts/watch/daily-report.sh'
 expect 'code=false guards=true images=false'  'the rules of the daily report'                 'scripts/watch/daily-report.conf'

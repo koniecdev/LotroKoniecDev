@@ -3,7 +3,7 @@ namespace LotroKoniecDev.TranslationSystem.API.Features.Translations;
 /// <summary>
 /// A Grafana rule matches the budget prefix (ADR-0072). The rule changes at the merge and watches prod too,
 /// so it must match the old text until prod runs the new one (runbook, Observability). The daily report
-/// counts an overwrite by its event id, not by its text.
+/// counts an overwrite by its event id and its <c>TranslatorId</c> property.
 /// </summary>
 internal static class TranslationSaveBudgetLogText
 {

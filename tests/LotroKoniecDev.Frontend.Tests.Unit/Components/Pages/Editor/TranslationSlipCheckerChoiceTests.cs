@@ -24,7 +24,9 @@ public sealed class TranslationSlipCheckerChoiceTests
     [InlineData("'Hello, " + Token + ". You did well.'", "'Witaj, #2:" + Token + ". #2:{Dobrze zrobiłeś.'[m]|Dobrze zrobiłaś.'[f]}")]
     [InlineData("'Hello, " + Token + ". You did well.'", "'Witaj, #2:" + Token + ". Dobrze #2:{zrobiłeś.[m]|zrobiłaś.[f]}'")]
     [InlineData("You did well.", "#-1:{Dobrze zrobiłeś.[D]|Dobrze zrobiłaś.[U,D,L]|Dobra robota.}")]
+    [InlineData("You did well.", "#-1:{Dobrze zrobiłeś.[D]}")]
     [InlineData("You did well.", "{Dobrze zrobiłeś.[m]|Dobrze zrobiłaś.[f]}")]
+    [InlineData("'You did well.'", "#-12345678901234567890:{'Zrobiłeś[D]|'Zrobiłaś[U]} to dobrze.'")]
     [InlineData(Token + " did well.[m]", "#2:" + Token + " #2:{dobrze zrobił.[m]|dobrze zrobiła.[f]}[m]")]
     [InlineData("You did well." + Br, "#-1:{Dobrze zrobiłeś." + Br + "[D]|Dobrze zrobiłaś." + Br + "[U]}")]
     public void Check_WhenEveryVersionAtAnEdgeHasTheSign_FindsNoSlip(string sourceText, string translatedText)
@@ -97,6 +99,7 @@ public sealed class TranslationSlipCheckerChoiceTests
     [InlineData("Go to #-1:{him.[D]|her.[U]}", "Idź tam.")]
     [InlineData("The Bulwark is #-1:{under attack![1]|secure.}", "Bastion jest #-1:{atakowany![1]|bezpieczny.}")]
     [InlineData("It is #-1:{good.[D]|fine.[U]|right.}", "Jest #-1:{dobrze.[D]|świetnie.}")]
+    [InlineData("It is #-1:{good.[D]|fine![U]|right!}", "Jest #-1:{dobrze.[D]|świetnie!}")]
     public void Check_WhenTheEnglishHasAChoiceAtTheEnd_ComparesVersionWithVersion(string sourceText, string translatedText)
     {
         IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
@@ -108,6 +111,7 @@ public sealed class TranslationSlipCheckerChoiceTests
     [InlineData("You did well.", "#-1:{Dobrze zrobiłeś.[D]|Dobrze zrobiłaś[U]}", "brak znaku.")]
     [InlineData("You did well.", "#-1:{Dobrze zrobiłeś[D]|Dobrze zrobiłaś.[U]}", "brak znaku.")]
     [InlineData("You did well.", "#-1:{Dobrze zrobiłeś.[D]|Dobrze zrobiłaś![U]}", "wykrzyknik (!).")]
+    [InlineData("You did well.", "#-1:{Dobrze zrobiłeś![D]|Dobrze zrobiłaś?[U]}", "wykrzyknik (!).")]
     [InlineData("'You did well.'", "'#-1:{Dobrze zrobiłeś. [D]|Dobrze zrobiłaś. [U]}'", "brak znaku (na końcu jest spacja).")]
     [InlineData("You did well.", "#-1:{a.[1]|b.[2]|c.[3]|d.[4]|e.[5]|f.[6]|g.[7]|h.[8]|i.[9]|j.[10]|k.[11]|l.[12]|m.[13]|n}", "brak znaku.")]
     [InlineData("You did well.", "#-1:{a.|b.|c.|d.|e.|f.|g.|h.|i.|j.|k.|l.|m.|n.|o.|p}", "brak znaku.")]
@@ -140,9 +144,19 @@ public sealed class TranslationSlipCheckerChoiceTests
         slips.ShouldHaveSingleItem().Message.ShouldBe(LastSign + "brak znaku.");
     }
 
+    [Fact]
+    public void Check_WhenOnlyTheSecondEnglishVersionEndsWithAnotherSign_FindsAFinalSignSlip()
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check("It is #-1:{good.[D]|fine![U]}", "Jest dobrze.");
+
+        slips.ShouldHaveSingleItem().Message.ShouldBe(
+            "Inny znak na końcu niż w angielskim: w angielskim wykrzyknik (!), w tłumaczeniu kropka (.).");
+    }
+
     [Theory]
     [InlineData("#-1:{'Zrobiłeś[D]|Zrobiłaś[U]} to dobrze.'")]
     [InlineData("#-1:{Zrobiłeś[D]|'Zrobiłaś[U]} to dobrze.'")]
+    [InlineData("#-1:{'Tak[1]|'No[2]|Nie} to #-1:{zrobiłeś[D]|zrobiłaś[U]}.'")]
     public void Check_WhenOneVersionLosesTheOpeningApostrophe_FindsAnOpeningSlip(string translatedText)
     {
         IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check("'You did well.'", translatedText);
@@ -188,6 +202,10 @@ public sealed class TranslationSlipCheckerChoiceTests
         "Hello." + ParagraphBr + "Go." + ParagraphBr + "Bye.",
         "Cześć." + ParagraphBr + "{{keepspaces}}Idź!" + ParagraphBr + "Pa.",
         "akapit 2 („{{keepspaces}}Idź!”): w angielskim kropka (.), w tłumaczeniu wykrzyknik (!).")]
+    [InlineData(
+        "Hello." + ParagraphBr + "You won." + ParagraphBr + "Go.",
+        "Witaj." + ParagraphBr + "#-1:{Tak[D]|#-1:{on[D]|ona[U]}}" + ParagraphBr + "Idź.",
+        "akapit 2 („#-1:{Tak[D]|on}”): w angielskim kropka (.), w tłumaczeniu brak znaku (na końcu jest }).")]
     public void Check_WhenAVersionEndsAMiddleParagraphWithAnotherSign_QuotesTheFirstSuchVersion(
         string sourceText,
         string translatedText,
@@ -288,6 +306,7 @@ public sealed class TranslationSlipCheckerChoiceTests
     [Theory]
     [InlineData("#-1:{A" + Br + "b[D]|A b[U]}.")]
     [InlineData("#-1:{A b[D]|A" + Br + "b[U]}.")]
+    [InlineData("#-1:{A b[D]|A" + Br + "b" + Br + "c[U]}.")]
     public void Check_WhenOneVersionLosesTheLineBreak_GivesTheCountsOfThatVersion(string translatedText)
     {
         IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check("A" + Br + "B.", translatedText);
@@ -321,6 +340,10 @@ public sealed class TranslationSlipCheckerChoiceTests
         "#2:{...przebyłeś...tak[m]|...przebyłaś[f]} długą drogę, #2:" + Token + ".",
         "Więcej miejsc bez spacji po wielokropku niż w angielskim (2 zamiast 1).")]
     [InlineData(
+        "...you came far.",
+        "#-1:{...przebyłeś[D]|...przebyłaś[U]} drogę...długą i #-1:{wygrałeś[D]|wygrałaś[U]}.",
+        "Więcej miejsc bez spacji po wielokropku niż w angielskim (2 zamiast 1).")]
+    [InlineData(
         "...a #-1:{fine...day[D]|day[U]}.",
         "...a #-1:{miły...dzień[D]|dzień...tak[U]}...oto.",
         "Więcej miejsc bez spacji po wielokropku niż w angielskim (3 zamiast 2).")]
@@ -344,6 +367,10 @@ public sealed class TranslationSlipCheckerChoiceTests
     [InlineData("You did well.", "#-1:{Dobrze zrobiłeś[D].|Dobrze zrobiłaś[U].}")]
     [InlineData("You did well.", "#-1:{Dobrze zrobiłeś.[D]|Dobrze zrobiłaś[U].}")]
     [InlineData("You did well.", "#-1:{Dobrze zrobiłeś.[D ]|Dobrze zrobiłaś.[U ]}")]
+    [InlineData("You did well.", "#-1:{Dobrze zrobiłeś.[D ]|Dobrze zrobiłaś.[U]}")]
+    [InlineData("You did well.", "#-1:{Dobrze zrobiłeś.[D]|Dobrze zrobiłaś.[U ]}")]
+    [InlineData("You did well.", "#-1:{Dobrze zrobiłeś.[]|Dobrze zrobiłaś.[]}")]
+    [InlineData("You did well.", "#-1:{Dobrze zrobiłeś.[D] tak|Dobrze zrobiłaś.[U]}")]
     [InlineData("You did well.", "#-1:{Dobrze.[D]|#-1:{zrobiłeś.[D]|zrobiłaś.[U]}}")]
     [InlineData("You did well.", "#-1:{Dobrze.[D]|#-1:{zrobiłeś.[D]|zrobiłaś.[U]} tak.}")]
     [InlineData("#-1:{Go.[D]|Run.[U]}", "#-1:{Idź.[D]|Biegnij[U].}")]

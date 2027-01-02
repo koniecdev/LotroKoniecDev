@@ -585,7 +585,7 @@ public sealed class SaveTranslatedTextHandlerTests
     [Fact]
     public async Task Handle_WhenAnAdminReplacesPolish_ShouldLogTheOverwriteAsNotBudgeted()
     {
-        // Arrange: the owner's total alert counts every account, admins included.
+        // Arrange: the daily report counts the overwrites of every account, admins included (ADR-0072 §6).
         _callerIsAdmin = true;
         Translation row = Translated(TranslationSeed.Draft);
         GivenStoredRow(row);
@@ -641,7 +641,7 @@ public sealed class SaveTranslatedTextHandlerTests
     [Fact]
     public async Task Handle_WhenTheOverwriteIsRefused_ShouldLogNoOverwriteAndNoSave()
     {
-        // Arrange: a refused save changed no text, so it must not count toward the total alert.
+        // Arrange: a refused save changed no text, so it must not count as an overwrite (ADR-0072 §6).
         _budgetSettings = SmallBudget(saveLimit: 10, overwriteLimit: 1);
         _saveLedger.Seed(CurrentTranslator, saves: 1, overwrites: 1);
         GivenStoredRow(Translated(TranslationSeed.Draft));

@@ -1,6 +1,6 @@
 # ADR-0050: The observability backend runs on the staging box, and every box pushes to it
 
-**Status:** Accepted (amended 2026-09-08, #755; 2026-11-14, #779; 2026-12-26, #1910: CD deploys the stack, see the amendment below)
+**Status:** Accepted (amended 2026-09-08, #755; 2026-11-14, #779; 2026-12-26, #1910: CD deploys the stack, see the amendment below; 2027-01-02, #1693: which disk alert mails, a note in §8)
 **Date:** 2026-08-22
 **Decision-makers:** Solo maintainer
 **Related:** #709 (OBS-02, this decision), epic #707 (OBS-00), #708 (swap — landed), #710/#711/#712/#713/#714 (the children this constrains), koniecdev/TheKittySaver#508 (sister epic), ADR-0034 + its #506 amendment (two segregated networks, Caddy is the only shared component), ADR-0027 (daily health ping), `compose.hetzner.yaml`, `.docker/hetzner/Caddyfile`, `scripts/hetzner/deploy.sh`
@@ -251,6 +251,8 @@ its own ticket — it is a prerequisite of #712, not a detail of it.
   The per-stream limit is what stops one crash-looping container from swamping the box in minutes.
 - **The backstop is a free-space alert** at 20% and again at 10% (#713), because the two bullets
   above are not the same guarantee and pretending otherwise is how a disk fills.
+  *(2027-01-02, #1693: the 20% line shows only in the daily report, and the 10% line still mails. The
+  report also pings when a disk would be full in less than 14 days.)*
 
 Stated plainly: at the measured log volume of this fleet, 14 days of logs is a few hundred megabytes
 against 24 GB free, and Prometheus is hard-capped at 4 GB — call the whole budget under 5 GB. The

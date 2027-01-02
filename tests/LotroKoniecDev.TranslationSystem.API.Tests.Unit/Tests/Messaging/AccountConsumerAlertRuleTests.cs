@@ -49,8 +49,8 @@ public sealed class AccountConsumerAlertRuleTests
     }
 
     /// <summary>
-    /// The owner's decision on #1087: these mail at once. Only the detached consumer waits, so that a deploy
-    /// does not mail.
+    /// The owner's decision on #1087: a parked message and a stuck account event mail at once. A detached
+    /// consumer mails too, but it waits first, so that a deploy does not mail.
     /// </summary>
     [Theory]
     [InlineData(ParkedMessageRule, "0s")]

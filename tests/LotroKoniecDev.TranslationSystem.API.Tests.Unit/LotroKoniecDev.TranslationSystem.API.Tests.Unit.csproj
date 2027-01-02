@@ -34,7 +34,8 @@
         <Content Include="TestData\**\*.xml" CopyToOutputDirectory="PreserveNewest" />
         <!-- The Grafana rules that read tms-api's log lines and metrics (#687, #1087).
              TranslationSaveBudgetLogRuleTests and AccountConsumerAlertRuleTests check them against the
-             code; classify-changes.sh lists the file as a code input. -->
+             code, and AlertRuleLevelTests checks who hears about each rule (#1693); classify-changes.sh
+             lists the file as a code input. -->
         <Content Include="..\..\.docker\observability\grafana\provisioning\alerting\lotrokoniecdev-alerts.yaml"
                  Link="TestData\lotrokoniecdev-alerts.yaml"
                  CopyToOutputDirectory="PreserveNewest" />

@@ -271,7 +271,7 @@ both boxes run `ASPNETCORE_ENVIRONMENT=Production`.
 | `RabbitMq__Host` / `RabbitMq__Username` / `RabbitMq__Password` | `localhost` / `rabbitmq` / `changeme` (appsettings.Development) | `rabbitmq` / `rabbitmq` / from `RABBITMQ_PASSWORD` | ✅ all | **secret** (Password) | The broker and the user auth-api uses: tms-api consumes the `AccountErased` events of ADR-0065 from its own queue `tms.account-erased`. Validated at start, but tms-api **boots and serves with the broker down**: the consumer retries its connection, and the AuthSystem's outbox keeps the event until it is delivered. |
 | `TranslationFileDiskCache__Directory` | — (unset → a private folder per process in the temp folder) | `/tmp/lotro-translation-files` (set in `compose.hetzner.yaml`) | optional | plain | Where full downloads of the translation file are served from (ADR-0064). Fixed in the containers, so a crash restart reuses and sweeps the one copy (about 82 MB at full size) instead of leaving one behind. It must belong to this one process; an empty value stops the boot. |
 | `TranslationSaveBudget__SaveLimit` | — (default `1000`) | from `TMS_SAVE_LIMIT`, default `1000` | optional | plain | Saves one plain translator account (not admin, not reviewer) may make in the window (ADR-0072, #687, #1488). Past it the save is refused with 429. At least 1, or tms-api stops at boot. |
-| `TranslationSaveBudget__SaveAlertThreshold` | — (default `500`) | from `TMS_SAVE_ALERT_THRESHOLD`, default `500` | optional | plain | From this save on, every save logs the Warning that the `lotro-translation-save-budget` alert mails. Between 1 and `SaveLimit`. |
+| `TranslationSaveBudget__SaveAlertThreshold` | — (default `500`) | from `TMS_SAVE_ALERT_THRESHOLD`, default `500` | optional | plain | From this save on, every save logs the Warning that the `lotro-translation-save-budget` alert counts. The alert shows in the daily report. Between 1 and `SaveLimit`. |
 | `TranslationSaveBudget__OverwriteLimit` | — (default `100`) | from `TMS_OVERWRITE_LIMIT`, default `100` | optional | plain | Saves on a row that already has Polish, counted inside the save budget. Past it only such saves are refused; rows with no Polish still save. A copy into identical rows counts each draft it replaces, and is refused as a whole when they do not fit (#1648). Raise it for the days after a large game update, when translators correct many rows. At least 1. |
 | `TranslationSaveBudget__OverwriteAlertThreshold` | — (default `50`) | from `TMS_OVERWRITE_ALERT_THRESHOLD`, default `50` | optional | plain | The overwrite Warning, as for saves. Between 1 and `OverwriteLimit`. |
 | `TranslationSaveBudget__WindowHours` | — (default `24`) | from `TMS_SAVE_BUDGET_WINDOW_HOURS`, default `24` | optional | plain | The rolling window both budgets count in. 1 to 720 (30 days, the privacy policy's limit for technical data). The counts are kept in the `TranslationSaves` table, so a deploy or a restart does not reset them. Rows older than the window are deleted on the next save, by any account (#1488). |
@@ -528,13 +528,15 @@ it as **Delivered** in Brevo's log: the password reset does not prove Grafana's 
 6. If WP refuses mail from our authenticated domain again: write to WP's postmaster, or move to
    another provider (#1486), with the Brevo log in hand.
 
-**The alert for a sign-in before confirmation (`lotro-unconfirmed-sign-in`, #1510).** It mails the
-owner when someone types the right password for an account whose e-mail is not confirmed yet: the
-person signed up, the mail did not come (or they have not clicked the link yet), and they try to sign
-in anyway. The mail names the account id and the environment, never the IP address. Turn the id into
-the address with `SELECT "Email", "EmailConfirmed" FROM authsystem."Users" WHERE "Id" = '<the id>';`
+**The alert for a sign-in before confirmation (`lotro-unconfirmed-sign-in`, #1510).** It fires when
+someone types the right password for an account whose e-mail is not confirmed yet: the person signed
+up, the mail did not come (or they have not clicked the link yet), and they try to sign in anyway. It
+shows in [the daily report](#the-daily-report) and sends no mail (#1693). The report names only the
+rule. The account id and the environment are in the rule's history
+([The observability stack](#the-observability-stack) → "Which alerts mail"), never the IP address. Turn
+the id into the address with `SELECT "Email", "EmailConfirmed" FROM authsystem."Users" WHERE "Id" = '<the id>';`
 on the auth database and go on from step 2 above. If `EmailConfirmed` is true by then, the person
-confirmed after the attempt. How the rule works and how many mails it sends:
+confirmed after the attempt. How the rule works:
 [The observability stack](#the-observability-stack) → "The unconfirmed sign-in rule".
 
 The alert sees only people who type the right password. It does not fire for these, and they still
@@ -4172,6 +4174,14 @@ docker logs obs-grafana 2>&1 | grep -c 'msg="Notify for alerts failed"'
 
 Both must be above 0.
 
+Since #1693 the report also depends on a third thing: a muted alert still writes the first line. Look
+for the `rule_uid` of a firing rule with `severity: warning`. `fleet-cpu-saturation` fires when the
+agent is stopped, because it has no data then. It must be in that line, and no mail may name it:
+
+```bash
+docker logs obs-grafana 2>&1 | grep -c 'rule_uid=fleet-cpu-saturation .*msg="Sending alerts to local notifier"'
+```
+
 After the merge, staging runs the new images at once and prod after the next release. The daily image
 scan reads the pins on `main`, not what a box runs, so it is green while prod still runs an older
 Alloy (ADR-0076). Check what a box runs:
@@ -4228,82 +4238,86 @@ the rule: that chain is a second wall, not the first. Loki and Prometheus bind t
 `default` or `tks`: the agent reads the Docker socket, containerd and `/proc`, so it never needs a route
 to an app container and does not have one (ADR-0050 §3).
 
-**Alerts (#713).** Eleven are project-scoped (crash loop, 5xx rate, error-log spike, the two
-translation save rules of #687, the nightly backup, the nightly copy of the repository and the
+**Which alerts mail (#713, #1693).** Ten rules are project-scoped (crash loop, 5xx rate, error-log
+spike, the translation save rule of #687, the nightly backup, the nightly copy of the repository and the
 wiki, the unconfirmed sign-in of #1510, and the three broker and account deletion rules of #1087;
 TheKittySaver ships its own set) and nine are fleet-scoped, because box saturation belongs to neither
-project. This repo ships twenty; TheKittySaver's rules live in its own repo. All of them deliver to
-**one** contact point, `owner-email`, over the Brevo relay the apps already use. There is no second channel.
-Alert mail uses the same sender as account mail, so never unsubscribe from it: Brevo can block
-`OBS_ALERT_EMAIL` ([E-mail deliverability](#e-mail-deliverability--the-sender-must-be-one-brevo-is-authorised-to-send-as)).
+project. This repo ships nineteen; TheKittySaver's rules live in its own repo. The `severity` label of a
+rule decides who hears about it:
 
-| Folder | Rules |
-|---|---|
-| LotroKoniecDev | crash loop · 5xx above 5% · error-level log spike · a translator account reached its save budget · more than 100 translations overwritten in 24 hours · the nightly database backup did not land · the nightly copy of the repository and the wiki did not land ([Database backups](#database-backups)) · an account that has not confirmed its e-mail tried to sign in ([E-mail deliverability](#e-mail-deliverability--the-sender-must-be-one-brevo-is-authorised-to-send-as)) · a message is parked and waits for a person · nothing reads a broker queue · an account deletion or an account message is stuck (these three: "The broker and account deletion rules" below) |
-| Fleet | memory > 85% · swapping hard or waiting for memory · swap > 70% full · CPU > 85% · disk < 20% · disk < 10% · a box has gone silent · a container above 85% of its own `mem_limit` · the kernel killed a process because memory ran out |
-| TheKittySaver | its own set (that repo's #511 and later additions) |
+- **`page`** means that someone must act now. It mails at once to the one contact point, `owner-email`,
+  over the Brevo relay the apps already use, and again every 6 hours while it lasts.
+- **`warning`** sends no mail. It shows only in [the daily report](#the-daily-report) of the next morning,
+  and nothing pings for it.
+
+A rule of ours with no level, or with a misspelt one, mails. Alert mail uses the same sender as account
+mail, so never unsubscribe from it: Brevo can block `OBS_ALERT_EMAIL`
+([E-mail deliverability](#e-mail-deliverability--the-sender-must-be-one-brevo-is-authorised-to-send-as)).
+
+| Folder | Mail at once | Only in the daily report |
+|---|---|---|
+| LotroKoniecDev | crash loop · 5xx above 5% · error-level log spike · the nightly database backup did not land · the nightly copy of the repository and the wiki did not land ([Database backups](#database-backups)) · a message is parked and waits for a person · nothing reads a broker queue · an account deletion or an account message is stuck (these three: "The broker and account deletion rules" below) | a translator account reached its save budget · an account that has not confirmed its e-mail tried to sign in ([E-mail deliverability](#e-mail-deliverability--the-sender-must-be-one-brevo-is-authorised-to-send-as)) |
+| Fleet | memory > 85% on the live box · disk < 10% · a box has gone silent · the kernel killed a process because memory ran out | memory > 85% on the staging box · a container above 85% of its own `mem_limit` · swapping hard or waiting for memory · swap > 70% full · CPU > 85% · disk < 20% |
+| TheKittySaver | all of its own set (that repo's #511 and later additions). Our routing never mutes it, because our daily report does not show it | — |
+
+**When the daily report names an alert**, it gives only the id of the rule, because the log line it reads
+holds nothing else. What it was about (the box, the container, the account) is in the rule's history.
+Open it through the ssh tunnel ("Reaching it", above):
+`http://localhost:3000/alerting/grafana/<id of the rule>/view?tab=history`. The line above each group of
+rows holds the labels of one alert.
+
+The history also shows what the report cannot: the query of a rule can fail or find no data, and the
+report then names the rule as if it had fired. The state is `Error` or `NoData` there, not `Alerting`. A
+broken `warning` rule sends no mail, so when a row stays in the report for days, look at its history first.
 
 **A rule that matches a log text or a metric name watches both environments.** It changes on the
 staging box at the merge, while prod runs the old code until its next release. So when such a text
 changes, the rule file changes in the same commit, and it matches the old text too until prod runs the
 new one.
 
-**The two translation save rules (#687, ADR-0072).** Both read tms-api's log lines, so they work only
-while the box ships its logs to Loki. Each matches the template text in the JSON line (`"@mt":"Translation save budget:` and `"@mt":"Translation
-overwritten:`), never the bare text, because a caller's header or request path also lands in tms-api's
-log lines. A unit test (`TranslationSaveBudgetLogRuleTests`) ties the rule file to the C# text.
+**The translation save rule (#687, ADR-0072).** `lotro-translation-save-budget` (warning) fires when a
+translator account passes the alert threshold of its save budget, and when a save is refused because the
+budget is spent. It reads tms-api's log lines, so it works only while the box ships its logs to Loki. It
+matches the template text in the JSON line (`"@mt":"Translation save budget:`), never the bare text,
+because a caller's header or request path also lands in tms-api's log lines. A unit test
+(`TranslationSaveBudgetLogRuleTests`) ties the rule file to the C# text.
 
-- **A translator account reached its save budget** (`lotro-translation-save-budget`, warning): one alert
-  per account, budget (`Saves` or `Overwrites`) and outcome (`AlertThreshold` or `Refused`). The first
-  mail comes within about 90 seconds, or up to 5 minutes when another of its alerts already fired on
-  the same environment. A "resolved" mail follows about an hour after the account's last budget line. That does not mean the
-  account is under its limit again: the budget window is 24 hours by default. A new mail follows when it
-  saves above the threshold again. The thresholds and limits are the `TranslationSaveBudget__*`
-  settings in the tms-api table above. The mail names the account by its translator id; its name is
-  `SELECT "DisplayName", "Email" FROM translation."Translators" WHERE "Id" = '<the id>';` on the TMS
-  database.
-- **More than 100 translations overwritten in 24 hours** (`lotro-translation-overwrites-total`,
-  warning): saves that replaced Polish already on a row, from all accounts together, admins included.
-  A copy into identical rows writes one line per draft it replaces, so one press by an admin or a
-  Reviewer on a large group can pass it (#1648).
-  It blocks nothing. One mail when the total passes 100, a repeat every 6 hours while it stays above,
-  and a resolved mail when it drops. The 100 and the 24 hours are in the rule file, not in `.env`.
+There is one alert per account, budget (`Saves` or `Overwrites`) and outcome (`AlertThreshold` or
+`Refused`). It ends about an hour after the account's last budget line. That does not mean the account is
+under its limit again: the budget window is 24 hours by default. The thresholds and limits are the
+`TranslationSaveBudget__*` settings in the tms-api table above. The history names the account by its
+translator id; its name is
+`SELECT "DisplayName", "Email" FROM translation."Translators" WHERE "Id" = '<the id>';` on the TMS
+database.
 
-Both are best effort: tms-api logs every request before its rate limiter, so a flood of requests can
+It is best effort: tms-api logs every request before its rate limiter, so a flood of requests can
 delay or drop lines on the way to Loki. The block itself is in the database and does not depend on the
 log.
 
+How many translations each account saved and overwrote is in the daily report itself, admins and
+Reviewers included. No alert adds them up.
+
 **The unconfirmed sign-in rule (#1510).** `lotro-unconfirmed-sign-in` (warning) reads auth-api's log
 line 2624, which the sign-in page writes when the right password meets an account whose e-mail is not
-confirmed. Like the save rules, it works only while the box ships its logs to Loki. It matches the
+confirmed. Like the save rule, it works only while the box ships its logs to Loki. It matches the
 template text in the JSON line
 (`"@mt":"Failed login: email not confirmed.`), never the bare text and never the log level, so moving
 the line to Information under the Warning rule (#977) does not break it. A unit test
 (`UnconfirmedSignInLogRuleTests`) ties the rule file to the C# text in `LoginLogText`. There is no threshold (the owner's
-decision on #1510): one alert per account and environment, so one attempt sends about two mails. The
-alert comes within about 90 seconds, or up to 5 minutes when another account's alert already fired
-on the same environment, and that mail then lists both accounts. A "resolved" mail follows about an hour after the account's
-last attempt; it does not mean the mail arrived. A repeat comes every 6 hours only while the account
-keeps trying at least once an hour. What to do with the mail, and who the alert cannot see:
+decision on #1510): one alert per account and environment, from the first attempt on. It fires within
+about 90 seconds and ends about an hour after the account's last attempt; that does not mean the
+confirmation mail arrived. What to do about it, and who the alert cannot see:
 [E-mail deliverability](#e-mail-deliverability--the-sender-must-be-one-brevo-is-authorised-to-send-as).
 
 Anyone can fire this alert on purpose: sign up with any address, skip the link, and sign in with the
-password they chose. Nothing in the rule limits that. The only brake is the shared notification
-policy (`group_interval: 5m`): one account that signs in a little more than an hour apart sends about
-two mails each time, and several accounts together send up to about one mail per 5 minutes per
-environment, so up to about 288 a day each for prod and staging. Those mails go to the same inbox as
-every other alert and through the same Brevo account as account mail. That account has one daily
-sending limit for all of it (300 mails a day on the Free plan, as
-`docs/deployment/azure-supabase-bring-up-plan.md` noted it; check Brevo's plan page), so a flood also
-eats into that day's confirmation and password reset mail. Sign-ups to made-up addresses can spend
-that limit faster, with no alert at all (#1526). To stop a flood, add a silence
-in Grafana (**Alerting → Silences**) with the matcher `__alert_rule_uid__=lotro-unconfirmed-sign-in`.
-It also hides real cases while it lasts, so give it an end time. Past 500 accounts in one hour the
-rule's query asks Loki for more series than it allows (Loki's default limit; `loki.yaml` sets none),
-so the rule stops working for prod and staging together, because one query covers both. You then get
-one `DatasourceError` mail that names this rule, with Loki's error and "[no value]" in the summary,
-and a "resolved" mail soon after for the accounts that were alerting, real ones too. No account is
-named again until the last hour holds 500 or fewer. The same silence covers the error mail.
+password they chose. That costs no mail. Past 500 accounts in one hour the rule's query asks Loki for
+more series than it allows (Loki's default limit; `loki.yaml` sets none), so the rule stops working for
+prod and staging together, because one query covers both. The report then still shows the rule, its
+history says `Error`, and no account is named until the last hour holds 500 or fewer. Sign-ups to
+made-up addresses are the bigger risk: they can spend Brevo's daily sending limit, which account mail and
+alert mail share (300 mails a day on the Free plan, as
+`docs/deployment/azure-supabase-bring-up-plan.md` noted it; check Brevo's plan page), with no alert at
+all (#1526).
 
 **The broker and account deletion rules (#1087).** A parked message and a stuck account deletion or
 message mail at once (owner decision of 2026-12-23). A queue nobody reads mails after 10 minutes, so
@@ -4510,6 +4524,9 @@ Every morning a script on the owner's computer asks the staging server for yeste
 compares each one with the 7 days before, and writes a report. When a number is off, it sends one
 message to a private Discord channel. On a normal day nothing pings. It uses fixed rules and no AI
 (ADR-0088).
+
+It is also the only place for the alerts that send no mail. It names only the rule, and
+[The observability stack](#the-observability-stack) → "Which alerts mail" says where to find the rest.
 
 | | |
 |---|---|

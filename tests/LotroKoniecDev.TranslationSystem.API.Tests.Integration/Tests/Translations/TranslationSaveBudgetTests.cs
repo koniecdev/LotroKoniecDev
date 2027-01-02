@@ -296,7 +296,7 @@ public sealed class TranslationSaveBudgetTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Upsert_WhenASaveReplacesPolish_ShouldWriteTheInformationLineTheTotalAlertCounts()
+    public async Task Upsert_WhenASaveReplacesPolish_ShouldWriteTheInformationLineTheDailyReportCounts()
     {
         // Arrange
         await SeedDraftAsync(1, "Alfa");
@@ -377,9 +377,9 @@ public sealed class TranslationSaveBudgetTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Upsert_AsAReviewerReplacingPolish_ShouldStillWriteTheLineTheTotalAlertCounts()
+    public async Task Upsert_AsAReviewerReplacingPolish_ShouldStillWriteTheLineTheDailyReportCounts()
     {
-        // Arrange: a reviewer has no budget, so only the all-accounts overwrite alert sees its saves
+        // Arrange: a reviewer has no budget, so no alert sees its overwrites, only the daily report
         // (ADR-0072 §6, amended by #1488).
         await SeedDraftAsync(1, "Alfa");
         await using WebApplicationFactory<Program> host = CreateHost(saveLimit: 1, overwriteLimit: 1);

@@ -98,10 +98,40 @@ public sealed class TranslationSlipCheckerChoiceTests
     }
 
     [Theory]
+    [InlineData(
+        "Used #1:{the[!n]} #1:" + Token + ". You did well.",
+        "Użyto #1:{[!n]} #1:" + Token + ". #-1:{Dobrze zrobiłeś.[D]|Dobrze zrobiłaś.[U]}")]
+    [InlineData(
+        "'" + Token + " did well. You won.'",
+        "'#2:" + Token + " dobrze się spisał#2:{|a[f]}. #2:{Wygrałeś.'[m]|Wygrałaś.'[f]}")]
+    [InlineData("You did well.", "Dobrze zrobiłeś.#-1:{|[U]}")]
+    public void Check_WhenTheFirstVersionHasNoText_StillReadsTheChoice(string sourceText, string translatedText)
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
+
+        slips.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData(
+        "'" + Token + " did well. You won.'",
+        "'#2:" + Token + " dobrze się spisał#2:{a[f]|}. #2:{Wygrałeś.'[m]|Wygrałaś.'[f]}")]
+    [InlineData("You did well.", "Dobrze zrobiłeś.#-1:{ [D]|}")]
+    [InlineData("You did well.", "Dobrze zrobiłeś.#-1:{ [D]|[U]}")]
+    [InlineData("You did well.", "Dobrze zrobiłeś.#-1:{ [D]||}")]
+    public void Check_WhenALaterVersionHasNoText_StillReadsTheChoice(string sourceText, string translatedText)
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
+
+        slips.ShouldBeEmpty();
+    }
+
+    [Theory]
     [InlineData("Go to #-1:{him.[D]|her.[U]}", "Idź tam.")]
     [InlineData("The Bulwark is #-1:{under attack![1]|secure.}", "Bastion jest #-1:{atakowany![1]|bezpieczny.}")]
     [InlineData("It is #-1:{good.[D]|fine.[U]|right.}", "Jest #-1:{dobrze.[D]|świetnie.}")]
     [InlineData("It is #-1:{good.[D]|fine![U]|right!}", "Jest #-1:{dobrze.[D]|świetnie!}")]
+    [InlineData("It is #-1:{good.[D]|fine.[U]|right.[L]|well.}", "Jest #-1:{dobrze.[D]|świetnie.}")]
     public void Check_WhenTheEnglishHasAChoiceAtTheEnd_ComparesVersionWithVersion(string sourceText, string translatedText)
     {
         IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
@@ -397,6 +427,18 @@ public sealed class TranslationSlipCheckerChoiceTests
     [InlineData("You did well.", "#-1:{Dobrze zrobiłeś.[D]|Dobrze zrobiłaś.[U ]}")]
     [InlineData("You did well.", "#-1:{Dobrze zrobiłeś.[]|Dobrze zrobiłaś.[U]}")]
     [InlineData("You did well.", "#-1:{Dobrze zrobiłeś.[D]|Dobrze zrobiłaś.[]}")]
+    [InlineData("You did well.", "#-1:{Dobrze zrobiłeś.D]|Dobrze zrobiłaś.[U]}")]
+    [InlineData("You did well.", "#-1:{Dobrze zrobiłeś.[D]|Dobrze zrobiłaś.U]}")]
+    [InlineData("You did well.", "#-1:{Dobrze zrobiłeś.[D|Dobrze zrobiłaś.[U]}")]
+    [InlineData("You did well.", "#-1:{Dobrze zrobiłeś.[D]|Dobrze zrobiłaś.[U}")]
+    [InlineData("You did well.", "#-1:{Dobrze zrobiłeś.[D|L]|Dobrze zrobiłaś.[U]}")]
+    [InlineData("You did well.", "#-1:{Dobrze zrobiłeś.[D]|Dobrze zrobiłaś.[U|L]}")]
+    [InlineData("You did well.", "#-1:{Dobrze zrobiłeś.[[D]|Dobrze zrobiłaś.[U]}")]
+    [InlineData("You did well.", "#-1:{Dobrze zrobiłeś.[D]|Dobrze zrobiłaś.[[U]}")]
+    [InlineData("You did well.", "#-1:{Dobrze zrobiłeś.[D]]|Dobrze zrobiłaś.[U]}")]
+    [InlineData("You did well.", "#-1:{Dobrze zrobiłeś.[D]|Dobrze zrobiłaś.[U]]}")]
+    [InlineData("You did well.", "#-1:{Dobrze zrobiłeś.[D][O]|Dobrze zrobiłaś.[U]}")]
+    [InlineData("You did well.", "#-1:{Dobrze zrobiłeś.[D]|Dobrze zrobiłaś.[U][L]}")]
     [InlineData("You did well.", "#-1:{Dobrze zrobiłeś.[D] tak|Dobrze zrobiłaś.[U]}")]
     [InlineData("You did well.", "#-1:{Dobrze.[D]|#-1:{zrobiłeś.[D]|zrobiłaś.[U]}}")]
     [InlineData("You did well.", "#-1:{Dobrze.[D]|#-1:{zrobiłeś.[D]|zrobiłaś.[U]} tak.}")]

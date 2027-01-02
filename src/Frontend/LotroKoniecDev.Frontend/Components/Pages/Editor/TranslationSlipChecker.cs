@@ -178,8 +178,7 @@ internal static partial class TranslationSlipChecker
                 VersionNote(tails, HasOtherFinalSign)));
         }
 
-        (string English, string Polish) typedTail = (TrimTail(english, englishMark), TrimTail(visiblePolish, polishMark));
-        slips.AddRange(ParagraphSlipsOfForms(typedTail, tails, reportsDoubleSpace));
+        slips.AddRange(ParagraphSlipsOfForms(tails, reportsDoubleSpace));
         slips.AddRange(MissingSpaceSlips(english, polish, visiblePolish));
         slips.AddRange(ChoiceSlips(english, visiblePolish));
         return slips;
@@ -525,9 +524,7 @@ internal static partial class TranslationSlipChecker
     }
 
     /// <summary>Says which version a line is about, when another version has no such slip.</summary>
-    private static string VersionNote(
-        List<(string English, string Polish)> forms,
-        Predicate<(string English, string Polish)> hasSlip) =>
+    private static string VersionNote<TForm>(List<TForm> forms, Predicate<TForm> hasSlip) =>
         forms.TrueForAll(hasSlip)
             ? string.Empty
             : string.Create(CultureInfo.InvariantCulture, $" Dotyczy {forms.FindIndex(hasSlip) + 1}. wersji wyboru.");
@@ -669,39 +666,35 @@ internal static partial class TranslationSlipChecker
         };
     }
 
-    /// <summary>
-    /// Every kind of slip comes from the first form that has it. Only the space at the start comes from the typed
-    /// text: an empty version, such as the one in <c>#1:{[!n]} #1:</c>, leaves the space behind it at the start. But
-    /// a choice with a break inside gives a typed text other paragraphs, and then the forms tell this one too.
-    /// </summary>
+    /// <summary>All lines of one kind come from the first form that has it, in check order.</summary>
     private static IEnumerable<TranslationSlip> ParagraphSlipsOfForms(
-        (string English, string Polish) typedTail,
         List<(string English, string Polish)> tails,
         bool reportsDoubleSpace)
     {
-        (int English, int Polish) typedBreaks = ParagraphBreaksOf(typedTail);
-        bool hasTypedParagraphs = tails.TrueForAll(tail => ParagraphBreaksOf(tail) == typedBreaks);
-        List<TranslationSlip> slips = hasTypedParagraphs
-            ? ParagraphSlips(typedTail.English, typedTail.Polish, reportsDoubleSpace)
-                .FindAll(slip => slip.Kind is TranslationSlipKind.ParagraphStartSpace)
-            : [];
-        foreach ((string english, string polish) in tails)
-        {
-            List<TranslationSlip> formSlips = ParagraphSlips(english, polish, reportsDoubleSpace);
-            formSlips.RemoveAll(slip => hasTypedParagraphs && slip.Kind is TranslationSlipKind.ParagraphStartSpace
-                || slips.Exists(earlier => earlier.Kind == slip.Kind));
-            slips.AddRange(formSlips);
-        }
+        List<List<TranslationSlip>> slipsOfForms = tails
+            .ConvertAll(tail => ParagraphSlips(tail.English, tail.Polish, reportsDoubleSpace));
+        return slipsOfForms
+            .SelectMany(slips => slips)
+            .Select(slip => slip.Kind)
+            .Distinct()
+            .Order()
+            .SelectMany(LinesOf);
 
-        return slips.OrderBy(slip => slip.Kind);
+        IEnumerable<TranslationSlip> LinesOf(TranslationSlipKind kind)
+        {
+            string versionNote = VersionNote(slipsOfForms, HasKind);
+            return slipsOfForms
+                .First(slips => HasKind(slips))
+                .Where(slip => slip.Kind == kind)
+                .Select(slip => slip with { Message = slip.Message + versionNote });
+
+            bool HasKind(List<TranslationSlip> slips) => slips.Exists(slip => slip.Kind == kind);
+        }
     }
 
-    private static (int English, int Polish) ParagraphBreaksOf((string English, string Polish) tail) =>
-        (ParagraphBreak().Count(tail.English), ParagraphBreak().Count(tail.Polish));
-
     /// <summary>
-    /// Compares two texts, or one form of each, paragraph by paragraph, when both have the same number. The start of
-    /// the first one and the end of the last one belong to the whole-text checks, so they are not read here again.
+    /// Compares one form of both texts paragraph by paragraph, when both have the same number. The start of the first
+    /// one and the end of the last one belong to the whole-text checks, so they are not read here again.
     /// </summary>
     private static List<TranslationSlip> ParagraphSlips(string englishTail, string polishTail, bool reportsDoubleSpace)
     {

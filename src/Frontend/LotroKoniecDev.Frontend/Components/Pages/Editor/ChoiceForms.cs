@@ -75,6 +75,10 @@ internal static partial class ChoiceForms
     /// </summary>
     private static bool HasOneMarkedVersion(ReadOnlySpan<char> choice) => choice.Contains('[') && !choice.Contains('|');
 
+    /// <summary>
+    /// The wiki asks for an empty version in front of a space, as in <c>#1:{[!n]} #1:</c>. Behind a line break such a
+    /// version takes the spaces behind it along, so they are no slip at the start of a paragraph.
+    /// </summary>
     private static string Read(string text, int form)
     {
         StringBuilder? read = null;
@@ -82,9 +86,14 @@ internal static partial class ChoiceForms
         foreach (ValueMatch choice in ChoicesIn(text))
         {
             read ??= new StringBuilder(text.Length);
+            ReadOnlySpan<char> version = VersionOf(text.AsSpan(choice.Index, choice.Length), form);
             read.Append(text, copied, choice.Index - copied);
-            read.Append(VersionOf(text.AsSpan(choice.Index, choice.Length), form));
+            read.Append(version);
             copied = choice.Index + choice.Length;
+            if (version.IsEmpty && read is [.., '\\', 'n'])
+            {
+                copied = text.Length - text.AsSpan(copied).TrimStart(' ').Length;
+            }
         }
 
         return read is null ? text : read.Append(text, copied, text.Length - copied).ToString();

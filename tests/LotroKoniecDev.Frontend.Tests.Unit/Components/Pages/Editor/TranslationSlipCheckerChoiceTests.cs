@@ -90,6 +90,18 @@ public sealed class TranslationSlipCheckerChoiceTests
         "Hello." + ParagraphBr + "#1:{the[!n]} #1:" + Token + " is here.",
         "Cześć." + ParagraphBr + "#1:{[!n]} #1:" + Token + " jest tutaj.")]
     [InlineData("#1:{ [P]| [p]| The } #1:" + Token + " is here.", "#1:{ [P]| [p]| } #1:" + Token + " jest tutaj.")]
+    [InlineData(
+        "Hello." + ParagraphBr + "#1:{[P]|[p]|The } #1:" + Token + " is here.",
+        "Cześć." + ParagraphBr + "#1:{[P]|[p]|} #1:" + Token + " jest tutaj.")]
+    [InlineData(
+        "#-1:{A." + ParagraphBr + "B.[D]|C." + ParagraphBr + "D.}" + ParagraphBr + "#1:{the[!n]} #1:" + Token + " is here.",
+        "#-1:{A." + ParagraphBr + "B.[D]|C." + ParagraphBr + "D.}" + ParagraphBr + "#1:{[!n]} #1:" + Token + " jest tutaj.")]
+    [InlineData(
+        "Hello." + ParagraphBr + "#1:{the[!n]} #1:" + Token + " did well." + ParagraphBr,
+        "Cześć." + ParagraphBr + "#1:{[!n]} #1:" + Token + " #1:{wygrał." + ParagraphBr + "[m]|wygrała." + ParagraphBr + "[f]}")]
+    [InlineData(
+        "Hello." + ParagraphBr + "#1:{the[!n]}#2:{ [E]} " + Token + " is here.",
+        "Cześć." + ParagraphBr + "#1:{[!n]}#2:{[E]} " + Token + " jest tutaj.")]
     public void Check_WhenTheWikisEmptyVersionLeavesASpaceAtAStart_FindsNoSlip(string sourceText, string translatedText)
     {
         IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
@@ -274,7 +286,7 @@ public sealed class TranslationSlipCheckerChoiceTests
     [InlineData(
         "Hello." + ParagraphBr + "You did well." + ParagraphBr + "Go.",
         "Witaj." + ParagraphBr + "#-1:{Zrobiłeś to dobrze.[D]|Zrobiłaś to dobrze[U]}" + ParagraphBr + "Idź.",
-        "akapit 2 („Zrobiłaś to dobrze”): w angielskim kropka (.), w tłumaczeniu brak znaku.")]
+        "akapit 2 („Zrobiłaś to dobrze”): w angielskim kropka (.), w tłumaczeniu brak znaku. Dotyczy 2. wersji wyboru.")]
     [InlineData(
         "Hello." + ParagraphBr + "You won." + ParagraphBr + "You left." + ParagraphBr + "Go.",
         "Witaj." + ParagraphBr + "#-1:{Wygrałeś.[D]|Wygrałaś[U]}" + ParagraphBr + "#-1:{Wyszedłeś[D]|Wyszłaś.[U]}" + ParagraphBr + "Idź.",
@@ -307,15 +319,15 @@ public sealed class TranslationSlipCheckerChoiceTests
     [InlineData(
         "'A." + ParagraphBr + "'B." + ParagraphBr + "'C.'",
         "'A." + ParagraphBr + "#-1:{'Ba.[D]|Bb.[U]}" + ParagraphBr + "'C.'",
-        "Akapit angielski zaczyna się apostrofem ', a w tłumaczeniu nie: akapit 2 („Bb.”).")]
+        "Akapit angielski zaczyna się apostrofem ', a w tłumaczeniu nie: akapit 2 („Bb.”). Dotyczy 2. wersji wyboru.")]
     [InlineData(
         "'A." + ParagraphBr + "'B.'" + ParagraphBr + "C.",
         "'A." + ParagraphBr + "'#-1:{Ba.'[D]|Bb.[U]}" + ParagraphBr + "C.",
-        @"Akapit angielski kończy się apostrofem ', a w tłumaczeniu nie kończy się ani ', ani ”, ani \q: akapit 2 („'Bb.”).")]
+        @"Akapit angielski kończy się apostrofem ', a w tłumaczeniu nie kończy się ani ', ani ”, ani \q: akapit 2 („'Bb.”). Dotyczy 2. wersji wyboru.")]
     [InlineData(
         "'A." + ParagraphBr + "'B." + ParagraphBr + "'C.'",
         "'A." + ParagraphBr + "'#-1:{Ba.[D]|Bb.'[U]}" + ParagraphBr + "'C.'",
-        "Akapit tłumaczenia kończy się apostrofem ', a w angielskim nie: akapit 2 („'Bb.'”).")]
+        "Akapit tłumaczenia kończy się apostrofem ', a w angielskim nie: akapit 2 („'Bb.'”). Dotyczy 2. wersji wyboru.")]
     public void Check_WhenTheSecondVersionLosesOrGainsAnApostropheInAParagraph_QuotesThatVersion(
         string sourceText,
         string translatedText,
@@ -335,8 +347,8 @@ public sealed class TranslationSlipCheckerChoiceTests
 
         slips.Select(slip => slip.Message).ShouldBe(
         [
-            "Akapit angielski zaczyna się apostrofem ', a w tłumaczeniu nie: akapit 2 („Ba.”).",
-            ParagraphSign + "akapit 2 („'B”): w angielskim kropka (.), w tłumaczeniu brak znaku."
+            "Akapit angielski zaczyna się apostrofem ', a w tłumaczeniu nie: akapit 2 („Ba.”). Dotyczy 2. wersji wyboru.",
+            ParagraphSign + "akapit 2 („'B”): w angielskim kropka (.), w tłumaczeniu brak znaku. Dotyczy 1. wersji wyboru."
         ]);
     }
 
@@ -349,8 +361,8 @@ public sealed class TranslationSlipCheckerChoiceTests
 
         slips.Select(slip => slip.Message).ShouldBe(
         [
-            "Akapit tłumaczenia kończy się apostrofem ', a w angielskim nie: akapit 1 („A.'”).",
-            @"Akapit angielski kończy się apostrofem ', a w tłumaczeniu nie kończy się ani ', ani ”, ani \q: akapit 2 („'Ba.”)."
+            "Akapit tłumaczenia kończy się apostrofem ', a w angielskim nie: akapit 1 („A.'”). Dotyczy 2. wersji wyboru.",
+            @"Akapit angielski kończy się apostrofem ', a w tłumaczeniu nie kończy się ani ', ani ”, ani \q: akapit 2 („'Ba.”). Dotyczy 2. wersji wyboru."
         ]);
     }
 
@@ -366,14 +378,14 @@ public sealed class TranslationSlipCheckerChoiceTests
     }
 
     [Fact]
-    public void Check_WhenASpaceStandsBeforeAChoiceAtTheStartOfAParagraph_GivesOneLineWithTheTypedText()
+    public void Check_WhenASpaceStandsBeforeAChoiceAtTheStartOfAParagraph_QuotesItsFirstVersion()
     {
         IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(
             "Hello." + ParagraphBr + "You did well.",
             "Cześć." + ParagraphBr + " #-1:{Dobrze zrobiłeś.[D]|Dobrze zrobiłaś.[U]}");
 
         slips.ShouldHaveSingleItem().Message.ShouldBe(
-            "Na początku akapitu jest spacja, a w angielskim nie ma: akapit 2 („#-1:{Dobrze”).");
+            "Na początku akapitu jest spacja, a w angielskim nie ma: akapit 2 („Dobrze zrobiłeś.”).");
     }
 
     [Theory]
@@ -422,14 +434,55 @@ public sealed class TranslationSlipCheckerChoiceTests
     }
 
     [Theory]
-    [InlineData("#-1:{Cześć." + ParagraphBr + " Dobrze zrobiłeś.[D]|Cześć. Dobrze zrobiłaś.[U]}", "Dobrze zrobiłeś.")]
-    [InlineData("#-1:{Cześć. Dobrze zrobiłeś.[D]|Cześć." + ParagraphBr + " Dobrze zrobiłaś.[U]}", "Dobrze zrobiłaś.")]
-    public void Check_WhenOnlyOneVersionHasTheBreakAndASpaceBehindIt_QuotesTheParagraphOfThatVersion(string translatedText, string quote)
+    [InlineData("#-1:{Cześć." + ParagraphBr + "  Dobrze zrobiłeś.[D]|Cześć." + ParagraphBr + "  Dobrze zrobiłaś.[U]}")]
+    [InlineData("#-1:{Cześć." + ParagraphBr + "Dobrze zrobiłeś.[D]|Cześć." + ParagraphBr + "  Dobrze zrobiłaś.[U]}")]
+    [InlineData("Cześć." + ParagraphBr + "#-1:{[D]}  Dobrze zrobione.")]
+    public void Check_WhenTwoSpacesStandAtTheStartOfAParagraph_GivesOnlyTheDoubleSpaceLine(string translatedText)
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check("Hello." + ParagraphBr + "You did well.", translatedText);
+
+        slips.Select(slip => slip.Kind).ShouldBe([TranslationSlipKind.DoubleSpace]);
+    }
+
+    [Theory]
+    [InlineData("Hello." + ParagraphBr + "You won.", "Cześć." + ParagraphBr + "#-1:{ Wygrałeś.[D]| Wygrałaś.[U]}", "Wygrałeś.")]
+    [InlineData("Hello." + ParagraphBr + "#1:{the[!n]} #1:" + Token + " is here.", "Cześć." + ParagraphBr + " " + Token + " jest tutaj.", Token)]
+    public void Check_WhenEveryVersionStartsAParagraphWithASpace_FindsTheParagraphStartSpace(
+        string sourceText,
+        string translatedText,
+        string quote)
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
+
+        slips.ShouldHaveSingleItem().Message.ShouldBe($"Na początku akapitu jest spacja, a w angielskim nie ma: akapit 2 („{quote}”).");
+    }
+
+    [Theory]
+    [InlineData("Idź#-1:{[D]} tam!", "Idź tam!")]
+    [InlineData("#-1:{[D]}Idź tam!", "Idź tam!")]
+    [InlineData("Idź.#-1:{[D]}" + Br + " tam!", "Idź.\\n tam!")]
+    public void Check_WhenAnEmptyVersionStandsInAParagraph_QuotesTheTextAroundItUnchanged(string paragraph, string quote)
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(
+            "Hello." + ParagraphBr + "Go there." + ParagraphBr + "Bye.",
+            "Cześć." + ParagraphBr + paragraph + ParagraphBr + "Pa.");
+
+        slips.Single(slip => slip.Kind is TranslationSlipKind.ParagraphFinalSign).Message.ShouldBe(
+            ParagraphSign + $"akapit 2 („{quote}”): w angielskim kropka (.), w tłumaczeniu wykrzyknik (!).");
+    }
+
+    [Theory]
+    [InlineData("#-1:{Cześć." + ParagraphBr + " Dobrze zrobiłeś.[D]|Cześć. Dobrze zrobiłaś.[U]}", "Dobrze zrobiłeś.", 1)]
+    [InlineData("#-1:{Cześć. Dobrze zrobiłeś.[D]|Cześć." + ParagraphBr + " Dobrze zrobiłaś.[U]}", "Dobrze zrobiłaś.", 2)]
+    public void Check_WhenOnlyOneVersionHasTheBreakAndASpaceBehindIt_NamesAndQuotesThatVersion(
+        string translatedText,
+        string quote,
+        int version)
     {
         IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check("Hello." + ParagraphBr + "You did well.", translatedText);
 
         slips.Where(slip => slip.Kind is TranslationSlipKind.ParagraphStartSpace).ShouldHaveSingleItem().Message.ShouldBe(
-            $"Na początku akapitu jest spacja, a w angielskim nie ma: akapit 2 („{quote}”).");
+            $"Na początku akapitu jest spacja, a w angielskim nie ma: akapit 2 („{quote}”). Dotyczy {version}. wersji wyboru.");
     }
 
     [Fact]

@@ -930,16 +930,17 @@ every choice in the Polish against version 1 in the English, then version 2, and
 fewer versions gives its last one; a choice whose only version has a mark counts as two, because other
 players see nothing there. The number of `\n`, the opening `'`, the closing quote, the last sign and the
 paragraphs are compared in each version, so a sign inside every version is as good as one after the
-brace. A line describes the first version that has the slip: a paragraph line quotes it, and the other
-lines give its number when another version is right. For the spacing, a choice counts as its version
-with the most missing spaces, but a line that names the places counts every typed one. Blanks at the
-edges, a space at the start of a paragraph (unless a choice has a paragraph break in it), two spaces in
-a row, `"` and the mark at the end are read as typed. At most 16 versions of a choice are compared; the
-spacing count reads them all. Both whole texts are compared as typed when one of them has a choice that
-cannot be read (a bracket that is not at the end of its version, a mark that is empty or has a space in
-it, a choice inside another one, a doubled brace other than `{{keepspaces}}`, or a brace without its
-pair), or when the Polish is too long to save. The editor checks the text the page shows: the saved one,
-or the typed one after a stop or a refused save, in the form the save stores. Every
+brace. A line describes the first version that has the slip, and gives its number when another version
+is right. A paragraph line quotes the start of the paragraph as that version reads. For the spacing, a
+choice counts as its version with the most missing spaces, but a line that names the places counts every
+typed one. An empty version at the start of a paragraph takes the spaces behind it along, because the
+translation rules ask for `#1:{[!n]} #1:`. Blanks at the edges of the whole text, two spaces in a row,
+`"` and the mark at the end are read as typed. At most 16 versions of a choice are compared; the spacing
+count reads them all. Both whole texts are compared as typed when one of them has a choice that cannot
+be read (a bracket that is not at the end of its version, a mark that is empty or has a space in it, a
+choice inside another one, a doubled brace other than `{{keepspaces}}`, or a brace without its pair), or
+when the Polish is too long to save. The editor checks the text the page shows: the saved one, or the
+typed one after a stop or a refused save, in the form the save stores. Every
 save button checks the typed text first, against the row loaded on the post, so the check costs no
 request (#1571): „Zapisz”, „Zapisz i następny” (after its unchanged check) and the copy into identical rows. With a slip,
 nothing is sent: the page keeps the typed text and shows, in a yellow box right above the warnings,

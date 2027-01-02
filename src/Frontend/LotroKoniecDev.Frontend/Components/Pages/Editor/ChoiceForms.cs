@@ -13,6 +13,9 @@ internal static partial class ChoiceForms
     /// <summary>The longest choice in the game's texts has 14 versions, but a posted one can have any number.</summary>
     private const int MaxForms = 16;
 
+    /// <summary>An order to the game, and the only text of the game with two braces in a row.</summary>
+    private const string KeepSpaces = "{{keepspaces}}";
+
     /// <summary>Both texts with version 1 of every choice, then both with version 2, and so on.</summary>
     public static List<(string English, string Polish)> Pairs(string english, string polish)
     {
@@ -41,7 +44,7 @@ internal static partial class ChoiceForms
 
     public static Regex.ValueMatchEnumerator ChoicesIn(string text) => Choice().EnumerateMatches(text);
 
-    /// <summary>Every brace belongs to a choice that can be read, or to an order such as <c>{{keepspaces}}</c>.</summary>
+    /// <summary>Every brace belongs to a choice that can be read, or to <see cref="KeepSpaces"/>.</summary>
     private static bool IsReadable(string text)
     {
         int choices = 0;
@@ -50,7 +53,7 @@ internal static partial class ChoiceForms
             choices++;
         }
 
-        int pairs = choices + 2 * text.AsSpan().Count("{{");
+        int pairs = choices + 2 * text.AsSpan().Count(KeepSpaces);
         return text.AsSpan().Count('{') == pairs && text.AsSpan().Count('}') == pairs;
     }
 
@@ -106,8 +109,8 @@ internal static partial class ChoiceForms
 
     /// <summary>
     /// A bracket may stand only at the end of a version, as its mark, with nothing visible after it. What the game
-    /// does with any other is not known, so it is no match. Neither is the inside of <c>{{keepspaces}}</c>, an order
-    /// to the game. The label has the limit that the checker's own pattern for a choice has.
+    /// does with any other is not known, so it is no match. Neither is the inside of <see cref="KeepSpaces"/>. The
+    /// label has the limit that the checker's own pattern for a choice has.
     /// </summary>
     [GeneratedRegex(
         @"(?:#-?[0-9]{1,20}:)?(?<!\{)\{[^{}|\[\]]*(?:\[[^ {}|\[\]]+\][\s\p{Cf}]*)?(?:\|[^{}|\[\]]*(?:\[[^ {}|\[\]]+\][\s\p{Cf}]*)?)*\}",

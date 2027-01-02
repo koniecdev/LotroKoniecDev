@@ -934,8 +934,8 @@ as its version with the most missing spaces, but a line that names the places co
 Blanks at the edges and at the start of a paragraph, two spaces in a row, `"` and the mark at the end
 are read as typed. At most 16 versions of a choice are compared; the spacing count reads them all. Both
 whole texts are compared as typed when one of them has a choice that cannot be read (a bracket that is
-not at the end of its version, a choice inside another one, a brace without its pair), or when the
-Polish is too long to save. The editor checks the text the page shows: the saved one, or the typed one after a stop or a refused save, in the form the save stores. Every
+not at the end of its version, a mark that is empty or has a space in it, a choice inside another one,
+a doubled brace or one without its pair), or when the Polish is too long to save. The editor checks the text the page shows: the saved one, or the typed one after a stop or a refused save, in the form the save stores. Every
 save button checks the typed text first, against the row loaded on the post, so the check costs no
 request (#1571): „Zapisz”, „Zapisz i następny” (after its unchanged check) and the copy into identical rows. With a slip,
 nothing is sent: the page keeps the typed text and shows, in a yellow box right above the warnings,

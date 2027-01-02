@@ -1,5 +1,3 @@
-using Avalonia.Headless;
-
 namespace LotroKoniecDev.DesktopApp.Tests.Unit.Shared;
 
 /// <summary>
@@ -8,7 +6,7 @@ namespace LotroKoniecDev.DesktopApp.Tests.Unit.Shared;
 /// </summary>
 public sealed class HeadlessSessionFixture : IDisposable
 {
-    public HeadlessUnitTestSession Session { get; } = HeadlessUnitTestSession.StartNew(typeof(HeadlessTestApp));
+    public HeadlessSession Session { get; } = new();
 
     public void Dispose()
     {

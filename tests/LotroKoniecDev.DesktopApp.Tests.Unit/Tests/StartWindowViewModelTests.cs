@@ -1,3 +1,4 @@
+using Avalonia.Threading;
 using LotroKoniecDev.Application;
 using LotroKoniecDev.Application.Abstractions;
 using LotroKoniecDev.Application.Abstractions.Messaging;
@@ -418,7 +419,9 @@ public sealed class StartWindowViewModelTests
             {
                 // Act
                 await viewModel.RunAsync(false);
-                await Task.Delay(TimeSpan.FromMilliseconds(50));
+
+                // The run sets the bar back to 0 in a post and does not wait for it.
+                Dispatcher.UIThread.RunJobs();
                 return (progress.Percent, progress.IsIndeterminate);
             },
             CancellationToken.None);
@@ -435,14 +438,4 @@ public sealed class StartWindowViewModelTests
 
     private Task<StartOutcome> Run(StartWindowViewModel viewModel, bool startedAfterFailedInstall = false) =>
         _fixture.Session.Dispatch(() => viewModel.RunAsync(startedAfterFailedInstall), CancellationToken.None);
-
-    /// <summary>Awaiting on the UI thread lets the stage reports, which are posts, land.</summary>
-    private static async Task WaitUntil(Func<bool> condition)
-    {
-        using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(10));
-        while (!condition())
-        {
-            await Task.Delay(TimeSpan.FromMilliseconds(10), timeout.Token);
-        }
-    }
 }

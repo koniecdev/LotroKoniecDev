@@ -92,14 +92,22 @@ public sealed class StartWindowTests
                     // Act
                     PlayersClose.Request(start);
                     await Task.Delay(TimeSpan.FromMilliseconds(20));
-                    return (closed, viewModel.Phase);
+                    (bool, StartPhase) atClose = (closed, viewModel.Phase);
+
+                    LetTheRunEnd();
+                    await run;
+                    return atClose;
                 }
                 finally
                 {
+                    LetTheRunEnd();
+                    start.Close();
+                }
+
+                void LetTheRunEnd()
+                {
                     check.TrySetResult(Result.Success(AppUpdateCheckResponse.UpToDate()));
                     install.TrySetResult(Result.Failure(DomainErrors.AppUpdate.InstallerFailed(5)));
-                    await run;
-                    start.Close();
                 }
             },
             CancellationToken.None);
@@ -121,14 +129,4 @@ public sealed class StartWindowTests
             [AppUpdateStage.Downloading, AppUpdateStage.StartingInstaller, AppUpdateStage.WaitingForInstaller],
         _ => [AppUpdateStage.Downloading]
     };
-
-    /// <summary>Awaiting on the UI thread lets the stage reports, which are posts, land.</summary>
-    private static async Task WaitUntil(Func<bool> condition)
-    {
-        using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(10));
-        while (!condition())
-        {
-            await Task.Delay(TimeSpan.FromMilliseconds(10), timeout.Token);
-        }
-    }
 }

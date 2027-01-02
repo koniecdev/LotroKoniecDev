@@ -33,6 +33,7 @@
         <Using Include="Xunit"/>
         <Using Include="Shouldly"/>
         <Using Include="NSubstitute"/>
+        <Using Include="LotroKoniecDev.DesktopApp.Tests.Unit.Shared.TestWait" Static="true"/>
     </ItemGroup>
 
     <ItemGroup>

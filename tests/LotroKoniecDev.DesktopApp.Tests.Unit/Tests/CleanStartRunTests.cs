@@ -213,7 +213,7 @@ public sealed class CleanStartRunTests
 
                 // Act
                 Task play = viewModel.PlayAsync();
-                await WaitForTheQuestion(viewModel);
+                await WaitUntil(() => viewModel.Access.IsPanelVisible);
                 (string?, bool, bool) snapshot = (
                     viewModel.Access.QuestionText,
                     viewModel.Access.IsGameFileOnlyOffered,
@@ -553,7 +553,7 @@ public sealed class CleanStartRunTests
             {
                 PatchAndPlayViewModel viewModel = Create(builder);
                 Task play = viewModel.PlayAsync();
-                await WaitForTheQuestion(viewModel);
+                await WaitUntil(() => viewModel.Access.IsPanelVisible);
 
                 // Act: „Napraw teksty” in the settings window, which may change what the run needs.
                 builder.CleanStarts.Request(ViewModelBuilder.SavedDatFilePath);
@@ -581,7 +581,7 @@ public sealed class CleanStartRunTests
             {
                 PatchAndPlayViewModel viewModel = Create(builder);
                 Task play = viewModel.PlayAsync();
-                await WaitForTheQuestion(viewModel);
+                await WaitUntil(() => viewModel.Access.IsPanelVisible);
 
                 // Act: „Anuluj naprawę tekstów” in the settings window, after which the run needs other rights.
                 builder.CleanStarts.Withdraw(ViewModelBuilder.SavedDatFilePath);
@@ -689,28 +689,13 @@ public sealed class CleanStartRunTests
             {
                 PatchAndPlayViewModel viewModel = Create(builder);
                 Task play = viewModel.PlayAsync();
-                await WaitForTheQuestion(viewModel);
+                await WaitUntil(() => viewModel.Access.IsPanelVisible);
                 button(viewModel).Execute(null);
                 await play;
                 Dispatcher.UIThread.RunJobs();
                 return new RunResult(viewModel.StatusText, viewModel.Report.IsVisible);
             },
             CancellationToken.None);
-
-    private static async Task WaitForTheQuestion(PatchAndPlayViewModel viewModel)
-    {
-        DateTime deadline = DateTime.UtcNow.AddSeconds(10);
-        while (!viewModel.Access.IsPanelVisible)
-        {
-            if (DateTime.UtcNow > deadline)
-            {
-                throw new TimeoutException("The app did not ask about the game folder.");
-            }
-
-            await Task.Delay(TimeSpan.FromMilliseconds(20));
-            Dispatcher.UIThread.RunJobs();
-        }
-    }
 
     private sealed record RunResult(string Status, bool IsReportOffered);
 }

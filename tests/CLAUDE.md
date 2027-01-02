@@ -91,6 +91,8 @@ mutation score drops below it. It is a calibrated starting point; adjust it in t
 - **Avalonia.Headless**: the desktop app's UI tests (#41) run the real `App` and windows on
   Avalonia's headless platform. One session per run (`HeadlessSessionFixture`), and every window
   is touched only inside `Session.Dispatch`, on the session's UI thread.
+  A test waits for the app only through `TestWait.WaitUntil`, never with its own loop: its error
+  names what never came (#1861).
 - **Microsoft.AspNetCore.Mvc.Testing**: the in-memory hosts of the three integration suites.
 - **Testcontainers** (PostgreSQL, RabbitMQ) and **Microsoft.Playwright**: real databases, brokers
   and the E2E stacks.

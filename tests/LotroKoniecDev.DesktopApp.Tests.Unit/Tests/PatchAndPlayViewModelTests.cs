@@ -877,15 +877,5 @@ public sealed class PatchAndPlayViewModelTests
             },
             CancellationToken.None);
 
-    private static async Task WaitUntil(Func<bool> condition)
-    {
-        DateTime deadline = DateTime.UtcNow.AddSeconds(10);
-        while (!condition() && DateTime.UtcNow < deadline)
-        {
-            await Task.Delay(TimeSpan.FromMilliseconds(20));
-            Dispatcher.UIThread.RunJobs();
-        }
-    }
-
     private sealed record RunResult(string Status, int Percent, bool IsIndeterminate, bool GateBusy, bool CanStartAgain);
 }

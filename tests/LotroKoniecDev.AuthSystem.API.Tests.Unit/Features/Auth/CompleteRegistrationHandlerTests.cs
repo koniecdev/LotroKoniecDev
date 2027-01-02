@@ -14,9 +14,9 @@ using NSubstitute;
 namespace LotroKoniecDev.AuthSystem.API.Tests.Unit.Features.Auth;
 
 /// <summary>
-/// What the handler refuses before it writes anything. The page asks the same questions first, so a test of
-/// the page never gets these answers; they count when the link dies or the address is taken in between
-/// (ADR-0093).
+/// What the handler refuses before it writes anything. The page checks the link, the address and the username
+/// first, so a test of the page rarely gets these answers; they count when the link dies or the address is
+/// taken in between (ADR-0093). The password rules are checked only here.
 /// </summary>
 public sealed class CompleteRegistrationHandlerTests : IDisposable
 {

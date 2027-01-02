@@ -52,8 +52,8 @@ internal static class EventIds
     public const int UserLoggedOut = 2260;
     public const int SignOutFoundNoSession = 2261;
 
-    // Registration (2270-2279). 2273 is the sign-up form, the rest the page behind the mailed link. 2275 is
-    // retired: the dispatch logs 2775 instead (ADR-0093).
+    // Registration (2270-2279). 2273 is the sign-up form; 2271, 2272 and 2274 are the page behind the mailed
+    // link. Nothing logs 2270. 2275 is retired: the dispatch logs 2775 instead (ADR-0093).
     public const int RegisterEmailFallback = 2270;
     public const int RegisterConcurrentRace = 2271;
     public const int RegisterReservedAddressRefused = 2272;

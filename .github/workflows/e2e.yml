@@ -4,8 +4,8 @@ name: E2E
 #   - e2e:          builds the auth/tms/migrator images, boots Postgres + migrator + both APIs, and drives
 #                   the core loop over real HTTP with real auth-api tokens.
 #   - e2e-frontend: additionally builds the Frontend image, boots the whole browser-facing stack (+ Mailpit +
-#                   the official Testcontainers Playwright browser), and drives the register→confirm→login→
-#                   logout loop in a real headless Chromium (ADR-0009).
+#                   the official Testcontainers Playwright browser), and drives the register→finish from the
+#                   mail→login→logout loop in a real headless Chromium (ADR-0009).
 # Both projects are named `...E2E.Tests` (not `*.Tests.Unit`/`*.Tests.Integration`), so pr-verify/ci skip
 # them by convention, and the suite runs automatically in exactly ONE place: Dependabot PRs whose diff
 # touches `Directory.Packages.props`, `.config/dotnet-tools.json`, a `Dockerfile*` (CI-03 / #405) or

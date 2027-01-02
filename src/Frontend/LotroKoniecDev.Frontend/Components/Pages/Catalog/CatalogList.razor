@@ -48,7 +48,7 @@ else
                     {
                         <tr>
                             <td class="col-entry-name"><a href="@(new CatalogEntryAddress(Query, item.Did).ToPageRelativeUri())">@item.Name</a></td>
-                            <td>@(item.Category ?? CatalogLevelDisplay.None)</td>
+                            <td>@Category(item.Category)</td>
                             <td class="col-num">@CatalogLevelDisplay.Text(item.Level)</td>
                             <td class="col-entry-progress"><CatalogProgressBar Progress="@item.Progress"/></td>
                         </tr>
@@ -118,6 +118,18 @@ else
     {
         _result = await Loader.LoadEntriesAsync(Query.ToListRequest(), CancellationToken.None);
     }
+
+    private RenderFragment Category(string? category) =>
+        @<text>
+            @if (category is not null && Query.ToCategoryRelativeUri(category) is { } uri)
+            {
+                <a href="@uri">@category</a>
+            }
+            else
+            {
+                @(category ?? CatalogLevelDisplay.None)
+            }
+        </text>;
 
     private RenderFragment SortableHeader(string label, string sortKey) =>
         @<th scope="col" aria-sort="@Query.AriaSortOf(sortKey)">

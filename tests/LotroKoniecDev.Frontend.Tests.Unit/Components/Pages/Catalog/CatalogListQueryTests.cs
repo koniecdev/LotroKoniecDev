@@ -29,7 +29,8 @@ public sealed class CatalogListQueryTests
     [InlineData("Deed", "Deed")]
     [InlineData("deed", "Deed")]
     [InlineData(" QUEST ", "Quest")]
-    [InlineData("Item", "Item")]
+    [InlineData("item", "Item")]
+    [InlineData("NewerKind", "NewerKind")]
     [InlineData("1", "1")]
     public void From_Kind_KeepsAnUnknownOneAsItIs(string? kind, string expected)
     {
@@ -138,6 +139,33 @@ public sealed class CatalogListQueryTests
         From().ToClearedRelativeUri().ShouldBe("/catalog?kind=Quest");
     }
 
+    [Theory]
+    [InlineData("Quest", null, null, "/catalog")]
+    [InlineData("deed", "Lore", null, "/catalog")]
+    [InlineData("Quest", null, "Shire", "/catalog")]
+    [InlineData("Item", null, null, null)]
+    [InlineData("Item", "Quest Item", null, "/catalog?kind=Item")]
+    [InlineData("Item", null, "Shire", "/catalog?kind=Item")]
+    [InlineData("NewerKind", null, null, null)]
+    [InlineData("NewerKind", "Lore", null, "/catalog?kind=NewerKind")]
+    public void ToOtherChoiceRelativeUri_LeadsToTheStartPageOnlyForAKindThatIsThere(
+        string kind, string? category, string? zone, string? expected)
+    {
+        From(kind, category, zone, search: "axe", sort: "name").ToOtherChoiceRelativeUri().ShouldBe(expected);
+    }
+
+    [Theory]
+    [InlineData("Quest", null, null)]
+    [InlineData("Deed", null, null)]
+    [InlineData("Item", null, "/catalog?kind=Item&category=Armour%3A%20Head")]
+    [InlineData("Item", "Quest Item", null)]
+    [InlineData("NewerKind", null, "/catalog?kind=NewerKind&category=Armour%3A%20Head")]
+    public void ToCategoryRelativeUri_LeadsToTheWholeListOfACategoryThatTheStartPageDoesNotHave(
+        string kind, string? category, string? expected)
+    {
+        From(kind, category, search: "axe", sort: "name", page: "3").ToCategoryRelativeUri("Armour: Head").ShouldBe(expected);
+    }
+
     [Fact]
     public void Of_ARowOfTheStartPage_AsksForTheWholeZoneOrForTheOneCategory()
     {
@@ -172,10 +200,10 @@ public sealed class CatalogListQueryTests
     [Fact]
     public void EveryLink_WithAKindThePageDoesNotKnow_KeepsIt()
     {
-        CatalogListQuery query = From(kind: "Item");
+        CatalogListQuery query = From(kind: "NewerKind");
 
-        query.ToPageRelativeUri(2).ShouldBe("/catalog?kind=Item&page=2");
-        query.ToSortRelativeUri(CatalogEntrySortKeys.Name).ShouldBe("/catalog?kind=Item&sort=name");
+        query.ToPageRelativeUri(2).ShouldBe("/catalog?kind=NewerKind&page=2");
+        query.ToSortRelativeUri(CatalogEntrySortKeys.Name).ShouldBe("/catalog?kind=NewerKind&sort=name");
     }
 
     [Theory]

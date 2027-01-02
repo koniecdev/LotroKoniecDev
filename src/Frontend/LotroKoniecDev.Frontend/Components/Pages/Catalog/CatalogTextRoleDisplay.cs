@@ -3,8 +3,9 @@ using System.Globalization;
 namespace LotroKoniecDev.Frontend.Components.Pages.Catalog;
 
 /// <summary>
-/// The Polish names of the roles a text can have in a quest or a deed (spec 0008). A role is plain text for a
-/// client, and one that is not here shows as it is.
+/// The Polish names of the roles a text can have (spec 0008). A role with a capital letter is our word, any other is
+/// the name of an attribute in the LOTRO Companion file. A role is plain text for a client, and one that is not here
+/// shows as it is.
 /// </summary>
 internal static class CatalogTextRoleDisplay
 {
@@ -23,6 +24,12 @@ internal static class CatalogTextRoleDisplay
         "EndDialog" => "Kwestia przy wyjściu z instancji",
         "CompletionComment" => "Komentarz po ukończeniu zadania",
         "LoreInfo" => "Tekst fabularny",
+        // The name of an item, which the import found by its key (#374).
+        "FoundName" => "Nazwa",
+        "description" => "Opis",
+        "pluralName" => "Liczba mnoga",
+        "descriptionOverride" => "Opis statystyki",
+        "label" => "Opis efektu",
         Other => "Inny tekst",
         _ => role
     };

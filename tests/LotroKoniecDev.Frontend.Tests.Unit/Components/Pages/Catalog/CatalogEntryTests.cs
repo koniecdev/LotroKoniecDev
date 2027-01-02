@@ -91,13 +91,13 @@ public sealed class CatalogEntryTests : BunitContext
     public void Render_TheWayBackToTheList_CarriesTheStoredKindWhateverTheAddressSays()
     {
         // Arrange: a kind this website does not know, because for one it knows the list has its own spelling.
-        StubEntry(Entry(Text("Name", Row("Pipe-weed"))) with { Kind = "Item" });
+        StubEntry(Entry(Text("Name", Row("Pipe-weed"))) with { Kind = "NewerKind" });
 
         // Act
-        IRenderedComponent<CatalogEntryComponent> component = Open("item");
+        IRenderedComponent<CatalogEntryComponent> component = Open("newerkind");
 
         // Assert
-        component.Find(".head-actions a").GetAttribute("href").ShouldBe("/catalog?kind=Item");
+        component.Find(".head-actions a").GetAttribute("href").ShouldBe("/catalog?kind=NewerKind");
     }
 
     [Fact]
@@ -490,7 +490,8 @@ public sealed class CatalogEntryTests : BunitContext
     [InlineData("Quest", "saved", "Tłumaczenie zapisano. To był ostatni tekst tego zadania.")]
     [InlineData("Quest", "unchanged", "To był ostatni tekst tego zadania.")]
     [InlineData("Deed", "saved", "Tłumaczenie zapisano. To był ostatni tekst tego czynu.")]
-    [InlineData("Item", "unchanged", "To był ostatni tekst tego wpisu.")]
+    [InlineData("Item", "unchanged", "To był ostatni tekst tego przedmiotu.")]
+    [InlineData("NewerKind", "unchanged", "To był ostatni tekst tego wpisu.")]
     public void Render_AfterTheLastText_SaysSoAndWhetherItWasSaved(string kind, string lastText, string expected)
     {
         StubEntry(Entry(Text("Name", Row("One"))) with { Kind = kind });

@@ -87,7 +87,8 @@ public sealed class CatalogEntryAddressTests
 
     [Theory]
     [InlineData("quest%2F5", "Quest")]
-    [InlineData("Item/5", "Item")]
+    [InlineData("item/5", "Item")]
+    [InlineData("NewerKind/5", "NewerKind")]
     [InlineData("Quest5/5", "Quest5")]
     public void FromEditorUri_AKindInAnyCase_IsWellFormed(string entry, string expectedKind)
     {

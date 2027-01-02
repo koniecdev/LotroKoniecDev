@@ -134,7 +134,7 @@ public sealed class CatalogTests : BunitContext
         IRenderedComponent<CatalogComponent> component = Open("?category=Shire&progress=InProgress&pageSize=25&search=bird");
 
         // Assert
-        OptionsOf(component, "kind").ShouldBe(["Quest: Zadania", "Deed: Czyny"]);
+        OptionsOf(component, "kind").ShouldBe(["Quest: Zadania", "Deed: Czyny", "Item: Przedmioty"]);
         OptionsOf(component, "progress").ShouldBe(
         [
             ": Wszystkie", "Untouched: Nic nie zatwierdzono", "InProgress: Częściowo zatwierdzone",
@@ -194,7 +194,7 @@ public sealed class CatalogTests : BunitContext
 
         // Assert
         ChosenIn(component, "kind").ShouldBe(["Deed"]);
-        OptionsOf(component, "kind").ShouldBe(["Quest: Zadania", "Deed: Czyny"]);
+        OptionsOf(component, "kind").ShouldBe(["Quest: Zadania", "Deed: Czyny", "Item: Przedmioty"]);
     }
 
     [Fact]
@@ -231,7 +231,8 @@ public sealed class CatalogTests : BunitContext
     [InlineData("?kind=deed&sort=name", 0, "Brak danych", "Katalog nie ma jeszcze danych dla rodzaju „Czyny”. Pojawią się tutaj, gdy administrator je wczyta.")]
     [InlineData("?category=Shire", 0, "Brak wyników", "Żaden wpis nie pasuje do wybranych filtrów.")]
     [InlineData("?kind=Deed&zone=Yondershire", 0, "Brak wyników", "Żaden wpis nie pasuje do wybranych filtrów.")]
-    [InlineData("?kind=Item", 0, "Brak danych", "Katalog nie ma danych dla rodzaju „Item”.")]
+    [InlineData("?kind=Item", 0, "Brak danych", "Katalog nie ma jeszcze danych dla rodzaju „Przedmioty”. Pojawią się tutaj, gdy administrator je wczyta.")]
+    [InlineData("?kind=NewerKind", 0, "Brak danych", "Katalog nie ma danych dla rodzaju „NewerKind”.")]
     [InlineData("?search=zzz", 0, "Brak wyników", "Żaden wpis nie pasuje do wybranych filtrów.")]
     [InlineData("?progress=Complete", 0, "Brak wyników", "Żaden wpis nie pasuje do wybranych filtrów.")]
     [InlineData("?page=9", 60, "Brak wyników", "Ta lista nie ma tylu stron. Wróć do pierwszej albo ostatniej strony.")]
@@ -257,11 +258,11 @@ public sealed class CatalogTests : BunitContext
         StubEntries(new PaginationResponse<CatalogEntryListItemResponse> { Items = [], Page = 1, PageSize = 50, TotalCount = 0 });
 
         // Act
-        IRenderedComponent<CatalogComponent> component = Open("?kind=Item");
+        IRenderedComponent<CatalogComponent> component = Open("?kind=NewerKind");
 
         // Assert
-        OptionsOf(component, "kind").ShouldBe(["Quest: Zadania", "Deed: Czyny", "Item: Item"]);
-        ChosenIn(component, "kind").ShouldBe(["Item"]);
+        OptionsOf(component, "kind").ShouldBe(["Quest: Zadania", "Deed: Czyny", "Item: Przedmioty", "NewerKind: NewerKind"]);
+        ChosenIn(component, "kind").ShouldBe(["NewerKind"]);
     }
 
     [Fact]
@@ -362,6 +363,38 @@ public sealed class CatalogTests : BunitContext
         component.Find(".chosen-name a").GetAttribute("href").ShouldBe("/catalog");
         component.FindAll("form[method=get] input[type=hidden]")
             .Select(field => $"{field.GetAttribute("name")}: {field.GetAttribute("value")}").ShouldBe(hiddenFields);
+    }
+
+    [Fact]
+    public void Render_TheWholeListOfItems_OffersNoOtherNameButLinksEveryCategory()
+    {
+        // Arrange: class 0 of the items is no category.
+        StubEntries(Entry("Iron Helm", "Armour: Head") with { Kind = "Item" }, Entry("Lever", category: null) with { Kind = "Item" });
+
+        // Act
+        IRenderedComponent<CatalogComponent> component = Open("?kind=Item");
+
+        // Assert
+        component.Find(".chosen-name").TextContent.ShouldBe("Wszystkie");
+        component.FindAll(".chosen-name a").ShouldBeEmpty();
+        component.FindAll("tbody tr").Select(row => row.Children[1].TextContent.Trim()).ShouldBe(["Armour: Head", "—"]);
+        component.FindAll("tbody tr td:nth-child(2) a").ShouldHaveSingleItem()
+            .GetAttribute("href").ShouldBe("/catalog?kind=Item&category=Armour%3A%20Head");
+    }
+
+    [Fact]
+    public void Render_TheItemsOfOneCategory_LeadsBackToTheWholeListOfItems()
+    {
+        // Arrange
+        StubEntries(Entry("Iron Helm", "Armour: Head") with { Kind = "Item" });
+
+        // Act
+        IRenderedComponent<CatalogComponent> component = Open("?kind=Item&category=Armour: Head");
+
+        // Assert
+        component.Find(".chosen-name").TextContent.ShouldBe("Armour: Head · zmień");
+        component.Find(".chosen-name a").GetAttribute("href").ShouldBe("/catalog?kind=Item");
+        component.FindAll("tbody tr td:nth-child(2) a").ShouldBeEmpty();
     }
 
     [Fact]
@@ -509,8 +542,11 @@ public sealed class CatalogTests : BunitContext
         return Render<CatalogComponent>();
     }
 
-    private void StubEntries(CatalogEntryListItemResponse entry) =>
-        StubEntries(new PaginationResponse<CatalogEntryListItemResponse> { Items = [entry], Page = 1, PageSize = 50, TotalCount = 1 });
+    private void StubEntries(params CatalogEntryListItemResponse[] entries) =>
+        StubEntries(new PaginationResponse<CatalogEntryListItemResponse>
+        {
+            Items = entries, Page = 1, PageSize = 50, TotalCount = entries.Length
+        });
 
     private void StubEntries(PaginationResponse<CatalogEntryListItemResponse> page) =>
         _client

@@ -71,7 +71,8 @@ public sealed class EditorCatalogEntryTests : BunitContext
     [Theory]
     [InlineData("Quest", "zadania")]
     [InlineData("Deed", "czynu")]
-    [InlineData("Item", "wpisu")]
+    [InlineData("Item", "przedmiotu")]
+    [InlineData("NewerKind", "wpisu")]
     public void Render_FromAnEntryOfAnyKind_NamesTheKindInTheWayBack(string kind, string expected)
     {
         StubRow(Row(Membership() with { Kind = kind }));
@@ -86,7 +87,8 @@ public sealed class EditorCatalogEntryTests : BunitContext
     [Theory]
     [InlineData("Quest", "zadania")]
     [InlineData("Deed", "czynu")]
-    [InlineData("Item", "wpisu")]
+    [InlineData("Item", "przedmiotu")]
+    [InlineData("NewerKind", "wpisu")]
     public void Render_WhenNeitherTheEntryNorTheNextTextCouldBeRead_NamesTheKindInBothSentences(string kind, string expected)
     {
         // Arrange
@@ -123,7 +125,8 @@ public sealed class EditorCatalogEntryTests : BunitContext
     [Theory]
     [InlineData("Quest", "zadania")]
     [InlineData("Deed", "czynu")]
-    [InlineData("Item", "wpisu")]
+    [InlineData("Item", "przedmiotu")]
+    [InlineData("NewerKind", "wpisu")]
     public void Render_WhenTheNextTextDidNotOpenAndTheEntryNoLongerUsesThisOne_DoesNotAskToTryAgain(string kind, string expected)
     {
         // Arrange
@@ -433,6 +436,33 @@ public sealed class EditorCatalogEntryTests : BunitContext
 
         // Assert
         PlacesOf(component).ShouldBe(expected.Split('|'));
+    }
+
+    /// <summary>One description of an item stands in 171 items (#374).</summary>
+    [Theory]
+    [InlineData(10, null)]
+    [InlineData(11, "Pokaż pozostałe (1)")]
+    [InlineData(171, "Pokaż pozostałe (161)")]
+    public void Render_ATextOfManyItems_FoldsTheEntriesAfterTheTenthOne(int items, string? expectedFold)
+    {
+        // Arrange: the first item uses the text twice, and only entries count.
+        CatalogEntryMembershipResponse[] places =
+        [
+            .. Enumerable.Range(1, items).Select(did =>
+                new CatalogEntryMembershipResponse(did, "Item", $"Letter {did}", "description", ObjectiveIndex: null))
+        ];
+        StubRow(Row([places[0] with { Role = "label" }, .. places]));
+
+        // Act
+        IRenderedComponent<EditorComponent> component = Open("");
+
+        // Assert
+        component.FindAll(".panel-body > .catalog-place-list li").Count.ShouldBe(10);
+        component.FindAll(".catalog-places summary").Select(TextOf).ShouldBe(expectedFold is null ? [] : [expectedFold]);
+        component.FindAll(".catalog-places details[open]").ShouldBeEmpty();
+        component.FindAll(".catalog-places a").Select(link => link.GetAttribute("href"))
+            .ShouldBe(Enumerable.Range(1, items).Select(did => $"/catalog/Item/{did}"));
+        PlacesOf(component)[0].ShouldBe("Przedmiot: Letter 1 → Opis efektu, Opis");
     }
 
     /// <summary>Two kinds can share a DID (ADR-0086 §3).</summary>

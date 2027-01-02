@@ -10,7 +10,8 @@ public sealed class CatalogDisplayTests
     [InlineData("Quest", "Zadania")]
     [InlineData("Deed", "Czyny")]
     [InlineData("deed", "Czyny")]
-    [InlineData("Item", "Item")]
+    [InlineData("Item", "Przedmioty")]
+    [InlineData("NewerKind", "NewerKind")]
     public void KindLabel_ShowsAnUnknownKindAsItIs(string kind, string expected)
     {
         CatalogKindDisplay.Label(kind).ShouldBe(expected);
@@ -20,7 +21,8 @@ public sealed class CatalogDisplayTests
     [InlineData("Quest", "Zadanie")]
     [InlineData("Deed", "Czyn")]
     [InlineData("deed", "Czyn")]
-    [InlineData("Item", "Item")]
+    [InlineData("Item", "Przedmiot")]
+    [InlineData("NewerKind", "NewerKind")]
     public void KindSingularLabel_ShowsAnUnknownKindAsItIs(string kind, string expected)
     {
         CatalogKindDisplay.SingularLabel(kind).ShouldBe(expected);
@@ -30,7 +32,8 @@ public sealed class CatalogDisplayTests
     [InlineData("Quest", "zadania")]
     [InlineData("Deed", "czynu")]
     [InlineData("deed", "czynu")]
-    [InlineData("Item", "wpisu")]
+    [InlineData("Item", "przedmiotu")]
+    [InlineData("NewerKind", "wpisu")]
     public void KindGenitive_CallsAnUnknownKindAnEntry(string kind, string expected)
     {
         CatalogKindDisplay.Genitive(kind).ShouldBe(expected);
@@ -39,6 +42,7 @@ public sealed class CatalogDisplayTests
     [Theory]
     [InlineData("Quest", "Wszystkie zadania")]
     [InlineData("Deed", "Wszystkie czyny")]
+    [InlineData("Item", "Wszystkie przedmioty")]
     public void KindWholeListLabel_NamesTheKind(string kind, string expected)
     {
         CatalogKindDisplay.WholeListLabel(kind).ShouldBe(expected);
@@ -132,7 +136,9 @@ public sealed class CatalogDisplayTests
         CatalogTextRoleDisplay.PlaceLabel(role, step).ShouldBe(expected);
     }
 
-    /// <summary>Every role the import writes for a quest or a deed, the API's own <c>Other</c>, and one we do not know.</summary>
+    /// <summary>
+    /// Every role the import writes for a quest, a deed or an item, the API's own <c>Other</c>, and one we do not know.
+    /// </summary>
     [Theory]
     [InlineData("Name", "Nazwa")]
     [InlineData("Description", "Opis")]
@@ -145,6 +151,11 @@ public sealed class CatalogDisplayTests
     [InlineData("CompletionComment", "Komentarz po ukończeniu zadania")]
     [InlineData("LoreInfo", "Tekst fabularny")]
     [InlineData("Other", "Inny tekst")]
+    [InlineData("FoundName", "Nazwa")]
+    [InlineData("description", "Opis")]
+    [InlineData("pluralName", "Liczba mnoga")]
+    [InlineData("descriptionOverride", "Opis statystyki")]
+    [InlineData("label", "Opis efektu")]
     [InlineData("Tooltip", "Tooltip")]
     public void TextRoleLabel_ShowsAnUnknownRoleAsItIs(string role, string expected)
     {

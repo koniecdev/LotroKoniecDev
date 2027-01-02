@@ -9,7 +9,7 @@
 <section class="container page-head">
     <div>
         <h1>Katalog treści gry</h1>
-        <p class="lede">Zadania i czyny z gry. Przy każdym widać, ile jego tekstów jest już zatwierdzonych.</p>
+        <p class="lede">Zadania, czyny i przedmioty z gry. Przy każdym widać, ile jego tekstów jest już zatwierdzonych.</p>
     </div>
 </section>
 
@@ -47,7 +47,7 @@ else
                 </div>
                 <div class="field field-chosen">
                     <span class="field-label">Kategoria</span>
-                    <p class="chosen-name">@(_query.ChosenName ?? "Wszystkie") · <a href="@CatalogListQuery.PagePath">zmień</a></p>
+                    <p class="chosen-name">@(_query.ChosenName ?? "Wszystkie")@if (_query.ToOtherChoiceRelativeUri() is { } otherChoice) {<text> · <a href="@otherChoice">zmień</a></text>}</p>
                 </div>
                 <div class="field field-progress">
                     <label for="progress">Postęp</label>

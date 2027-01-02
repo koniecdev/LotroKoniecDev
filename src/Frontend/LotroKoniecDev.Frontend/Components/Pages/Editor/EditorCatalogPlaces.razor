@@ -1,27 +1,30 @@
 @using LotroKoniecDev.Frontend.Components.Pages.Catalog
 @using LotroKoniecDev.TranslationSystem.Contracts.CatalogEntries
 
-@* Every place where the catalog uses this text, one line per entry (#371). *@
+@* Every place where the catalog uses this text, one line per entry (#371). One text can stand in 171 items, so a long
+   list is folded (#374). *@
 <section class="panel catalog-places" aria-labelledby="catalog-places-title">
     <header class="panel-head">
         <h2 id="catalog-places-title">W katalogu</h2>
     </header>
     <div class="panel-body">
-        <ul class="catalog-place-list">
-            @foreach (IGrouping<(string Kind, int Did), CatalogEntryMembershipResponse> entry in Memberships.GroupBy(place => (place.Kind, place.Did)))
-            {
-                <li>
-                    <a href="@AddressOf(entry.First()).ToPageRelativeUri()">@CatalogKindDisplay.EntryTitle(entry.Key.Kind, entry.First().Name)</a>
-                    <span aria-hidden="true">→</span>
-                    <span class="text-dim">@string.Join(", ", entry.Select(place => CatalogTextRoleDisplay.PlaceLabel(place.Role, place.ObjectiveIndex)))</span>
-                </li>
-            }
-        </ul>
+        @Places(_entries.Take(MaxShownEntries))
+        @if (_entries.Count > MaxShownEntries)
+        {
+            <details class="entry-folded">
+                <summary>Pokaż pozostałe (@(_entries.Count - MaxShownEntries))</summary>
+                @Places(_entries.Skip(MaxShownEntries))
+            </details>
+        }
     </div>
 </section>
 
 @code
 {
+    private const int MaxShownEntries = 10;
+
+    private IReadOnlyList<IGrouping<(string Kind, int Did), CatalogEntryMembershipResponse>> _entries = [];
+
     [Parameter, EditorRequired]
     public required IReadOnlyList<CatalogEntryMembershipResponse> Memberships { get; set; }
 
@@ -31,6 +34,21 @@
     /// </summary>
     [Parameter]
     public CatalogEntryAddress? Origin { get; set; }
+
+    protected override void OnParametersSet() =>
+        _entries = [.. Memberships.GroupBy(place => (place.Kind, place.Did))];
+
+    private RenderFragment Places(IEnumerable<IGrouping<(string Kind, int Did), CatalogEntryMembershipResponse>> entries) =>
+        @<ul class="catalog-place-list">
+            @foreach (IGrouping<(string Kind, int Did), CatalogEntryMembershipResponse> entry in entries)
+            {
+                <li>
+                    <a href="@AddressOf(entry.First()).ToPageRelativeUri()">@CatalogKindDisplay.EntryTitle(entry.Key.Kind, entry.First().Name)</a>
+                    <span aria-hidden="true">→</span>
+                    <span class="text-dim">@string.Join(", ", entry.Select(place => CatalogTextRoleDisplay.PlaceLabel(place.Role, place.ObjectiveIndex)))</span>
+                </li>
+            }
+        </ul>;
 
     private CatalogEntryAddress AddressOf(CatalogEntryMembershipResponse place) =>
         Origin is not null && Origin.Names(place) ? Origin : CatalogEntryAddress.Of(place.Kind, place.Did);

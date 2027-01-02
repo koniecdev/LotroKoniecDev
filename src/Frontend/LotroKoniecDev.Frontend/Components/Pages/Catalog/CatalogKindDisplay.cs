@@ -11,8 +11,15 @@ internal static class CatalogKindDisplay
 
     private const string Deed = "Deed";
 
+    private const string Item = "Item";
+
     /// <summary>In the order they are shown.</summary>
-    public static IReadOnlyList<string> Kinds { get; } = [Default, Deed];
+    public static IReadOnlyList<string> Kinds { get; } = [Default, Deed, Item];
+
+    /// <summary>The kinds with a column on the start page, which shows the categories of no other kind (#374).</summary>
+    public static IReadOnlyList<string> StartPageKinds { get; } = [Default, Deed];
+
+    public static bool IsOnStartPage(string kind) => StartPageKinds.Contains(kind, StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Our spelling of a kind we know, because the API matches a kind in any letter case. Else null.</summary>
     public static string? FindKnown(string kind) =>
@@ -22,6 +29,7 @@ internal static class CatalogKindDisplay
     {
         Default => "Zadania",
         Deed => "Czyny",
+        Item => "Przedmioty",
         _ => kind
     };
 
@@ -33,6 +41,7 @@ internal static class CatalogKindDisplay
     {
         Default => "Zadanie",
         Deed => "Czyn",
+        Item => "Przedmiot",
         _ => kind
     };
 
@@ -41,6 +50,7 @@ internal static class CatalogKindDisplay
     {
         Default => "zadania",
         Deed => "czynu",
+        Item => "przedmiotu",
         _ => "wpisu"
     };
 

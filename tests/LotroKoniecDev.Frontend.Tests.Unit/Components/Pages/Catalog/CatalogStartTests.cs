@@ -98,7 +98,7 @@ public sealed class CatalogStartTests : BunitContext
     }
 
     [Fact]
-    public void Render_TheTwoWholeLists_LinksToEachKind()
+    public void Render_TheWholeLists_LinksToEachKind()
     {
         // Arrange
         StubGroups();
@@ -108,7 +108,11 @@ public sealed class CatalogStartTests : BunitContext
 
         // Assert
         component.FindAll(".catalog-whole-lists a").Select(link => (link.TextContent, link.GetAttribute("href"))).ShouldBe(
-            [("Wszystkie zadania", "/catalog?kind=Quest"), ("Wszystkie czyny", "/catalog?kind=Deed")]);
+        [
+            ("Wszystkie zadania", "/catalog?kind=Quest"),
+            ("Wszystkie czyny", "/catalog?kind=Deed"),
+            ("Wszystkie przedmioty", "/catalog?kind=Item")
+        ]);
     }
 
     [Fact]
@@ -124,6 +128,7 @@ public sealed class CatalogStartTests : BunitContext
         IElement row = component.FindAll(".catalog-row").ShouldHaveSingleItem();
         row.QuerySelector(".catalog-name").ShouldNotBeNull().TextContent.ShouldBe("Angmar");
         row.QuerySelector(".catalog-levels").ShouldNotBeNull().TextContent.ShouldBe("poziom 43–50");
+        row.QuerySelectorAll(".catalog-kind").Length.ShouldBe(2);
         row.QuerySelectorAll("a").Select(link => (link.TextContent, link.GetAttribute("href"))).ShouldBe(
             [("Zadania 209", "/catalog?kind=Quest&zone=Angmar"), ("Czyny 127", "/catalog?kind=Deed&zone=Angmar")]);
         row.QuerySelectorAll("[role=progressbar]").Select(bar => bar.GetAttribute("aria-valuenow")).ShouldBe(["12", "0"]);
@@ -313,7 +318,7 @@ public sealed class CatalogStartTests : BunitContext
         // Assert
         component.Find(".loading-indicator").TextContent.Trim().ShouldBe("Wczytywanie katalogu…");
         component.FindAll("[data-catalog-search]").ShouldHaveSingleItem();
-        component.FindAll(".catalog-whole-lists a").Count.ShouldBe(2);
+        component.FindAll(".catalog-whole-lists a").Count.ShouldBe(3);
         component.FindAll("[data-catalog-no-name]").ShouldBeEmpty();
     }
 
@@ -331,7 +336,7 @@ public sealed class CatalogStartTests : BunitContext
         // Assert
         component.Find(".error-message[role=alert]").TextContent.ShouldContain("Nie udało się wczytać krain i grup.");
         component.FindAll("[data-catalog-search]").ShouldHaveSingleItem();
-        component.FindAll(".catalog-whole-lists a").Count.ShouldBe(2);
+        component.FindAll(".catalog-whole-lists a").Count.ShouldBe(3);
     }
 
     [Fact]

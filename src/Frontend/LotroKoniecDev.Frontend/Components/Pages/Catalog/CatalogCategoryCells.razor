@@ -5,7 +5,7 @@
    heading. *@
 <span class="catalog-name">@Row.Name</span>
 <span class="catalog-levels">@CatalogGroupDisplay.Levels(Row)</span>
-@foreach (string kind in CatalogKindDisplay.Kinds)
+@foreach (string kind in CatalogKindDisplay.StartPageKinds)
 {
     @* Also when the row has no entry of this kind, so the numbers of all rows stand in columns. *@
     <span class="catalog-kind">

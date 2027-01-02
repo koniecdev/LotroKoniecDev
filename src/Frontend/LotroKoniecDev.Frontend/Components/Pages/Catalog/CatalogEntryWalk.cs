@@ -32,7 +32,8 @@ public sealed record CatalogEntryWalk(
             .. CatalogEntrySections.From(entry.Slots).AllInOrder.DistinctBy(slot => (slot.FileId, slot.GossipId))
         ];
 
-        // By the slot's own numbers: a text that an import removed from the game keeps its slot, but has no translation.
+        // By the slot's own numbers: a text that Companion names keeps its slot when an import removes it from the game,
+        // but it has no translation.
         int current = texts.FindIndex(slot => slot.FileId == fileId && slot.GossipId == gossipId);
         if (current < 0)
         {

@@ -19,10 +19,15 @@
         <div class="panel-body">
             <p class="lede">
                 Wgraj zip z plikami projektu LOTRO Companion: <code class="mono">quests.xml</code> (zadania),
-                <code class="mono">deeds.xml</code> (czyny) i listy kategorii z folderów
-                <code class="mono">enums</code> i <code class="mono">labels/en</code>. Zip z całymi danymi projektu
-                też działa. Import zastąpi wszystkie zadania, gdy w zipie jest plik zadań, i tak samo czyny.
-                Tłumaczeń nie zmienia.
+                <code class="mono">deeds.xml</code> (czyny), <code class="mono">items.xml</code> (przedmioty) i listy
+                kategorii z folderów <code class="mono">enums</code> i <code class="mono">labels/en</code>. Import
+                zastąpi wszystkie zadania, gdy w zipie jest plik zadań, i tak samo czyny i przedmioty. Tłumaczeń nie
+                zmienia.
+            </p>
+            <p class="lede">
+                Zip z całymi danymi projektu też działa, ale nie ma w nim przedmiotów: ich plik leży w osobnym
+                repozytorium <code class="mono">lotro-items-db</code>. Zip z przedmiotami potrzebuje też list ich
+                kategorii (<code class="mono">ItemClass</code>) z głównych danych.
             </p>
 
             @if (_summary is not null)

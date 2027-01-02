@@ -14,7 +14,8 @@ public sealed class CatalogImportResultTests : BunitContext
             [
                 new CatalogKindImportSummary("Quest", Entries: 11, Slots: 25, MatchedSlots: 23, DanglingSlots: 2),
                 new CatalogKindImportSummary("Deed", Entries: 12, Slots: 36, MatchedSlots: 33, DanglingSlots: 3),
-                new CatalogKindImportSummary("Item", Entries: 13, Slots: 47, MatchedSlots: 43, DanglingSlots: 4)
+                new CatalogKindImportSummary("Item", Entries: 13, Slots: 47, MatchedSlots: 43, DanglingSlots: 4),
+                new CatalogKindImportSummary("NewerKind", Entries: 14, Slots: 58, MatchedSlots: 53, DanglingSlots: 5)
             ],
             []);
 
@@ -23,7 +24,7 @@ public sealed class CatalogImportResultTests : BunitContext
         component.FindAll("thead th").Select(header => header.TextContent)
             .ShouldBe(["Rodzaj", "Wpisy", "Teksty", "Dopasowane", "Niedopasowane"]);
         component.FindAll("tbody tr").Select(row => string.Join('|', row.Children.Select(cell => cell.TextContent)))
-            .ShouldBe(["Zadania|11|25|23|2", "Czyny|12|36|33|3", "Item|13|47|43|4"]);
+            .ShouldBe(["Zadania|11|25|23|2", "Czyny|12|36|33|3", "Przedmioty|13|47|43|4", "NewerKind|14|58|53|5"]);
         component.FindAll(".notice-list").ShouldBeEmpty();
     }
 

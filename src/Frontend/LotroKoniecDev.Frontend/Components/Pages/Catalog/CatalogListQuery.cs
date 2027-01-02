@@ -94,6 +94,25 @@ public sealed record CatalogListQuery
             .ToPageRelativeUri(page: 1);
 
     /// <summary>
+    /// For „zmień” next to the chosen name: the page with the other ones. The start page has them for quests and deeds.
+    /// Any other kind has them only as links in its whole list, so there is no such page while that list is open.
+    /// </summary>
+    public string? ToOtherChoiceRelativeUri() =>
+        CatalogKindDisplay.IsOnStartPage(Kind) ? PagePath
+        : ChosenName is not null ? OfKind(Kind).ToPageRelativeUri(page: 1)
+        : null;
+
+    /// <summary>
+    /// For the category of a row: the whole list of that category. Null for a kind whose categories are on the start
+    /// page, and for a list that already shows one category.
+    /// </summary>
+    public string? ToCategoryRelativeUri(string category) =>
+        CatalogKindDisplay.IsOnStartPage(Kind) || Category is not null
+            ? null
+            : From(Kind, category, zone: null, search: null, progress: null, sort: null, page: null, pageSize: null)
+                .ToPageRelativeUri(page: 1);
+
+    /// <summary>
     /// For a column header: up on the first click, and the other way when the list is already sorted by it. A new
     /// order starts at the first page.
     /// </summary>

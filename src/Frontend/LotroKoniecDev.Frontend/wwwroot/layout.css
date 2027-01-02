@@ -2016,6 +2016,14 @@ details[open] > summary.catalog-row > .catalog-name::before {
     overflow-wrap: anywhere;
 }
 
+.catalog-places .entry-folded {
+    margin-top: 12px;
+}
+
+.catalog-places .entry-folded .catalog-place-list {
+    margin-top: 8px;
+}
+
 /* The editor's "other rows with the same text" panel (#1347). pre-wrap, so two Polish texts that differ
    only in spaces do not look the same. */
 .panel.same-source {

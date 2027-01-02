@@ -26,6 +26,7 @@ public sealed class CatalogQuestToPlayersFileTests : E2ETestBase
     public async Task An_uploaded_quest_is_translated_and_approved_and_its_texts_reach_the_players_file()
     {
         // Arrange: a built file before the two reads, so the rebuild of the rows' own import cannot come after them.
+        // A rebuild that an approval of another flow asked for ends while the translator signs up.
         await AuthActions.LoginAsync(Page, Fixture, Fixture.Admin);
         await Fixture.TranslationRows.EnsureSeededAsync(Page, Fixture.FrontendBaseUrl);
         TestUser translator = TestUser.CreateRandom();
@@ -56,8 +57,8 @@ public sealed class CatalogQuestToPlayersFileTests : E2ETestBase
         await SaveAsync(translatorPage, "Description", PolishDescription);
         string place = await translatorPage.Locator(".catalog-path [aria-current]").InnerTextAsync();
 
-        // Act: the admin approves the whole quest. The build time is read as late as it can be, because a rebuild
-        // that the upload asked for would end some time after it.
+        // Act: the admin approves both texts on the quest's page. The build time is read as late as it can be, because
+        // a rebuild that the upload asked for would end some time after it.
         await Page.GotoAsync($"{Fixture.FrontendBaseUrl}/catalog/Quest/{CatalogSeed.GoldenQuestDid}");
         await Page.GetByRole(AriaRole.Button, new() { Name = "Zaznacz gotowe (2)", Exact = true }).ClickAsync();
         await Page.GetByText("Zaznaczone teksty: 2.").WaitForAsync(LongWait);

@@ -1,13 +1,11 @@
+using System.Diagnostics;
 using FluentValidation;
 using FluentValidation.Results;
-using Microsoft.AspNetCore.Identity;
 using LotroKoniecDev.AuthSystem.API.ApiErrors;
 using LotroKoniecDev.AuthSystem.API.Common;
 using LotroKoniecDev.AuthSystem.API.Extensions;
-using LotroKoniecDev.AuthSystem.API.Services.ResponseTiming;
+using LotroKoniecDev.AuthSystem.API.Services.Accounts;
 using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.EmailConfirmation;
-using LotroKoniecDev.AuthSystem.Domain.Aggregates.ApplicationUsers.Entities;
-
 using LotroKoniecDev.SharedKernel.Constants;
 using LotroKoniecDev.SharedKernel.Messaging;
 using LotroKoniecDev.SharedKernel.Monads;
@@ -36,25 +34,16 @@ internal sealed partial class ConfirmEmail : IApiEndpoint
 
     internal sealed partial class Handler : ICommandHandler<Command, Result>
     {
-        /// <summary>
-        /// Lets every path verify exactly one hash.
-        /// </summary>
-        private static readonly string DummyPasswordHash =
-            new PasswordHasher<ApplicationUser>().HashPassword(new ApplicationUser(), "DummyP@ssw0rd!");
-
-        private readonly UserManager<ApplicationUser> _userManager;
-        private readonly IResponseTimeFloor _responseTimeFloor;
+        private readonly IEmailConfirmationService _emailConfirmationService;
         private readonly IValidator<Command> _validator;
         private readonly ILogger<Handler> _logger;
 
         public Handler(
-            UserManager<ApplicationUser> userManager,
-            IResponseTimeFloor responseTimeFloor,
+            IEmailConfirmationService emailConfirmationService,
             IValidator<Command> validator,
             ILogger<Handler> logger)
         {
-            _userManager = userManager;
-            _responseTimeFloor = responseTimeFloor;
+            _emailConfirmationService = emailConfirmationService;
             _validator = validator;
             _logger = logger;
         }
@@ -67,46 +56,28 @@ internal sealed partial class ConfirmEmail : IApiEndpoint
                 return Result.Failure(validationResult.ToValidationError(nameof(ConfirmEmail)));
             }
 
-            // The branches differ in cost: a wrong token fails at a cheap check, and a confirmed address
-            // returns before it (ADR-0059).
-            return await _responseTimeFloor.HoldAsync(
-                ResponseTimeFloors.AccountLookup,
-                () => ConfirmAsync(command));
+            return await _emailConfirmationService.ConfirmAsync(command.Email, command.Token, Answer);
         }
 
-        private async Task<Result> ConfirmAsync(Command command)
+        private Result Answer(EmailConfirmationOutcome outcome)
         {
-            ApplicationUser? user = await _userManager.FindByEmailAsync(command.Email);
-
-            // The dummy hash runs on every path: the second layer under the floor (ADR-0059 §5).
-            _ = _userManager.PasswordHasher.VerifyHashedPassword(
-                new ApplicationUser(), DummyPasswordHash, "DummyP@ssw0rd!");
-
-            if (user is null)
+            switch (outcome)
             {
-                return Result.Failure(AuthErrors.InvalidEmailConfirmationToken);
+                case { Status: EmailConfirmationStatus.Confirmed }:
+                    return Result.Success();
+
+                // Unlike the page, which shows success for a good token on a confirmed account (ADR-0059 §7).
+                case { Status: EmailConfirmationStatus.InvalidLink or EmailConfirmationStatus.AlreadyConfirmed }:
+                    return Result.Failure(AuthErrors.InvalidEmailConfirmationToken);
+
+                case { Status: EmailConfirmationStatus.Refused, UserId: { } userId, Errors: { } identityErrors }:
+                    string errors = string.Join(", ", identityErrors.Select(error => error.Description));
+                    LogEmailConfirmationFailed(_logger, userId, errors);
+                    return Result.Failure(AuthErrors.EmailConfirmationFailed(errors));
+
+                default:
+                    throw new UnreachableException($"An e-mail confirmation has no answer for '{outcome.Status}'.");
             }
-
-            if (user.EmailConfirmed)
-            {
-                return Result.Failure(AuthErrors.InvalidEmailConfirmationToken);
-            }
-
-            IdentityResult identityResult = await _userManager.ConfirmEmailAsync(user, command.Token);
-
-            if (identityResult.Succeeded)
-            {
-                return Result.Success();
-            }
-
-            if (identityResult.Errors.Any(e => e.Code is "InvalidToken"))
-            {
-                return Result.Failure(AuthErrors.InvalidEmailConfirmationToken);
-            }
-
-            string errors = string.Join(", ", identityResult.Errors.Select(e => e.Description));
-            LogEmailConfirmationFailed(_logger, user.Id, errors);
-            return Result.Failure(AuthErrors.EmailConfirmationFailed(errors));
         }
 
         [LoggerMessage(EventId = EventIds.EmailConfirmationFailed, Level = LogLevel.Warning, Message = "Email confirmation failed for user {UserId}. Errors: {Errors}")]

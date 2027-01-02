@@ -121,28 +121,6 @@ public sealed class ResponseTimeFloorTests
     }
 
     [Fact]
-    public async Task HoldAsync_ShouldWaitForTheFloor_WhenTheWorkReturnsNothing()
-    {
-        // Arrange
-        ResponseTimeFloor sut = new(_clock);
-        bool workRan = false;
-
-        // Act
-        Task holding = sut.HoldAsync(Floor, () =>
-        {
-            workRan = true;
-            return Task.CompletedTask;
-        });
-        bool answeredBeforeTheFloor = holding.IsCompleted;
-        _clock.Advance(Floor);
-        await holding.WaitAsync(CompletionTimeout);
-
-        // Assert
-        workRan.ShouldBeTrue();
-        answeredBeforeTheFloor.ShouldBeFalse();
-    }
-
-    [Fact]
     public async Task HoldAsync_ShouldRefuseANegativeFloor()
     {
         // Arrange

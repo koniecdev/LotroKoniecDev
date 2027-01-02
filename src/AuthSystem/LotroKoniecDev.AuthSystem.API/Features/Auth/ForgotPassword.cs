@@ -1,14 +1,9 @@
 using FluentValidation;
 using FluentValidation.Results;
-using Microsoft.AspNetCore.Identity;
 using LotroKoniecDev.AuthSystem.API.Common;
 using LotroKoniecDev.AuthSystem.API.Extensions;
-using LotroKoniecDev.AuthSystem.API.Outbox;
-using LotroKoniecDev.AuthSystem.API.Services.RateLimiting;
-using LotroKoniecDev.AuthSystem.API.Services.ResponseTiming;
+using LotroKoniecDev.AuthSystem.API.Services.Accounts;
 using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Password;
-using LotroKoniecDev.AuthSystem.Domain.Aggregates.ApplicationUsers.Entities;
-using LotroKoniecDev.AuthSystem.Persistence.DbContexts;
 using LotroKoniecDev.SharedKernel.Constants;
 using LotroKoniecDev.SharedKernel.Messaging;
 using LotroKoniecDev.SharedKernel.Monads;
@@ -34,34 +29,16 @@ internal sealed partial class ForgotPassword : IApiEndpoint
 
     internal sealed partial class Handler : ICommandHandler<Command, Result>
     {
-        /// <summary>
-        /// Lets every path verify exactly one hash.
-        /// </summary>
-        private static readonly string DummyPasswordHash =
-            new PasswordHasher<ApplicationUser>().HashPassword(new ApplicationUser(), "DummyP@ssw0rd!");
-
-        private readonly UserManager<ApplicationUser> _userManager;
-        private readonly AuthDbContext _db;
-        private readonly OutboxWriter _outboxWriter;
-        private readonly IPasswordResetRequestThrottle _throttle;
-        private readonly IResponseTimeFloor _responseTimeFloor;
+        private readonly IPasswordResetRequestService _passwordResetRequestService;
         private readonly IValidator<Command> _validator;
         private readonly ILogger<Handler> _logger;
 
         public Handler(
-            UserManager<ApplicationUser> userManager,
-            AuthDbContext db,
-            OutboxWriter outboxWriter,
-            IPasswordResetRequestThrottle throttle,
-            IResponseTimeFloor responseTimeFloor,
+            IPasswordResetRequestService passwordResetRequestService,
             IValidator<Command> validator,
             ILogger<Handler> logger)
         {
-            _userManager = userManager;
-            _db = db;
-            _outboxWriter = outboxWriter;
-            _throttle = throttle;
-            _responseTimeFloor = responseTimeFloor;
+            _passwordResetRequestService = passwordResetRequestService;
             _validator = validator;
             _logger = logger;
         }
@@ -74,43 +51,28 @@ internal sealed partial class ForgotPassword : IApiEndpoint
                 return Result.Failure(validationResult.ToValidationError(nameof(ForgotPassword)));
             }
 
-            // Only a real account with a permit writes an outbox row (ADR-0059).
-            return await _responseTimeFloor.HoldAsync(
-                ResponseTimeFloors.AccountLookup,
-                () => RequestResetAsync(command, cancellationToken));
+            return await _passwordResetRequestService.RequestAsync(
+                command.Email,
+                outcome => Answer(outcome, command.Email),
+                cancellationToken);
         }
 
-        private async Task<Result> RequestResetAsync(Command command, CancellationToken cancellationToken)
+        /// <summary>
+        /// Success on every branch, so nobody can learn which e-mails are registered.
+        /// </summary>
+        private Result Answer(PasswordResetRequestOutcome outcome, string email)
         {
-            ApplicationUser? user = await _userManager.FindByEmailAsync(command.Email);
-
-            // On every path: a real account's path is only a cheap outbox insert, so a dummy hash only for
-            // unknown addresses would make real accounts answer faster. The second layer under the floor
-            // (ADR-0059 §5).
-            _ = _userManager.PasswordHasher.VerifyHashedPassword(
-                new ApplicationUser(), DummyPasswordHash, "DummyP@ssw0rd!");
-
-            if (user is null)
+            switch (outcome.Status)
             {
-                string maskedEmail = command.Email.MaskEmail();
-                LogPasswordResetNonExistent(_logger, maskedEmail);
+                case PasswordResetRequestStatus.UnknownAddress:
+                    string maskedEmail = email.MaskEmail();
+                    LogPasswordResetNonExistent(_logger, maskedEmail);
+                    break;
 
-                // Success on every branch, so nobody can learn which e-mails are registered.
-                return Result.Success();
+                case PasswordResetRequestStatus.Throttled:
+                    LogPasswordResetThrottled(_logger, email.MaskEmail());
+                    break;
             }
-
-            // The page's budget too: this endpoint has no caller in the product, but it is public, so it
-            // must not be the way around the budget.
-            if (!_throttle.TryAcquire(user))
-            {
-                LogPasswordResetThrottled(_logger, command.Email.MaskEmail());
-                return Result.Success();
-            }
-
-            // The dispatch processor creates the token and checks the deletion window when it sends
-            // (ADR-0038 decision 2).
-            _outboxWriter.Enqueue(new PasswordResetRequested(user.Id));
-            await _db.SaveChangesAsync(cancellationToken);
 
             return Result.Success();
         }

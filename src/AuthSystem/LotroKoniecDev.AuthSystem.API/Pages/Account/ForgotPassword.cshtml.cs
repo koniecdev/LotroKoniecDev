@@ -1,13 +1,8 @@
-using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.AspNetCore.RateLimiting;
 using LotroKoniecDev.AuthSystem.API.Extensions;
-using LotroKoniecDev.AuthSystem.API.Outbox;
-using LotroKoniecDev.AuthSystem.API.Services.RateLimiting;
-using LotroKoniecDev.AuthSystem.API.Services.ResponseTiming;
-using LotroKoniecDev.AuthSystem.Domain.Aggregates.ApplicationUsers.Entities;
-using LotroKoniecDev.AuthSystem.Persistence.DbContexts;
+using LotroKoniecDev.AuthSystem.API.Services.Accounts;
 
 namespace LotroKoniecDev.AuthSystem.API.Pages.Account;
 
@@ -18,32 +13,14 @@ namespace LotroKoniecDev.AuthSystem.API.Pages.Account;
 [EnableRateLimiting("forgot-password-limit")]
 internal sealed partial class ForgotPasswordModel : PageModel
 {
-    /// <summary>
-    /// Lets every path verify exactly one hash.
-    /// </summary>
-    private static readonly string DummyPasswordHash =
-        new PasswordHasher<ApplicationUser>().HashPassword(new ApplicationUser(), "DummyP@ssw0rd!");
-
-    private readonly UserManager<ApplicationUser> _userManager;
-    private readonly AuthDbContext _db;
-    private readonly OutboxWriter _outboxWriter;
-    private readonly IPasswordResetRequestThrottle _throttle;
-    private readonly IResponseTimeFloor _responseTimeFloor;
+    private readonly IPasswordResetRequestService _passwordResetRequestService;
     private readonly ILogger<ForgotPasswordModel> _logger;
 
     public ForgotPasswordModel(
-        UserManager<ApplicationUser> userManager,
-        AuthDbContext db,
-        OutboxWriter outboxWriter,
-        IPasswordResetRequestThrottle throttle,
-        IResponseTimeFloor responseTimeFloor,
+        IPasswordResetRequestService passwordResetRequestService,
         ILogger<ForgotPasswordModel> logger)
     {
-        _userManager = userManager;
-        _db = db;
-        _outboxWriter = outboxWriter;
-        _throttle = throttle;
-        _responseTimeFloor = responseTimeFloor;
+        _passwordResetRequestService = passwordResetRequestService;
         _logger = logger;
     }
 
@@ -65,38 +42,27 @@ internal sealed partial class ForgotPasswordModel : PageModel
             return Page();
         }
 
-        // Only a real account with a permit writes an outbox row (ADR-0059).
-        await _responseTimeFloor.HoldAsync(ResponseTimeFloors.AccountLookup, RequestResetAsync);
-
-        // Success on every branch, so nobody can learn which e-mails are registered.
-        IsSubmitted = true;
-        return Page();
+        return await _passwordResetRequestService.RequestAsync(Email, Answer, HttpContext.RequestAborted);
     }
 
-    private async Task RequestResetAsync()
+    /// <summary>
+    /// Success on every branch, so nobody can learn which e-mails are registered.
+    /// </summary>
+    private PageResult Answer(PasswordResetRequestOutcome outcome)
     {
-        ApplicationUser? user = await _userManager.FindByEmailAsync(Email);
-
-        // On every path: a real account's path is only a cheap outbox insert. The second layer under the
-        // floor (ADR-0059 §5).
-        _ = _userManager.PasswordHasher.VerifyHashedPassword(
-            new ApplicationUser(), DummyPasswordHash, "DummyP@ssw0rd!");
-
-        // Only where a mail would really go out, so an unknown address spends nothing. A refusal shows the
-        // same panel as every other branch.
-        if (user is not null && _throttle.TryAcquire(user))
+        switch (outcome)
         {
-            // The dispatch processor creates the token and checks the deletion window when it sends
-            // (ADR-0038 decision 2).
-            _outboxWriter.Enqueue(new PasswordResetRequested(user.Id));
-            await _db.SaveChangesAsync(HttpContext.RequestAborted);
+            case { Status: PasswordResetRequestStatus.Queued, UserId: { } userId }:
+                LogPasswordResetRequestQueued(_logger, userId);
+                break;
 
-            LogPasswordResetRequestQueued(_logger, user.Id);
+            case { Status: PasswordResetRequestStatus.Throttled }:
+                LogPasswordResetThrottled(_logger, Email.MaskEmail());
+                break;
         }
-        else if (user is not null)
-        {
-            LogPasswordResetThrottled(_logger, Email.MaskEmail());
-        }
+
+        IsSubmitted = true;
+        return Page();
     }
 
     [LoggerMessage(EventId = EventIds.PasswordResetRequestQueued, Level = LogLevel.Information, Message = "Password reset request queued for user {UserId}")]

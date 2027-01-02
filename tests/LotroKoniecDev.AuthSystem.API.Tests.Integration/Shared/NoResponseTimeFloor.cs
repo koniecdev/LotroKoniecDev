@@ -9,6 +9,4 @@ namespace LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared;
 internal sealed class NoResponseTimeFloor : IResponseTimeFloor
 {
     public Task<T> HoldAsync<T>(TimeSpan floor, Func<Task<T>> work, Func<T, bool>? skipWaitFor = null) => work();
-
-    public Task HoldAsync(TimeSpan floor, Func<Task> work) => work();
 }

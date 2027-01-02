@@ -6,8 +6,8 @@ namespace LotroKoniecDev.AuthSystem.Persistence.Identity;
 
 /// <summary>
 /// Identity's password options have a minimum length but no maximum. Identity runs this validator on
-/// every path that sets a password, so a page that calls <c>UserManager</c> directly, without the API's
-/// FluentValidation rules, still keeps the limit (#1046).
+/// every path that sets a password, so a caller that skips the API's FluentValidation rules, such as the
+/// reset page, still keeps the limit (#1046).
 /// </summary>
 public sealed class PasswordMaxLengthValidator : IPasswordValidator<ApplicationUser>
 {

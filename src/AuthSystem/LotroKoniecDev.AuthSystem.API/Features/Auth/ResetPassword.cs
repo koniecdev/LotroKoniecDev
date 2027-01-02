@@ -1,14 +1,11 @@
+using System.Diagnostics;
 using FluentValidation;
 using FluentValidation.Results;
-using Microsoft.AspNetCore.Identity;
 using LotroKoniecDev.AuthSystem.API.ApiErrors;
 using LotroKoniecDev.AuthSystem.API.Common;
 using LotroKoniecDev.AuthSystem.API.Extensions;
-using LotroKoniecDev.AuthSystem.API.Services.ResponseTiming;
-using LotroKoniecDev.AuthSystem.API.Services.Sessions;
+using LotroKoniecDev.AuthSystem.API.Services.Accounts;
 using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Password;
-using LotroKoniecDev.AuthSystem.Domain.Aggregates.ApplicationUsers.Entities;
-
 using LotroKoniecDev.SharedKernel.Constants;
 using LotroKoniecDev.SharedKernel.Messaging;
 using LotroKoniecDev.SharedKernel.Monads;
@@ -42,31 +39,16 @@ internal sealed partial class ResetPassword : IApiEndpoint
 
     internal sealed partial class Handler : ICommandHandler<Command, Result>
     {
-        /// <summary>
-        /// Lets every path verify exactly one hash.
-        /// </summary>
-        private static readonly string DummyPasswordHash =
-            new PasswordHasher<ApplicationUser>().HashPassword(new ApplicationUser(), "DummyP@ssw0rd!");
-
-        private readonly UserManager<ApplicationUser> _userManager;
-        private readonly IUserSessionRevoker _sessionRevoker;
-        private readonly IResponseTimeFloor _responseTimeFloor;
-        private readonly TimeProvider _timeProvider;
+        private readonly IPasswordResetService _passwordResetService;
         private readonly IValidator<Command> _validator;
         private readonly ILogger<Handler> _logger;
 
         public Handler(
-            UserManager<ApplicationUser> userManager,
-            IUserSessionRevoker sessionRevoker,
-            IResponseTimeFloor responseTimeFloor,
-            TimeProvider timeProvider,
+            IPasswordResetService passwordResetService,
             IValidator<Command> validator,
             ILogger<Handler> logger)
         {
-            _userManager = userManager;
-            _sessionRevoker = sessionRevoker;
-            _responseTimeFloor = responseTimeFloor;
-            _timeProvider = timeProvider;
+            _passwordResetService = passwordResetService;
             _validator = validator;
             _logger = logger;
         }
@@ -79,61 +61,36 @@ internal sealed partial class ResetPassword : IApiEndpoint
                 return Result.Failure(validationResult.ToValidationError(nameof(ResetPassword)));
             }
 
-            // The branches differ in cost: a wrong token fails at a cheap check, and a scheduled deletion
-            // returns before it (ADR-0059).
-            return await _responseTimeFloor.HoldAsync(
-                ResponseTimeFloors.AccountLookup,
-                () => ResetAsync(command));
+            return await _passwordResetService.ResetAsync(
+                command.Email, command.Token, command.NewPassword, Answer);
         }
 
-        private async Task<Result> ResetAsync(Command command)
+        private Result Answer(PasswordResetOutcome outcome)
         {
-            ApplicationUser? user = await _userManager.FindByEmailAsync(command.Email);
-
-            // The dummy hash runs on every path: the second layer under the floor (ADR-0059 §5).
-            _ = _userManager.PasswordHasher.VerifyHashedPassword(
-                new ApplicationUser(), DummyPasswordHash, "DummyP@ssw0rd!");
-
-            if (user is null)
+            switch (outcome)
             {
-                return Result.Failure(AuthErrors.InvalidPasswordResetToken);
-            }
+                case { Status: PasswordResetStatus.Completed }:
+                    return Result.Success();
 
-            // During a scheduled deletion only the cancel link brings the account back. The general error
-            // hides the account's state.
-            if (user.DeletionScheduledAt is not null)
-            {
-                LogPasswordResetBlockedDeletionScheduled(_logger, user.Id);
-                return Result.Failure(AuthErrors.InvalidPasswordResetToken);
-            }
-
-            // Only in memory. ResetPasswordAsync saves it in its one save (#874), and a refused reset saves nothing.
-            user.EndWrongPasswordLock(
-                _timeProvider.GetUtcNow(), _userManager.Options.Lockout.DefaultLockoutTimeSpan);
-
-            IdentityResult identityResult = await _userManager.ResetPasswordAsync(user, command.Token, command.NewPassword);
-
-            if (!identityResult.Succeeded)
-            {
-                if (identityResult.Errors.Any(e => e.Code is "InvalidToken"))
-                {
+                case { Status: PasswordResetStatus.InvalidLink }:
                     return Result.Failure(AuthErrors.InvalidPasswordResetToken);
-                }
 
-                if (identityResult.IsBreachedPassword)
-                {
+                // The general error hides the account's state.
+                case { Status: PasswordResetStatus.DeletionScheduled, UserId: { } userId }:
+                    LogPasswordResetBlockedDeletionScheduled(_logger, userId);
+                    return Result.Failure(AuthErrors.InvalidPasswordResetToken);
+
+                case { Status: PasswordResetStatus.BreachedPassword }:
                     return Result.Failure(AuthErrors.PasswordFoundInBreaches);
-                }
 
-                string errors = string.Join(", ", identityResult.Errors.Select(e => e.Description));
-                LogPasswordResetFailed(_logger, user.Id, errors);
-                return Result.Failure(AuthErrors.PasswordResetFailed(errors));
+                case { Status: PasswordResetStatus.Refused, UserId: { } userId, Errors: { } identityErrors }:
+                    string errors = string.Join(", ", identityErrors.Select(error => error.Description));
+                    LogPasswordResetFailed(_logger, userId, errors);
+                    return Result.Failure(AuthErrors.PasswordResetFailed(errors));
+
+                default:
+                    throw new UnreachableException($"A password reset has no answer for '{outcome.Status}'.");
             }
-
-            // ResetPasswordAsync gave the account a new security stamp in its one save (#874).
-            await _sessionRevoker.RevokeAllAsync(user.Id.ToString());
-
-            return Result.Success();
         }
 
         [LoggerMessage(EventId = EventIds.ResetPasswordFailed, Level = LogLevel.Warning, Message = "Password reset failed for user {UserId}. Errors: {Errors}")]

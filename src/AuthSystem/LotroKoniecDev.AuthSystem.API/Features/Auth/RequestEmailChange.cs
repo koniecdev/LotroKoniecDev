@@ -23,7 +23,7 @@ namespace LotroKoniecDev.AuthSystem.API.Features.Auth;
 /// <remarks>
 /// It never looks the new address up: <see cref="Services.Emails.EmailChangeRequestProcessor"/> decides
 /// whether it is taken or reserved, so the answer here tells the caller nothing (#860). With no change to
-/// the user row, the handler saves the outbox row itself, like <see cref="ForgotPassword"/>.
+/// the user row, the handler saves the outbox row itself.
 /// </remarks>
 internal sealed partial class RequestEmailChange : IApiEndpoint
 {

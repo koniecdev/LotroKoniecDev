@@ -13,7 +13,4 @@ internal interface IResponseTimeFloor
     /// caller who proved the password can get it.
     /// </summary>
     Task<T> HoldAsync<T>(TimeSpan floor, Func<Task<T>> work, Func<T, bool>? skipWaitFor = null);
-
-    /// <inheritdoc cref="HoldAsync{T}"/>
-    Task HoldAsync(TimeSpan floor, Func<Task> work);
 }

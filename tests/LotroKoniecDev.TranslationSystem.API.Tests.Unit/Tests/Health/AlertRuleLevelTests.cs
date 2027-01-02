@@ -21,7 +21,7 @@ public sealed class AlertRuleLevelTests
         // Act
         string rule = AlertRuleFile.RuleBlock(await AlertRuleFile.ReadAsync(), ruleUid);
 
-        // Assert
-        rule.ShouldContain($"\n          severity: {expectedLevel}\n");
+        // Assert: Grafana's matcher is case-sensitive, so `Warning` would mail.
+        rule.ShouldContain($"\n          severity: {expectedLevel}\n", Case.Sensitive);
     }
 }

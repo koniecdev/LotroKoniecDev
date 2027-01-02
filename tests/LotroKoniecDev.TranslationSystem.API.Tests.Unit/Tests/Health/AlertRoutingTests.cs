@@ -35,13 +35,27 @@ public sealed class AlertRoutingTests
             ["__alert_rule_uid__"] = ruleUid
         };
 
-        // Act: an alert takes the route when every matcher of it holds. The file has one route.
+        // Act: an alert takes the route when every matcher of it holds.
         string policies = await File.ReadAllTextAsync(PolicyFilePath);
         bool isTaken = Regex.Matches(policies, MatcherLine, RegexOptions.Multiline)
             .All(matcher => Holds(matcher, labels));
 
         // Assert
         isTaken.ShouldBe(expected);
+    }
+
+    /// <summary>
+    /// A second muted route could take a <c>page</c> alert, and the test above reads the matchers of one route.
+    /// </summary>
+    [Fact]
+    public async Task Policies_ShouldHoldOneMutedRouteWithTwoMatchers()
+    {
+        // Act
+        string policies = await File.ReadAllTextAsync(PolicyFilePath);
+
+        // Assert
+        Regex.Count(policies, "(mute|active)_time_intervals:").ShouldBe(1);
+        Regex.Count(policies, MatcherLine, RegexOptions.Multiline).ShouldBe(2);
     }
 
     [Fact]

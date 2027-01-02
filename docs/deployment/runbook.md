@@ -4176,7 +4176,8 @@ Both must be above 0.
 
 A muted alert must still write the first line (#1693), or the daily report loses every alert that sends no
 mail. So also look for a rule with `severity: warning`. `fleet-cpu-saturation` fires when the agent is
-stopped, because it has no data then:
+stopped, because it has no data then. That takes about 25 minutes: its query looks back 10 minutes, and
+then the rule waits 15:
 
 ```bash
 docker logs obs-grafana 2>&1 | grep -c 'rule_uid=fleet-cpu-saturation .*msg="Sending alerts to local notifier"'
@@ -4312,7 +4313,7 @@ confirmation mail arrived. What to do about it, and who the alert cannot see:
 [E-mail deliverability](#e-mail-deliverability--the-sender-must-be-one-brevo-is-authorised-to-send-as).
 
 Anyone can fire this alert on purpose: sign up with any address, skip the link, and sign in with the
-password they chose. That costs no mail. Past 500 accounts in one hour the rule's query asks Loki for
+password they chose. The alert costs no mail. Past 500 accounts in one hour the rule's query asks Loki for
 more series than it allows (Loki's default limit; `loki.yaml` sets none), so the rule stops working for
 prod and staging together, because one query covers both. The report then still shows the rule, its
 history says `Error`, and no account is named until the last hour holds 500 or fewer. Sign-ups to

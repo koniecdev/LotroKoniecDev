@@ -628,7 +628,7 @@ public sealed class SaveTranslatedTextHandlerTests
         // Act
         await CreateHandler().Handle(Command("Nowy polski"), CancellationToken.None);
 
-        // Assert: the prefixes belong to the Grafana rules, which must not count this line.
+        // Assert: it starts with neither prefix, so nobody reads it as an overwrite or a budget warning.
         CapturingLoggerFactory.LogEntry entry = SavedEntries().ShouldHaveSingleItem();
         entry.Level.ShouldBe(LogLevel.Information);
         entry.Message.ShouldBe(

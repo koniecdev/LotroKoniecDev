@@ -26,7 +26,7 @@ public sealed class FleetAlertRuleLevelTests
         string rule = AlertRuleFile.RuleBlock(await File.ReadAllTextAsync(RuleFilePath), ruleUid);
 
         // Assert
-        rule.ShouldContain($"\n          severity: {expectedLevel}\n");
+        rule.ShouldContain($"\n          severity: {expectedLevel}\n", Case.Sensitive);
     }
 
     /// <summary>

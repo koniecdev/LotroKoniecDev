@@ -5,9 +5,9 @@ using LotroKoniecDev.Frontend.Tests.Integration.Shared;
 namespace LotroKoniecDev.Frontend.Tests.Integration.Tests.Errors;
 
 /// <summary>
-/// #1562: Blazor refuses a page's form post before any page runs, with a 400 that names a content type and
-/// has no body. The reader must still get the bad request page. Each token test names a form its page
-/// really draws, because a post for any other form is a 400 too.
+/// #1562: Blazor refuses a page's form post with a 400 that names a content type and has no body. The
+/// reader must still get the bad request page. Each token test names a form its page really draws, because
+/// a post for any other form is a 400 too.
 /// </summary>
 public sealed class RefusedPageFormTests : IClassFixture<ProductionFrontendFactory>
 {

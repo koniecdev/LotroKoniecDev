@@ -2446,10 +2446,16 @@ details[open] > summary.catalog-row > .catalog-name::before {
     gap: 10px;
 }
 
+/* Two links in the footer's text, so they look like every other one (#1935). */
 .risk-note a,
 .foot-data-credit a {
     color: var(--accent-hi);
     text-decoration: underline;
+}
+
+.risk-note a:hover,
+.foot-data-credit a:hover {
+    color: var(--accent);
 }
 
 .foot-bottom {

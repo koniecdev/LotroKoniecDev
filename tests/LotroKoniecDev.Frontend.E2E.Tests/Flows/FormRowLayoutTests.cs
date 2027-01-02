@@ -13,7 +13,7 @@ public sealed class FormRowLayoutTests : E2ETestBase
 {
     private const int PhoneWidth = 390;
 
-    /// <summary>Half of the smallest step a wrong height made, 1.06 px in a delete question.</summary>
+    /// <summary>A button with a line height of its own is off by 1 px or more.</summary>
     private const double Tolerance = 0.5;
 
     private static readonly int[] DesktopWidths = [1280, 1920];

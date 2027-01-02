@@ -54,6 +54,9 @@ public sealed class LinkLookTests : E2ETestBase
         ILocator links = Page.Locator(selector);
         await links.First.WaitForAsync(LongWait);
 
+        // The mouse still stands where it signed in, and a link under it has another colour.
+        await Page.Mouse.MoveAsync(0, 0);
+
         // Act
         string[] looks = await links.EvaluateAllAsync<string[]>(LooksOfLinks);
 
@@ -73,6 +76,7 @@ public sealed class LinkLookTests : E2ETestBase
         await SaveAsync(editors[1], "Drugi tekst");
         await Page.GotoAsync(editors[2]);
         await Page.Locator("a.same-source-conflict-link").WaitForAsync(LongWait);
+        await Page.Mouse.MoveAsync(0, 0);
 
         // Act
         string[] looks = await Page.Locator(".same-source-capped a").EvaluateAllAsync<string[]>(LooksOfLinks);
@@ -111,6 +115,8 @@ public sealed class LinkLookTests : E2ETestBase
     [Theory]
     [InlineData("/regulamin", ".legal-sec a", ".legal-sec a")]
     [InlineData("/dashboard", ".catalog-sum", ".catalog-sum-label")]
+    [InlineData("/", ".risk-note a", ".risk-note a")]
+    [InlineData("/", ".foot-data-credit a", ".foot-data-credit a")]
     public async Task A_link_changes_its_colour_under_the_mouse(string path, string link, string coloured)
     {
         // Arrange: on „Panel” the whole row is the link, and only its name has the colour.

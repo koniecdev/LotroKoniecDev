@@ -158,7 +158,8 @@ One test class per flow, in `Flows/`:
 - `FormRowLayoutTests`: at 1280 and 1920 px the fields and the buttons of one form row are level: the two forms of a
   glossary term, its terms file, the search on the glossary and on the catalog's start page, the catalog's filter, the
   import and both forms of „Wersje gry”, and the two buttons of a delete question; at 390 px the fields stack, each with
-  its own hint, and the form that changes a term stays in view when its table is scrolled sideways (#1935).
+  its own hint, and the form that changes a term stays in view when its table is scrolled sideways; at 390 and 880 px
+  „Wczytaj” stands right under the hint of its file field (#1935).
 - `LinkLookTests`: a link in the text of a page, and the editor's two links to the rows with the same English, have the
   accent colour and an underline, and another colour under the mouse; menu links, cards and buttons have no underline,
   and a gold button keeps the colour of its label under the mouse (#1935).

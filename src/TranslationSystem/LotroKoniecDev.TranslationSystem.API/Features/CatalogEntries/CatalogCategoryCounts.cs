@@ -12,9 +12,9 @@ internal static class CatalogCategoryCounts
 {
     /// <summary>
     /// The kinds that stand on the start page. Another kind stays out: its categories are no places of the game,
-    /// and the items alone would make this read four times bigger (#374).
+    /// and the items alone would make this read much bigger (#374).
     /// </summary>
-    private static readonly string[] Kinds = [nameof(CatalogKind.Quest), nameof(CatalogKind.Deed)];
+    internal static readonly string[] Kinds = [nameof(CatalogKind.Quest), nameof(CatalogKind.Deed)];
 
     public static Task<List<CatalogCategoryCount>> ReadAsync(
         IApplicationReadDbContext readDbContext,

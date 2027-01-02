@@ -109,6 +109,20 @@ public sealed class CompanionFileParserCategoryTests
     }
 
     [Fact]
+    public async Task ParseAsync_WithQuestWhoseCodeIsZero_ShouldKeepItLikeAnyOtherNumber()
+    {
+        // Arrange
+        CompanionCategoryList[] lists = [await ReadCategoryListAsync(QuestList)];
+
+        // Act: only the list of the items calls 0 "no category".
+        CompanionParseResult result = await ParseQuestsAsync(Quest(Did, "category=\"0\""), lists);
+
+        // Assert
+        CategoriesOf(result).ShouldBe(["0"]);
+        result.Warnings.ShouldBe([new CompanionParseWarning("CatalogImport.CategoryWithoutName", NoNameMessage, 1, Did)]);
+    }
+
+    [Fact]
     public async Task ParseAsync_WithTwoCodesThatShareAKey_ShouldNameBoth()
     {
         // Arrange

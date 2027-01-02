@@ -5,13 +5,14 @@ namespace LotroKoniecDev.TranslationSystem.API.Parsing.Companion;
 
 /// <summary>
 /// Reads one XML file of LOTRO Companion into catalog entries (spec 0008). It only goes forward and keeps no
-/// part of the XML, because <c>quests.xml</c> alone has 35 MB.
+/// part of the XML, because <c>items.xml</c> alone has 73 MB.
 /// </summary>
 internal static class CompanionFileParser
 {
     /// <summary>
-    /// An entry is one row, and so is each of its texts. <c>quests.xml</c> has 196,897. All of them stay in memory
-    /// until the import ends, and a zip of a few hundred kilobytes can hold millions.
+    /// An entry is one row, and so is each text that the file holds. <c>quests.xml</c> has 196,897. All of them stay in
+    /// memory until the import ends, and a zip of a few hundred kilobytes can hold millions. A found name does not
+    /// count: it adds one row at most to an entry that has at least two.
     /// </summary>
     internal const int MaxRows = 500_000;
 
@@ -32,7 +33,7 @@ internal static class CompanionFileParser
         CompanionCategoryList? categoryList =
             categoryLists.SingleOrDefault(list => list.Name == recordMap.CategoryListName);
 
-        List<CatalogEntry> entries = [];
+        List<CompanionRecord> records = [];
         HashSet<int> usedDids = [];
         int rowCount = 0;
         CompanionParseReport report = new();
@@ -56,22 +57,22 @@ internal static class CompanionFileParser
                 // Not disposed on purpose. It owns nothing, and Dispose would read the rest of the record, also
                 // after a cancellation.
                 XmlReader recordReader = reader.ReadSubtree();
-                if (await mapper.MapAsync(recordReader, lineNumber, cancellationToken) is { } entry)
+                if (await mapper.MapAsync(recordReader, lineNumber, cancellationToken) is { } record)
                 {
-                    entries.Add(entry);
+                    records.Add(record);
 
                     // The unique index on the DID and the kind would refuse the second one (ADR-0086).
-                    if (!usedDids.Add(entry.Did.Value))
+                    if (!usedDids.Add(record.Did.Value))
                     {
                         report.AddError(new CompanionParseError(
-                            lineNumber, entry.Did.Value, "An earlier record of this file has the same id."));
+                            lineNumber, record.Did.Value, "An earlier record of this file has the same id."));
                     }
 
-                    rowCount += 1 + entry.TextSlots.Count;
+                    rowCount += 1 + record.Texts.Count;
                     if (rowCount > MaxRows)
                     {
                         report.AddError(new CompanionParseError(
-                            lineNumber, entry.Did.Value, $"The file has more than {MaxRows} entries and texts."));
+                            lineNumber, record.Did.Value, $"The file has more than {MaxRows} entries and texts."));
                         break;
                     }
                 }
@@ -88,6 +89,20 @@ internal static class CompanionFileParser
             report.AddError(CompanionXml.ToError(exception));
         }
 
-        return report.ToResult(entries);
+        // An error refuses the whole file, and its records can be incomplete.
+        return report.ToResult(report.Errors.Count > 0 ? [] : CreateEntries(records, recordMap));
+    }
+
+    private static List<CatalogEntry> CreateEntries(IReadOnlyList<CompanionRecord> records, ICompanionRecordMap recordMap)
+    {
+        IReadOnlyList<CompanionRecord> named = recordMap.NameGossipId is { } nameGossipId
+            ? CompanionFoundNames.AddTo(records, nameGossipId)
+            : records;
+
+        return
+        [
+            .. named.Select(record => CatalogEntry.Create(
+                record.Did, recordMap.Kind, record.Name, record.Category, record.Level, record.Texts).Value)
+        ];
     }
 }

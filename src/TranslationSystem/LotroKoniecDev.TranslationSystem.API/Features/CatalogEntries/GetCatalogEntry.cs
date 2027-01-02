@@ -87,7 +87,9 @@ internal sealed class GetCatalogEntry : IEndpoint
 
             CatalogTextSlotResponse[] slots =
             [
-                .. entry.Slots.Select(slot => slot.ToResponse()),
+                .. entry.Slots
+                    .Where(slot => slot.Role != CatalogEntryTexts.FoundNameRole || slot.LiveRows.Count > 0)
+                    .Select(slot => slot.ToResponse()),
                 .. others.Select((row, index) => new CatalogTextSlotResponse(
                     entry.Slots[^1].SortOrder + 1 + index,
                     CatalogEntryTexts.OtherRole,

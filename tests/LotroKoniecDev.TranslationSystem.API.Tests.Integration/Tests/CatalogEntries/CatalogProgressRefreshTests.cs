@@ -104,6 +104,28 @@ public sealed class CatalogProgressRefreshTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task List_AfterTheApprovalOfANameThatTwoItemsShare_ShouldCallBothComplete()
+    {
+        // Arrange (#374)
+        const int otherDid = QuestDid + 1;
+        Translation name = await SeedTwoItemsWithOneNameAsync(QuestDid, otherDid);
+        CatalogEntryProgressFilter[] before =
+            [.. await FiltersThatShowAsync(QuestDid, "Item"), .. await FiltersThatShowAsync(otherDid, "Item")];
+
+        // Act
+        HttpResponseMessage response = await AdminClient().PostAsJsonAsync(
+            $"/api/v1/translations/{name.Id.Value}/approve",
+            new ApproveTranslationRequest(name.WaitingProposal!.Id.Value, name.UpdatedAt));
+        await _factory.WaitForArtifactRebuildQuiesceAsync();
+
+        // Assert
+        response.EnsureSuccessStatusCode();
+        before.ShouldBe([CatalogEntryProgressFilter.InProgress, CatalogEntryProgressFilter.InProgress]);
+        (await FiltersThatShowAsync(QuestDid, "Item")).ShouldBe([CatalogEntryProgressFilter.Complete]);
+        (await FiltersThatShowAsync(otherDid, "Item")).ShouldBe([CatalogEntryProgressFilter.Complete]);
+    }
+
+    [Fact]
     public async Task List_AfterATextImport_ShouldFilterByTheNewTotalOnceTheCountEnded()
     {
         // Arrange: the import adds a text to the quest's own file.
@@ -241,18 +263,38 @@ public sealed class CatalogProgressRefreshTests : IAsyncLifetime
         return groups.Items.Single().Rows.Single().Kinds.Single();
     }
 
-    private async Task<CatalogEntryProgressFilter[]> FiltersThatShowAsync(int did)
+    private async Task<CatalogEntryProgressFilter[]> FiltersThatShowAsync(int did, string kind = "Quest")
     {
         List<CatalogEntryProgressFilter> filters = [];
         foreach (CatalogEntryProgressFilter filter in Enum.GetValues<CatalogEntryProgressFilter>())
         {
-            if ((await ListAsync($"?progress={filter}")).Items.Any(item => item.Did == did))
+            if ((await ListAsync($"?kind={kind}&progress={filter}")).Items.Any(item => item.Did == did))
             {
                 filters.Add(filter);
             }
         }
 
         return [.. filters];
+    }
+
+    /// <summary>Everything of both items is approved but the name, which is the row this returns.</summary>
+    private async Task<Translation> SeedTwoItemsWithOneNameAsync(params int[] dids)
+    {
+        using IServiceScope scope = _factory.Services.CreateScope();
+        ApplicationWriteDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
+
+        Translation name = await dbContext.SeedRowInStatusAsync(
+            FragmentKey.Create(FileId, 1).Value, TranslationStatus.Draft, _versionId, _authorId, _approverId, Now);
+        await dbContext.SeedRowInStatusAsync(
+            FragmentKey.Create(FileId, 2).Value, TranslationStatus.Approved, _versionId, _authorId, _approverId, Now);
+
+        foreach (int did in dids)
+        {
+            await dbContext.SeedCatalogEntryAsync(
+                CatalogKind.Item, did, "Cloth Leggings", [("FoundName", null, FileId, 1), ("description", null, FileId, 2)]);
+        }
+
+        return name;
     }
 
     /// <summary>One quest that names only its first text. The rows of its file are all its texts (#1895).</summary>

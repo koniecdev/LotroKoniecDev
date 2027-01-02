@@ -7,7 +7,7 @@ namespace LotroKoniecDev.TranslationSystem.Domain.Aggregates.CatalogEntryAggrega
 
 /// <summary>
 /// What a text is for: a fixed list for quests and deeds, the name of the XML attribute for the other
-/// kinds (ADR-0086 §7).
+/// kinds (ADR-0086 §7). Those kinds can also have <c>FoundName</c>, our word for a name that the import found.
 /// </summary>
 public sealed class CatalogTextRole : ValueObject
 {

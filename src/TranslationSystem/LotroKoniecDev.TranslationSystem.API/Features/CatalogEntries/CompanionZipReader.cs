@@ -196,7 +196,7 @@ internal static class CompanionZipReader
 
     /// <summary>
     /// .NET opens a stored file with a password as if it had none, and it does not compare the checksum. So a
-    /// damaged file could pass as a good one with wrong text keys. This unpacks the file once more, for 41 MB in a
+    /// damaged file could pass as a good one with wrong text keys. This unpacks the file once more, for 113 MB in a
     /// fraction of a second.
     /// </summary>
     private static async Task<Stream> OpenCheckedAsync(ZipArchiveEntry file, CancellationToken cancellationToken)

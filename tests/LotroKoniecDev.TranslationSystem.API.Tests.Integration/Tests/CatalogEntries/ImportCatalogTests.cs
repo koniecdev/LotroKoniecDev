@@ -172,6 +172,91 @@ public sealed class ImportCatalogTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Import_TheItemsAlone_ShouldStoreThemWithTheirNamesAndLeaveTheQuestsAndTheDeedsAsTheyAre()
+    {
+        // Arrange: the catalog has zones already, and the class "Armour: Legs" must not read as a new one. Only the name
+        // and the description of the first item have a row.
+        await SeedRowsAsync(
+            (620757608, 228870261, "Blackwold-recruit's Pack", Removed: false),
+            (620757608, 54354734, "A worn pack", Removed: false));
+        using HttpClient client = AdminClient();
+        await ImportAsync(client, CompanionZip.OfEveryFixture());
+        List<string> others = await ReadRowsAsync("CatalogEntries");
+
+        // Act
+        CatalogImportSummary summary = await ImportAsync(client, CompanionZip.OfItemFixtures());
+
+        // Assert
+        summary.PerKind.ShouldBe([new CatalogKindImportSummary("Item", Entries: 10, Slots: 23, MatchedSlots: 2, DanglingSlots: 21)]);
+        summary.Warnings.Select(warning => (warning.Code, warning.File, warning.Count)).ShouldBe(
+            [("CatalogImport.RecordWithoutTexts", "items.xml", 2), ("CatalogImport.RecordWithoutName", "items.xml", 1)]);
+        (await ReadRowsAsync("CatalogEntries", "\"Kind\" <> 'Item'")).ShouldBe(others);
+        CatalogEntryDetailResponse item = (await client.GetFromJsonAsync<CatalogEntryDetailResponse>(
+            "/api/v1/catalog-entries/Item/1879049252", JsonOptions))!;
+        (item.Name, item.Category, item.Level).ShouldBe(("Blackwold-recruit's Pack", "Quest Item", 1));
+        item.Slots.Select(slot => (slot.Role, slot.Translation?.SourceText)).ShouldBe(
+            [("FoundName", "Blackwold-recruit's Pack"), ("pluralName", null), ("description", "A worn pack")]);
+    }
+
+    [Fact]
+    public async Task Import_OnlyTheQuestFile_ShouldLeaveTheItemsAsTheyAre()
+    {
+        // Arrange
+        using HttpClient client = AdminClient();
+        await ImportAsync(client, CompanionZip.OfItemFixtures());
+        List<string> items = await ReadRowsAsync("CatalogEntries");
+
+        // Act
+        await ImportAsync(client, CompanionZip.OfWithLists((CompanionZip.Quests, QuestsXml(count: 1))));
+
+        // Assert
+        items.Count.ShouldBe(10);
+        (await ReadRowsAsync("CatalogEntries", "\"Kind\" = 'Item'")).ShouldBe(items);
+        (await CountAsync("CatalogTextSlots")).ShouldBe(24);
+    }
+
+    [Fact]
+    public async Task Import_ThreeThousandItems_ShouldStoreEveryTextOfThem()
+    {
+        // Arrange: every item has two texts of its own and one in an element inside it, and the import finds its name.
+        string items = string.Concat(Enumerable.Range(0, 3_000).Select(index =>
+            $"""
+             <item key="{1879048192 + index}" name="Item {index}" level="{index % 150}" class="27" pluralName="key:{620756992 + index}:2" description="key:{620756992 + index}:1">
+             <stats><stat descriptionOverride="key:{620756992 + index}:3"/><stat descriptionOverride="-"/></stats>
+             </item>
+             """));
+        using HttpClient client = AdminClient();
+
+        // Act
+        CatalogImportSummary summary =
+            await ImportAsync(client, CompanionZip.OfWithLists((CompanionZip.Items, $"<items>{items}</items>")));
+
+        // Assert
+        CatalogKindImportSummary counts = summary.PerKind.ShouldHaveSingleItem();
+        (counts.Kind, counts.Entries, counts.Slots).ShouldBe(("Item", 3_000, 12_000));
+        (await CountAsync("CatalogEntries"), await CountAsync("CatalogTextSlots")).ShouldBe((3_000, 12_000));
+    }
+
+    [Fact]
+    public async Task Import_AnItemWithAnotherNameInTheSameGameFile_ShouldTakeTheNameOfTheFileAway()
+    {
+        // Arrange
+        const string sword = """<item key="1879048192" name="Sword" description="key:620756992:1"/>""";
+        const string bow = """<item key="1879048193" name="Bow" description="key:620756992:1"/>""";
+        const string rolesSql = "SELECT \"Role\" AS \"Value\" FROM translation.\"CatalogTextSlots\" ORDER BY \"SortOrder\"";
+        using HttpClient client = AdminClient();
+        await ImportAsync(client, CompanionZip.OfWithLists((CompanionZip.Items, $"<items>{sword}</items>")));
+        List<string> before = await QueryAsync(rolesSql);
+
+        // Act
+        await ImportAsync(client, CompanionZip.OfWithLists((CompanionZip.Items, $"<items>{sword}{bow}</items>")));
+
+        // Assert
+        before.ShouldBe(["FoundName", "description"]);
+        (await QueryAsync(rolesSql)).ShouldBe(["description", "description"]);
+    }
+
+    [Fact]
     public async Task Import_NamesNoRulePlacesAndNewZones_ShouldTellTheAdminAboutBothOnce()
     {
         // Arrange: the fixtures bring zones such as the Shire. The deeds come later, so their place is worked out with
@@ -315,7 +400,7 @@ public sealed class ImportCatalogTests : IAsyncLifetime
             "a text file" => Encoding.UTF8.GetBytes(QuestsXml(count: 1)),
             "a file shorter than any zip" => "quests.xml"u8.ToArray(),
             "an empty file" => [],
-            "no known file" => CompanionZip.Of(("lore/items.xml", "<items/>")),
+            "no known file" => CompanionZip.Of(("lore/geoAreas.xml", "<geoAreas/>")),
             "the same file twice" => CompanionZip.Of(
                 (CompanionZip.Quests, QuestsXml(count: 1)), ("backup/quests.xml", QuestsXml(count: 1))),
             "no category list" => CompanionZip.Of((CompanionZip.Quests, QuestsXml(count: 1))),

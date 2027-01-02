@@ -8,7 +8,8 @@ namespace LotroKoniecDev.TranslationSystem.Contracts.CatalogEntries;
 /// </summary>
 /// <param name="TotalSlots">The sum of the four status counters.</param>
 /// <param name="MissingSlots">
-/// The slots with no live row. They are in no other counter, and an <c>Other</c> slot is never one of them.
+/// The slots with no live row. They are in no other counter. An <c>Other</c> and a <c>FoundName</c> slot are never one
+/// of them.
 /// </param>
 public sealed record CatalogEntryProgressResponse(
     int TotalSlots,

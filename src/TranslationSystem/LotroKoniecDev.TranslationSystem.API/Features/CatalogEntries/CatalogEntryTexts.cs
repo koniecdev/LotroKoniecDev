@@ -5,9 +5,9 @@ using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.ReadDbContexts;
 namespace LotroKoniecDev.TranslationSystem.API.Features.CatalogEntries;
 
 /// <summary>
-/// The texts of a quest or a deed that LOTRO Companion does not name (#1895). The game keeps all texts of one
-/// quest in one file, the file of its <c>Name</c> text. Every read that shows or counts the texts of an entry
-/// adds these to the stored slots.
+/// The texts that LOTRO Companion does not name for an entry. For a quest or a deed these are the other texts of its
+/// own file (#1895): the game keeps all texts of one quest in one file, the file of its <c>Name</c> text. Every read
+/// that shows or counts the texts of an entry adds them to the stored slots. For an item it is its name (#374).
 /// </summary>
 internal static class CatalogEntryTexts
 {
@@ -15,6 +15,12 @@ internal static class CatalogEntryTexts
     /// The role of such a text in an answer. The catalog never stores it.
     /// </summary>
     public const string OtherRole = "Other";
+
+    /// <summary>
+    /// The role of a name that the import found by its key (#374). Companion does not name that text, so without a live
+    /// row it is no missing text: every read of stored slots leaves such a slot out.
+    /// </summary>
+    public static string FoundNameRole => CompanionTextRoles.FoundName.Value;
 
     /// <summary>
     /// One row per entry and live text. An entry of another kind has none, and neither has one with no

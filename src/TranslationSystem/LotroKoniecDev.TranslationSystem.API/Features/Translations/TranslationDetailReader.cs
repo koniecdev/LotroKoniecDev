@@ -121,6 +121,12 @@ internal static class TranslationDetailReader
                 membership.ObjectiveIndex))
             .ToListAsync(cancellationToken);
 
+        // The page of an item shows no name that an import removed, so the editor must not lead there from it.
+        if (row.IsRemoved)
+        {
+            memberships.RemoveAll(membership => membership.Role == CatalogEntryTexts.FoundNameRole);
+        }
+
         return row with
         {
             GlossaryTerms = await GlossaryTermFinder.FindInAsync(

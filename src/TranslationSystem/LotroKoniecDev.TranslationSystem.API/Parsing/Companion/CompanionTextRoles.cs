@@ -3,9 +3,9 @@ using LotroKoniecDev.TranslationSystem.Domain.Aggregates.CatalogEntryAggregate.V
 namespace LotroKoniecDev.TranslationSystem.API.Parsing.Companion;
 
 /// <summary>
-/// The fixed list of roles for quests and deeds (spec 0008). The catalog stores these words, so a rename needs
-/// a new import of the kind. A read finds an entry's own file by <c>Name</c>, so until that import a renamed
-/// <c>Name</c> hides the texts the entry does not name (#1895).
+/// Our own words for roles (spec 0008): the fixed list for quests and deeds, and <see cref="FoundName"/>. The catalog
+/// stores these words, so a rename needs a new import of the kind. A read finds an entry's own file by <c>Name</c>, so
+/// until that import a renamed <c>Name</c> hides the texts the entry does not name (#1895).
 /// </summary>
 internal static class CompanionTextRoles
 {
@@ -31,4 +31,11 @@ internal static class CompanionTextRoles
     /// The story text of an objective, such as one page of a book. Only deeds have it.
     /// </summary>
     public static readonly CatalogTextRole LoreInfo = CatalogTextRole.Create("LoreInfo").Value;
+
+    /// <summary>
+    /// A name that <see cref="CompanionFoundNames"/> found, because LOTRO Companion does not name it. A word of its
+    /// own: <c>Name</c> and the attribute <c>name</c> are texts that Companion names, and a read treats those
+    /// differently when the game has no such text.
+    /// </summary>
+    public static readonly CatalogTextRole FoundName = CatalogTextRole.Create("FoundName").Value;
 }

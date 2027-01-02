@@ -45,6 +45,30 @@ public sealed class CompanionZipReaderTests
         upload.Kinds[1].Entries[0].Category.ShouldNotBeNull().Value.ShouldBe("Class");
     }
 
+    [Fact]
+    public async Task ReadAsync_WithTheItemsAlone_ShouldReadThemWithTheirClasses()
+    {
+        // Act
+        CompanionUpload upload = await ReadGoodAsync(CompanionZip.OfItemFixtures());
+
+        // Assert
+        CompanionKindUpload items = upload.Kinds.ShouldHaveSingleItem();
+        (items.Kind, items.Entries.Count, items.SlotCount).ShouldBe((CatalogKind.Item, 10, 23));
+        items.Entries[0].Category.ShouldNotBeNull().Value.ShouldBe("Quest Item");
+    }
+
+    [Fact]
+    public async Task ReadAsync_WithTheItemsAndNoListOfTheirClasses_ShouldRefuseAndNameBothFiles()
+    {
+        // Act
+        Error error = await ReadRefusedAsync(CompanionZip.OfFixtures(CompanionZip.Items));
+
+        // Assert
+        error.Code.ShouldBe("CatalogImport.CategoryListMissing");
+        error.Message.ShouldContain("enums/ItemClass.xml");
+        error.Message.ShouldContain("labels/en/enum-ItemClass.xml");
+    }
+
     [Theory]
     [InlineData("quests.xml")]
     [InlineData("lore/quests.xml")]
@@ -79,7 +103,7 @@ public sealed class CompanionZipReaderTests
     [InlineData("lore/myquests.xml")]
     [InlineData("lore/quests.xml/readme.txt")]
     [InlineData("lore/quests.xml.bak")]
-    [InlineData("lore/items.xml")]
+    [InlineData("lore/geoAreas.xml")]
     public async Task ReadAsync_WithNoFileWeKnow_ShouldRefuseAndNameTheFilesWeRead(string path)
     {
         // Act
@@ -87,7 +111,7 @@ public sealed class CompanionZipReaderTests
 
         // Assert
         error.Code.ShouldBe("CatalogImport.NoKnownFile");
-        error.Message.ShouldBe("The zip has none of the files the import can read: quests.xml, deeds.xml.");
+        error.Message.ShouldBe("The zip has none of the files the import can read: quests.xml, deeds.xml, items.xml.");
     }
 
     [Fact]
@@ -305,7 +329,7 @@ public sealed class CompanionZipReaderTests
             (CompanionZip.DeedCategoryLabels, Labels)
         ];
         long limit = files.Sum(file => (long)Encoding.UTF8.GetByteCount(file.Item2)) + extraBytes;
-        byte[] zip = CompanionZip.Of([.. files, ("lore/items.xml", new string(' ', 10_000))]);
+        byte[] zip = CompanionZip.Of([.. files, ("lore/geoAreas.xml", new string(' ', 10_000))]);
 
         // Act
         Result<CompanionUpload> result = await ReadAsync(zip, limit);

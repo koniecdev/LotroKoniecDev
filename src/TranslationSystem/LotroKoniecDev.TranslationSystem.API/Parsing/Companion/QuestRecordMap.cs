@@ -23,9 +23,19 @@ internal sealed class QuestRecordMap : ICompanionRecordMap
 
     public CatalogKind Kind => CatalogKind.Quest;
 
+    public string IdAttribute => "id";
+
+    public string NameAttribute => "name";
+
+    public string CategoryAttribute => "category";
+
     public string CategoryListName => "QuestCategory";
 
-    public CatalogTextRole? FindRole(string place) => place switch
+    public string? NoCategoryNumber => null;
+
+    public long? NameGossipId => null;
+
+    public CatalogTextRole? FindRole(string place, string value) => place switch
     {
         "@rawName" => CompanionTextRoles.Name,
         "@description" => CompanionTextRoles.Description,

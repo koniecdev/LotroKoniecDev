@@ -39,14 +39,24 @@ internal static class CatalogEntryProgress
         IApplicationReadDbContext readDbContext,
         IQueryable<CatalogEntryReadModel> entries)
     {
-        // A left join, because a named text may have no live row, and that is what "missing" counts.
+        string foundNameRole = CatalogEntryTexts.FoundNameRole;
+
+        // A left join, because a named text may have no live row, and that is what "missing" counts. A name that we
+        // found ourselves is never missing. An entry always has another stored text, so it stays in the count.
         var namedTexts = entries
             .SelectMany(entry => entry.TextSlots!)
             .LeftJoin(
                 readDbContext.Translations.Where(translation => translation.RemovedInVersion == null),
                 slot => new { slot.FileId, slot.GossipId },
                 translation => new { translation.FileId, translation.GossipId },
-                (slot, translation) => new { slot.EntryId, Status = translation == null ? (TranslationStatus?)null : translation.Status });
+                (slot, translation) => new
+                {
+                    slot.EntryId,
+                    slot.Role,
+                    Status = translation == null ? (TranslationStatus?)null : translation.Status
+                })
+            .Where(text => text.Status != null || text.Role != foundNameRole)
+            .Select(text => new { text.EntryId, text.Status });
 
         var otherTexts = CatalogEntryTexts.OthersIn(readDbContext)
             .Where(other => entries.Any(entry => entry.Id == other.Entry.Id))

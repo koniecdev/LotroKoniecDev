@@ -1,7 +1,6 @@
 using System.Globalization;
 using System.Xml;
 using LotroKoniecDev.SharedKernel.Monads;
-using LotroKoniecDev.TranslationSystem.Domain.Aggregates.CatalogEntryAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.CatalogEntryAggregate.Services;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.CatalogEntryAggregate.ValueObjects;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.ValueObjects;
@@ -10,8 +9,8 @@ using LotroKoniecDev.TranslationSystem.Domain.Core.Errors;
 namespace LotroKoniecDev.TranslationSystem.API.Parsing.Companion;
 
 /// <summary>
-/// Turns one record of a LOTRO Companion file into a catalog entry. The texts keep the order of the file,
-/// and a text inside an objective carries the number of that objective.
+/// Reads one record of a LOTRO Companion file. The texts keep the order of the file, and a text inside an
+/// objective carries the number of that objective.
 /// </summary>
 internal sealed class CompanionRecordMapper
 {
@@ -36,10 +35,10 @@ internal sealed class CompanionRecordMapper
 
     /// <summary>
     /// <see langword="null"/> when the record is left out or its id cannot be used. Any other error is only in
-    /// the report, and then the entry is not complete: the report refuses the whole file.
+    /// the report, and then the result is not complete: the report refuses the whole file.
     /// </summary>
     /// <param name="reader">Reads only this record. An error can leave it before the end of the record.</param>
-    public async Task<CatalogEntry?> MapAsync(XmlReader reader, int lineNumber, CancellationToken cancellationToken)
+    public async Task<CompanionRecord?> MapAsync(XmlReader reader, int lineNumber, CancellationToken cancellationToken)
     {
         // The first read goes to the element of the record.
         await reader.ReadAsync();
@@ -74,7 +73,7 @@ internal sealed class CompanionRecordMapper
             _report.CountCategoryWithoutName(did.Value);
         }
 
-        return CatalogEntry.Create(did, _recordMap.Kind, name, categoryName ?? categoryNumber, level, texts).Value;
+        return new CompanionRecord(did, name, categoryName ?? categoryNumber, level, texts);
     }
 
     public CompanionRecordMapper(
@@ -89,7 +88,7 @@ internal sealed class CompanionRecordMapper
 
     private CatalogEntryDid? ReadDid(XmlReader reader, int lineNumber)
     {
-        string value = ValueOf(reader, "id");
+        string value = ValueOf(reader, _recordMap.IdAttribute);
 
         // Text that is not a number leaves 0 here, and 0 is outside the range of a DID.
         _ = int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out int number);
@@ -101,7 +100,7 @@ internal sealed class CompanionRecordMapper
         }
 
         _report.AddError(new CompanionParseError(
-            lineNumber, null, $"{didResult.Error.Message} The value at '@id' is '{Shorten(value)}'."));
+            lineNumber, null, $"{didResult.Error.Message} The value at '@{_recordMap.IdAttribute}' is '{Shorten(value)}'."));
         return null;
     }
 
@@ -128,10 +127,10 @@ internal sealed class CompanionRecordMapper
 
     private CatalogEntryCategory? ReadCategoryNumber(XmlReader reader, RecordPosition position)
     {
-        Result<CatalogEntryCategory> categoryResult = CatalogEntryCategory.Create(ValueOf(reader, "category"));
+        Result<CatalogEntryCategory> categoryResult = CatalogEntryCategory.Create(ValueOf(reader, _recordMap.CategoryAttribute));
         if (categoryResult.IsSuccess)
         {
-            return categoryResult.Value;
+            return categoryResult.Value.Value == _recordMap.NoCategoryNumber ? null : categoryResult.Value;
         }
 
         if (categoryResult.Error != DomainErrors.CatalogEntry.CategoryProperty.Blank)
@@ -144,7 +143,7 @@ internal sealed class CompanionRecordMapper
 
     private CatalogEntryName? ReadName(XmlReader reader, RecordPosition position)
     {
-        Result<CatalogEntryName> nameResult = CatalogEntryName.Create(ValueOf(reader, "name"));
+        Result<CatalogEntryName> nameResult = CatalogEntryName.Create(ValueOf(reader, _recordMap.NameAttribute));
         if (nameResult.IsSuccess)
         {
             return nameResult.Value;
@@ -228,7 +227,7 @@ internal sealed class CompanionRecordMapper
             return;
         }
 
-        if (_recordMap.FindRole(place) is not { } role)
+        if (_recordMap.FindRole(place, value) is not { } role)
         {
             if (CompanionTokenParser.LooksLikeToken(value) && !_recordMap.IsLeftOutOnPurpose(place))
             {

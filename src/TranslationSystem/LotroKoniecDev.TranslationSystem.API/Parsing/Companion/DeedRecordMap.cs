@@ -19,9 +19,19 @@ internal sealed class DeedRecordMap : ICompanionRecordMap
 
     public CatalogKind Kind => CatalogKind.Deed;
 
+    public string IdAttribute => "id";
+
+    public string NameAttribute => "name";
+
+    public string CategoryAttribute => "category";
+
     public string CategoryListName => "DeedCategory";
 
-    public CatalogTextRole? FindRole(string place) => place switch
+    public string? NoCategoryNumber => null;
+
+    public long? NameGossipId => null;
+
+    public CatalogTextRole? FindRole(string place, string value) => place switch
     {
         "@rawName" => CompanionTextRoles.Name,
         "@description" => CompanionTextRoles.Description,

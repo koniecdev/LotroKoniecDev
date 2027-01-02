@@ -30,6 +30,7 @@ public sealed class GetCatalogEntryTests : IAsyncLifetime
     private const int FileId = 620756992;
     private const int QuestDid = 1879048439;
     private const string QuestRoute = "/api/v1/catalog-entries/Quest/1879048439";
+    private const string ItemRoute = "/api/v1/catalog-entries/Item/1879048439";
     private const string AuthorName = "Quentin Author";
     private const string ApproverName = "Rosalind Approver";
     private static readonly DateTimeOffset Now = new(2026, 12, 25, 12, 0, 0, TimeSpan.Zero);
@@ -340,7 +341,7 @@ public sealed class GetCatalogEntryTests : IAsyncLifetime
     [Fact]
     public async Task Get_EntryOfAnotherKind_ShouldHaveNoOtherTexts()
     {
-        // Arrange: only quests and deeds have a file of their own.
+        // Arrange: only quests and deeds show the texts of their file that nobody names.
         await SeedRowAsync(gossipId: 2, TranslationStatus.Untranslated);
         await SeedEntryAsync(CatalogKind.Quest, QuestDid, [("Name", null, FileId, 1)]);
         await _factory.ExecuteSqlAsync("UPDATE translation.\"CatalogEntries\" SET \"Kind\" = 'NewerKind';");
@@ -350,6 +351,70 @@ public sealed class GetCatalogEntryTests : IAsyncLifetime
 
         // Assert
         entry.Slots.ShouldHaveSingleItem().Role.ShouldBe("Name");
+    }
+
+    [Fact]
+    public async Task Get_AnItem_ShouldShowItsNameFirstAndCountItAndShowNoOtherRowOfItsFile()
+    {
+        // Arrange (#374)
+        Translation name = await SeedRowAsync(gossipId: 1, TranslationStatus.Draft);
+        Translation description = await SeedRowAsync(gossipId: 2, TranslationStatus.Approved);
+        await SeedRowAsync(gossipId: 3, TranslationStatus.Untranslated);
+        await SeedEntryAsync(
+            CatalogKind.Item, QuestDid, [("FoundName", null, FileId, 1), ("description", null, FileId, 2)]);
+
+        // Act
+        CatalogEntryDetailResponse entry = await GetEntryAsync(ItemRoute);
+
+        // Assert
+        entry.Slots.Select(slot => (slot.Role, slot.Translation?.Id))
+            .ShouldBe([("FoundName", name.Id), ("description", description.Id)]);
+        entry.Progress.ShouldBe(new CatalogEntryProgressResponse(
+            TotalSlots: 2, Approved: 1, Draft: 1, NeedsReview: 0, Untranslated: 0, MissingSlots: 0));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Get_AnItemWhoseNameHasNoLiveRow_ShouldShowNoNameAndCallOnlyItsOtherTextMissing(bool removed)
+    {
+        // Arrange: Companion names the plural name, so that one is missing.
+        if (removed)
+        {
+            await SeedRowAsync(gossipId: 1, TranslationStatus.Approved, removed: true);
+        }
+
+        await SeedRowAsync(gossipId: 3, TranslationStatus.Approved);
+        await SeedEntryAsync(
+            CatalogKind.Item,
+            QuestDid,
+            [("FoundName", null, FileId, 1), ("pluralName", null, FileId, 2), ("description", null, FileId, 3)]);
+
+        // Act
+        CatalogEntryDetailResponse entry = await GetEntryAsync(ItemRoute);
+
+        // Assert
+        entry.Slots.Select(slot => (slot.Role, HasRow: slot.Translation is not null))
+            .ShouldBe([("pluralName", false), ("description", true)]);
+        entry.Progress.ShouldBe(new CatalogEntryProgressResponse(
+            TotalSlots: 1, Approved: 1, Draft: 0, NeedsReview: 0, Untranslated: 0, MissingSlots: 1));
+    }
+
+    [Fact]
+    public async Task Get_AnItemWhoseNameTextComesLater_ShouldShowItWithNoNewCatalogImport()
+    {
+        // Arrange
+        await SeedEntryAsync(
+            CatalogKind.Item, QuestDid, [("FoundName", null, FileId, 1), ("description", null, FileId, 2)]);
+        CatalogEntryDetailResponse before = await GetEntryAsync(ItemRoute);
+
+        // Act
+        await SeedRowAsync(gossipId: 1, TranslationStatus.Untranslated);
+        CatalogEntryDetailResponse after = await GetEntryAsync(ItemRoute);
+
+        // Assert
+        before.Slots.Select(slot => slot.Role).ShouldBe(["description"]);
+        after.Slots.Select(slot => slot.Role).ShouldBe(["FoundName", "description"]);
     }
 
     [Theory]

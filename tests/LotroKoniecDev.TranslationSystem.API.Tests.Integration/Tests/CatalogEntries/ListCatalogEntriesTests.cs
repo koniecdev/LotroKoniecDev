@@ -70,13 +70,15 @@ public sealed class ListCatalogEntriesTests : IAsyncLifetime
     [Theory]
     [InlineData("Quest", 5, new[] { 18, 6, 3, 7, 2, 10 })]
     [InlineData("Deed", 1, new[] { 3, 1, 1, 0, 1, 0 })]
+    [InlineData("Item", 3, new[] { 3, 1, 1, 0, 1, 1 })]
     public async Task List_EveryEntry_ShouldShowTheProgressOfItsOwnAddress(
         string kind,
         int expectedEntries,
         int[] expectedCountersOfTheFirst)
     {
         // Arrange: the counters exist twice, in SQL for the list and in C# for one entry. Each counter of quest 1 has
-        // another number, so two swapped ones show. Quest 1 names most rows of its file, quest 2 only its name.
+        // another number, so two swapped ones show. Quest 1 names most rows of its file, quest 2 only its name. The
+        // names of items 2 and 3 have no live row: the first one never had any, and an import removed the other.
         long gossipId = 0;
         List<(string Role, int? ObjectiveIndex, int FileId, long GossipId)> named = [];
         foreach ((int index, TranslationStatus status) in
@@ -105,6 +107,12 @@ public sealed class ListCatalogEntriesTests : IAsyncLifetime
         await SeedEntryAsync(4, [("Name", null, FileId + 2, 1)]);
         await SeedEntryAsync(5, [("Name", null, FileId + 3, 1)]);
         await SeedEntryAsync(1, [("Name", null, FileId + 1, 1), ("LoreInfo", 1, FileId, 2)], CatalogKind.Deed);
+        await SeedEntryAsync(
+            1,
+            [("FoundName", null, FileId, 1), ("pluralName", null, FileId, 2), ("description", null, FileId, 5), ("label", null, FileId, neverSeen)],
+            CatalogKind.Item);
+        await SeedEntryAsync(2, [("FoundName", null, FileId + 3, 1), ("description", null, FileId, 5)], CatalogKind.Item);
+        await SeedEntryAsync(3, [("FoundName", null, FileId, gossipId), ("description", null, FileId, neverSeen)], CatalogKind.Item);
         using HttpClient client = ClientAs("translator");
 
         // Act

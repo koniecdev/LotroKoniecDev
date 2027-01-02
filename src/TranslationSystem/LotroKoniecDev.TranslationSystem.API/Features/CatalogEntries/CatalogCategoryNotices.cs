@@ -6,7 +6,8 @@ namespace LotroKoniecDev.TranslationSystem.API.Features.CatalogEntries;
 
 /// <summary>
 /// What an import changes on the start page of the catalog (spec 0008): the names that no rule places, so somebody
-/// can add their lines, and the zones that are new.
+/// can add their lines, and the zones that are new. A kind that is not on that page says nothing here: a class of
+/// items such as "Armour: Head" would read as the zone "Armour".
 /// </summary>
 internal static class CatalogCategoryNotices
 {
@@ -18,7 +19,12 @@ internal static class CatalogCategoryNotices
         ArgumentNullException.ThrowIfNull(uploads);
         ArgumentNullException.ThrowIfNull(before);
 
-        UploadedNames[] uploaded = [.. uploads.Select(NamesOf)];
+        UploadedNames[] uploaded =
+        [
+            .. uploads
+                .Where(upload => CatalogCategoryCounts.Kinds.Contains(upload.Kind.ToString()))
+                .Select(NamesOf)
+        ];
 
         // A kind that is not in the zip keeps its entries, and its names help to place the uploaded ones.
         IEnumerable<string> kept = before

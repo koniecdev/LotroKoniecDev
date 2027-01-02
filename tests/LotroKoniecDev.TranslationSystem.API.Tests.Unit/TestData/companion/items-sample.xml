@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8"?><items>
+<item key="1879049233" name="Hengaim" icon="1090520031-1090519042-1090520032-1090526862" level="15" slot="HAND" category="ARMOUR" class="5" equipmentCategory="18" binding="BIND_ON_ACQUIRE" durability="30" sturdiness="NORMAL" quality="UNCOMMON" valueTableId="1879049295" armourType="LIGHT">
+<stats>
+<stat name="WILL" scaling="1879211576"/>
+<stat name="ARMOUR" scaling="1879051115"/>
+</stats>
+</item>
+<item key="1879049252" name="Blackwold-recruit's Pack" pluralName="key:620757608:98907573" icon="1090519728-1090519721" level="1" category="ITEM" class="27" quality="COMMON" description="key:620757608:54354734" valueTableId="1879049280">
+<stats/>
+</item>
+<item key="1879050100" name="Saeradan's Bow" icon="1090524310-1090519042-1090524311-1090524312" level="14" slot="RANGED_ITEM" category="WEAPON" class="1" equipmentCategory="8" binding="BIND_ON_ACQUIRE" durability="100" sturdiness="NORMAL" quality="UNCOMMON" valueTableId="1879050210" dps="10.449463" dpsTableId="1879049506" minDamage="9" maxDamage="12" damageType="COMMON" weaponType="BOW">
+<stats>
+<stat name="ALL_SKILL_INDUCTION" descriptionOverride="key:620757916:106251889" scaling="1879105739"/>
+</stats>
+</item>
+<item key="1879051597" name="The Founding Writ" pluralName="key:620758848:98907573" icon="1090530434-1090519721-1090530435" level="1" category="ITEM" class="27" binding="BIND_ON_ACQUIRE" quality="COMMON" valueTableId="1879049280">
+<stats/>
+</item>
+<item key="1879053134" name="Minor Commoner Herald Armaments" icon="1091757336-1090531554-1091757334-1091757327" level="20" slot="RANGED_ITEM" category="ITEM" class="13" equipmentCategory="7" binding="BIND_ON_EQUIP" durability="80" sturdiness="NORMAL" quality="COMMON" minLevel="20" requiredClass="Captain" requiredTrait="1879076104" description="key:620759830:54354734" valueTableId="1879049654">
+<stats>
+<stat name="Trait_Runekeeper_All_Resistance" descriptionOverride="key:620759830:106251889" scaling="1879191430"/>
+<stat name="Trait_Loremaster_PetModStat_Slot2" operator="SET" descriptionOverride="-" value="1879255590L"/>
+</stats>
+</item>
+<item key="1879064366" name="Cloth Leggings" icon="1090527417-1090519041-1090527419" level="2" slot="LEGS" category="ARMOUR" class="15" equipmentCategory="18" quality="COMMON" description="key:620775155:54354734" valueTableId="1879049280" armourType="LIGHT">
+<stats>
+<stat name="ARMOUR" scaling="1879073002"/>
+</stats>
+</item>
+<item key="1879074333" name="Cloth Leggings" icon="1090527417-1090519041-1090527419" level="1" slot="LEGS" category="ARMOUR" class="15" equipmentCategory="18" durability="28" sturdiness="NORMAL" quality="COMMON" description="key:620775155:54354734" valueTableId="1879050117" armourType="LIGHT">
+<stats>
+<stat name="ARMOUR" scaling="1879050692"/>
+</stats>
+</item>
+<item key="1879090961" name="" pluralName="key:620792181:98907573" icon="1090519728-1090519721" level="1" category="ITEM" class="27" quality="COMMON" description="key:620792181:54354734" valueTableId="1879049280">
+<stats/>
+</item>
+<item key="1879094598" name="Lever" icon="1090519170-1090519041" level="1" category="ITEM" class="53" description="It Toggles">
+<stats/>
+</item>
+<item key="1879154025" name="Guile Signal" icon="1091415819-1090531554-1091415820-1091415821" level="55" slot="RANGED_ITEM" category="ITEM" class="48" equipmentCategory="7" binding="BIND_ON_EQUIP" durability="80" sturdiness="NORMAL" quality="UNCOMMON" minLevel="55" requiredClass="Burglar" requiredTrait="1879076061" description="key:620838311:54354734" valueTableId="1879049654">
+<stats>
+<stat name="Skill_DamageMultiplier_Trait_Race_Conjuction_Guile" descriptionOverride="key:620838311:106251889" constant="15.000001"/>
+<specialEffect label="key:620838311:106251890"/>
+<stat name="VITALITY" scaling="1879211533"/>
+<stat name="POWER" scaling="1879211534"/>
+</stats>
+<cooldown duration="600.0" channelID="167"/>
+<skill id="1879102782" name="Guile Signal" level="55"/>
+<effect type="ON_EQUIP" id="1879154029" name="Signal"/>
+</item>
+<item key="1879210660" name="Experience Disabler (7 days)" pluralName="key:620880729:98907573" icon="1091657060-1090524208-1091657061" level="10" category="ITEM" class="0" binding="BIND_ON_ACQUIRE" quality="COMMON" minLevel="10" description="key:620880729:54354734" valueTableId="1879185018">
+<stats/>
+<cooldown duration="10.0"/>
+<decay duration="604800.0"/>
+<skill id="1879210662" name="Experience Disabled" level="1"/>
+</item>
+<item key="1879366518" name="Sturdy Branch" icon="1090519170-1090519041" category="ITEM" class="53" description="key:621009481:54354734">
+<stats/>
+</item>
+<item key="1879366519" name="Climb Down" icon="1090519170-1090519041" category="ITEM" class="53" description="key:621009481:54354734">
+<stats/>
+</item>
+</items>

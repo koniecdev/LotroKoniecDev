@@ -10,5 +10,6 @@ public enum CatalogKind
 {
     Unset,
     Quest,
-    Deed
+    Deed,
+    Item
 }

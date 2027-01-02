@@ -81,6 +81,31 @@ public sealed class CatalogCategoryNoticesTests
         notices.ShouldBeEmpty();
     }
 
+    [Fact]
+    public void Of_ItemsAlone_ShouldSayNothingAboutTheirClasses()
+    {
+        // Act: a class with no group, and one that reads like a zone.
+        IReadOnlyList<CatalogImportWarning> notices = CatalogCategoryNotices.Of(
+            [Upload(CatalogKind.Item, "Quest Item", "Armour: Head")], ShireBefore);
+
+        // Assert
+        notices.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Of_ItemsNextToQuests_ShouldNotChangeWhatItSaysAboutTheQuests()
+    {
+        // Act: with the classes of the items, "Armour" of the quests would be a zone and not a name with no group.
+        IReadOnlyList<CatalogImportWarning> notices = CatalogCategoryNotices.Of(
+            [Upload(CatalogKind.Quest, "Shire", "Armour"), Upload(CatalogKind.Item, "Armour: Head", "Armour: Feet")],
+            ShireBefore);
+
+        // Assert
+        CatalogImportWarning notice = notices.ShouldHaveSingleItem();
+        (notice.Code, notice.File).ShouldBe(("CatalogImport.CategoryWithoutGroup", "quests.xml"));
+        notice.Details.ShouldBe(["Armour"]);
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData("Reputation")]

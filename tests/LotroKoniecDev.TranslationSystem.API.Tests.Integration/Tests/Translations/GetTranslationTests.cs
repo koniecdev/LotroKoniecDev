@@ -268,7 +268,7 @@ public sealed class GetTranslationTests : IAsyncLifetime
     [Fact]
     public async Task Get_WithARowInTheFileOfAnotherKindsEntry_ShouldReturnAnEmptyList()
     {
-        // Arrange: only quests and deeds have a file of their own.
+        // Arrange: only quests and deeds show the texts of their file that nobody names.
         TranslationId id = await SeedAsync(gossipId: 1001, source: "Witaj");
         await SeedCatalogEntryAsync(CatalogKind.Quest, 1879048441, "Mathoms", ("Name", null, 1002));
         await _factory.ExecuteSqlAsync("UPDATE translation.\"CatalogEntries\" SET \"Kind\" = 'NewerKind';");
@@ -294,6 +294,40 @@ public sealed class GetTranslationTests : IAsyncLifetime
 
         // Assert
         body.ShouldNotBeNull().Memberships.ShouldHaveSingleItem().Did.ShouldBe(1879048441);
+    }
+
+    [Fact]
+    public async Task Get_WithTheNameOfItems_ShouldListEveryItemItNames()
+    {
+        // Arrange (#374): an item of the same file that has no name of its own is not among them.
+        TranslationId id = await SeedAsync(gossipId: 1001, source: "Cloth Leggings");
+        await SeedCatalogEntryAsync(CatalogKind.Item, 1879048442, "Cloth Leggings", ("FoundName", null, 1001), ("description", null, 1002));
+        await SeedCatalogEntryAsync(CatalogKind.Item, 1879048441, "Cloth Leggings", ("FoundName", null, 1001), ("description", null, 1002));
+        await SeedCatalogEntryAsync(CatalogKind.Item, 1879048443, "Cloth Leggings", ("description", null, 1002));
+
+        // Act
+        TranslationDetailResponse? body =
+            await TranslatorClient().GetFromJsonAsync<TranslationDetailResponse>($"/api/v1/translations/{id.Value}", JsonOptions);
+
+        // Assert
+        body.ShouldNotBeNull().Memberships.Select(membership => (membership.Did, membership.Kind, membership.Role))
+            .ShouldBe([(1879048441, "Item", "FoundName"), (1879048442, "Item", "FoundName")]);
+    }
+
+    [Fact]
+    public async Task Get_WithARemovedRowThatWasTheNameOfAnItem_ShouldListOnlyTheEntryThatNamesIt()
+    {
+        // Arrange: the page of the item shows no such text any more, so the editor must not lead there from it.
+        TranslationId id = await SeedAsync(gossipId: 1001, source: "Cloth Leggings", removed: true);
+        await SeedCatalogEntryAsync(CatalogKind.Item, 1879048441, "Cloth Leggings", ("FoundName", null, 1001), ("description", null, 1002));
+        await SeedCatalogEntryAsync(CatalogKind.Quest, 1879048442, "Mathoms", ("Name", null, 1001));
+
+        // Act
+        TranslationDetailResponse? body =
+            await TranslatorClient().GetFromJsonAsync<TranslationDetailResponse>($"/api/v1/translations/{id.Value}", JsonOptions);
+
+        // Assert
+        body.ShouldNotBeNull().Memberships.ShouldHaveSingleItem().Kind.ShouldBe("Quest");
     }
 
     [Fact]

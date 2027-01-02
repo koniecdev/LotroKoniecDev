@@ -271,9 +271,14 @@ public sealed class AccountErasedConsumerTests : IClassFixture<BrokeredTranslati
     private Task<long?> WaitForParkedMessagesAsync(long expected) =>
         WaitForGaugeAsync(AccountConsumerStatus.ParkedMessagesGaugeName, expected);
 
-    private async Task WaitUntilAttachedAsync() =>
-        (await WaitForGaugeAsync(AccountConsumerStatus.AttachedGaugeName, expected: 1))
-            .ShouldBe(1, $"the consumer did not attach within {WaitLimit.TotalSeconds:0} s");
+    private async Task WaitUntilAttachedAsync()
+    {
+        long? attached = await WaitForGaugeAsync(AccountConsumerStatus.AttachedGaugeName, expected: 1);
+        if (attached != 1)
+        {
+            throw new TimeoutException($"The consumer did not attach within {WaitLimit.TotalSeconds:0} s.");
+        }
+    }
 
     private async Task<long?> WaitForGaugeAsync(string gaugeName, long expected)
     {

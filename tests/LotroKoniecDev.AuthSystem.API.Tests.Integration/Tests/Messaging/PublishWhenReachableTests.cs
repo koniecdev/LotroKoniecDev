@@ -47,7 +47,7 @@ public sealed class PublishWhenReachableTests
     public static TheoryData<Exception> OwnLimitsThatRanOut() => new()
     {
         new OperationCanceledException("The publisher gave up on a silent broker."),
-        new BrokerUnreachableException(new OperationCanceledException("The handshake timed out."))
+        new BrokerUnreachableException(new IOException("connection.start was never received"))
     };
 
     [Theory]

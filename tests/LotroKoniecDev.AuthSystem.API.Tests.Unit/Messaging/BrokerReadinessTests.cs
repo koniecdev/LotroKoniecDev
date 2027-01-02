@@ -151,7 +151,7 @@ public sealed class BrokerReadinessTests
     public static TheoryData<Exception> LimitsOfTheClient() => new()
     {
         new OperationCanceledException("The client gave up."),
-        new BrokerUnreachableException(new OperationCanceledException("The handshake timed out."))
+        new BrokerUnreachableException(new IOException("connection.start was never received"))
     };
 
     /// <summary>

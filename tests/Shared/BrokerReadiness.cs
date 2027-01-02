@@ -60,14 +60,14 @@ internal static class BrokerReadiness
             }
             catch (Exception exception) when (limit.IsCancellationRequested)
             {
-                lastAnswer = IsSilence(exception) ? lastAnswer : exception;
+                lastAnswer = LastAnswer(lastAnswer, exception);
                 throw new TimeoutException(
                     $"{failure} within {waitLimit.TotalSeconds:0} s. The broker's last answer: {lastAnswer?.Message ?? "none"}",
                     lastAnswer ?? exception);
             }
             catch (Exception exception) when (isNotReadyYet(exception))
             {
-                lastAnswer = IsSilence(exception) ? lastAnswer : exception;
+                lastAnswer = LastAnswer(lastAnswer, exception);
                 await Task.Delay(RetryPause);
             }
         }
@@ -95,10 +95,14 @@ internal static class BrokerReadiness
             or OperationInterruptedException { ShutdownReason.ReplyCode: NoReplyCode or Constants.InternalError };
 
     /// <summary>
-    /// A wait that ran out is no answer, so it never replaces the last one. The client wraps its own limit on a
-    /// connect.
+    /// A wait that ran out is no answer. A failed connect looks the same for a silent broker and for one that
+    /// refuses it, so it never replaces an earlier answer.
     /// </summary>
-    private static bool IsSilence(Exception exception) =>
-        exception is OperationCanceledException
-            or BrokerUnreachableException { InnerException: OperationCanceledException };
+    private static Exception? LastAnswer(Exception? earlier, Exception exception) =>
+        exception switch
+        {
+            OperationCanceledException => earlier,
+            BrokerUnreachableException => earlier ?? exception,
+            _ => exception
+        };
 }

@@ -136,7 +136,7 @@ public sealed class CatalogQuestToPlayersFileTests : E2ETestBase
         Stopwatch waited = Stopwatch.StartNew();
         while (true)
         {
-            IAPIResponse response = await context.APIRequest.GetAsync(
+            await using IAPIResponse response = await context.APIRequest.GetAsync(
                 $"{Fixture.FrontendBaseUrl}/download/polish.txt", new APIRequestContextOptions { MaxRedirects = 0 });
             string file = await response.TextAsync();
             if (response.Status == 200 && isReady(file))

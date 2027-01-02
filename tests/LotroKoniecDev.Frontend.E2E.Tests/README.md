@@ -237,9 +237,10 @@ One test class per flow, in `Flows/`:
   the links to the neighbours share a line (#371). Its quest has a token of its own too.
 - `CatalogQuestToPlayersFileTests`: one quest all the way (#373). The admin uploads the catalog, a translator finds the
   quest and saves two of its texts, the admin approves both on the quest's page, and the file that the players download
-  with no sign-in holds exactly these two. The upload alone changes no translation row and builds no players' file; no
-  page shows that, so two SQL reads of the fixture tell. Its quest is a real one from the LOTRO Companion sample of the
-  API's tests, and only this flow's zip has it, next to all the other ones of `CatalogSeed`.
+  with no sign-in holds these two and no other text of the quest. The upload alone changes no translation row and
+  builds no players' file; no page shows that, so two SQL reads of the fixture tell. Its quest is a real one from the
+  LOTRO Companion sample of the API's tests, and only this flow's zip has it, next to all the other ones of
+  `CatalogSeed`.
 - Both list flows, `CatalogTests`, `CatalogStartTests`, `DashboardCatalogTests`, `CatalogEntryTests`, `EditorCatalogEntryTests`, `CatalogQuestToPlayersFileTests`, `EditorLayoutTests`, `EditorSaveAndNextTests`, `EditorHistoryTests`, `EditorStaleSaveTests` and `GlossaryTests` get their rows from `TranslationRowsSeed`
   (`PlaywrightStackFixture.TranslationRows`):
   the first flow that needs them signs in as the admin the auth host seeds

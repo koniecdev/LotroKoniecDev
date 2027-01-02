@@ -152,7 +152,8 @@ For every row of the uploaded export, compared against the stored source state b
 - **Unchanged** (pair known, source identical): no-op. *No diff = SSG touched nothing = the
   stored state stands* — sound because `export` is a deterministic full dump of all text subfiles.
   **Echo amendment (spec 0012, #563):** an incoming source that differs from the stored English but
-  equals the row's own current Polish (with the source's args columns) is an *echo* of our patch —
+  equals the row's own current Polish, or any older approved text of the row (#1901), with the source's
+  args columns, is an *echo* of our patch —
   the admin exports from a patched DAT — and is treated as Unchanged (restore when soft-removed),
   never as source-changed; counted separately in `ImportSummary.Echoed`.
 - The diff transaction is all-or-nothing; a failed upload leaves the previous state intact.

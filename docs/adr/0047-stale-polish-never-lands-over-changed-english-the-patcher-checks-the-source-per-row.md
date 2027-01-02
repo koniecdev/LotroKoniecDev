@@ -1,7 +1,8 @@
 # ADR-0047: Stale Polish never lands over changed English — the patcher checks the row's source per row, at write time
 
 **Status:** Accepted (amended 2026-12-19: #1728 adds the older approved texts of a row as a fourth
-source, and the API rebuilds the stored file at every start; see the amendment at the end)
+source, and the API rebuilds the stored file at every start; amended 2027-01-02: #1901, the import
+counts every older approved text of a row as ours, with no time limit; see the amendments at the end)
 **Date:** 2026-08-17
 **Decision-makers:** Solo maintainer
 **Related:** Patcher (`Features/Patching/PatchingService`, `Parsers/*`, `Infrastructure/Storage/TranslationFileCache`), TMS distribution (`Parsing/TranslationFileSerializer`, `Features/TranslationFiles/PrecomputedTranslationFileProjector`), `TranslationSystem.Domain` `SourceHash`, `docs/specs/0001-game-update-lifecycle-and-translation-invalidation.md` (§"Invalidation & fallback-to-English" — amended), `docs/specs/0012-update-resilience.md` (Tier 0 + Tier 1 — amended), ADR-0045 (one Consequences bullet superseded, the verdict demoted), ADR-0039/0042/0043 (the `||` contract), tickets #659 (UR-27, the implementation), #563 (UR-20, `SourceHash`), #565 (UR-10), #566 (UR-11), #660 (UR-28)
@@ -229,19 +230,16 @@ build, not an update day.
   always been skipped silently. Acceptable only because there are no real users yet and the CLI is
   run from source by the maintainer; once a CLI is distributed, the artifact's format change needs a
   version signal the client can act on (the discovery document, not a guess).
-- **Poisoning can recur, and the guard fossilises it.** The echo-guard recognises only the row's
-  *current* Polish (its documented limit): a row edited between the admin's last patch and their
-  export comes back as the older Polish, is filed as a source change and re-poisons the source
-  (#564's class). Once re-approved it ships `source_digest = digest(Polish)`, so a pristine or
+- **Poisoning can recur, and the guard fossilises it.** *Since #1901 (amendment of 2027-01-02) the
+  echo-guard also recognises every older approved text of the row, so only the limits listed there are
+  left. Until then it knew only the current one:* a row edited between the admin's last patch and their
+  export came back as the older Polish, was filed as a source change and re-poisoned the source. A
+  poisoned row that is approved again ships `source_digest = digest(Polish)`, so a pristine or
   collaterally-reverted fragment (English) never matches — that row is lost for Tier-0 repair on
-  every such box, with a false `source moved` diagnosis, until repaired the #564 way. Ceremony
-  after #659: **re-patch with the current artifact immediately before every export** (safe only
-  with the guard in place — before #659 the opposite rule holds, see Context). The structural fix is
-  an import that also compares with the row's older approved texts (#1901) or the pristine-source
-  direction of spec 0012.
-  *Note of 2026-12-26 (#50):* the row's history alone does not fix it. The older texts are stored since
-  #1384, and #50 shows them and puts one back, but the import does not compare with them. A restore
-  changes the live text as any approval does, so the ceremony above holds after a restore too.
+  every such box, with a false `source moved` diagnosis, until repaired the #564 way. The ceremony
+  "re-patch with the current artifact immediately before every export" now helps only with the first
+  two limits of that amendment. The eight rows of #564 were not poisoned this way: the first import came
+  from a game that already held our Polish, and this database had no Polish for them yet.
 - **Deploy ordering.** The stored artifact is regenerated only on the next approve/import signal
   (`TranslationFileRebuildWorker`), so without a one-time regeneration every upgraded CLI would sit
   on a six-column artifact — patching nothing — until someone approves something. #659 ships the
@@ -338,9 +336,8 @@ can and does rewrite. Rejected; the sidecar is keyed to the translation file nex
   repairs) gets `source_digest = digest(Polish)`, so a pristine fragment (English) never matches
   and an already-patched one always does — the guard fossilises the poisoning for pristine and
   reverted boxes. #564 is an owner-run data repair (the English lives in the gitignored exports),
-  not a code dependency of #659: land it **before the first guarded artifact reaches a player**,
-  and expect it to recur until the import compares with the row's older approved texts (#1901, see
-  Consequences).
+  not a code dependency of #659: land it **before the first guarded artifact reaches a player**.
+  What can still poison a row after #1901 is in the amendment of 2027-01-02.
 - **Warnings are aggregated, not streamed — inside `PatchingService`, not the CLI:** `source moved`
   / `no source digest` can hit thousands of rows in one run (a major that changed 1,644 sources — U49;
   a whole six-column artifact); today `PatchSummaryResponse.Warnings` is a flat list that
@@ -425,10 +422,12 @@ SSG ships a new English that is exactly an older approved Polish of the same row
 current English, and a player patches before we import that update, clause (d) writes today's Polish
 over that English. The cutoff keeps this to texts written for the current English. Closing it fully
 would need the history of every row's English, which the server does not keep. The wiki page
-"Opóźniony import" says so.
+"Opóźniony import" says so. Since #1901 our import does not end this case either (amendment of
+2027-01-02).
 
 **Known limits** (all fail toward `source moved`, never toward masking, except the case above and the
-register→import window):
+register→import window). They are about the players' file and the patcher. The import has no cutoff, so
+the window, a second import into an older version and a repaired row change nothing there:
 
 - Texts replaced before 2026-11-29 are not in the history (8 of the 134 rows of 2026-12-13).
 - A text that went into a DAT with a trailing line break before #1476 cleaned it never matches its
@@ -483,3 +482,91 @@ same race today.
 **Docs.** Spec 0023 (the rules), spec 0001 (the guard's sources and the rebuild triggers), spec 0012,
 spec 0016, spec 0022, `README.md` → "Translation file format", the `CLAUDE.md` format bullet, and the
 wiki pages `Opóźniony-import`, `Import-do-TMS` and `Import-eksportu-z-gry-(exported.txt)`.
+
+## Amendment 2027-01-02 (#1901): the import counts every older approved text of a row as ours
+
+**The gap.** The admin exports from a game that our patch changed, so many "English" texts in the
+export are our own Polish. The import recognised only the row's current Polish. When a newer text was
+approved after the admin's last patch, the game still held the older one. The import took it for a
+change made by SSG, wrote our Polish over the English and sent the row to review, so the row left the
+players' file. On 2027-01-02 production had 4,263 rows that an export from such a game would
+have broken. No row is known to have broken this way so far.
+
+**The rule.** An incoming text that differs from the stored English, and equals the row's live text or
+any text of the row that was ever approved, is our own text. The row's args count in the comparison, as
+before. The English and the status stay, and the row counts as an echo; a removed row is restored. A
+replaced draft and a waiting text do not count, because they never reach a players' file. There is **no
+time limit**: the cutoff of the amendment above belongs to the players' file.
+
+**Why the two sides differ.** They fail in opposite directions, so never align them:
+
+| | In the patcher | In the import |
+|---|---|---|
+| An older text of ours is missed | English stays in the game: safe | our Polish is stored as the English, and the row leaves the players' file |
+| A new English is taken for ours | Polish made for another English goes over it | the previous English stays in the database |
+| So the list must be | strict (the cutoff) | generous (no cutoff) |
+
+With the cutoff, one false English change (a wrong import) and its repair would take the protection of
+every older text away from the row for good, and the same game would break the row again after every
+repair. One row is known to be in that state (620757027/103943794, from the list of #564). Four more
+would break only if a game that was not updated is exported. No cutoff is also less code: no game
+version is read, and the builder of the players' file does not change. This is a decision of #1901, and
+the owner was not asked: his decision of 2026-12-19 is about what the server sends to players, and that
+stays as it is.
+
+**What it costs.** With the live text a wrong match changes nothing for the player. With an older text
+the player sees English although we have Polish, or gets a Polish made for another English.
+
+- **SSG brings back an earlier English** that equals, letter for letter, one of our older approved texts
+  of the row, such as a name once left in English. The row keeps the English of the version in between,
+  and its status. The patcher skips it as `source moved`, and no import corrects it. It takes two
+  changes by SSG that end on exactly that text. Nobody knows how many rows could get there, because the
+  database does not keep a row's earlier English.
+- **The case accepted on 2026-12-19** (a new English equal to an older approved text written for the
+  current English) now outlives our import too. Until now an import from a game without our patch ended
+  it; an export taken after the admin had patched already did not. The patcher reports no `source moved`
+  there. This follows from the rule above; it is not an owner decision.
+- **A row whose real English equals one of its older approved texts** (3 rows on 2027-01-02) cannot be
+  repaired by an import if it ever gets a wrong English.
+
+**The sign and the way out.** On an export from a game without our patch the tile „W tym echo patcha”
+should show 0. Any other number means such a wrong match. A row that lost its Polish in the first case
+gets it back when a reviewer restores the older text and then restores the current one: the copy of the
+older text is then decided after the cutoff, so it goes into the players' file.
+
+**What can still put our Polish in the English:**
+
+- A text replaced before 2026-11-29 is not in the database. The backfill of that day could not tell
+  whether a draft had been approved before, so a backfilled text that was later replaced (491 on
+  production) counts as a draft, and one of them may have shipped.
+- A text that went into a game with a trailing line break before #1476 removed those.
+- A text this database never had: a first import from a patched game (the eight rows of #564), or a game
+  patched with the file of another environment.
+- Waiting texts, once a players' file for reviewers holds them (#1531). Not possible today; that ticket
+  has to settle it.
+
+An export from a game without our patch is free of all four.
+
+**How the import reads them.** `TranslationRepository.StreamSourceDigestsAsync` reads the older approved
+texts in the same statement as the row and keeps only their hashes, so spec 0006's memory limit holds.
+Measured with a full import of 824,000 rows, 65,000 of them translated: the diff pass went from 0.80 s
+to 0.93 s (median of ten runs each), with the same peak heap of 238 MB under the 384 MB limit. With all
+824,000 rows translated and a quarter of a CPU for the database it went from about 1.7 s to 4.2 s.
+
+**Alternatives.**
+
+- *A signal of the whole file*: count an older text as ours only when the same file also holds a current
+  text of ours. A patched game gives thousands of those and a clean one none, so a clean export would
+  still correct the rare cases above. Not taken: a matched row would have to wait until the whole table
+  was read, the result of one row would depend on the others, and it fails on a small database. A number
+  above 0 on the tile after a clean export is the reason to come back to it.
+- *Ask for the older texts only for rows that matched nothing*: a second phase in the diff and a second
+  count, to save about a tenth of a second.
+- *Read all older texts first, as the builder of the players' file does*: two statements to keep
+  consistent and more code.
+- *The English stored on each proposal*: needs a migration and cannot fill in the past. The owner chose
+  on 2026-11-29 to live without it (#1384).
+- *The exporter marks the texts the patcher wrote*: only the copy that patched the game knows them, and
+  the command-line tool will keep only `export` (#1784).
+- *Always export from a game without our patch* (spec 0012, "Pristine-source direction"): it would remove
+  the problem, but it is a manual step for every import, and the wiki allows both ways.

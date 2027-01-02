@@ -57,8 +57,8 @@ rules read. The restore needs one more proposal, which never changes, and the ro
 the write. A second domain method for the restore was weighed and not taken: the request does not say
 whether it is an approve or a restore, so something outside the domain would have to decide that first.
 
-**The import still reads no older proposal.** It takes an older Polish text of ours for a change of the
-English (ADR-0047, "Poisoning can recur"). #1901 has that fix.
+**The import reads the older approved texts too, as hashes** (#1901, ADR-0047, amendment of 2027-01-02).
+It compares them with the uploaded texts before it loads any row, so no load of the aggregate brings them.
 
 ## Context
 

@@ -214,8 +214,9 @@ then block the owner's registration for good, because nothing removes them.
   `PasswordResetRequestThrottle.cs`, `IRegistrationMailboxThrottle.cs`, `AccountBudgets.cs`
   (`RegistrationPermitLimit`); registered in `ApiDependencyInjection.cs`.
 - `Features/Auth/RegisterUser.cs` (`EventIds.RegisterMailboxThrottled`, 2273),
-  `Features/Auth/ForgotPassword.cs`, `Pages/Account/ForgotPassword.cshtml.cs`,
-  `Features/Auth/ResendEmailConfirmation.cs`, `Features/Auth/RequestEmailChange.cs`.
+  `Features/Auth/ForgotPassword.cs`, `Pages/Account/ForgotPassword.cshtml.cs` (both through
+  `Services/Accounts/PasswordResetRequestService.cs` since #862), `Features/Auth/ResendEmailConfirmation.cs`,
+  `Features/Auth/RequestEmailChange.cs`.
 - `ApiErrors/AuthErrors.RegistrationMailboxThrottled`; its Polish sentence in
   `Pages/Account/Register.cshtml.cs`.
 - Tests: `MailboxKeyTests`, `PerMailboxFixedWindowThrottleTests`, `PasswordResetRequestThrottleTests`

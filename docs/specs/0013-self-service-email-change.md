@@ -298,8 +298,8 @@ outlier and explicitly **not** the pattern here.
   revokes the OpenIddict tokens and authorizations. Same treatment as `ChangePassword`.
 - **Any change of the security stamp (password change or reset, address change, undo, deletion step)
   invalidates a pending e-mail change** but **not** a revert link (ADR-0048 — that is the point). That
-  holds for a link that was sent and for one that still waits to be sent (#1799): then only the warning
-  goes out. The user simply requests the change again.
+  holds for a link that was sent and for one that still waits to be sent (#1799): that one never goes
+  out. The user simply requests the change again.
 - **Only the first change of a chain arms an undo, and it arms
   `ApplicationUser.EmailChangeRevertTo` at the address the chain started from.** A later change in
   the same chain sends its notices without a link. A revert restores that armed address — never the
@@ -404,8 +404,8 @@ outlier and explicitly **not** the pattern here.
       *(Superseded by #860: a taken address answers 200 and its owner gets a notice instead.)*
 - [ ] A valid request **commits** exactly one `EmailChangeRequested` row (asserted against the DB,
       not against the writer), and its processor sends the verification link to the **new** address
-      and a warning naming that address to the **old** one. *(Since #1799 only the warning, when the
-      account's security stamp has changed before the mail leaves.)*
+      and a warning naming that address to the **old** one. *(Since #1799 no link goes out when
+      the account's security stamp has changed before the mail leaves.)*
 - [ ] The account's e-mail is unchanged until the confirmation is submitted; the user can still log
       in with the old address in the meantime.
 - [ ] **A `GET` of either the confirm or the revert URL changes nothing** — it only renders a form.

@@ -14,11 +14,10 @@ namespace LotroKoniecDev.AuthSystem.API.Services.Emails;
 /// <remarks>
 /// The request never looks the new address up (#860), so this decides: a taken address gets a notice to
 /// its owner instead of the link, and a reserved one (#684) gets nothing. The warning goes out first on
-/// every branch, so its timing does not tell the requester which branch ran. Safe to run twice: a repeat
-/// re-sends with a fresh token.
-/// When the account has already moved to another address, the request is settled and nothing is sent.
-/// The link is made now, not at the request, so a password change in between would not kill it. That is
-/// why any change of the security stamp since the request stops the link (#1799).
+/// every branch, so its timing does not tell the requester which branch ran. Once the account has moved,
+/// the request is settled and nothing goes out. A link made now would outlive a password change that came
+/// after the request, so any change of the security stamp since then stops it (#1799). Safe to run twice:
+/// a repeat re-sends with a fresh token.
 /// </remarks>
 internal sealed partial class EmailChangeRequestProcessor : IEmailMessageProcessor
 {
@@ -132,8 +131,8 @@ internal sealed partial class EmailChangeRequestProcessor : IEmailMessageProcess
             return Result.Success();
         }
 
-        // The check and the token read the same loaded user, so a change that lands between them gives a
-        // link that is already dead. Loading the user again in between would break that.
+        // The check and the token read the user loaded above. A change after that load passes the check, but
+        // the token then carries the old stamp, so the link is dead. Never refresh the user in between.
         string currentStampDigest = SecurityStampDigest.Of(await _userManager.GetSecurityStampAsync(user));
         if (!string.Equals(message.SecurityStampDigest, currentStampDigest, StringComparison.Ordinal))
         {

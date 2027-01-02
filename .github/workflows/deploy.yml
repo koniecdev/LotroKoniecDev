@@ -34,8 +34,8 @@ name: Deploy (reusable rollout)
 #      never fail (ADR-0036 §6).
 #   5. wait for the public origins to answer, smoke them (scripts/smoke.sh — the fingerprint leg,
 #      because `GET / -> 200` proves nothing), and roll the box back when the rollout or the smoke went
-#      red. The config is always restored; the images only when the previous tag passes the same
-#      provenance check (#1336).
+#      red. The config goes back with every previous tag; the images only when the tag passes the
+#      same provenance check (#1336).
 #   6. bring the monitoring in /opt/obs to the deployed commit (ADR-0050 §2, #1910):
 #      scripts/hetzner/deploy-observability.sh. It restarts the monitoring only when its files differ
 #      from the box, and it puts the old files back by itself. It never touches the app.
@@ -456,10 +456,11 @@ jobs:
             return "$failed"
           }
           # A cancelled job can leave its deploy running here. It would later put its own old files back
-          # over ours. Everything it started holds the lock until it ends.
+          # over ours. Every command it started here holds the lock until it ends. deploy.sh in a hand run
+          # and the rollback take the same lock.
           exec 9< .
           if ! flock -n 9; then
-            echo "::error::An earlier deploy still runs on this box, so nothing was changed (runbook, Deploy or roll back by hand)."
+            echo "::error::An earlier deploy still runs on this box, so no live file was changed (runbook, Deploy or roll back by hand)."
             exit 1
           fi
           # Nobody reads the output of a cancelled job, and the box may reboot during a deploy. Both can
@@ -471,13 +472,13 @@ jobs:
             echo "::error::Could not save the live config to $STACK_DIR/.previous, so no live file was changed."
             exit 1
           fi
-          env_file="$(ls -i .env 2> /dev/null)"
-          copy .incoming . && bash deploy.sh && exit 0
+          release() { grep '^IMAGE_TAG=' .env 2> /dev/null; }
+          old_release="$(release)"
+          copy .incoming . && STACK_LOCKED=1 bash deploy.sh && exit 0
           rc=$?
-          # deploy.sh pins the tag in a new .env as its last change. From then on the new config stays with
-          # the new release. Before that, the old config goes back. The tag alone is no sign, because the
-          # box may already run it. A new file alone is none either, because `sed -i` makes one too.
-          if [ "$(ls -i .env 2> /dev/null)" = "$env_file" ] || ! grep -qx "IMAGE_TAG=$IMAGE_TAG" .env; then
+          # deploy.sh writes its tag into .env as its last change. From then on the new config stays with the
+          # new release. Before that, .env names the old release, so the old config goes back.
+          if [ "$(release)" = "$old_release" ]; then
             copy .previous . || echo "::error::The old config was not put back. Copy the files of $STACK_DIR/.previous by hand before the next deploy."
           fi
           exit "$rc"

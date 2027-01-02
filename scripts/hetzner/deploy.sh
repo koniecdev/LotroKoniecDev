@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Roll the /opt/lotro stack to a given GHCR image tag. Runs ON a Hetzner box as the `deploy` user
-# (ADR-0034, epic #486, ticket #490) — CD (.github/workflows/deploy.yml) scp's this file next to the
-# stack and drives it over ssh, and an operator runs the very same command by hand to deploy or roll
-# back (docs/deployment/runbook.md → "Continuous deployment (CD over ssh)").
+# (ADR-0034, epic #486, ticket #490) — CD (.github/workflows/deploy.yml) uploads this file with the
+# other stack files, puts them in place and runs it over ssh, and an operator runs the same script by
+# hand to deploy or roll back (docs/deployment/runbook.md → "Continuous deployment (CD over ssh)").
 #
 #   IMAGE_TAG=sha-1a2b3c4 bash /opt/lotro/deploy.sh
 #
@@ -115,6 +115,17 @@ cd "$STACK_DIR" || { echo "deploy.sh: stack dir $STACK_DIR not found — is the 
 # The script reads STACK_DIR again below, when it writes the new .env. A relative value would then
 # point inside the stack dir, so from here on it is the folder the cd above went to (#1080).
 STACK_DIR="$PWD"
+
+# One deploy at a time (#1205): a CD deploy whose job was cancelled can still run here, and when it ends it
+# puts its own old files back. CD and its rollback hold this lock already, and STACK_LOCKED says so.
+if [ -z "${STACK_LOCKED:-}" ]; then
+    exec 9< .
+    if ! flock -n 9; then
+        echo "deploy.sh: another deploy still runs in $STACK_DIR (runbook → 'Deploy or roll back by hand')." >&2
+        echo "  Nothing was pulled and no container was touched." >&2
+        exit 2
+    fi
+fi
 
 # A root session can leave a stack file, or the stack dir itself, owned by root (#806). The site keeps
 # running, but this script then fails late, with a bare "Permission denied":

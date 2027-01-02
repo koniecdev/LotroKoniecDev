@@ -1246,17 +1246,18 @@ upload that breaks half-way changes no live file. One command on the box then sa
 
 When the script stops before step 9, the same command puts the old config back. It needs no second
 connection, so this also works when the network fails, when somebody cancels the run, and when the script
-stops at its first checks, before it has told CD which release to return to (#1205). After step 9 the new
-files stay, because they belong to the release that `.env` names.
+stops at its first checks, before it has told CD which release to return to (#1205). After step 9 this
+command leaves the new files, and only the rollback below puts the old ones back.
 
 Finally the runner waits for the public origins to answer, then smokes them. A rollout that failed after
 the script's first checks, or a red smoke, rolls the box back automatically, **images and config**
 (from `.previous/`), and the job fails. The previous
 tag gets the same provenance check first, against `main` and tried up to three times, and its
 digests go to the box (`scripts/ci/rollback-to-previous-tag.sh`). If the tag cannot be verified (the check refuses it, or
-its digests cannot be looked up), or it is not a `sha-…` tag, only the config is restored, the run summary says **Not rolled
+its digests cannot be looked up), or it is `latest` or a version, only the config is restored, the run summary says **Not rolled
 back**, and the box keeps the release that just failed: roll back by hand
-([Deploy or roll back by hand](#deploy-or-roll-back-by-hand)).
+([Deploy or roll back by hand](#deploy-or-roll-back-by-hand)). When `.env` names no usable tag at all, CD
+skips this rollback: after a red smoke the box keeps the new release and its config.
 
 After a green smoke, the last step brings the monitoring in `/opt/obs` to the same commit
 (`scripts/hetzner/deploy-observability.sh`, [The observability stack](#the-observability-stack)). It
@@ -1561,12 +1562,15 @@ the last deploy sits in `/opt/lotro/.previous/`: restore those three files first
 compose or Caddyfile change, not just an image change.
 
 **CD says that an earlier deploy still runs on this box.** Somebody cancelled a run, or its connection
-broke, and the box has not finished it. A new deploy changes nothing until it ends, or the old one would
-later put its own old files over the new ones (#1205). `ps -fu deploy` on the box shows what it still
-does. Wait for it, then start the deploy again. When it hangs, stop its `docker` command with `kill`:
+broke, and the box has not finished it. Until it ends, CD and a hand run of `deploy.sh` are refused, or
+the old one would later put its own old files over the new ones (#1205). `ps -fu deploy` on the box shows
+what it still does. Wait for it, then start the deploy again. When it hangs, stop its `docker` command
+with `kill`:
 `deploy.sh` then ends, and the box puts the old config back by itself when the new tag is not pinned
-yet. It does not put the old images back, because a cancelled run gets no rollback: `docker compose ps`
-shows what runs.
+yet. A migration is a container of its own and goes on after its command: `docker ps` shows it, and
+`docker stop` ends it. The box does not put the old images back, because a cancelled run gets no rollback.
+When `docker compose ps` shows the new tag, the new containers run next to the old config, so deploy again
+before the next reboot of the box.
 
 Two edges worth knowing. `deploy.sh` prunes unused images older than 14 days
 (`PRUNE_UNUSED_OLDER_THAN`), so an older tag may need a fresh pull on the box; GHCR still has it.

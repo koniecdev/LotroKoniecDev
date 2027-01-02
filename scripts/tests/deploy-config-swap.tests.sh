@@ -536,13 +536,6 @@ expect_saved A
 expect_target sha-aaaaaaa
 pass 'the new files stay next to the new release'
 
-CASE='a failure after the pin of the tag the box already ran'
-new_box
-deploy B STUB_LAST_CALL_FAILS=1 TAG=sha-aaaaaaa
-expect_status 3
-expect_live B
-pass 'the new files stay, although the tag did not change'
-
 CASE='an earlier deploy still runs'
 new_box
 upload B

@@ -16,10 +16,11 @@
 #
 # Env:   PREVIOUS_IMAGE_TAG, ENVIRONMENT, STACK_DIR (required), plus what resolve-verified-digests.sh
 #        reads. `ssh box` comes from deploy.yml's "Configure ssh to the box" step.
-#        ROLLBACK_VERIFY_DELAY (seconds between attempts, default 10) is a test seam.
-# Exit:  0 = rolled back, 2 = usage error, anything else = not rolled back: 1 when the tag was not
-#        verified (the config is still restored if ssh allows it), or the rollback's own ssh exit code.
-#        The run summary says which.
+#        ROLLBACK_VERIFY_DELAY (seconds between attempts, default 10) and ROLLBACK_LOCK_WAIT (seconds to
+#        wait for a deploy that still runs on the box, default 300) are test seams.
+# Exit:  0 = rolled back, 2 = usage error, anything else = not rolled back, or not all of it: 1 when the
+#        tag was not verified (the config is still restored if ssh allows it) or a config file could not
+#        be restored, or the rollback's own ssh exit code. The run summary says which.
 #
 # CI-only (Linux runners), so it has no .ps1 twin.
 set -euo pipefail
@@ -66,9 +67,23 @@ else
     done
 fi
 
+# After a dropped connection the failed deploy can still run on the box, and then it still changes files
+# and containers. So the rollback waits for the lock that every deploy holds on the stack folder (#1205).
 # A file that is already the same is not written, so one that deploy cannot write is no false error. A
-# failed copy must not stop a verified image rollback, so only the config-only path exits on it.
-restore_config="cd ${STACK_DIR} || exit 1; not_restored=0; for f in compose.hetzner.yaml .docker/hetzner/Caddyfile deploy.sh; do [ ! -f \".previous/\$f\" ] || cmp -s \".previous/\$f\" \"\$f\" || cp \".previous/\$f\" \"\$f\" || not_restored=1; done; [ \$not_restored -eq 0 ] || echo '::error::A config file was not restored from .previous/. The line above names it.'"
+# failed copy does not stop a verified image rollback, but the step then ends red and says so.
+restore_config="$(
+    cat <<BOX
+set -e
+cd ${STACK_DIR}
+exec 9< .
+flock -w ${ROLLBACK_LOCK_WAIT:-300} 9 || { echo '::error::The failed deploy still runs on the box, so nothing was rolled back.'; exit 1; }
+not_restored=0
+for f in compose.hetzner.yaml .docker/hetzner/Caddyfile deploy.sh; do
+    [ ! -f ".previous/\$f" ] || cmp -s ".previous/\$f" "\$f" || cp ".previous/\$f" "\$f" || not_restored=1
+done
+[ \$not_restored -eq 0 ] || echo '::error::A config file was not restored from .previous/. The line above names it.'
+BOX
+)"
 rc=0
 
 # SC2029 (both ssh lines): the RUNNER must expand the tag, the digests and the stack dir into the
@@ -76,7 +91,9 @@ rc=0
 # printed sha256 digests it checked. Intentional.
 if [ -n "$verified" ]; then
     # shellcheck disable=SC2029
-    ssh box "set -e; ${restore_config}; IMAGE_TAG='${PREVIOUS_IMAGE_TAG}' EXPECTED_DIGESTS='${verified}' bash ${STACK_DIR}/deploy.sh" || rc=$?
+    ssh box "${restore_config}
+STACK_LOCKED=1 IMAGE_TAG='${PREVIOUS_IMAGE_TAG}' EXPECTED_DIGESTS='${verified}' bash ${STACK_DIR}/deploy.sh
+exit \$not_restored" || rc=$?
     if [ "$rc" -eq 0 ]; then
         summary <<EOF
 ### ⏮️ Rolled back
@@ -87,14 +104,15 @@ EOF
         summary <<EOF
 ### ⚠️ Rollback failed
 
-The rollback of \`${ENVIRONMENT}\` to \`${PREVIOUS_IMAGE_TAG}\` exited ${rc}. Check the box: runbook → "Deploy or roll back by hand".
+The rollback of \`${ENVIRONMENT}\` to \`${PREVIOUS_IMAGE_TAG}\` exited ${rc}. The step log says what failed. Check the box: runbook → "Deploy or roll back by hand".
 EOF
     fi
     exit "$rc"
 fi
 
 # shellcheck disable=SC2029
-ssh box "set -e; ${restore_config}; exit \$not_restored" || rc=$?
+ssh box "${restore_config}
+exit \$not_restored" || rc=$?
 if [ "$rc" -eq 0 ]; then
     config_line="The config (compose file, Caddyfile, deploy.sh) was restored from \`.previous/\`."
 else

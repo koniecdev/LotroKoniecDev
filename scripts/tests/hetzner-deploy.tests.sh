@@ -235,6 +235,11 @@ fi
 exec "$@"
 STUB
     chmod +x "$bin/timeout"
+    # macOS has no `flock` either. The cases about the lock need the real one and run only on Linux.
+    if ! command -v flock > /dev/null; then
+        printf '#!/bin/sh\n' > "$bin/flock"
+        chmod +x "$bin/flock"
+    fi
     PATH="$bin:$PATH"
     export PATH
 }
@@ -782,6 +787,45 @@ cd "$here"
 [ "$LAST_STATUS" -eq 0 ] || fail 'a relative STACK_DIR should roll like a full one' "status $LAST_STATUS"
 [ "$(env_tag "$stack")" = 'sha-abc1234' ] || fail 'IMAGE_TAG was not pinned in the .env of the stack dir'
 pass 'a relative STACK_DIR means the stack dir seen from where the caller started'
+
+# --- One deploy at a time (#1205) ------------------------------------------------------------------
+
+if [ "$(uname -s)" != Linux ]; then
+    printf -- '- [the lock] not run: it needs Linux (flock)\n'
+else
+    CASE='another deploy still runs'
+    stack="$(new_stack locked)"
+    exec 8< "$stack"
+    flock -n 8 || fail 'the test could not take the lock'
+    run_deploy "$stack" IMAGE_TAG=sha-abc1234 STUB_DIGEST="$GOOD_DIGEST"
+    [ "$LAST_STATUS" -eq 2 ] || fail 'expected exit 2 while another deploy holds the lock' "got $LAST_STATUS"
+    grep -qF "another deploy still runs in $stack" <<<"$LAST_OUTPUT" || fail 'the message must say why'
+    [ -s "$TMP_ROOT/calls.log" ] && fail 'docker ran beside the other deploy'
+    pass 'a hand run is refused before any docker call'
+
+    CASE='the caller holds the lock'
+    run_deploy "$stack" IMAGE_TAG=sha-abc1234 STUB_DIGEST="$GOOD_DIGEST" STACK_LOCKED=1
+    exec 8<&-
+    [ "$LAST_STATUS" -eq 0 ] || fail 'a run of CD must not wait for its own lock' "status $LAST_STATUS"
+    pass 'CD and its rollback run the script under their own lock'
+
+    CASE='the lock of a hand run'
+    stack="$(new_stack holdslock)"
+    : > "$TMP_ROOT/calls.log"
+    (run_deploy "$stack" IMAGE_TAG=sha-abc1234 STUB_DIGEST="$GOOD_DIGEST" STUB_PULL_SECONDS=2; exit "$LAST_STATUS") &
+    rolling=$!
+    for _ in {1..300}; do
+        ! called ' pull' || break
+        sleep 0.1
+    done
+    lock=free
+    flock -n "$stack" true || lock=held
+    LAST_STATUS=0
+    wait "$rolling" || LAST_STATUS=$?
+    [ "$LAST_STATUS" -eq 0 ] || fail 'a clean roll should exit 0' "status $LAST_STATUS"
+    [ "$lock" = held ] || fail 'a CD deploy could start beside this hand run'
+    pass 'is held while the script runs'
+fi
 
 # --- A failed migration must be a NO-OP for the running site --------------------------------------
 

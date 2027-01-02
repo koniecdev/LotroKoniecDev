@@ -116,6 +116,9 @@ with its own import would remove the first flow's rows (or be stopped by the mas
 flows that need rows therefore share one import, run once per stack by the first of them
 (`TranslationRowsSeed`), and each flow searches for its own token.
 
+**Amendment (2027-01-02, #373):** a seed may also read a fixture file that is committed in the repo, such as the
+LOTRO Companion sample of the API's tests. The suite still runs from a fresh clone.
+
 ### 6. Reject FluentDocker and reject a dedicated `compose.playwright.yaml`
 
 **FluentDocker** is not added: its only edge over Testcontainers is reading a *compose file* from

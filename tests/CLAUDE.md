@@ -460,7 +460,8 @@ the start page, and a click on one scrolls to its closed group there (#372). The
 quest goes from the list to its page and to the editor and back, ticks the saved text with „Zaznacz gotowe” and
 approves it, and Back never puts an old tick on a newer text (#370). Another quest is walked text by text in the
 editor, from a filtered catalog list and back to the same list, and a typed text does not follow a link to another
-text (#371).
+text (#371). One quest goes all the way: the admin's upload, a translator's two saves, the admin's approval and the
+players' file, and the upload alone changes no translation row and builds no file (#373).
 Topology, local runs and image clean-up: the project's `README.md`.
 
 The website and the auth host run in `Testing`, so their real CSP is on (#693, #1683). The base class

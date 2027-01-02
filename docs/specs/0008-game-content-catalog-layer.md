@@ -461,7 +461,7 @@ catalog entry covers.
 - [x] The frontend shows the LOTRO Companion credit (footer/about) once catalog pages ship.
 - [ ] Authorization: import is Admin-only (403 for translator — the wrong-role matrix extends per
       AUDIT-TEST-02); reads need a signed-in user (#1955); SSR purity gate stays green with the new pages.
-- [ ] E2E: upload fixture → browse `/catalog` → open the quest → translate two slots via the
+- [x] E2E: upload fixture → browse `/catalog` → open the quest → translate two slots via the
       editor (with breadcrumb/next-slot nav) → bulk approve on the entry page → downloaded
       artifact contains the rows.
 

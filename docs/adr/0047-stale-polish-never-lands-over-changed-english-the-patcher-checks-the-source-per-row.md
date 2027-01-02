@@ -608,7 +608,9 @@ a warning, which the wiki says it should give. #1992 asks the owner about that.
 
 **What the import still does not see:**
 
-- A cut exactly between two lines. The 20% limit on removed rows covers it.
+- A cut exactly between two lines. The 20% limit stops it only when more than a fifth of the rows is
+  missing. Otherwise the missing rows count as removed until the next good import. The first import into
+  an empty database has no such limit.
 - A file in which no good row kept its digest, such as a cut file with only one row.
 - A changed digit of an id, and a `1` changed to `0`. The digest covers only the text and the args.
 - A `#` at the start of a line. It makes the line a comment, so the row counts as removed.

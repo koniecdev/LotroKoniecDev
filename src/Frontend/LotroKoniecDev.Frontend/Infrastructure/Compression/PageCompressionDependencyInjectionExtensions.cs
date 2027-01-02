@@ -24,8 +24,7 @@ public static class PageCompressionDependencyInjectionExtensions
                 options.MimeTypes = [MediaTypeNames.Text.Html];
             });
 
-            // A page goes out in parts. Brotli's default, fastest level packs each part almost without the
-            // ones before it, and a list of 100 rows is then twice as big.
+            // A page goes out in parts, and the default level packs each part almost alone (#1568).
             services.Configure<BrotliCompressionProviderOptions>(options => options.Level = CompressionLevel.Optimal);
             services.Configure<GzipCompressionProviderOptions>(options => options.Level = CompressionLevel.Optimal);
 

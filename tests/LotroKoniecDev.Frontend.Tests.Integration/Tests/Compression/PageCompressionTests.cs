@@ -1,5 +1,7 @@
+using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Headers;
+using System.Text;
 using LotroKoniecDev.Frontend.Tests.Integration.Shared;
 using LotroKoniecDev.Hateoas.Abstractions;
 using LotroKoniecDev.TranslationSystem.Contracts.Discovery;
@@ -12,8 +14,8 @@ using Microsoft.Extensions.DependencyInjection;
 namespace LotroKoniecDev.Frontend.Tests.Integration.Tests.Compression;
 
 /// <summary>
-/// The website's pages come compressed, the streamed ones part by part (#1568). A page that another site
-/// asked for stays plain, so the size of an answer tells that site nothing (BREACH).
+/// The website's pages come compressed, the streamed ones part by part, and stay plain for another site
+/// (#1568).
 /// </summary>
 public sealed class PageCompressionTests : IClassFixture<ProductionFrontendFactory>
 {
@@ -86,6 +88,27 @@ public sealed class PageCompressionTests : IClassFixture<ProductionFrontendFacto
         (await body.ReadToEndAsync()).ShouldContain(EndOfThePage);
     }
 
+    /// <summary>A page goes out in parts, and a weak level packs each part almost alone.</summary>
+    [Theory]
+    [InlineData("br")]
+    [InlineData("gzip")]
+    public async Task Get_APageSentInParts_IsAboutAsSmallAsInOnePiece(string encoding)
+    {
+        // Arrange
+        using WebApplicationFactory<Program> host = CreateHost(new NotFoundServer());
+        using CookieJarBrowser browser = new(host);
+
+        // Act
+        using HttpResponseMessage response = await browser.SendAsync(
+            CompressedPage.AskFor(new HttpRequestMessage(HttpMethod.Get, PublicPage), encoding));
+        byte[] sent = await response.Content.ReadAsByteArrayAsync();
+        using StreamReader body = await CompressedPage.OpenAsync(response, CancellationToken.None);
+        int inOnePiece = SizeInOnePiece(await body.ReadToEndAsync(), encoding);
+
+        // Assert: the framework's default level gives 1.24 with br and 1.34 with gzip here.
+        ((double)sent.Length / inOnePiece).ShouldBeLessThan(1.1);
+    }
+
     [Fact]
     public async Task Get_APageThePersonOpenedDirectly_ComesCompressed()
     {
@@ -117,7 +140,6 @@ public sealed class PageCompressionTests : IClassFixture<ProductionFrontendFacto
         response.Content.Headers.ContentEncoding.ShouldBe(["br"]);
     }
 
-    /// <summary>Without it another site could keep the window it opened and load the page again as our own request.</summary>
     [Fact]
     public async Task Get_ACompressedPage_TellsTheBrowserToCutItsOpener()
     {
@@ -150,6 +172,44 @@ public sealed class PageCompressionTests : IClassFixture<ProductionFrontendFacto
         // Assert
         response.Content.Headers.ContentEncoding.ShouldBeEmpty();
         (await response.Content.ReadAsStringAsync()).ShouldContain(EndOfThePage);
+    }
+
+    /// <summary>A streamed page has a path of its own, because Blazor already wrote an encoding on it.</summary>
+    [Theory]
+    [InlineData("cross-site")]
+    [InlineData("same-site")]
+    public async Task Get_TheListForAnotherSiteWhileItsDataLoads_StaysPlain(string fetchSite)
+    {
+        // Arrange
+        TaskCompletionSource data = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using OneRowTranslationSystem translationSystem = new() { HeldUntil = data.Task };
+        using WebApplicationFactory<Program> host = translationSystem.CreateHost(_factory);
+        using HttpClient client = CreateClient(host);
+        using HttpRequestMessage request = CompressedPage.AskFor(
+            new HttpRequestMessage(HttpMethod.Get, "/translations"), "br", fetchSite);
+        request.Headers.Add("Cookie", $"{SignedInSession.CookieName}={SignedInSession.ProtectedTicket(host)}");
+        // Only a guard against a hung run: the headers come long before it.
+        using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(30));
+        string[] encodings;
+        string page;
+
+        try
+        {
+            // Act
+            using HttpResponseMessage response = await client.SendAsync(
+                request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+            encodings = [.. response.Content.Headers.ContentEncoding];
+            data.SetResult();
+            page = await response.Content.ReadAsStringAsync(timeout.Token);
+        }
+        finally
+        {
+            data.TrySetResult();
+        }
+
+        // Assert
+        encodings.ShouldBe(["identity"]);
+        page.ShouldContain($"id=\"row-{OneRowTranslationSystem.RowId}\"");
     }
 
     [Fact]
@@ -280,6 +340,19 @@ public sealed class PageCompressionTests : IClassFixture<ProductionFrontendFacto
                 services.AddHttpClient(DashboardTranslationSystem.ClientName)
                     .ConfigurePrimaryHttpMessageHandler(() => translationSystem));
         });
+
+    private static int SizeInOnePiece(string page, string encoding)
+    {
+        using MemoryStream packed = new();
+        using (Stream packer = encoding == "br"
+            ? new BrotliStream(packed, CompressionLevel.Optimal, leaveOpen: true)
+            : new GZipStream(packed, CompressionLevel.Optimal, leaveOpen: true))
+        {
+            packer.Write(Encoding.UTF8.GetBytes(page));
+        }
+
+        return (int)packed.Length;
+    }
 
     /// <summary>A client that can read an answer's headers before its body.</summary>
     private static HttpClient CreateClient(WebApplicationFactory<Program> host) =>

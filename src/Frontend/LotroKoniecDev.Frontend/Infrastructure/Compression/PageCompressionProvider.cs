@@ -17,17 +17,15 @@ internal sealed class PageCompressionProvider : ResponseCompressionProvider
 
     public override bool ShouldCompressResponse(HttpContext context)
     {
-        // BREACH: the size of a compressed page can give away a text on it, such as an e-mail address, to a
-        // site that loads the page many times with its own guesses in the address. So only our own site and
-        // the person get a compressed page. The opener policy in SecurityHeadersMiddleware is the other half:
-        // without it, a site with our page in a popup could make Blazor's script ask for the page again.
+        // BREACH: another site could read a text on the page from the sizes of its answers (#1568). The rule
+        // holds only together with the opener policy in SecurityHeadersMiddleware.
         if (context.Request.Headers[FetchSiteHeader].ToString() is not (SameOrigin or OpenedDirectly))
         {
             return false;
         }
 
-        // Blazor writes it on a page that still waits for its data, against servers that hold a stream back.
-        // The base skips every answer with an encoding. Our compression flushes each part, so nothing waits.
+        // Blazor writes it on a page that still waits for its data, for servers that hold a stream back. None
+        // stands before us, and the base skips every answer with an encoding.
         if (context.Response.Headers[HeaderNames.ContentEncoding].ToString() is NotEncoded)
         {
             context.Response.Headers.Remove(HeaderNames.ContentEncoding);

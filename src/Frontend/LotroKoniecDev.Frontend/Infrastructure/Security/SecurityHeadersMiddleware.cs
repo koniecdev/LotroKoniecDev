@@ -43,8 +43,7 @@ internal sealed class SecurityHeadersMiddleware
             ["Referrer-Policy"] = "no-referrer",
             ["X-Frame-Options"] = "DENY",
 
-            // Another site that opens a page of ours loses the window. Otherwise it could make Blazor's script
-            // load the page again as our own request, and PageCompressionProvider would compress it (#1568).
+            // The rule of PageCompressionProvider holds only with it (#1568).
             ["Cross-Origin-Opener-Policy"] = "same-origin"
         };
 

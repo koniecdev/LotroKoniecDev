@@ -67,6 +67,8 @@ detail a session needs when it changes the website.
     almost without the parts before it, and the list comes out twice as big.
   - Only `text/html`: the static files have compressed copies from the build, and the translation file keeps
     the length that the browser's progress bar needs.
+  - No cache stands in front of the website, so an answer does not say that it depends on `Sec-Fetch-Site`. A cache
+    or a CDN put there later needs that header in `Vary`, or it gives the compressed page to another site.
   - A test that asks for a compressed page uses `CompressedPage` in `Frontend.Tests.Integration`.
 - **A form takes at most 1 MB** (`FormBodyLimits.MaxBytes`), which holds the biggest one the site has. A
   page that needs more raises the limit for itself and for the accounts that need it, never for the whole

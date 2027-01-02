@@ -175,6 +175,29 @@ public sealed class BrokerReadinessTests
         exception.InnerException.ShouldBe(refusal);
     }
 
+    public static TheoryData<Exception> AnswersBeforeTheLastOne() => new()
+    {
+        new BrokerUnreachableException(new IOException("connection.start was never received")),
+        Refused(Constants.InternalError, "INTERNAL_ERROR - Could not create binding due to timeout", classId: 50, methodId: 20)
+    };
+
+    [Theory]
+    [MemberData(nameof(AnswersBeforeTheLastOne))]
+    public async Task TryUntilReadyAsync_BrokerRefusesAfterAnotherAnswer_ReportsTheLastRefusal(Exception earlierAnswer)
+    {
+        Exception refusal = Refused(Constants.InternalError, Refusal, classId: 50, methodId: 10);
+        int tries = 0;
+
+        TimeoutException exception = await Should.ThrowAsync<TimeoutException>(() => BrokerReadiness.TryUntilReadyAsync(
+            _ => Task.FromException(++tries == 1 ? earlierAnswer : refusal),
+            _ => true,
+            "The broker did not take the message",
+            ShortLimit).WaitAsync(TestLimit));
+
+        exception.Message.ShouldContain("cluster_not_formed");
+        exception.InnerException.ShouldBe(refusal);
+    }
+
     [Fact]
     public async Task TryUntilReadyAsync_FirstAnswerComesAfterTheLimit_ReportsIt()
     {

@@ -406,9 +406,9 @@ item can stand at 100% with some English left. They stay in the normal translati
   (Admin; `DisableAntiforgery` like the text import; size cap via settings, default 256 MB
   compressed, because a zip of the whole `lotro-data` repo has 110 MB). Response `CatalogImportSummary {
   DatasetLabel, PerKind: [{ Kind, Entries, Slots, MatchedSlots, DanglingSlots }], Warnings: [{ Code, Message,
-  File, Count?, FirstDid?, Details }] }`. It counts the stored texts: the ones the files name and the found names. A found name with no live row is in `DanglingSlots`, although
-  no page calls it missing (10 items today). A warning carries its data and not only an English
-  sentence, because the website shows every one of them in Polish (#1952). ADR-0044 §4 took no such fields for the
+  File, Count?, FirstDid?, Details }] }`. It counts the stored texts: the ones the files name and the found names. A
+  found name with no live row is in `DanglingSlots`, although no page calls it missing (10 items today). A warning
+  carries its data and not only an English sentence, because the website shows every one of them in Polish (#1952). ADR-0044 §4 took no such fields for the
   errors of the text import, whose English stands in a drawer under a Polish headline. Errors: 400 no file, or a missing, blank or too long
   label / 401 / 403 / 413 over the size cap / 422 malformed-or-empty (ProblemDetails). The service document
   carries the link, rel `catalog-import`, for an admin.

@@ -1084,10 +1084,11 @@ rebase brings them.
   the branch then, so a force push answers `stale info`, and a plain push makes the branch again
   (`[new branch]` in its output). When either answer comes for a branch that was on GitHub earlier
   in this run, run step 0's PR lookup again first:
-  - It shows a merged PR of this branch: that is the reason, so go on with the `MERGED` case below
-    ("Once the PR is open"). When the push made the branch again, the report's **Doubts** names it,
-    because nobody deletes it by hand.
-  - It shows none: `stale info` means somebody else pushed, also when the PR is open or closed.
+  - It shows a merged PR of this branch: that is the reason, so run the state check below ("Once the
+    PR is open") for that PR and go on with its `MERGED` case. When the push made the branch again,
+    the report's **Doubts** names it, because nobody deletes it by hand.
+  - It shows none: `stale info` means somebody else pushed, also when the PR is open or closed, and
+    `[new branch]` changes nothing: go on.
 
   While a PR is open, a stop pushes nothing, also where step 7 or 8 says to push the branch: the
   final reply names the commits that wait.

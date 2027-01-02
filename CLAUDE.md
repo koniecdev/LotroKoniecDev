@@ -599,11 +599,11 @@ simplified hash-check → patch → launch flow is validated. Re-investigating a
   request brings it back. **So a missing branch never proves that the work is not in `main`:** look
   for the ticket's pull requests (`/ticket` step 0). Nobody deletes a branch by hand: plain
   `gh pr merge --squash` (never `--delete-branch`), never `git branch -d/-D`, never
-  `git push origin --delete`. The one exception is a Dependabot branch that the sweep kept or could
-  not delete, as the runbook says ("The Dependabot branch sweep"). The local branch stays, and so
-  does a branch with no merged pull request. The sweep, `delete-merged-dependabot-branches.yml`,
-  is the safety net: Dependabot uses the same branch name again and loses its next pull request,
-  with no error, while the old branch exists (#1763).
+  `git push origin --delete`. The local branch stays, and so does a branch with no merged pull
+  request. `delete-merged-dependabot-branches.yml` is the safety net for a Dependabot branch the
+  setting missed, because Dependabot uses the same branch name again and loses its next pull
+  request, with no error, while the old branch exists (#1763). One that this workflow kept or could
+  not delete is the one exception to "never by hand" (runbook → "The Dependabot branch sweep").
 
 ## Code style (C#) — repo-authoritative
 

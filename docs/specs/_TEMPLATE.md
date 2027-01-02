@@ -4,7 +4,7 @@
 - **Date:** <YYYY-MM-DD>
 - **Author:** <you>
 - **Ticket:** #<GitHub issue number> (<M{milestone}-{nn} id>)
-- **Related:** <ADR-NNNN / sibling spec / knowledge-base entry / branch>
+- **Related:** <ADR-NNNN / sibling spec / knowledge-base entry / pull request>
 
 ## Business context
 

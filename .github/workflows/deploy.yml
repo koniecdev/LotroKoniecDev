@@ -24,16 +24,18 @@ name: Deploy (reusable rollout)
 #      reaches a box (#1336).
 #   3. publish the pre-migration restore point + cut the Neon snapshot branch (MIGR-01/MIGR-04) — the
 #      migrator is about to run, and ADR-0023's recovery story is roll-forward or restore, never Down().
-#   4. snapshot the box's live config, scp the stack files (compose + Caddyfile + deploy.sh) so the
-#      box's config IS the deployed commit, then run scripts/hetzner/deploy.sh over ssh: validate →
+#   4. scp the stack files (compose + Caddyfile + deploy.sh) to a side folder on the box. One command
+#      there then saves the live config, puts the new one in place, so the box's config IS the deployed
+#      commit, and runs scripts/hetzner/deploy.sh. When that fails, the same command puts the old
+#      config back, with no second connection (#1205). The script itself: validate →
 #      pull → assert the pulled digests are the attested ones → run the migrator as a GATE → turn on
 #      the broker's feature flags → `up -d` → reload Caddy → set the e-mail parking-lot expiry policy →
 #      the broker's feature flags again (#1742) → pin the tag in .env. The broker steps only warn and
 #      never fail (ADR-0036 §6).
 #   5. wait for the public origins to answer, smoke them (scripts/smoke.sh — the fingerprint leg,
-#      because `GET / -> 200` proves nothing), and roll the box back if anything above went red. The
-#      config is always restored; the images only when the previous tag passes the same provenance
-#      check (#1336).
+#      because `GET / -> 200` proves nothing), and roll the box back when the rollout or the smoke went
+#      red. The config is always restored; the images only when the previous tag passes the same
+#      provenance check (#1336).
 #   6. bring the monitoring in /opt/obs to the deployed commit (ADR-0050 §2, #1910):
 #      scripts/hetzner/deploy-observability.sh. It restarts the monitoring only when its files differ
 #      from the box, and it puts the old files back by itself. It never touches the app.
@@ -256,8 +258,9 @@ jobs:
         run: ./scripts/ci/n1-promotion-gate.sh
 
       # The gate's short_sha is trusted (hex). The dispatch image_tag input is NOT — it is free text a
-      # human typed, and it ends up inside a remote shell command below, so constrain it to what a GHCR
-      # tag may actually contain before it can go anywhere near ssh.
+      # human typed, and it ends up inside a remote shell command below. Only `sha-<commit>` names one
+      # fixed release (ADR-0070): `latest` moves with every green CI run, and a later rollback would
+      # return to it (#1124). deploy.sh refuses the rest too; this stops before the Neon snapshot goes.
       - name: Resolve image tag
         id: tag
         env:
@@ -270,12 +273,10 @@ jobs:
           else
             tag="sha-${GATE_SHORT_SHA}"
           fi
-          case "$tag" in
-            *[!A-Za-z0-9._-]* | '')
-              echo "::error::Refusing image tag '${tag}' — a GHCR tag is [A-Za-z0-9._-] only."
-              exit 1
-              ;;
-          esac
+          if [[ ! "$tag" =~ ^sha-[0-9a-f]{7,40}$ ]]; then
+            echo "::error::Refusing image tag '${tag}': only a sha-<commit> tag names one fixed release."
+            exit 1
+          fi
           printf 'tag=%s\n' "$tag" >> "$GITHUB_OUTPUT"
           printf 'Deploying image tag: %s\n' "$tag"
 
@@ -380,18 +381,17 @@ jobs:
       # land in git and never reach the server (the failure mode the runbook's "scp again" recovery
       # step exists for). The box `.env` is NEVER touched from here: it holds the environment's secrets
       # and lives only on the box (HETZ-03).
+      #
+      # The three files of the rollback unit go to `.incoming/`, and the next step puts them in place. So
+      # a copy that breaks half-way, or a check that stops this step, never touches a live file (#1205).
       - name: Sync the stack files to the box
         run: |
           set -euo pipefail
-          # Snapshot the config that is LIVE right now, before overwriting it. The deploy unit is
-          # images + compose file + Caddyfile, so the rollback unit must be too: rolling only the
-          # image tag back would leave this commit's (possibly broken) Caddyfile on the box, armed to
-          # take the proxy down at the next reload or reboot. The rollback step restores from here.
           # SC2029 (every ssh line here): the RUNNER must expand ${STACK_DIR} into the remote command
           # — the box has no such variable. Intentional.
-          # The log check comes before the first change on the box, so a refused deploy leaves its files
-          # alone (#1205). On a box without the 14-day limit, the containers' logs, with visitors'
-          # addresses in them, would be kept with no time limit at all (#1072, ADR-0084).
+          # The log check comes before the first change on the box. On a box without the 14-day limit,
+          # the containers' logs, with visitors' addresses in them, would be kept with no time limit at
+          # all (#1072, ADR-0084).
           # shellcheck disable=SC2029
           ssh box "
             set -e
@@ -399,15 +399,13 @@ jobs:
               echo '::error::This box has no 14-day limit on its logs, so nothing was deployed. Run the ensure_log_retention leg of scripts/hetzner/bootstrap.sh on it first (runbook, Gotchas: every log on a box is deleted after 14 days).' >&2
               exit 1
             fi
-            mkdir -p ${STACK_DIR}/.docker/hetzner ${STACK_DIR}/.previous/.docker/hetzner ${STACK_DIR}/backups/metrics
-            cd ${STACK_DIR}
-            for f in compose.hetzner.yaml .docker/hetzner/Caddyfile deploy.sh; do
-              [ -f \"\$f\" ] && cp -p \"\$f\" \".previous/\$f\" || true
-            done
+            mkdir -p ${STACK_DIR}/.docker/hetzner ${STACK_DIR}/backups/metrics
+            rm -rf ${STACK_DIR}/.incoming
+            mkdir -p ${STACK_DIR}/.incoming/.docker/hetzner
           "
-          scp compose.hetzner.yaml "box:${STACK_DIR}/compose.hetzner.yaml"
-          scp .docker/hetzner/Caddyfile "box:${STACK_DIR}/.docker/hetzner/Caddyfile"
-          scp scripts/hetzner/deploy.sh "box:${STACK_DIR}/deploy.sh"
+          scp compose.hetzner.yaml "box:${STACK_DIR}/.incoming/compose.hetzner.yaml"
+          scp .docker/hetzner/Caddyfile "box:${STACK_DIR}/.incoming/.docker/hetzner/Caddyfile"
+          scp scripts/hetzner/deploy.sh "box:${STACK_DIR}/.incoming/deploy.sh"
           # The nightly backup (#688, ADR-0071) is not part of the rollback unit: it never touches the
           # running stack. Every box gets it and the metrics folder the agent reads, but only a box
           # whose crontab runs it (prod) writes anything there. It lands under a new name and is then
@@ -417,7 +415,7 @@ jobs:
           scp compose.backup.yaml "box:${STACK_DIR}/compose.backup.yaml.new"
           scp scripts/hetzner/backup.sh "box:${STACK_DIR}/backup.sh.new"
           # shellcheck disable=SC2029
-          ssh box "chmod 755 ${STACK_DIR}/deploy.sh ${STACK_DIR}/backup.sh.new && mv -f ${STACK_DIR}/compose.backup.yaml.new ${STACK_DIR}/compose.backup.yaml && mv -f ${STACK_DIR}/backup.sh.new ${STACK_DIR}/backup.sh"
+          ssh box "chmod 755 ${STACK_DIR}/.incoming/deploy.sh ${STACK_DIR}/backup.sh.new && mv -f ${STACK_DIR}/compose.backup.yaml.new ${STACK_DIR}/compose.backup.yaml && mv -f ${STACK_DIR}/backup.sh.new ${STACK_DIR}/backup.sh"
 
       # The rollout itself (scripts/hetzner/deploy.sh, on the box): pull → assert the pulled digests are
       # the attested ones → the one-shot migrator as a gate → turn on the broker's feature flags →
@@ -425,26 +423,72 @@ jobs:
       # broker problem in these steps only warns, so it never triggers the rollback below; ADR-0036 §6)
       # → pin the tag in .env. PREVIOUS_IMAGE_TAG is printed by the script BEFORE it changes anything,
       # so the rollback step below has its target even when the roll dies half-way.
+      #
+      # The deploy unit is images + compose file + Caddyfile, so one command on the box swaps the files,
+      # rolls, and puts the old files back when anything fails (#1205). Otherwise this commit's files
+      # would stay next to the old release, ready for the next reboot, and the next deploy would save
+      # them as the last good config. The command needs no second connection, and it is here and not in
+      # deploy.sh, because an older commit brings its own deploy.sh (ADR-0091 §3).
       - name: Deploy (pull → migrate → up)
         id: rollout
         env:
           TAG: ${{ steps.tag.outputs.tag }}
         run: |
           set -euo pipefail
+          # The linter does not read this text. scripts/tests/deploy-config-swap.tests.sh runs it.
+          on_the_box="$(cat << 'BOX'
+          cd "$STACK_DIR" || exit 1
+          # Writes into the existing file: Caddy mounts its Caddyfile, and a rename would leave it on the
+          # old one. A file that is missing in the source is skipped (a new box has no live files).
+          copy() {
+            for f in compose.hetzner.yaml .docker/hetzner/Caddyfile deploy.sh; do
+              [ ! -f "$1/$f" ] || cmp -s "$1/$f" "$2/$f" || cp "$1/$f" "$2/$f" || {
+                echo "::error::Could not copy $STACK_DIR/$1/$f to $STACK_DIR/$2/$f. When its owner is wrong, run the ensure_stack_directories leg of scripts/hetzner/bootstrap.sh on this box (runbook, Gotchas)."
+                return 1
+              }
+            done
+          }
+          # A cancelled job can leave its deploy running here. It would later put its own old files back
+          # over ours. Everything it started holds the lock until it ends.
+          exec 9< .
+          if ! flock -n 9; then
+            echo "::error::An earlier deploy still runs on this box, so nothing was changed (runbook, Deploy or roll back by hand)."
+            exit 1
+          fi
+          # Nobody reads the output of a cancelled job, and the box may reboot during a deploy. Both can
+          # stop deploy.sh, and the old files must still go back.
+          trap : TERM HUP PIPE
+          if ! rm -rf .previous || ! mkdir -p .previous/.docker/hetzner || ! copy . .previous; then
+            echo "::error::Could not save the live config to $STACK_DIR/.previous, so nothing was changed."
+            exit 1
+          fi
+          env_file="$(ls -i .env 2> /dev/null)"
+          copy .incoming . && bash deploy.sh && exit 0
+          rc=$?
+          # deploy.sh pins the tag in a new .env as its last change. With the old .env the release in it
+          # is the old one, so the old config goes back. With a new .env both are new, and they stay.
+          if [ "$(ls -i .env 2> /dev/null)" = "$env_file" ]; then
+            copy .previous . || echo "::error::The old config was not put back. Copy the files of $STACK_DIR/.previous by hand before the next deploy."
+          fi
+          exit "$rc"
+          BOX
+          )"
           rc=0
           # SC2029: the RUNNER must expand the tag/digests/stack dir into the remote command — that is
-          # the point (the box knows none of them). Both values are validated above: TAG is
-          # [A-Za-z0-9._-] only and EXPECTED_DIGESTS is built here from resolved sha256 digests.
+          # the point (the box knows none of them). Both values are validated above: TAG is sha-<hex>
+          # only and EXPECTED_DIGESTS is built here from resolved sha256 digests.
           # shellcheck disable=SC2029
-          ssh box "IMAGE_TAG='${TAG}' EXPECTED_DIGESTS='${EXPECTED_DIGESTS}' bash ${STACK_DIR}/deploy.sh" \
+          ssh box "export STACK_DIR='${STACK_DIR}' IMAGE_TAG='${TAG}' EXPECTED_DIGESTS='${EXPECTED_DIGESTS}'
+          ${on_the_box}" \
             2>&1 | tee deploy-output.log || rc=$?
           # The previous tag is read off the box's .env, so treat it as data, not as trusted input: it
           # goes back into a remote command in the rollback step. Anything that is not a legal image tag
-          # is dropped (no PREVIOUS_IMAGE_TAG ⇒ no automatic rollback, and the job still fails loudly).
+          # is dropped (no PREVIOUS_IMAGE_TAG ⇒ the images are not rolled back, and the job still fails
+          # loudly).
           previous="$(sed -n 's/^PREVIOUS_IMAGE_TAG=//p' deploy-output.log | head -1 | tr -d '\r')"
           case "$previous" in
             '' | *[!A-Za-z0-9._-]*)
-              [ -z "$previous" ] || echo "::warning::Ignoring an unusable previous image tag from the box .env — automatic rollback is disabled for this run."
+              [ -z "$previous" ] || echo "::warning::Ignoring an unusable previous image tag from the box .env — the images are not rolled back automatically in this run."
               ;;
             *) printf 'PREVIOUS_IMAGE_TAG=%s\n' "$previous" >> "$GITHUB_ENV" ;;
           esac
@@ -498,18 +542,19 @@ jobs:
             --require-csp \
             --timeout 30
 
-      # Auto-rollback — restore the WHOLE previous deploy unit, not just its images: the config this
-      # job scp'd is put back from the .previous/ snapshot first (a broken Caddyfile in this commit
-      # would otherwise survive the rollback and re-break the re-run), then the previous deploy.sh is
-      # re-run with the previous tag.
+      # Auto-rollback — restore the WHOLE previous deploy unit, not just its images: the config is put
+      # back from the .previous/ snapshot first (a broken Caddyfile in this commit would otherwise
+      # survive the rollback and re-break the re-run), then the previous deploy.sh is re-run with the
+      # previous tag. After a failed rollout the box has already put the config back itself, so the first
+      # part only finds the same files. After a red smoke it does the work.
       #
       # The previous tag gets the same provenance check as the rollout; when it fails, only the config is
       # restored. Why and every outcome: scripts/ci/rollback-to-previous-tag.sh (#1336).
       #
-      # Reached only when deploy.sh had already started (it prints PREVIOUS_IMAGE_TAG before touching
-      # anything); an earlier gate failing means the box was never touched, so there is nothing to
-      # undo. Note that deploy.sh now aborts a bad migration BEFORE recreating any app container, so
-      # the common "migration failed" case never gets here — the site simply never went down.
+      # Reached only when deploy.sh got past its first checks (it prints PREVIOUS_IMAGE_TAG before it
+      # touches anything). When it stopped earlier, no container changed and the config is back already,
+      # so there is nothing to undo. After a failed migration no app container was recreated either, and
+      # this step only confirms the old release.
       # The job still fails; this only restores service.
       - name: Roll back to the previous tag on failure
         if: failure() && env.PREVIOUS_IMAGE_TAG != ''

@@ -281,6 +281,21 @@ grep -qF 'image inspect ghcr.io/x/web:sha-bbbbbbb ' "$BOX/docker.log" \
     || fail 'the tag or the checked digests did not reach deploy.sh'
 pass 'the upload changes no live file, then the roll swaps them and saves the old ones'
 
+CASE='what the box gets from the runner'
+# A real box has none of the runner's variables, so here only the command itself can bring them.
+new_box
+upload B
+expect_status 0
+: > "$BOX/docker.log"
+run_step "export -n STACK_DIR TAG EXPECTED_DIGESTS
+$roll_step" B
+expect_status 0
+expect_live B
+expect_pinned B
+grep -qF 'image inspect ghcr.io/x/web:sha-bbbbbbb ' "$BOX/docker.log" \
+    || fail 'the checked digests did not reach deploy.sh, so it did not check the images'
+pass 'the folder, the tag and the checked digests'
+
 CASE='a new box'
 new_box
 rm -rf "$STACK/compose.hetzner.yaml" "$STACK/.docker" "$STACK/deploy.sh"

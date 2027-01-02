@@ -274,8 +274,8 @@ revert token must do.
 - **Any change of the security stamp (password change or reset, address change, undo, deletion step)
   kills a *pending* change.** A link that was sent dies because its token is stamp-bound. A request
   whose link still waits to be sent has no token yet, so its message carries a digest of the stamp, and
-  the processor sends no link when the stamp has changed since (#1799, ADR-0038 §2). The warning still
-  goes out, except when the account has already moved to another address: then nothing does. The user
+  the processor sends no working link when the stamp has changed since (#1799, ADR-0038 §2). The warning
+  still goes out, except when the account has already moved to another address: then nothing does. The user
   simply asks again. Only the revert token is exempt.
 - **A lost data-protection keyring kills a revert link with no way to reissue it.** The runbook
   already notes that losing the auth keyring breaks antiforgery plus the password-reset and

@@ -405,7 +405,7 @@ outlier and explicitly **not** the pattern here.
       *(Superseded by #860: a taken address answers 200 and its owner gets a notice instead.)*
 - [ ] A valid request **commits** exactly one `EmailChangeRequested` row (asserted against the DB,
       not against the writer), and its processor sends the verification link to the **new** address
-      and a warning naming that address to the **old** one. *(Since #1799 no link goes out when
+      and a warning naming that address to the **old** one. *(Since #1799 no working link goes out when
       the account's security stamp has changed before the mail leaves.)*
 - [ ] The account's e-mail is unchanged until the confirmation is submitted; the user can still log
       in with the old address in the meantime.

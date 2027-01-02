@@ -341,8 +341,8 @@ decides when it sends:
 - A new address with another account gets a notice to its owner instead of the link.
 - A reserved address gets nothing.
 - Otherwise the link goes out, as before. (2027-01-02, #1799: only while the account's security stamp is
-  still the one from the request. After a change of it, such as a new password, no link goes out,
-  ADR-0038 §2.)
+  still the one from the request. After a change of it, such as a new password, no working link
+  goes out, ADR-0038 §2.)
 
 The confirm leg still refuses a taken or reserved address when the link is used, so moving the
 decision from the request to the dispatch loses no safety.

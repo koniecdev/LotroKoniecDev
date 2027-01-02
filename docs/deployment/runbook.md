@@ -1565,9 +1565,8 @@ compose or Caddyfile change, not just an image change.
 broke, and the box has not finished it. Until it ends, CD and a hand run of `deploy.sh` are refused, or
 the old one would later put its own old files over the new ones (#1205). `ps -fu deploy` on the box shows
 what it still does. Wait for it, then start the deploy again. When it hangs, stop its `docker` command
-with `kill`:
-`deploy.sh` then ends, and the box puts the old config back by itself when the new tag is not pinned
-yet. A migration is a container of its own and goes on after its command: `docker ps` shows it, and
+with `kill`: `deploy.sh` then ends, and the box puts the old config back by itself when the new tag is not
+pinned yet. A migration is a container of its own and goes on after its command: `docker ps` shows it, and
 `docker stop` ends it. The box does not put the old images back, because a cancelled run gets no rollback.
 When `docker compose ps` shows the new tag, the new containers run next to the old config, so deploy again
 before the next reboot of the box.

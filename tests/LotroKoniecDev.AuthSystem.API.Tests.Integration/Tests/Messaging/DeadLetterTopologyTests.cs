@@ -32,9 +32,9 @@ public sealed class DeadLetterTopologyTests : IClassFixture<RabbitMqBrokerFixtur
 
     public async Task InitializeAsync()
     {
+        await _broker.DeclareTopologyWhenReadyAsync();
         _connection = await _broker.ConnectAsync(CancellationToken.None);
         _channel = await _connection.CreateChannelAsync();
-        await RabbitMqTopologyDeclaration.DeclareAsync(_channel, CancellationToken.None);
         await _channel.QueuePurgeAsync(RabbitMqTopology.EmailQueue);
         await _channel.QueuePurgeAsync(RabbitMqTopology.EmailDeadLetterQueue);
     }

@@ -528,6 +528,30 @@ public sealed class AccountErasedConsumerTests
         attached.ShouldBeTrue();
     }
 
+    /// <summary>
+    /// On a new broker the TMS can start before the AuthSystem has declared the exchange (ADR-0065). The
+    /// integration tests declare it before their host starts, so only this test has that order (#1856).
+    /// </summary>
+    [Fact]
+    public async Task ExecuteAsync_WhenTheAccountExchangeIsNotThereYet_ShouldAttachAgain()
+    {
+        // Arrange
+        BrokerStub withoutTheExchange = BrokerStub.WithoutTheAccountExchange();
+        BrokerStub broker = new(true);
+        IConnectionFactory connectionFactory = Substitute.For<IConnectionFactory>();
+        connectionFactory.CreateConnectionAsync(Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(withoutTheExchange.Connection), Task.FromResult(broker.Connection));
+        using AccountErasedConsumer consumer = CreateConsumer(connectionFactory, TimeSpan.FromMinutes(1));
+
+        // Act
+        await consumer.StartAsync(CancellationToken.None);
+        bool attached = await broker.WaitUntilConsumingAsync();
+        await StopWithinLimitAsync(consumer);
+
+        // Assert
+        attached.ShouldBeTrue();
+    }
+
     [Fact]
     public async Task ExecuteAsync_WhenTheAttachFailsMoreTimesThanThereArePauses_ShouldKeepRetrying()
     {
@@ -1461,6 +1485,15 @@ public sealed class AccountErasedConsumerTests
             BrokerStub broker = new(true);
             broker.Connection.CreateChannelAsync(Arg.Any<CreateChannelOptions?>(), Arg.Any<CancellationToken>())
                 .Returns(Task.FromException<IChannel>(new InvalidOperationException("The broker refused the channel.")));
+            return broker;
+        }
+
+        public static BrokerStub WithoutTheAccountExchange()
+        {
+            BrokerStub broker = new(true);
+            broker._channel.ExchangeDeclarePassiveAsync(AccountEvents.Exchange, Arg.Any<CancellationToken>())
+                .Returns(Task.FromException(new OperationInterruptedException(new ShutdownEventArgs(
+                    ShutdownInitiator.Peer, Constants.NotFound, "NOT_FOUND - no exchange 'lotro.accounts' in vhost '/'"))));
             return broker;
         }
 

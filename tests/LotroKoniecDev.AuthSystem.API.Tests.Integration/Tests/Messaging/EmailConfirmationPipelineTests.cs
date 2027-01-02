@@ -60,8 +60,8 @@ public sealed class EmailConfirmationPipelineTests : IClassFixture<BrokeredAuthS
         // is clean, and the pauses start again from the shortest.
         _factory.Services.GetRequiredService<OutboxSignal>().Notify();
 
-        // The consumer declares the topology on startup, but the first test may get here first, and a
-        // purge of a missing queue fails. Declaring it again is safe (DeadLetterTopologyTests).
+        // The factory declared the topology before the host started. This puts back what a failed test left
+        // deleted, because a purge of a missing queue fails.
         await using IConnection connection = await _factory.Broker.ConnectAsync(CancellationToken.None);
         await using IChannel channel = await connection.CreateChannelAsync();
         await RabbitMqTopologyDeclaration.DeclareAsync(channel, CancellationToken.None);

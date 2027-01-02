@@ -42,6 +42,7 @@
         <Compile Include="..\Shared\MetricNameExporter.cs" Link="Shared\MetricNameExporter.cs" />
         <Compile Include="..\Shared\PostgresImage.cs" Link="Shared\PostgresImage.cs" />
         <Compile Include="..\Shared\RabbitMqImage.cs" Link="Shared\RabbitMqImage.cs" />
+        <Compile Include="..\Shared\BrokerReadiness.cs" Link="Shared\BrokerReadiness.cs" />
     </ItemGroup>
 
     <ItemGroup>

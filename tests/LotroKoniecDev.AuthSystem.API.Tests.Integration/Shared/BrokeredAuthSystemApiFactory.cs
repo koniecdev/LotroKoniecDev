@@ -117,6 +117,8 @@ public sealed class BrokeredAuthSystemApiFactory : AuthSystemApiFactory
         // configuration callback above, which needs the container's mapped port.
         await Broker.InitializeAsync();
         BrokerOptions = Broker.BuildOptions();
+        // Also before the base: once the host runs, its consumer would create the queues at the same time.
+        await Broker.DeclareTopologyWhenReadyAsync();
         await base.InitializeAsync();
     }
 

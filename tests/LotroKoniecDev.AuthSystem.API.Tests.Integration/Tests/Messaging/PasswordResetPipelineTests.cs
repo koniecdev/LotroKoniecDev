@@ -59,11 +59,8 @@ public sealed class PasswordResetPipelineTests : IClassFixture<BrokeredAuthSyste
         // is clean, and the pauses start again from the shortest.
         _factory.Services.GetRequiredService<OutboxSignal>().Notify();
 
-        // The consumer declares the topology on startup, but the first test may get here first, and a
-        // purge of a missing queue fails. Declaring it again is safe (DeadLetterTopologyTests).
         await using IConnection connection = await _factory.Broker.ConnectAsync(CancellationToken.None);
         await using IChannel channel = await connection.CreateChannelAsync();
-        await RabbitMqTopologyDeclaration.DeclareAsync(channel, CancellationToken.None);
         await channel.QueuePurgeAsync(RabbitMqTopology.EmailQueue);
         await channel.QueuePurgeAsync(RabbitMqTopology.EmailDeadLetterQueue);
     }

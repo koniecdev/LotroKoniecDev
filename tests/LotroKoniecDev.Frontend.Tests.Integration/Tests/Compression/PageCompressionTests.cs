@@ -106,6 +106,22 @@ public sealed class PageCompressionTests : IClassFixture<ProductionFrontendFacto
         response.Content.Headers.ContentEncoding.ShouldBe(["br"]);
     }
 
+    /// <summary>A browser takes both with no preference, so the order of our providers decides.</summary>
+    [Fact]
+    public async Task Get_APageForABrowserThatTakesGzipAndBrotli_ComesInBrotli()
+    {
+        // Arrange
+        using WebApplicationFactory<Program> host = CreateHost(new NotFoundServer());
+        using CookieJarBrowser browser = new(host);
+
+        // Act
+        using HttpResponseMessage response = await browser.SendAsync(
+            CompressedPage.AskFor(new HttpRequestMessage(HttpMethod.Get, PublicPage), "gzip, deflate, br, zstd"));
+
+        // Assert
+        response.Content.Headers.ContentEncoding.ShouldBe(["br"]);
+    }
+
     /// <summary>Without it another site could keep the window it opened and load the page again as our own request.</summary>
     [Fact]
     public async Task Get_ACompressedPage_TellsTheBrowserToCutItsOpener()

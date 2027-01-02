@@ -2,9 +2,12 @@ using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
+using LotroKoniecDev.AuthSystem.API.BackgroundServices;
 using LotroKoniecDev.AuthSystem.API.Services.Accounts;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Bases;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Factories;
@@ -12,6 +15,7 @@ using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Register;
 using LotroKoniecDev.AuthSystem.Domain.Aggregates.ApplicationUsers.Entities;
 using LotroKoniecDev.AuthSystem.Persistence.DbContexts;
 using LotroKoniecDev.SharedKernel.Authorization;
+using LotroKoniecDev.Tests.Shared;
 
 namespace LotroKoniecDev.AuthSystem.API.Tests.Integration.Tests.Auth;
 
@@ -435,6 +439,54 @@ public sealed partial class CompleteRegistrationPageTests : EndpointsTestBase
         html.ShouldContain("data-testid=\"complete-registration-success\"");
         html.ShouldContain("href=\"/Account/Login\"");
         html.ShouldNotContain("<form");
+    }
+
+    /// <summary>
+    /// The panel itself sends the reader on, not only the link in the top bar.
+    /// </summary>
+    [Fact]
+    public async Task CompleteRegistrationPage_ShouldOfferTheSignInButtonInThePanel_WhenTheDoneViewIsOpened()
+    {
+        // Act
+        string html = await ApiClient.Http.GetStringAsync(new Uri($"{PagePath}?handler=Done", UriKind.Relative));
+
+        // Assert
+        html.ShouldContain("<a href=\"/Account/Login\" class=\"btn btn-primary btn-block\">");
+    }
+
+    /// <summary>
+    /// The daily report counts this line as "New accounts", and the runbook reads it next to 2774.
+    /// </summary>
+    [Fact]
+    public async Task CompleteRegistrationPage_ShouldLogTheNewAccountByItsId_WhenTheLinkIsFinished()
+    {
+        // Arrange
+        TestAccount account = UserFactory.GenerateRandomAccount(Faker);
+        using CapturingLoggerFactory log = new();
+        await using WebApplicationFactory<Program> host = Factory.WithWebHostBuilder(builder =>
+            builder.ConfigureTestServices(services =>
+            {
+                // A second relay on this database could take a row another test waits for.
+                AuthSystemApiFactory.RemoveHostedService<OutboxRelay>(services);
+                services.AddSingleton<ILoggerFactory>(log);
+            }));
+        using HttpClient browser =
+            host.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+
+        // Act
+        using HttpResponseMessage response = await FinishAsync(browser, NewToken(account.Email), account);
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.Redirect);
+        await using AsyncServiceScope scope = Factory.Services.CreateAsyncScope();
+        AuthDbContext db = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
+        ApplicationUser user = await db.Users.AsNoTracking().SingleAsync(row => row.Email == account.Email);
+        CapturingLoggerFactory.LogEntry entry = log.Entries
+            .Where(entry => entry.EventId.Id == EventIds.RegisterCompleted)
+            .ShouldHaveSingleItem();
+        entry.Level.ShouldBe(LogLevel.Information);
+        entry.Message.ShouldContain(user.Id.ToString());
+        entry.Message.ShouldNotContain(account.Email);
     }
 
     public enum LinkFault

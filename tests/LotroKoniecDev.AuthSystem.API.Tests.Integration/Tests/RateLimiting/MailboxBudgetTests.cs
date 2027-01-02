@@ -1,7 +1,11 @@
 using System.Net.Http.Headers;
 using System.Text.RegularExpressions;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using LotroKoniecDev.AuthSystem.API.BackgroundServices;
 using LotroKoniecDev.AuthSystem.API.Outbox;
 using LotroKoniecDev.AuthSystem.API.Services.RateLimiting;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Bases;
@@ -11,6 +15,7 @@ using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.EmailConfirmation;
 using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Password;
 using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Register;
 using LotroKoniecDev.AuthSystem.Persistence.DbContexts;
+using LotroKoniecDev.Tests.Shared;
 
 namespace LotroKoniecDev.AuthSystem.API.Tests.Integration.Tests.RateLimiting;
 
@@ -107,6 +112,40 @@ public sealed partial class MailboxBudgetTests : EndpointsTestBase
 
         // Assert
         accepted.StatusCode.ShouldBe(HttpStatusCode.Accepted);
+    }
+
+    /// <summary>
+    /// The runbook sends the operator to this line for a person whose sign-up mail never came. It is the only
+    /// line the anonymous form writes, so the typed address must stay masked in it.
+    /// </summary>
+    [Fact]
+    public async Task Register_ShouldLogAWarningWithTheMaskedAddress_WhenTheInboxBudgetIsSpent()
+    {
+        // Arrange
+        string email = GmailInbox.New().Plain;
+        RegisterRequest request = new(email, AcceptedPrivacyPolicy: true, AcceptedTermsOfService: true);
+        using CapturingLoggerFactory log = new();
+        await using WebApplicationFactory<Program> host = Factory.WithWebHostBuilder(builder =>
+            builder.ConfigureTestServices(services =>
+            {
+                // A second relay on this database could take a row another test waits for.
+                AuthSystemApiFactory.RemoveHostedService<OutboxRelay>(services);
+                services.AddSingleton<ILoggerFactory>(log);
+            }));
+        using HttpClient client = host.CreateClient();
+        AccountStateFactory.SpendRegistrationBudget(host.Services, email);
+
+        // Act
+        using HttpResponseMessage refused = await client.PostAsJsonAsync(RegisterEndpoint, request);
+
+        // Assert
+        refused.StatusCode.ShouldBe(HttpStatusCode.TooManyRequests);
+        CapturingLoggerFactory.LogEntry entry = log.Entries
+            .Where(entry => entry.EventId.Id == EventIds.RegisterMailboxThrottled)
+            .ShouldHaveSingleItem();
+        entry.Level.ShouldBe(LogLevel.Warning);
+        entry.Message.ShouldNotContain(email);
+        entry.Message.ShouldContain("i***@gmail.com");
     }
 
     [Fact]

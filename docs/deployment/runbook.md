@@ -504,7 +504,11 @@ it as **Delivered** in Brevo's log: the password reset does not prove Grafana's 
    unconfirmed. Do not search by the full address: the logs mask it (`a***@wp.pl`). Line 3104 means
    Brevo took a mail. It holds only the subject, so match it by its time. With no 3104, look for a
    request over the mail budget (2273, 2283 and 2712: nothing was sent) and for a failed try (2333 and
-   2334; 2339 means the mail is parked). With none of these, the mail is still in the outbox. For a mail
+   2334; 2339 means the mail is parked). In an e-mail change, four lines mean that the new address got
+   no confirmation link on purpose: 2521 (the account had already moved), 2525 (that address has an
+   account, whose owner got a notice), 2526 (it is reserved for somebody's undo link) and 2527 (the
+   account changed after the request, for example its password, or an older version wrote the message:
+   the person asks for the change again). With none of these, the mail is still in the outbox. For a mail
    from the outbox, check that no row waits
    (`SELECT count(*) FROM authsystem."OutboxMessages" WHERE "ProcessedOn" IS NULL`), that the
    broker is up ([Message broker](#message-broker-rabbitmq)), and
@@ -2411,7 +2415,9 @@ lockout made after the restore point (harmless; a person may be asked to confirm
 again), and anything outside the `Users` columns it copies, such as a role granted or removed by
 hand or on the admin's "Konta i role" page (the Reviewer role, #1488), or a row deleted by hand.
 Check such changes against your own notes. A mail that was still
-waiting in the outbox at the restore point goes out again, built from today's account state.
+waiting in the outbox at the restore point goes out again, built from today's account state. The one
+exception is the confirmation link of an e-mail change: when the account was copied back with a newer
+security stamp, the link stays out and the person asks for the change again (#1799).
 
 Do not use the export when it may hold the damage: an auth migration of the bad release writes,
 drops or renames one of its columns; the bad release's code wrote one of them wrongly; that
@@ -3607,7 +3613,11 @@ drops** the parked message. In the management UI:
    routing key (e.g. `email.confirmation`), its original **`message_id` and `type` properties** and
    body. The consumer picks its processor by `type` (ADR-0038), so a replay without it is parked
    again at once. The inbox deduplicates on the message id (ADR-0037), so replaying an id that was
-   already processed is a safe no-op.
+   already processed is a safe no-op. A replayed `EmailChangeRequested` sends the warning but no link
+   when the account changed after the request (a new password, for example) or the message has no
+   `SecurityStampDigest` because an older version wrote it. That is correct: the user asks for the change
+   again (#1799). It sends nothing at all when the account has already moved to another address. Then the
+   request is settled, and nobody has to do anything.
 3. Only after the replay has visibly worked (e-mail sent / inbox row present): remove the parked
    copy with *Get messages*, ack mode *Automatic ack*.
 

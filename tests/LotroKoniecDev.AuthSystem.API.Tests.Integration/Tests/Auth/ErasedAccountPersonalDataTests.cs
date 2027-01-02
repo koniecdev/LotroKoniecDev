@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using LotroKoniecDev.AuthSystem.API.Outbox;
+using LotroKoniecDev.AuthSystem.API.Services.Accounts;
 using LotroKoniecDev.AuthSystem.API.Services.Gdpr;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Bases;
@@ -29,26 +30,10 @@ namespace LotroKoniecDev.AuthSystem.API.Tests.Integration.Tests.Auth;
 public sealed class ErasedAccountPersonalDataTests : EndpointsTestBase
 {
     private const string TestPassword = "TestPass1!";
+    private const string SomeStamp = "stamp-at-the-request";
     private static readonly TimeSpan RelayReactionTimeout = TimeSpan.FromSeconds(15);
 
-    private readonly SpyMessagePublisher _messagePublisherSpy;
-
-    public ErasedAccountPersonalDataTests(AuthSystemApiFactory appFactory) : base(appFactory)
-    {
-        _messagePublisherSpy = appFactory.Services.GetRequiredService<SpyMessagePublisher>();
-    }
-
-    public override async Task InitializeAsync()
-    {
-        await base.InitializeAsync();
-        _messagePublisherSpy.Reset();
-    }
-
-    public override Task DisposeAsync()
-    {
-        _messagePublisherSpy.Reset();
-        return base.DisposeAsync();
-    }
+    public ErasedAccountPersonalDataTests(AuthSystemApiFactory appFactory) : base(appFactory) { }
 
     [Fact]
     public async Task Finalizer_AfterAnEmailChange_ShouldLeaveNoTextColumnNamingThePerson()
@@ -57,7 +42,8 @@ public sealed class ErasedAccountPersonalDataTests : EndpointsTestBase
         // messages went out.
         (RegisterRequest registerRequest, IdentityId identityId) = await RegisterAndScheduleDeletionAsync();
         string newEmail = $"nowy.{Guid.NewGuid():N}@shire.me";
-        await EnqueueAsync(new EmailChangeRequested(identityId.Value, registerRequest.Email, newEmail));
+        await EnqueueAsync(new EmailChangeRequested(
+            identityId.Value, registerRequest.Email, newEmail, SecurityStampDigest.Of(SomeStamp)));
         await EnqueueAsync(new EmailChangeCompleted(identityId.Value, registerRequest.Email, newEmail));
         await MarkEverySentAsync();
         await BackdateScheduleAsync(identityId.Value, TimeSpan.FromDays(15));
@@ -110,7 +96,8 @@ public sealed class ErasedAccountPersonalDataTests : EndpointsTestBase
     {
         // Arrange
         (RegisterRequest registerRequest, IdentityId identityId) = await RegisterAndScheduleDeletionAsync();
-        await EnqueueAsync(new EmailChangeRequested(identityId.Value, registerRequest.Email, "nowy@shire.me"));
+        await EnqueueAsync(new EmailChangeRequested(
+            identityId.Value, registerRequest.Email, "nowy@shire.me", SecurityStampDigest.Of(SomeStamp)));
         await EnqueueAsync(new EmailChangeCompleted(identityId.Value, registerRequest.Email, "nowy@shire.me"));
         await MarkEverySentAsync();
         await BackdateScheduleAsync(identityId.Value, TimeSpan.FromDays(15));
@@ -155,7 +142,7 @@ public sealed class ErasedAccountPersonalDataTests : EndpointsTestBase
         // erased. A cut payload would reach the consumer as poison, so the run must wait for the relay.
         (RegisterRequest registerRequest, IdentityId identityId) = await RegisterAndScheduleDeletionAsync();
         await MarkEverySentAsync();
-        _messagePublisherSpy.FailWith = new InvalidOperationException("broker down");
+        MessagePublisherSpy.FailWith = new InvalidOperationException("broker down");
         await EnqueueAsync(new EmailChangeCompleted(identityId.Value, registerRequest.Email, "nowy@shire.me"));
         await BackdateScheduleAsync(identityId.Value, TimeSpan.FromDays(15));
 
@@ -179,7 +166,8 @@ public sealed class ErasedAccountPersonalDataTests : EndpointsTestBase
         // and no account due in this run.
         (RegisterRequest registerRequest, IdentityId identityId) =
             await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, TestPassword);
-        await EnqueueAsync(new EmailChangeRequested(identityId.Value, registerRequest.Email, "stary@shire.me"));
+        await EnqueueAsync(new EmailChangeRequested(
+            identityId.Value, registerRequest.Email, "stary@shire.me", SecurityStampDigest.Of(SomeStamp)));
         await MarkEverySentAsync();
         await AnonymizeByHandAsync(identityId.Value);
 
@@ -258,7 +246,8 @@ public sealed class ErasedAccountPersonalDataTests : EndpointsTestBase
         // Arrange: one row the scrub cannot read must not stop it for every account.
         (RegisterRequest registerRequest, IdentityId identityId) =
             await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, TestPassword);
-        await EnqueueAsync(new EmailChangeRequested(identityId.Value, registerRequest.Email, "nowy@shire.me"));
+        await EnqueueAsync(new EmailChangeRequested(
+            identityId.Value, registerRequest.Email, "nowy@shire.me", SecurityStampDigest.Of(SomeStamp)));
         await AddRawMessageAsync(nameof(EmailChangeRequested), "this is not json");
         await AddRawMessageAsync(nameof(EmailChangeRequested), "\"a json string\"");
         await MarkEverySentAsync();
@@ -437,7 +426,7 @@ public sealed class ErasedAccountPersonalDataTests : EndpointsTestBase
 
         while (true)
         {
-            SpyMessagePublisher.PublishedMessage? match = _messagePublisherSpy.Published
+            SpyMessagePublisher.PublishedMessage? match = MessagePublisherSpy.Published
                 .FirstOrDefault(message => message.Type == type);
 
             if (match is not null || DateTimeOffset.UtcNow > deadline)

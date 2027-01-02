@@ -172,6 +172,7 @@ internal static class EventIds
     public const int EmailChangeDispatchAccountErased = 2524;
     public const int EmailChangeDispatchAddressTaken = 2525;
     public const int EmailChangeDispatchAddressReserved = 2526;
+    public const int EmailChangeDispatchAccountChanged = 2527;
 
     // Middleware (2400-2499)
     public const int UnauthorizedAccessAttempt = 2400;

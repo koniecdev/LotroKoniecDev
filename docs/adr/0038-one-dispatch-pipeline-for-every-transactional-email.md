@@ -1,6 +1,6 @@
 # ADR-0038: One dispatch pipeline for every transactional e-mail
 
-**Status:** Accepted (amended 2026-10-11 by #1115: §6 — the wake-up moves into an interceptor pair; §2 — the cancel-deletion link follows ADR-0031, not delivery; see the in-body notes)
+**Status:** Accepted (amended 2026-10-11 by #1115: §6 — the wake-up moves into an interceptor pair; §2 — the cancel-deletion link follows ADR-0031, not delivery; and 2027-01-02 by #1799: §2 — the e-mail change message also carries a digest of the security stamp; see the in-body notes)
 **Date:** 2026-08-04
 **Decision-makers:** Solo maintainer
 **Related:** AuthSystem messaging, epic #578 (MSG-00), ticket #579 (MSG-01), ADR-0001 (no
@@ -78,7 +78,8 @@ Every payload contract carries the user id and nothing secret or derivable. Iden
 (confirmation, password reset, deletion cancel) are generated inside the processor at send time
 — the pattern `EmailConfirmationRequested` set. A live reset token must never persist in an
 outbox row, a broker frame, or a DLQ-parked message; minting at delivery also keeps tokens valid
-against the *current* security stamp and makes "the countdown starts now" true in every e-mail
+against the *current* security stamp (for the e-mail change link that is not enough, see the #1799
+note below) and makes "the countdown starts now" true in every e-mail
 no matter how long the message waited. The same rule covers derivable state: the
 deletion-scheduled processor recomputes `finalizesAt` from `ApplicationUser.DeletionScheduledAt`
 plus `GdprSettings.DeletionGracePeriod` instead of snapshotting it into the payload. The
@@ -98,6 +99,25 @@ value before that single save (a separate `UpdateSecurityStampAsync` call is a s
 never in a later one. Otherwise a fast delivery can mint the emailed token against the doomed
 stamp and the request's own rotation kills the link — for `DeleteAccount` that would recreate
 the exact "locked account, dead cancel link" state this ADR exists to eliminate.
+
+> **Amendment (2027-01-02, #1799): the e-mail change message also carries a digest of the security
+> stamp.** The paragraph above is about a stamp change that kills a link the user needs. The e-mail
+> change link has the opposite danger. It goes to an address the requester typed, and any change of the
+> security stamp after the request (password change or reset, address change, undo, deletion step) has to
+> stop it. A token made at delivery is tied to the stamp *after* that change, so a request that waited in
+> the queue, or in the dead-letter queue, got a link that worked again.
+>
+> So `EmailChangeRequested` holds a SHA-256 digest of the stamp at the request. The processor compares it
+> with the present stamp right before it makes the token. When they differ, or the message has no digest,
+> it makes no token and sends no link. Both steps read the user that the delivery loaded at its start, and
+> never load it again: a change that lands during the delivery passes the check, but the token then carries
+> the old stamp, so that link is dead. The digest cannot be worked out at delivery, because the row then
+> holds only the present stamp. It is safe to store: the stamp has at least 122 random bits, so nobody can
+> guess it from its digest, and a token needs the data-protection keys as well. A live token still never
+> lands in an outbox row, a broker frame or a parked message.
+>
+> No other mail needs this. The password reset, the account confirmation and the deletion notice go only
+> to the account's own addresses, and the undo link leaves the security stamp out on purpose (ADR-0048).
 
 Recomputing state at delivery also means the state may have *vanished* by delivery: the
 precondition a message was written under can be gone by the time it is processed (or replayed
@@ -208,7 +228,8 @@ delivery detail behind the consumer (plus the decision-4 exception).
 - `ForgotPassword` loses its dominant timing signal (the SMTP round-trip paid only for existing
   accounts); the residual insert-vs-dummy asymmetry is equalized in MSG-03 (decision 5).
 - No live token can leak via an outbox row, broker frame or parked DLQ message; tokens are
-  always fresh against the current security stamp.
+  always fresh against the current security stamp. (For the e-mail change link, fresh alone would be a
+  hole: see the #1799 note in §2.)
 - `DeleteAccount` can no longer end in the unmonitored worst case of its compensation
   (`LogScheduleUnwindFailed`: locked, scheduled, no e-mail, manual intervention) — the pipeline
   owns exactly that state.

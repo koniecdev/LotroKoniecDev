@@ -22,27 +22,7 @@ public sealed class OutboxRelayTests : EndpointsTestBase
 {
     private static readonly TimeSpan RelayReactionTimeout = TimeSpan.FromSeconds(15);
 
-    private readonly SpyMessagePublisher _messagePublisherSpy;
-
-    public OutboxRelayTests(AuthSystemApiFactory appFactory) : base(appFactory)
-    {
-        _messagePublisherSpy = appFactory.Services.GetRequiredService<SpyMessagePublisher>();
-    }
-
-    public override async Task InitializeAsync()
-    {
-        await base.InitializeAsync();
-        _messagePublisherSpy.Reset();
-    }
-
-    /// <summary>
-    /// A refusal left armed would fail the publishes of the next test class in the collection.
-    /// </summary>
-    public override Task DisposeAsync()
-    {
-        _messagePublisherSpy.Reset();
-        return base.DisposeAsync();
-    }
+    public OutboxRelayTests(AuthSystemApiFactory appFactory) : base(appFactory) { }
 
     [Fact]
     public async Task Relay_ShouldPublishAndMarkProcessed_WhenRegistrationCommits()
@@ -61,7 +41,7 @@ public sealed class OutboxRelayTests : EndpointsTestBase
         message.Attempts.ShouldBe(0);
         message.LastError.ShouldBeNull();
 
-        SpyMessagePublisher.PublishedMessage published = _messagePublisherSpy.Published
+        SpyMessagePublisher.PublishedMessage published = MessagePublisherSpy.Published
             .ShouldHaveSingleItem();
         published.MessageId.ShouldBe(message.Id);
         published.RoutingKey.ShouldBe(RabbitMqTopology.EmailConfirmationRoutingKey);
@@ -73,7 +53,7 @@ public sealed class OutboxRelayTests : EndpointsTestBase
     public async Task Relay_ShouldMarkFailedAndRetainRow_WhenBrokerRefusesPublish()
     {
         // Arrange
-        _messagePublisherSpy.FailWith = new InvalidOperationException("broker down");
+        MessagePublisherSpy.FailWith = new InvalidOperationException("broker down");
 
         // Act: the save of the row wakes the relay (#781)
         Guid messageId = await InsertOutboxRowAsync(nameof(EmailConfirmationRequested));
@@ -87,7 +67,7 @@ public sealed class OutboxRelayTests : EndpointsTestBase
         failed.LastError.ShouldBe("broker down");
 
         // Act again: the broker works, and a new signal retries the same row.
-        _messagePublisherSpy.FailWith = null;
+        MessagePublisherSpy.FailWith = null;
         NotifyRelay();
 
         OutboxMessage? recovered = await WaitForOutboxRowAsync(
@@ -95,7 +75,7 @@ public sealed class OutboxRelayTests : EndpointsTestBase
 
         recovered.ShouldNotBeNull();
         recovered.IsProcessed().ShouldBeTrue();
-        _messagePublisherSpy.Published.ShouldContain(published => published.MessageId == messageId);
+        MessagePublisherSpy.Published.ShouldContain(published => published.MessageId == messageId);
     }
 
     [Fact]
@@ -130,9 +110,7 @@ public sealed class OutboxRelayTests : EndpointsTestBase
     {
         // Arrange: more AccountErased rows than one batch, all refused because no TMS queue is bound yet
         // (ADR-0065). They are older, so they fill every batch from the front.
-        _messagePublisherSpy.FailWhen = message => message.Type == nameof(AccountErased)
-            ? new MessageNotRoutedException(message.Exchange, message.RoutingKey)
-            : null;
+        HoldMessages(nameof(AccountErased));
         await InsertOlderAccountErasedRowsAsync(count: 101);
 
         // Act
@@ -152,7 +130,7 @@ public sealed class OutboxRelayTests : EndpointsTestBase
     {
         // Arrange: a broker that is down refuses every row the same way, so trying the whole backlog
         // would only cost one attempt and one save per row.
-        _messagePublisherSpy.FailWith = new InvalidOperationException("broker down");
+        MessagePublisherSpy.FailWith = new InvalidOperationException("broker down");
 
         // Act: the save of each row wakes the relay (#781)
         Guid[] rowIds =
@@ -187,7 +165,7 @@ public sealed class OutboxRelayTests : EndpointsTestBase
         unroutable.IsProcessed().ShouldBeFalse();
         unroutable.LastError.ShouldNotBeNull();
         unroutable.LastError.ShouldContain("No routing key");
-        _messagePublisherSpy.Published.ShouldBeEmpty();
+        MessagePublisherSpy.Published.ShouldBeEmpty();
     }
 
     private void NotifyRelay()

@@ -146,7 +146,7 @@ Both APIs turn the limiter off in Development and Testing. Elsewhere:
 | `tms-api` | `fixed-by-ip` | 100 / min per address; 300 / min per account for a token with `Reviewer`; no limit for a token with `Admin` (#1488) | every other endpoint. The limiter runs after authentication and before authorization, so a call refused with 401 or 403 also spends the bucket (#829), and only a checked token can pick an account bucket (ADR-0054 amendment of 2026-11-21) |
 | `tms-api` | `translation-file-download` | 5 / min | `GET translation-files/{lang}` only, in place of `fixed-by-ip` (#697, ADR-0064). Every call counts, a 304 and a 400 included, because the limiter answers before the endpoint knows the result |
 | `auth-api` | `fixed-by-ip` | 20 / min | the `auth/*` group by default |
-| `auth-api` | `auth-endpoint-limit` | 10 / min | `connect/*`, `auth/confirm-email`, `auth/reset-password`, `auth/account/cancel-deletion`, `GET auth/account/data-export`, and the four link-landing pages (`ConfirmEmail`, `ConfirmEmailChange`, `RevertEmailChange`, `CancelDeletion`) |
+| `auth-api` | `auth-endpoint-limit` | 10 / min | `connect/*`, `auth/confirm-email`, `auth/reset-password`, `auth/account/cancel-deletion`, `GET auth/account/data-export`, and the five link-landing pages (`CompleteRegistration`, `ConfirmEmail`, `ConfirmEmailChange`, `RevertEmailChange`, `CancelDeletion`) |
 | `auth-api` | `register-limit` | 10 / min | `auth/register`, keyed on the connection's own address |
 | `auth-api` | `forgot-password-limit` | 3 / 15 min | `auth/forgot-password` and its page, one shared budget |
 | `auth-api` | `resend-confirmation-limit` | 3 / 15 min | `auth/resend-email-confirmation` and its page |
@@ -170,7 +170,7 @@ who rotates IP addresses gets a fresh IP budget every time (ADR-0055). It is key
 
 | Flow | Budget | When it is spent | Refusal |
 |---|---|---|---|
-| Registration | 3 / 15 min per inbox | last check before the confirmation mail is queued | 429 `Auth.RegistrationMailboxThrottled`, no account |
+| Registration | 3 / 15 min per inbox | before the message is queued, whatever the address is | 429 `Auth.RegistrationMailboxThrottled`, no mail |
 | Resend confirmation | 3 / 15 min per inbox | before the send | silent (same neutral answer) |
 | Password reset | 3 / 15 min **per confirmed account**, or per inbox across unconfirmed accounts (ADR-0057 §3) | before the send | silent (same neutral answer) |
 | E-mail change | 3 / 15 min per inbox of the **new** address, whichever account asks | before the link is queued | 429 `Auth.EmailChangeRecipientThrottled` |
@@ -343,7 +343,7 @@ pipeline as `ProblemDetails`: the status code already tells a temporary failure 
 (ADR-0067 §8).
 
 The sign-in UI is server-rendered Razor Pages: `/Account/Login`, `/Account/Register`,
-`/Account/ConfirmEmail`, `/Account/ResendConfirmation`, `/Account/ForgotPassword`,
+`/Account/CompleteRegistration` (behind the "finish registration" mail, ADR-0093), `/Account/ConfirmEmail`, `/Account/ResendConfirmation`, `/Account/ForgotPassword`,
 `/Account/ResetPassword`, `/Account/ConfirmEmailChange`, `/Account/RevertEmailChange`,
 `/Account/CancelDeletion` (the landing page of the e-mailed cancel link — LEGAL-01) and
 `/Account/PrivacyPolicy`.
@@ -352,7 +352,7 @@ The sign-in UI is server-rendered Razor Pages: `/Account/Login`, `/Account/Regis
 
 | Method | Route | Auth | Body / result |
 |---|---|---|---|
-| `POST` | `auth/register` | anonymous | `RegisterRequest` → **202** with no body, whether or not the address already has an account (#860). A free address gets an account with the `Translator` role and a confirmation mail; a taken one gets a notice to its owner instead; a reserved one (#684) gets nothing. A taken username is **422** `Auth.UserAlreadyExistsByUsername`; a breached password is **400** `Auth.PasswordFoundInBreaches` (ADR-0066) |
+| `POST` | `auth/register` | anonymous | `RegisterRequest` → **202** with no body, the same for every address: the request never looks it up and creates no account (ADR-0093). The mail worker then sends a free address the "finish registration" link (24 h), a taken one a notice to its owner, and a reserved one (#684) nothing. The username and the password are chosen on `/Account/CompleteRegistration` behind that link, and the account with the `Translator` role is created there, already confirmed |
 | `POST` | `auth/confirm-email` | anonymous | `ConfirmEmailRequest { email, token }` |
 | `POST` | `auth/resend-email-confirmation` | anonymous | `ResendEmailConfirmationRequest` — always succeeds (hides whether the account exists) |
 | `POST` | `auth/forgot-password` | anonymous | `ForgotPasswordRequest` — always succeeds (hides whether the account exists) |
@@ -368,8 +368,9 @@ The sign-in UI is server-rendered Razor Pages: `/Account/Login`, `/Account/Regis
 | `DELETE` | `auth/admin/accounts/{accountId}/reviewer` | admin token | takes `Reviewer` away → **204**, then revokes every session of that account. Never refused for the account's state; an account without the role → **204**, nothing changes, also when an overlapping call took it first. Identity refusing the write for another reason → **500** `Auth.ReviewerRoleChangeFailed` |
 | `GET` | `/` | anonymous | discovery document (links into the account flows) |
 
-`RegisterRequest`: `{ username, email, password, acceptedPrivacyPolicy, acceptedTermsOfService }`.
-Both flags **must be `true`**; each acceptance and its time are stored and appear in the data export.
+`RegisterRequest`: `{ email, acceptedPrivacyPolicy, acceptedTermsOfService }`. Both flags **must be
+`true`**; each acceptance and its time travel in the mailed link, are stored with the new account and
+appear in the data export.
 There is no data-processing consent: the account runs on the contract, not on consent (ADR-0068,
 #1073). The data export still carries `dataProcessingConsentGiven`/`dataProcessingConsentDate`, set only
 on older accounts, until the columns are dropped (ADR-0023, #1130).
@@ -384,12 +385,13 @@ it never signs anyone in. A confirmed e-mail is **required to sign in**; lockout
 
 > **Answers that hide whether an address has an account wait for a minimum time** (ADR-0059).
 > `auth/forgot-password`, `auth/reset-password`, `auth/confirm-email` and `auth/account/cancel-deletion`
-> answer no sooner than **500 ms** after the lookup starts, `auth/register` after **1 s**, and
+> answer no sooner than **500 ms** after the lookup starts, and
 > `auth/resend-email-confirmation` after **3 s** (it sends the mail inside the request). The matching
 > auth pages and every failed sign-in on `/Account/Login` that shows the general message wait the
-> same. A malformed request is refused at once.
+> same. `auth/register` waits **1 s** too, although it looks nothing up any more (ADR-0093 §7). A
+> malformed request is refused at once.
 
-> **No registration saga.** Registering creates only the AuthSystem user (ADR-0002 §7, ADR-0004). The
+> **No registration saga.** Finishing a registration creates only the AuthSystem user (ADR-0002 §7, ADR-0004). The
 > TMS `Translator` profile is created on the caller's first authenticated request to `tms-api` (§2.2).
 
 ---

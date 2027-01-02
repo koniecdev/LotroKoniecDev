@@ -415,11 +415,11 @@ the layer the in-process `*.Tests.Integration` suites fake with forged tokens.
 A **Playwright** suite over the same Testcontainers idiom (ADR-0009: no compose file, no
 FluentDocker). `PlaywrightStackFixture` builds the `auth`/`tms`/`frontend`/`migrator` images and
 boots the whole browser-facing stack over HTTPS on one network, plus Mailpit for the real
-confirmation e-mail and a Playwright browser container. The host test connects to that browser, so
+sign-up e-mail and a Playwright browser container. The host test connects to that browser, so
 `https://auth-api:8443` means the same thing to the browser and to the frontend's OIDC
 back-channel (the single-`Authority` constraint of ADR-0006). It references no project: it drives
-everything over HTTP and the browser. The flows live in `Flows/`: the register → confirm → login →
-logout happy path, the sign-up from the website's top bar that ends on the website signed in (#1575),
+everything over HTTP and the browser. The flows live in `Flows/`: the register → finish from the mail → login →
+logout happy path, both steps of the sign-up sent only once (#1877), the sign-up from the website's top bar that ends on the website signed in (#1575),
 a sign-in page left open too long and a replayed sign-in return, which both end on the wanted page
 (#1578), the silent sign-in of a remembered user after the browser was closed, in a tab left open and on
 Back to an address with a `#`, and the users who must not get it (#1099), the one call to the sign-in server when

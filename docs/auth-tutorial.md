@@ -236,18 +236,31 @@ Tokeny potwierdzenia e-maila i resetu hasła żyją 24 h (`DataProtectionTokenPr
 `sub`/`email`/`name`/`role` trafiają do obu.
 
 ### 6.5 Register endpoint (nasz) — i **brak sagi**
-`POST auth/register` (`RegisterUser.cs`, `AllowAnonymous`, `register-limit`):
-1. walidacja: e-mail unikalny, regex, ≤250 — **to e-mail jest loginem** (ADR-0022); username unikalny,
-   tylko litery i cyfry, ≤150 (`UsernameConstants`); hasło 8–128 ze złożonością i spoza wycieków;
-   **obie akceptacje `true`** (polityka prywatności i regulamin). Zgody na przetwarzanie danych nie ma
-   (#1073, ADR-0068);
-2. odpowiedź nie zdradza, czy adres ma konto. Wolny adres: `userManager.CreateAsync`, rola
-   **`Translator`** i wiadomość `EmailConfirmationRequested` w outboxie, w tej samej transakcji. Zajęty
-   adres: konto nie powstaje, a właściciel dostaje powiadomienie (`RegistrationAttemptedOnExistingAccount`).
-   Adres niedawno zwolniony przez zmianę e-maila innego konta: nic się nie dzieje (#684);
-3. maile wysyła relay outboxu po commicie (ADR-0035, ADR-0038), więc rejestracja nie dotyka SMTP;
-4. zwraca **202** bez treści, zawsze po co najmniej 1 s (ADR-0059). Na jedną skrzynkę przypadają
-   3 rejestracje na 15 minut (ADR-0057).
+Rejestracja ma dwa kroki (ADR-0093), bo anonimowy formularz nie może ani założyć konta, ani zdradzić,
+czy adres ma konto.
+
+**Krok 1: formularz.** `POST auth/register` i strona `/Account/Register` (`RequestRegistration.cs`,
+`AllowAnonymous`, `register-limit`):
+1. walidacja: e-mail pasuje do regexu i ma ≤250 znaków; **obie akceptacje `true`** (polityka prywatności
+   i regulamin). Zgody na przetwarzanie danych nie ma (#1073, ADR-0068);
+2. limit 3 maili na 15 minut na jedną skrzynkę (ADR-0057);
+3. jedna wiadomość `RegistrationRequested` w outboxie, taka sama dla każdego adresu. Żądanie w ogóle nie
+   czyta kont;
+4. **202** bez treści, po co najmniej 1 s.
+
+**Mail.** Relay wysyła wiadomość po commicie (ADR-0035, ADR-0038) i od razu usuwa adres z wiersza outboxu.
+`RegistrationRequestedProcessor` decyduje, co wyjdzie: wolny adres dostaje link „Dokończ rejestrację"
+(24 h), właściciel zajętego powiadomienie, a adres niedawno zwolniony przez zmianę e-maila innego konta
+(#684) nic.
+
+**Krok 2: strona z linku.** `/Account/CompleteRegistration` (`CompleteRegistration.cs`, bez endpointu API):
+1. token z linku to zaszyfrowany adres, czas akceptacji i koniec ważności (`RegistrationLinkTokens`).
+   W bazie nie ma wiersza „rejestracja w toku";
+2. username unikalny, tylko litery i cyfry, ≤150 (`UsernameConstants`); hasło 8–128 ze złożonością i spoza
+   wycieków. **Loginem jest e-mail** (ADR-0022);
+3. `userManager.CreateAsync` z `EmailConfirmed = true` i rola **`Translator`**, w jednej transakcji.
+   Zajęty adres zawsze wygrywa z zajętą nazwą, więc drugie wysłanie tego samego linku nie mówi „nazwa jest
+   już zajęta" o koncie, które przed chwilą powstało (#1877).
 
 **Kluczowe:** *nie ma* sagi między kontekstami, która przy rejestracji tworzyłaby też profil w TMS
 (ADR-0002 §7). Profil tłumacza w TMS powstaje **leniwie** przy pierwszym uwierzytelnionym żądaniu
@@ -401,7 +414,7 @@ zaszyfrowanym cookie sesji (`SaveTokens = true`).
   do każdego 302, 303 i 307. Bez tego Chrome i Firefox po „Wstecz” powtarzają zapamiętane przekierowania
   bez pytania serwera, więc to samo logowanie wraca drugi raz (#1578).
 - **Rejestracja**: `GET /auth/register` to ten sam challenge z `prompt=create` i tym samym 503, więc
-  `auth-api` otwiera formularz rejestracji. Po potwierdzeniu e-maila link „Przejdź do logowania"
+  `auth-api` otwiera formularz rejestracji. Po dokończeniu rejestracji z maila link „Przejdź do logowania"
   wraca przez ten sam `connect/authorize` i kończy się na stronie, zalogowany (#1575).
 - **Logout**: `POST /auth/logout` → `SignOutAsync(cookie)`, potem `SignInServerSignOut` czyta
   discovery document (limit 5 s na całość), Frontend sam unieważnia swój refresh token w
@@ -547,8 +560,8 @@ link na innej stronie, był rozpoznany (ADR-0087). Formularz wysłany z obcej st
 cookie.
 
 ### 10.7 Akceptacje przy rejestracji (umowa, nie zgoda) i kasowanie konta
-`RegisterUser.cs`: `acceptedPrivacyPolicy` i `acceptedTermsOfService` **muszą być `true`**, a data
-każdej akceptacji trafia na `ApplicationUser`. Zgody na przetwarzanie danych nie ma (#1073): konto
+`RequestRegistration.cs`: `acceptedPrivacyPolicy` i `acceptedTermsOfService` **muszą być `true`**. Czas
+akceptacji jedzie w zaszyfrowanym linku, a `CompleteRegistration.cs` zapisuje go na `ApplicationUser`. Zgody na przetwarzanie danych nie ma (#1073): konto
 działa na podstawie umowy, nie zgody (ADR-0068).
 `DeleteAccount` **planuje** kasowanie RODO z 14-dniowym oknem anulowania (ADR-0031): konto zablokowane
 na czas okna, sesje i tokeny unieważnione, jednorazowy link anulowania mailem przez outbox. Usunięcie
@@ -644,7 +657,7 @@ Frontend nie sprawdza access tokena sam, więc strony zalogowanego użytkownika,
 | Wydawanie tokenów (granty) | `AuthSystem.API/Features/Auth/TokenEndpoint.cs` |
 | Wejście auth code | `AuthSystem.API/Features/Auth/AuthorizeEndpoint.cs` |
 | Logout + unieważnienie | `AuthSystem.API/Features/Auth/LogoutEndpoint.cs` |
-| Rejestracja (bez sagi) | `AuthSystem.API/Features/Auth/RegisterUser.cs` |
+| Rejestracja: formularz i strona z linku (bez sagi) | `AuthSystem.API/Features/Auth/RequestRegistration.cs`, `CompleteRegistration.cs` |
 | Seed klientów, ról i scope'ów | `AuthSystem.API/Extensions/DatabaseSeederExtensions.cs` |
 | Identity (hasło, lockout, e-mail) | `AuthSystem.Persistence/PersistenceDependencyInjection.cs` |
 | JwtBearer + policies (RS) | `TranslationSystem.API/ApiDependencyInjection.cs` |

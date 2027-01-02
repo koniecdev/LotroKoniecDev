@@ -1,6 +1,6 @@
 # Spec 0025: E-mail-First Registration
 
-- **Status:** Agreed
+- **Status:** Implemented
 - **Date:** 2027-01-02
 - **Author:** Claude (session for #1151), from the owner's decisions
 - **Ticket:** #1151 (SEC-39), with the cases of #1877
@@ -79,17 +79,17 @@ Choices of this run:
 
 ## Acceptance criteria
 
-- [ ] Register then sign in, and register twice with one new name, answer the same for a free and a taken
+- [x] Register then sign in, and register twice with one new name, answer the same for a free and a taken
   address, also when the old request body is sent.
-- [ ] The request reads no account, whatever the address is.
-- [ ] Free: link mail. Taken: notice. Reserved: nothing.
-- [ ] No account exists before the link page is sent. Then it has a confirmed address, the `Translator`
+- [x] The request reads no account, whatever the address is.
+- [x] Free: link mail. Taken: notice. Reserved: nothing.
+- [x] No account exists before the link page is sent. Then it has a confirmed address, the `Translator`
   role and both consent dates, and sign-in works at once.
-- [ ] A changed, foreign or expired link shows a panel with a way back to the form.
-- [ ] Two sends of one link, one after the other or together, never answer "name is taken".
-- [ ] A reload after a good send posts nothing. Each form is sent once per page view.
-- [ ] An old account still confirms with its old link, and an old queued mail still goes out.
-- [ ] The outbox row holds no address after the message is sent.
+- [x] A changed, foreign or expired link shows a panel with a way back to the form.
+- [x] Two sends of one link, one after the other or together, never answer "name is taken".
+- [x] A reload after a good send posts nothing. Each form is sent once per page view.
+- [x] An old account still confirms with its old link, and an old queued mail still goes out.
+- [x] The outbox row holds no address after the message is sent.
 
 ## Open questions
 

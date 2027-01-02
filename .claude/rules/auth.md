@@ -12,6 +12,24 @@ paths:
 The rules are in the root `CLAUDE.md` → "Project house rules". This file holds the detail a
 session needs when it changes the sign-in server, its Razor Pages or its tests.
 
+## Registration: no anonymous request creates an account or looks the address up (ADR-0093, #1151)
+
+- The sign-up form and `auth/register` queue the same `RegistrationRequested` for every address. Never add
+  an account lookup, a reservation check or a branch there. What depends on the address goes into
+  `RegistrationRequestedProcessor`, which decides when it sends.
+- Only `CompleteRegistration`, the page behind the mailed link, creates an account, and it starts
+  confirmed. The sealed link holds the address and the time of the consents, so there is no row for a
+  started registration.
+- On that page a taken or reserved address always wins over a taken username, also after an insert that
+  lost at a unique index. Otherwise a double click says that the name of the account it just made is taken
+  (#1877).
+- An outbox contract with no `IdentityUserId` needs a route with `ErasePayloadOnceSent`, because an
+  erasure finds rows by that id. `OutboxMessageRoutingTests` checks it.
+- `ConfirmEmail`, `ResendConfirmation`, the unconfirmed branch of the sign-in page,
+  `EmailConfirmationRequested` and `RegistrationAttemptedOnExistingAccount` serve only accounts and rows
+  from before #1151. In tests, `UserFactory.RegisterRandomUserUnconfirmedAsync` makes such an account by
+  hand.
+
 ## A request body holds at most 1 MB
 
 `AuthSystemApiLimits.MaxRequestBodyBytes` holds for every page, `connect/token` and every JSON endpoint. The
@@ -95,13 +113,14 @@ other Gmail tabs. Never write such a hint by hand. The website has its own copy 
 ## Time floor for answers that hide an account (ADR-0059, #840)
 
 Login's general-failure answers, forgot-password, reset-password, confirm-email and cancel-deletion
-(500 ms), registration (1 s, #860) and resend-confirmation (3 s), page and API alike, hand the work
-from the address lookup onward to `IResponseTimeFloor.HoldAsync`. It starts the clock before the
+(500 ms) and resend-confirmation (3 s), page and API alike, hand the work from the address lookup
+onward to `IResponseTimeFloor.HoldAsync`. It starts the clock before the
 work and waits on every exit, a throw included. Every path after the lookup still verifies exactly
 one password hash (a dummy one where there is no real one) as the second layer. ADR-0059 says why
 "make every branch do the same work" is not enough (#314, ADR-0056 §4). A new anonymous page or
 endpoint joins the list with a test in `ResponseTimeFloorEndpointTests`. The integration host runs
-a no-op floor, so only those tests see the real one.
+a no-op floor, so only those tests see the real one. The sign-up form waits 1 s too, by the owner's
+decision on #860, although it looks nothing up any more (ADR-0093 §7).
 
 The page and the endpoint of forgot-password, reset-password and confirm-email share one service per
 flow in `Services/Accounts/` (#862), which holds the lookup, the hash and the floor. Each caller writes

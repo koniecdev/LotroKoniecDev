@@ -375,8 +375,9 @@ meet a kind it does not know. The rules:
 
 `Name` is never NULL and never blank, and one refused record rejects the whole upload (spec 0008). So a
 mapper gives a record with no name a fallback name, or leaves it out, before it builds the entry. 1,036
-records with texts have no name. Every quest and every deed has one. The 14 items with no name are left out (#374):
-nobody would recognise them, and their texts stay in the translation list.
+records with texts have no name. Every quest and every deed has one. The items with no name (14 in
+this file, 10 in Update 50.3) are left out (#374): nobody would recognise them, and their texts stay in the translation
+list.
 
 In four files no record with texts has a name: emotes, houses, trait trees and legacies. To leave those
 records out would drop the whole kind, against Q1 of spec 0008, so they need a fallback name (#375). In

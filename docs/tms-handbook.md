@@ -880,8 +880,8 @@ index.
 default, with filters for the zone, the category, a part of the name and the progress. Only signed-in people get it (#1955).
 Each entry shows how many of its texts are approved. The numbers come from one grouped SQL query. A normal page
 runs it for its own entries only. A filter or a sort by progress must know the numbers of every entry before it can
-pick a page, and to count them takes 3 to 6 s on a quarter of a CPU, like production. So the API holds the approved
-count and the total of every entry in memory (`CatalogProgressSnapshot`, #1968), and the worker of Part 5.6 counts
+pick a page, and to count them takes 3 to 6 s on a quarter of a CPU, like production, and 5 to 11 s with the items
+(#374). So the API holds the approved count and the total of every entry in memory (`CatalogProgressSnapshot`, #1968), and the worker of Part 5.6 counts
 them again. The query then reads all filtered entries in the asked order, and the API adds the progress in memory.
 The filter can be a few seconds behind an approval. The bars never are.
 

@@ -21,7 +21,8 @@ internal sealed record HarvestedRecordMap(
     long? NameGossipId) : ICompanionRecordMap
 {
     /// <summary>
-    /// An attribute name that is too long for a role gives none, so its text is counted as one in an unknown place.
+    /// An attribute name that is too long for a role gives none, and neither does our own word for a name that we found:
+    /// a read hides such a slot when it has no live row. The text then counts as one in an unknown place.
     /// </summary>
     public CatalogTextRole? FindRole(string place, string value)
     {
@@ -32,7 +33,7 @@ internal sealed record HarvestedRecordMap(
 
         Result<CatalogTextRole> roleResult = CatalogTextRole.Create(place[(place.LastIndexOf('@') + 1)..]);
 
-        return roleResult.IsSuccess ? roleResult.Value : null;
+        return roleResult.IsSuccess && roleResult.Value != CompanionTextRoles.FoundName ? roleResult.Value : null;
     }
 
     public bool IsLeftOutOnPurpose(string place) => false;

@@ -163,7 +163,7 @@ public sealed class CatalogListQueryTests
     public void ToCategoryRelativeUri_LeadsToTheWholeListOfACategoryThatTheStartPageDoesNotHave(
         string kind, string? category, string? expected)
     {
-        From(kind, category, search: "axe", sort: "name", page: "3").ToCategoryRelativeUri("Armour: Head").ShouldBe(expected);
+        From(kind, category, search: "axe", progress: "Untouched", sort: "name", page: "3", pageSize: "100").ToCategoryRelativeUri("Armour: Head").ShouldBe(expected);
     }
 
     [Fact]

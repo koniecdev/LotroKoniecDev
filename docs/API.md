@@ -897,7 +897,7 @@ is a 404.
   holds in memory and counts again in the background (#1968). The numbers in `progress` are always counted live, so
   for a moment an entry under `progress=InProgress` can have every text approved. After an import, a new entry is in
   none of the three filters until that count ends. Right after a start of the API the first such request waits for
-  the count: about 6 seconds on a quarter of a CPU.
+  the count: about 6 seconds on a quarter of a CPU, and up to 11 with the items in the catalog (#374).
 - **Links:** `self` on each entry, and the page links on the list.
 
 **The start page** (`GET /catalog-entries/categories`, no options) has every category of the quests and the deeds in its

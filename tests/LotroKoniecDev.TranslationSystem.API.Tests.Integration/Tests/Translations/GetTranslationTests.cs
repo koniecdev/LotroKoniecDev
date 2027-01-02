@@ -315,19 +315,22 @@ public sealed class GetTranslationTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Get_WithARemovedRowThatWasTheNameOfAnItem_ShouldListOnlyTheEntryThatNamesIt()
+    public async Task Get_WithARemovedRowThatWasTheNameOfAnItem_ShouldListOnlyTheEntriesThatNameIt()
     {
-        // Arrange: the page of the item shows no such text any more, so the editor must not lead there from it.
+        // Arrange: the page of the first item shows no such text any more, so the editor must not lead there from it.
+        // LOTRO Companion names the text for the other two entries, one of them an item too.
         TranslationId id = await SeedAsync(gossipId: 1001, source: "Cloth Leggings", removed: true);
         await SeedCatalogEntryAsync(CatalogKind.Item, 1879048441, "Cloth Leggings", ("FoundName", null, 1001), ("description", null, 1002));
         await SeedCatalogEntryAsync(CatalogKind.Quest, 1879048442, "Mathoms", ("Name", null, 1001));
+        await SeedCatalogEntryAsync(CatalogKind.Item, 1879048443, "Cloth Trousers", ("pluralName", null, 1001));
 
         // Act
         TranslationDetailResponse? body =
             await TranslatorClient().GetFromJsonAsync<TranslationDetailResponse>($"/api/v1/translations/{id.Value}", JsonOptions);
 
         // Assert
-        body.ShouldNotBeNull().Memberships.ShouldHaveSingleItem().Kind.ShouldBe("Quest");
+        body.ShouldNotBeNull().Memberships.Select(membership => (membership.Did, membership.Role))
+            .ShouldBe([(1879048443, "pluralName"), (1879048442, "Name")]);
     }
 
     [Fact]

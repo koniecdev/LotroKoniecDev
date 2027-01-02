@@ -143,6 +143,17 @@ public sealed class CompanionFileParserItemTests
         result.Warnings.Select(warning => warning.Code).ShouldBe(isRead ? [] : ["CatalogImport.TextInUnknownPlace"]);
     }
 
+    [Fact]
+    public async Task ParseAsync_WithAttributeNamedLikeOurOwnWordForAName_ShouldTreatThePlaceAsUnknown()
+    {
+        // Act
+        CompanionParseResult result = await ParseAsync(Item(Did, "description=\"key:1:2\" FoundName=\"key:1:3\""));
+
+        // Assert
+        TextsOf(result.Entries.ShouldHaveSingleItem()).ShouldBe(["FoundName - 1/228870261", "description - 1/2"]);
+        result.Warnings.ShouldHaveSingleItem().UnknownPlace.ShouldBe("@FoundName");
+    }
+
     [Theory]
     [InlineData("description=\"key:1:2\"", "FoundName - 1/228870261")]
     [InlineData("pluralName=\"key:1:2\"", "FoundName - 1/228870261")]

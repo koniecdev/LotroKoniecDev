@@ -647,7 +647,7 @@ every approval counts the whole catalog again, and with the items that count rea
 | M7-09 | #371 | FE: editor catalog context | #368, #1895 | breadcrumb, prev/next, next-untranslated |
 | M7-10 | #372 | FE: the progress of each level range and group on „Panel” | #367, #1974 | sums of the numbers of the start page, no new endpoint; an address for each range and group |
 | M7-11 | #373 | E2E: atomic quest translation loop | #366, #369–#371, #1952 | Playwright scenario per the E2E acceptance criterion |
-| M7-12 | #374 | Harvester registry + items kind | #366 | generic token harvester over registry config; `items.xml` (152,275 records, 65,948 with texts — descriptions, plural names, texts of stats and effects, and the name found by its key); fixture + integration tests |
+| M7-12 | #374 | Harvester registry + items kind | #366 | generic token harvester over registry config; `items.xml` (152,208 records in Update 50.3, 65,896 with texts — descriptions, plural names, texts of stats and effects, and the name found by its key); fixture + integration tests |
 | M7-13 | #375 | Long-tail kinds via registry | #374 | NPCs, skills, traits, titles, emotes, factions, effects, sets, … — one registry row + one `CatalogKind` line + one fixture each; kind dropdown fed from data |
 | M7-14 | #1895 | The texts of a quest's own file that Companion does not name | #368 | role `Other` in the detail and in the memberships, counted in the progress; one shared query for the list and the page of an entry |
 | M7-16 | #1952 | FE: the upload page for the catalog zip | #366 | a form on `/import-export`, admin only |

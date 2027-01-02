@@ -314,7 +314,7 @@ has 152,208 records, 65,896 of them with texts, and 108,075 tokens, none of them
 - An item names at most 12 texts. One description stands in up to 171 items.
 - **`class` is the category a player knows** ("Armour: Head", "Quest Item"). Its list is `ItemClass`, in `lotro-data`. 263
   classes are in use, and only class 0 has no English name (`Undef`, 27 named items). The attribute `category` is an
-  internal type: 88% of the items are `ITEM`.
+  internal type: 88% of the items with texts are `ITEM`.
 
 **The name of an item has no token, but it has a key.** The game keeps it in the item's own text file under the GossipId
 228870261, the same number as in the `rawName` of most quests. Of the 65,886 items with a name and texts:

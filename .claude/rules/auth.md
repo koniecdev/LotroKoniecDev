@@ -103,6 +103,11 @@ one password hash (a dummy one where there is no real one) as the second layer. 
 endpoint joins the list with a test in `ResponseTimeFloorEndpointTests`. The integration host runs
 a no-op floor, so only those tests see the real one.
 
+The page and the endpoint of forgot-password, reset-password and confirm-email share one service per
+flow in `Services/Accounts/` (#862), which holds the lookup, the hash and the floor. Each caller writes
+its log line in the answer function it hands to the service, which runs inside the floor, never after
+the call: some lines exist only for a real account (ADR-0059, amendment of 2027-01-02).
+
 ## The sign-in cookie (ADR-0062, ADR-0087)
 
 - It is `SameSite=Lax` on purpose: with Strict, a user who comes back through a link on another site is

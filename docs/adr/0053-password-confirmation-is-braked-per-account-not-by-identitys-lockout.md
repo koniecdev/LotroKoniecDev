@@ -297,8 +297,8 @@ resets only. The owner decides it in #1851.
   #874 removed.
 - *One place that resets a password, so no path can forget the call.* A `UserManager` subclass that ends
   the lock inside the reset is about 45 lines (a nine-parameter constructor and its registration) and
-  hides the behaviour from the reader. The method is about 10 lines and has two callers. #862 plans one
-  service for both callers, and then a single call is left.
+  hides the behaviour from the reader. The method is about 10 lines. Since #862 the page and the
+  endpoint reset through one service, `PasswordResetService`, so it has a single caller.
 - *A column of its own for each kind of lock.* It needs a migration, and no product feature sets a freeze
   today.
 

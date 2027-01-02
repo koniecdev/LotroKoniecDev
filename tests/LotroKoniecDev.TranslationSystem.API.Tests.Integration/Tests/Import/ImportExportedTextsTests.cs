@@ -1552,6 +1552,25 @@ public sealed class ImportExportedTextsTests : IAsyncLifetime
         (await GetVersionStatusAsync(versionId)).ShouldBe(GameVersionStatus.Unprocessed);
     }
 
+    [Fact]
+    public async Task Import_ExportWithARefusedRowAfterTheRowThatLostItsDigest_ShouldNameTheLowestDamagedLine()
+    {
+        // Arrange: line 2 is refused first, because the damage of line 1 shows only on line 3.
+        GameVersionId versionId = await SeedVersionAsync("48.0");
+        using HttpClient client = AdminClient();
+
+        // Act
+        HttpResponseMessage response = await client.PostAsync(
+            ImportRoute(versionId),
+            ExportContent(Line(1, "Alpha"), $"{FileId}||2||Beta||NULL||NULL||7", DigestedLine(3, "Gamma")));
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+        string body = await response.Content.ReadAsStringAsync();
+        body.ShouldContain("at least 2 unparseable line(s)");
+        body.ShouldContain("line 1: The row has no source_digest, but line 3 has one.");
+    }
+
     private static string ImportRoute(GameVersionId versionId)
         => $"/api/v1/game-versions/{versionId.Value}/import";
 

@@ -217,11 +217,24 @@ public sealed class TranslationFileNaughtyStringTests
     }
 
     [Theory]
+    [MemberData(nameof(NaughtyStringCases.NonAsciiDigits), MemberType = typeof(NaughtyStringCases))]
+    public async Task ParseLinesAsync_NonAsciiDigitsInTheApprovedColumn_ShouldRejectTheRow(string naughtyDigits)
+    {
+        // Act
+        CollectedLines parsed = await ParseTextAsync($"620756992||1001||Content||NULL||NULL||{naughtyDigits}\r\n");
+
+        // Assert
+        parsed.Rows.ShouldBeEmpty();
+        parsed.Errors.ShouldHaveSingleItem().Message.ShouldContain("approved column");
+    }
+
+    [Theory]
     [MemberData(nameof(NaughtyStringCases.All), MemberType = typeof(NaughtyStringCases))]
     public async Task ParseLinesAsync_NaughtyStringInEveryColumn_ShouldAnswerWithErrorsInsteadOfThrowing(string naughty)
     {
-        // Arrange: the whole uploaded line is hostile: both id columns, the content and both args.
-        string line = string.Join("||", naughty, naughty, naughty, naughty, naughty, naughty);
+        // Arrange: both id columns, the content and both args are hostile. The approved column is checked
+        // first, so a hostile value there would hide the others.
+        string line = string.Join("||", naughty, naughty, naughty, naughty, naughty, "1");
 
         // Act & Assert: a parse error is reported to the admin; an exception would abort the import.
         await Should.NotThrowAsync(() => ParseTextAsync(line));

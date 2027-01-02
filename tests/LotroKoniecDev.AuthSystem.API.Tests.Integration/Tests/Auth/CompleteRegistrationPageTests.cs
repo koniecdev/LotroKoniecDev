@@ -226,6 +226,24 @@ public sealed partial class CompleteRegistrationPageTests : EndpointsTestBase
     }
 
     /// <summary>
+    /// The panel itself sends the reader on, not only the link in the top bar.
+    /// </summary>
+    [Fact]
+    public async Task CompleteRegistrationPage_ShouldOfferTheSignInPageAndANewPassword_WhenTheAccountExists()
+    {
+        // Arrange
+        (TestAccount account, _) = await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker);
+
+        // Act
+        string html = await OpenAsync(NewToken(account.Email));
+
+        // Assert
+        html.ShouldContain(AccountExistsMark);
+        html.ShouldContain("<a href=\"/Account/Login\" class=\"btn btn-primary btn-block\">");
+        html.ShouldContain("<a href=\"/Account/ForgotPassword\" class=\"btn btn-ghost btn-block\">");
+    }
+
+    /// <summary>
     /// The reservation of #684 holds here too: an account on the address would break its holder's undo link.
     /// </summary>
     [Fact]

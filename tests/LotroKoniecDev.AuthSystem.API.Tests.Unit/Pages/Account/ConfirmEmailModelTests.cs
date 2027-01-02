@@ -118,6 +118,28 @@ public sealed class ConfirmEmailModelTests
         sut.ErrorMessage.ShouldBe(InvalidLinkMessage);
     }
 
+    /// <summary>
+    /// A mail program can cut the link, and such a link has no address or no token to check.
+    /// </summary>
+    [Theory]
+    [InlineData(null, "mailed-token")]
+    [InlineData("   ", "mailed-token")]
+    [InlineData(Email, null)]
+    [InlineData(Email, "   ")]
+    public async Task OnGet_ShouldSayTheLinkIsNotValid_WhenTheAddressOrTheTokenIsMissing(string? email, string? token)
+    {
+        // Arrange
+        ConfirmEmailModel sut = CreateSut();
+
+        // Act
+        Task getting = sut.OnGet(email, token);
+        _clock.Advance(ResponseTimeFloors.AccountLookup);
+        await getting.WaitAsync(CompletionTimeout);
+
+        // Assert
+        sut.ErrorMessage.ShouldBe("Link potwierdzający jest nieprawidłowy.");
+    }
+
     [Fact]
     public async Task OnGet_ShouldWriteItsLogLineBeforeTheFloorEnds_WhenIdentityRefusesAGoodLink()
     {

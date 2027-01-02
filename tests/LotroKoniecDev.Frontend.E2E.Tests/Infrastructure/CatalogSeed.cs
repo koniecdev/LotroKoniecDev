@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using System.Xml.Linq;
 using LotroKoniecDev.Tests.Shared;
 using Microsoft.Playwright;
 
@@ -7,7 +8,8 @@ namespace LotroKoniecDev.Frontend.E2E.Tests.Infrastructure;
 
 /// <summary>
 /// The quests and the deeds of the catalog flows, uploaded once per stack through the site as the admin (#1952). An
-/// import replaces every quest and deed, so a flow that imports another zip must carry these too.
+/// import replaces every quest and deed, so a flow that imports another zip must carry these too. The zip with
+/// the golden quest (#373) does, and only the flow of that quest uploads it.
 /// </summary>
 internal sealed class CatalogSeed
 {
@@ -34,6 +36,13 @@ internal sealed class CatalogSeed
     internal const int WalkQuestDid = 1_879_900_901;
 
     internal const int WalkQuestFileId = 620_757_901;
+
+    /// <summary>A real quest of the LOTRO Companion sample, in the Shire (#373).</summary>
+    internal const int GoldenQuestDid = 1_879_048_195;
+
+    internal const int GoldenQuestFileId = 620_767_095;
+
+    internal const string GoldenQuestName = "The Bird and Baby";
 
     /// <summary>The quests of the zone with parts (#1974), and the one of them that the flow opens.</summary>
     internal const int MoriaQuests = 5;
@@ -95,6 +104,21 @@ internal sealed class CatalogSeed
         (SecondGoalGossipId, $"Second goal of {WalkQuestToken}")
     ];
 
+    /// <summary>In every English text of the golden quest. Its name in the catalog stays the real one.</summary>
+    public string GoldenQuestToken { get; } = $"gldqs{Guid.NewGuid():N}"[..13];
+
+    /// <summary>The GossipIds of the sample, in the order of the quest. No English ends with a full stop here either.</summary>
+    public IReadOnlyList<(int GossipId, string English)> GoldenQuestTexts =>
+    [
+        (NameGossipId, $"Name of {GoldenQuestToken}"),
+        (DescriptionGossipId, $"Description of {GoldenQuestToken}"),
+        (218_649_169, $"First words of {GoldenQuestToken}"),
+        (94_621_393, $"Goal of {GoldenQuestToken}"),
+        (218_649_170, $"Dialog of {GoldenQuestToken}"),
+        (22_075_073, $"First progress of {GoldenQuestToken}"),
+        (22_075_074, $"Second progress of {GoldenQuestToken}")
+    ];
+
     /// <summary>In the name of every quest and deed of the start page's flows, and in no other one.</summary>
     public string StartPageToken { get; } = $"strtp{Guid.NewGuid():N}"[..13];
 
@@ -144,15 +168,21 @@ internal sealed class CatalogSeed
             return;
         }
 
-        await page.GotoAsync($"{frontendBaseUrl}/import-export");
-        await ChooseZipAsync(page);
-        await page.GetByRole(AriaRole.Button, new() { Name = "Wgraj katalog", Exact = true }).ClickAsync();
-        await page.GetByText($"Zapisano katalog „{DatasetLabel}”.", new() { Exact = true }).WaitForAsync(new() { Timeout = 30_000 });
+        await UploadAsync(page, frontendBaseUrl, withGoldenQuest: false);
         _seeded = true;
     }
 
+    /// <summary>The page must already be signed in as the admin.</summary>
+    public async Task UploadAsync(IPage page, string frontendBaseUrl, bool withGoldenQuest)
+    {
+        await page.GotoAsync($"{frontendBaseUrl}/import-export");
+        await ChooseZipAsync(page, withGoldenQuest);
+        await page.GetByRole(AriaRole.Button, new() { Name = "Wgraj katalog", Exact = true }).ClickAsync();
+        await page.GetByText($"Zapisano katalog „{DatasetLabel}”.", new() { Exact = true }).WaitForAsync(new() { Timeout = 30_000 });
+    }
+
     /// <summary>Fills in the upload form of <c>/import-export</c> and does not send it.</summary>
-    public async Task ChooseZipAsync(IPage page)
+    public async Task ChooseZipAsync(IPage page, bool withGoldenQuest = false)
     {
         await page.GetByLabel("Etykieta danych", new() { Exact = true }).FillAsync(DatasetLabel);
         await page.GetByLabel("Plik zip", new() { Exact = true }).SetInputFilesAsync(new FilePayload
@@ -160,7 +190,7 @@ internal sealed class CatalogSeed
             Name = "companion.zip",
             MimeType = "application/zip",
             Buffer = CompanionZip.Of(
-                (CompanionZip.Quests, QuestsXml()),
+                (CompanionZip.Quests, QuestsXml(withGoldenQuest)),
                 (CompanionZip.QuestCategories, CategoryList("QuestCategory", CategoriesOf(QuestKind))),
                 (CompanionZip.QuestCategoryLabels, CategoryLabels(CategoriesOf(QuestKind))),
                 (CompanionZip.Deeds, $"<deeds>{StartPageXml(DeedKind)}</deeds>"),
@@ -175,6 +205,12 @@ internal sealed class CatalogSeed
     private static string CategoryLabels(IReadOnlyList<string> categories) =>
         $"""<labels locale="en">{string.Concat(categories.Select((category, index) => $"""<label key="key:620757000:{index}" value="{category}"/>"""))}</labels>""";
 
+    private static string GoldenQuestXml() =>
+        XDocument.Parse(CompanionZip.FixtureOf(CompanionZip.Quests))
+            .Descendants(QuestKind)
+            .Single(quest => (int?)quest.Attribute("id") == GoldenQuestDid)
+            .ToString();
+
     /// <summary>The place of a category here gives its number in the files. The Shire is the one of the plain quests.</summary>
     private string[] CategoriesOf(string kind) =>
         [.. StartPageEntries.Where(entry => entry.Kind == kind).Select(entry => entry.Category).Prepend(PlainCategory).Distinct()];
@@ -187,7 +223,7 @@ internal sealed class CatalogSeed
             $"""<{kind} id="{entry.Did}" name="{entry.Name}" rawName="key:{entry.FileId}:{NameGossipId}" category="{FirstCategoryCode + categories.IndexOf(entry.Category)}" level="{entry.Level}"/>"""));
     }
 
-    private string QuestsXml()
+    private string QuestsXml(bool withGoldenQuest)
     {
         StringBuilder xml = new("<quests>");
         for (int quest = 1; quest <= Quests; quest++)
@@ -220,6 +256,11 @@ internal sealed class CatalogSeed
                </objectives>
              </quest>
              """);
+
+        if (withGoldenQuest)
+        {
+            xml.AppendLine(GoldenQuestXml());
+        }
 
         return xml.Append(StartPageXml(QuestKind)).Append("</quests>").ToString();
     }

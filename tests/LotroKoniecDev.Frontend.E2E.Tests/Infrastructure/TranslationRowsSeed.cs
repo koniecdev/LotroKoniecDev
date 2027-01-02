@@ -161,6 +161,8 @@ internal sealed class TranslationRowsSeed
             string.Create(CultureInfo.InvariantCulture, $"{CatalogSeed.FullQuestFileId}||{text.GossipId}||{text.English}||NULL||NULL||1"));
         IEnumerable<string> walkQuestLines = _catalog.WalkQuestTexts.Select(text =>
             string.Create(CultureInfo.InvariantCulture, $"{CatalogSeed.WalkQuestFileId}||{text.GossipId}||{text.English}||NULL||NULL||1"));
+        IEnumerable<string> goldenQuestLines = _catalog.GoldenQuestTexts.Select(text =>
+            string.Create(CultureInfo.InvariantCulture, $"{CatalogSeed.GoldenQuestFileId}||{text.GossipId}||{text.English}||NULL||NULL||1"));
         IEnumerable<string> startPageLines = _catalog.StartPageEntries.Select(entry =>
             string.Create(CultureInfo.InvariantCulture, $"{entry.FileId}||{CatalogSeed.NameGossipId}||{entry.Name}||NULL||NULL||1"));
         string exported = string.Join(
@@ -178,6 +180,7 @@ internal sealed class TranslationRowsSeed
                 .Concat(catalogLines)
                 .Concat(fullQuestLines)
                 .Concat(walkQuestLines)
+                .Concat(goldenQuestLines)
                 .Concat(startPageLines));
 
         await page.GotoAsync($"{frontendBaseUrl}/import-export");

@@ -138,6 +138,20 @@ public sealed class PlaywrightStackFixture : IAsyncLifetime
         return held;
     }
 
+    /// <summary>
+    /// When the players' file was built last. No page shows it, and a rebuild from the same rows gives the same file.
+    /// </summary>
+    internal Task<string> ReadPlayersFileBuildTimeAsync() =>
+        ReadValueAsync("SELECT \"GeneratedAt\" FROM translation.\"TranslationArtifacts\";");
+
+    /// <summary>
+    /// Another value after any write to a translation row, also one that changes nothing in it: PostgreSQL gives the
+    /// row a new xmin.
+    /// </summary>
+    internal Task<string> ReadTranslationRowsFingerprintAsync() =>
+        ReadValueAsync(
+            "SELECT md5(string_agg(\"Id\"::text || ' ' || xmin::text, ',' ORDER BY \"Id\")) FROM translation.\"Translations\";");
+
     public async Task InitializeAsync()
     {
         GenerateCertificate();
@@ -163,6 +177,8 @@ public sealed class PlaywrightStackFixture : IAsyncLifetime
     {
         TranslationRows = new TranslationRowsSeed(Catalog);
     }
+
+    private async Task<string> ReadValueAsync(string sql) => (await RunSqlAsync(sql)).Trim();
 
     private async Task<string> RunSqlAsync(string sql)
     {
@@ -295,6 +311,8 @@ public sealed class PlaywrightStackFixture : IAsyncLifetime
             .WithEnvironment("RabbitMq__Host", "rabbitmq")
             .WithEnvironment("RabbitMq__Username", RabbitMqUsername)
             .WithEnvironment("RabbitMq__Password", RabbitMqPassword)
+            // Short, so the players' file follows an approval fast (ADR-0021).
+            .WithEnvironment("TranslationFileRebuild__DebounceWindow", "00:00:00.100")
             .WithEnvironment("ASPNETCORE_Kestrel__Certificates__Default__Path", "/certs/e2e.crt")
             .WithEnvironment("ASPNETCORE_Kestrel__Certificates__Default__KeyPath", "/certs/e2e.key")
             .WithResourceMapping(Encoding.ASCII.GetBytes(_certPem), FilePath.Of("/certs/e2e.crt"))

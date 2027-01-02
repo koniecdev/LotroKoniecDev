@@ -487,6 +487,33 @@ public sealed class ImportExportedTextsTests : IAsyncLifetime
         file.ShouldNotContain($"{FileId}||2||");
     }
 
+    [Theory]
+    [InlineData("Alfa pierwsza")]
+    [InlineData("Alfa druga")]
+    public async Task Import_ExportWithAnyOfSeveralOlderApprovedTexts_ShouldCountAnEcho(string inTheGame)
+    {
+        // Arrange
+        GameVersionId firstVersion = await SeedVersionAsync("48.0");
+        using HttpClient client = AdminClient();
+        await client.PostAsync(ImportRoute(firstVersion), ExportContent(Line(1, "Alpha")));
+        await ApproveInTurnAsync(1, "Alfa pierwsza", "Alfa druga", "Alfa");
+        GameVersionId secondVersion = await SeedVersionAsync("48.1");
+
+        // Act
+        HttpResponseMessage response = await client.PostAsync(ImportRoute(secondVersion), ExportContent(Line(1, inTheGame)));
+        ImportSummary? summary = await response.Content.ReadFromJsonAsync<ImportSummary>();
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        summary.ShouldNotBeNull();
+        summary.Echoed.ShouldBe(1);
+        summary.SourceChanged.ShouldBe(0);
+        Translation? row = await GetTranslationAsync(1);
+        row!.Source.Text.ShouldBe("Alpha");
+        row.Status.ShouldBe(TranslationStatus.Approved);
+        row.TranslatedText.ShouldBe("Alfa");
+    }
+
     [Fact]
     public async Task Import_ExportWithAnOlderApprovedTextWithArguments_ShouldCountAnEcho()
     {

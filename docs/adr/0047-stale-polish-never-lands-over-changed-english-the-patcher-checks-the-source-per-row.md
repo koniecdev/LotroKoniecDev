@@ -528,13 +528,15 @@ the player sees English although we have Polish, or gets a Polish made for anoth
   it; an export taken after the admin had patched already did not. The patcher reports no `source moved`
   there. This follows from the rule above; it is not an owner decision.
 - **A row whose real English equals one of its older approved texts** (3 rows on 2027-01-02) cannot be
-  repaired by an import if it ever gets a wrong English.
+  repaired by an import if it ever gets a wrong English. The same was already true for a row whose
+  current Polish equals its real English (1,405 rows).
 
 **The sign and the way out.** On an export from a game without our patch the tile „W tym echo patcha”
-should show 0. Any other number means such a wrong match. A row that lost its Polish in the first case
-gets it back when a reviewer restores the older text and then restores the current one: the copy of the
-older text is then decided after the cutoff, so it goes into the players' file. Do it only when the
-current Polish fits the English that came back: the database still shows the other one.
+should show 0. Any other number means such a wrong match. The import does not name the row: compare the
+uploaded file with the approved texts in the database to find it. A row that lost its Polish in the
+first case gets it back when the admin restores the older text and then restores the current one: the
+copy of the older text is then decided after the cutoff, so it goes into the players' file. Do it only
+when the current Polish fits the English that came back: the database still shows the other one.
 
 **What can still put our Polish in the English:**
 

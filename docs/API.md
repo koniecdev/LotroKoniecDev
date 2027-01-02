@@ -729,7 +729,8 @@ in **one atomic transaction**. In the same transaction every version with a lowe
 `GameVersionEntity.SupersededCannotBeProcessed` (**422**). After the commit a background rebuild of the
 file is scheduled (ADR-0021). Importing again into a `Processed` version is allowed and idempotent.
 Response `ImportSummary` (`echoed` counts rows whose "source" was our own Polish from a patched game,
-already included in `unchanged` — spec 0012; `warnings` report restored rows and superseded versions):
+already included in `unchanged` or among the restored rows — spec 0012; `warnings` report restored
+rows and superseded versions):
 
 ```json
 { "added": 12, "sourceChanged": 3, "invalidated": 2, "removed": 0, "unchanged": 4810, "echoed": 0, "warnings": [] }

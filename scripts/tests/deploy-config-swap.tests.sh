@@ -561,4 +561,29 @@ expect_status 0
 expect_live B
 pass 'the new one changes nothing, and works once the earlier one is gone'
 
+CASE='the lock of a running deploy'
+# docker.log is a pipe with no reader, so the first docker call of the roll waits until the test opens it.
+new_box
+upload B
+expect_status 0
+rm "$BOX/docker.log"
+mkfifo "$BOX/docker.log"
+(run_step "$roll_step" B; exit "$LAST_STATUS") &
+rolling=$!
+for _ in {1..300}; do
+    ! holds B "$STACK" || break
+    sleep 0.1
+done
+lock=free
+flock -n "$STACK" true || lock=held
+exec 6<> "$BOX/docker.log"
+LAST_STATUS=0
+wait "$rolling" || LAST_STATUS=$?
+exec 6>&-
+rm "$BOX/docker.log"
+expect_status 0
+expect_live B
+[ "$lock" = held ] || fail 'a second deploy could start beside this one'
+pass 'is held until the deploy ends'
+
 printf '\n%d assertions passed.\n' "$cases"

@@ -358,6 +358,25 @@ for tag in latest v0.19.0 main abc1234 'x;sha-abc1234' sha-abc123sha-ABC1234 sha
 done
 pass 'latest, a version and a malformed sha are rejected, and nothing runs'
 
+CASE='a sha that is too short or in capitals'
+for tag in sha-abc123 sha-ABC1234; do
+    run_deploy "$stack" IMAGE_TAG="$tag"
+    [ "$LAST_STATUS" -eq 2 ] || fail "expected exit 2 on the tag $tag" "got $LAST_STATUS"
+    [ -s "$TMP_ROOT/calls.log" ] && fail "the tag $tag reached docker"
+done
+pass 'is rejected, and nothing runs'
+
+CASE='the first roll on a new box'
+# The template has an IMAGE_TAG line with no value. A second line would hide the pinned tag from the next
+# run, and CD would never get a rollback target on that box.
+stack="$(new_stack firstroll)"
+printf 'IMAGE_TAG=\nOTHER=value\n' > "$stack/.env"
+run_deploy "$stack" IMAGE_TAG=sha-abc1234 STUB_DIGEST="$GOOD_DIGEST"
+[ "$LAST_STATUS" -eq 0 ] || fail 'an empty IMAGE_TAG line should roll' "status $LAST_STATUS"
+grep -qx 'PREVIOUS_IMAGE_TAG=' <<<"$LAST_OUTPUT" || fail 'there is no release to roll back to'
+[ "$(grep '^IMAGE_TAG=' "$stack/.env")" = 'IMAGE_TAG=sha-abc1234' ] || fail 'the .env must name the new tag, in one line'
+pass 'fills the empty IMAGE_TAG line of the template'
+
 CASE='the full sha of a commit'
 run_deploy "$stack" IMAGE_TAG=sha-0123456789abcdef0123456789abcdef01234567 STUB_DIGEST="$GOOD_DIGEST"
 [ "$LAST_STATUS" -eq 0 ] || fail 'a full sha should roll' "status $LAST_STATUS"

@@ -14,6 +14,9 @@ namespace LotroKoniecDev.Tests.Shared;
 /// </remarks>
 internal static class BrokerReadiness
 {
+    /// <summary>
+    /// What the client reports when the connection is lost and the broker said nothing.
+    /// </summary>
     private const int NoReplyCode = 0;
 
     private static readonly TimeSpan RetryPause = TimeSpan.FromMilliseconds(250);

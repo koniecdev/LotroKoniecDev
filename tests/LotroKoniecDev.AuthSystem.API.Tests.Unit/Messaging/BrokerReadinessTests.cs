@@ -8,7 +8,7 @@ namespace LotroKoniecDev.AuthSystem.API.Tests.Unit.Messaging;
 
 /// <summary>
 /// The wait behind the tests that create queues on a real broker (#1856). The refusals here carry the codes
-/// and the text a real broker sent when its quorum queue part was stopped.
+/// and the wording of a real broker whose quorum queue part was stopped.
 /// </summary>
 public sealed class BrokerReadinessTests
 {
@@ -193,7 +193,7 @@ public sealed class BrokerReadinessTests
             ConnectAsync,
             (_, _) => Task.FromException(defect),
             Queues,
-            ShortLimit).WaitAsync(TestLimit));
+            TestLimit));
 
         exception.ShouldBe(defect);
         _steps.ShouldBe(["connect", "disconnect"]);

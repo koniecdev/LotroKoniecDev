@@ -21,7 +21,7 @@ public static class StatusCodePagesApplicationBuilderExtensions
         {
             ArgumentNullException.ThrowIfNull(pathSelector);
 
-            return app.UseStatusCodePages(async context =>
+            app.UseStatusCodePages(async context =>
             {
                 HttpContext httpContext = context.HttpContext;
                 int statusCode = httpContext.Response.StatusCode;
@@ -84,6 +84,18 @@ public static class StatusCodePagesApplicationBuilderExtensions
                     httpContext.Request.QueryString = originalQueryString;
                     httpContext.Request.Path = originalPath;
                     httpContext.Features.Set<IStatusCodeReExecuteFeature?>(null);
+                }
+            });
+
+            return app.Use(async (context, next) =>
+            {
+                await next(context);
+
+                // Blazor names a content type before it refuses a post, and the status code pages draw
+                // only an answer that names none (#1562).
+                if (context.Response is { HasStarted: false, StatusCode: >= StatusCodes.Status400BadRequest })
+                {
+                    context.Response.ContentType = null;
                 }
             });
         }

@@ -139,7 +139,7 @@ public sealed class TranslationLineCarverTests
     [InlineData("620756992||1001||Witaj||NULL||NULL||1||a37cc1683216cd32 \t")]
     public void TryCarve_DigestFollowedByTrailingWhitespace_ShouldStillCarveSevenColumns(string line)
     {
-        // Act: as six columns, the content would swallow "||NULL" and be stored as the source.
+        // Act: as six columns, the import would refuse this good row.
         bool carved = TranslationLineCarver.TryCarve(line, out CarvedTranslationLine? fields);
 
         // Assert

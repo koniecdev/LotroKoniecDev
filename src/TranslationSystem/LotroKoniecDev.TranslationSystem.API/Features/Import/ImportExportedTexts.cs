@@ -239,8 +239,11 @@ internal sealed partial class ImportExportedTexts : IEndpoint
 
             if (parseErrors.Count > 0)
             {
+                // A row that lost its source_digest is found only at a later row, after the errors between them.
+                ExportParseError first = parseErrors.MinBy(error => error.LineNumber)!;
+
                 return Result.Failure<Dictionary<FragmentKeyValue, SourceHash>>(
-                    ImportErrors.ParseFailed(parseErrors.Count, parseErrors[0]));
+                    ImportErrors.ParseFailed(parseErrors.Count, first));
             }
 
             return Result.Success(incomingByKey);

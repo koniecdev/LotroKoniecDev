@@ -2,9 +2,9 @@ namespace LotroKoniecDev.TranslationSystem.API.Parsing;
 
 /// <remarks>
 /// <see cref="Content"/> is already unescaped (ADR-0039); the args columns keep their file form.
-/// <see cref="Approved"/> only mirrors the file: the import ignores it, because approval belongs to the
-/// editor. <see cref="SourceDigest"/> was already checked against the row, and is
-/// <see langword="null"/> for a six-column upload (ADR-0047).
+/// <see cref="Approved"/> only mirrors the file: the import does not use it, because approval belongs to
+/// the editor. Any value other than <c>0</c> or <c>1</c> is a damaged line. <see cref="SourceDigest"/> was
+/// already checked against the row, and is <see langword="null"/> for a six-column upload (ADR-0047).
 /// </remarks>
 public sealed record ParsedExportRow(
     int FileId,

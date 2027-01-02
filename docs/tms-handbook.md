@@ -300,14 +300,17 @@ The rules that matter most, each with the ADR that holds the reasoning:
 - **`source_digest` says which English the row belongs to (ADR-0047).** The patcher writes a
   fragment only when the DAT still holds that English, or what the patcher itself last wrote
   there. So between a game update and the next import, a translation made for the old wording is
-  skipped, and the player sees the game's own new text. A six-column file is not patchable.
+  skipped, and the player sees the game's own new text. A six-column file is not patchable. In an
+  import file every row has this column or none does. A file that mixes both is refused, because a row
+  without it may be a cut line.
 - **The content may contain `||`.** Both parsers *carve* the line from both ends instead of
   splitting it (ADR-0042).
 - **Content is escaped in the file and raw everywhere else (ADR-0039).** A line break becomes
   `\r` / `\n` and a backslash becomes `\\`. Every writer escapes and every reader unescapes.
 - **Content is at most 32,767 UTF-16 code units**, the most the DAT can hold (ADR-0043).
-- **`approved`**: the patcher patches only rows with `1`. The TMS ignores the column on import
-  (approval belongs to the review workflow) and always writes `1` (it exports only approved rows).
+- **`approved`**: the patcher patches only rows with `1`. The TMS does not use the value on import
+  (approval belongs to the review workflow), but it refuses a file where the value is not `0` or `1`.
+  It always writes `1` (it exports only approved rows).
 - The TMS writes **CRLF** line endings and sorts rows by `(FileId, GossipId)`, so the same data
   always gives byte-identical output and a stable content hash (the HTTP ETag, Part 5.7).
 

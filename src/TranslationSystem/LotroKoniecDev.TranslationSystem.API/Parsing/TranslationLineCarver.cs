@@ -74,8 +74,8 @@ internal static class TranslationLineCarver
             return false;
         }
 
-        // Trimmed: readers always trimmed `approved`, and a digest with a stray trailing space must not
-        // read as six columns, or the content would swallow `||NULL` and be stored as the source.
+        // Trimmed: a digest with a stray trailing space must not read as six columns, or the import would
+        // refuse a good row.
         string lastField = line[(beforeLastField + FieldSeparator.Length)..].TrimEnd();
 
         string? sourceDigest = null;

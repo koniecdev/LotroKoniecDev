@@ -1443,14 +1443,14 @@ public sealed class ImportExportedTextsTests : IAsyncLifetime
     [Fact]
     public async Task Import_SevenColumnExportWithMatchingDigests_ShouldImportExactlyLikeSixColumns()
     {
-        // Arrange: row 2 is six-column in the same file, to prove both widths coexist (ADR-0047 §2).
+        // Arrange
         GameVersionId versionId = await SeedVersionAsync("48.0");
         using HttpClient client = AdminClient();
 
         // Act
         HttpResponseMessage response = await client.PostAsync(
             ImportRoute(versionId),
-            ExportContent(DigestedLine(1, "Alpha"), Line(2, "Beta")));
+            ExportContent(DigestedLine(1, "Alpha"), DigestedLine(2, "Beta")));
         ImportSummary? summary = await response.Content.ReadFromJsonAsync<ImportSummary>();
 
         // Assert
@@ -1479,6 +1479,96 @@ public sealed class ImportExportedTextsTests : IAsyncLifetime
         (await ReadErrorCodeAsync(response)).ShouldBe("Import.ParseFailed");
         (await CountTranslationsAsync()).ShouldBe(0);
         (await GetVersionStatusAsync(versionId)).ShouldBe(GameVersionStatus.Unprocessed);
+    }
+
+    [Theory]
+    [InlineData("Gamma||NULL||NULL||1||07d5d1c399f552f", "07d5d1c399f552f")]
+    [InlineData("Gamma||NULL||NULL||1||07d5d1c399f552fg", "07d5d1c399f552fg")]
+    public async Task Import_ExportWithADamagedDigest_ShouldReturn422NamingTheLineAndPersistNothing(
+        string damagedColumns, string expectedValue)
+    {
+        // Arrange: the row reads as a six-column one, so without a check "||NULL" becomes part of its English.
+        GameVersionId versionId = await SeedVersionAsync("48.0");
+        using HttpClient client = AdminClient();
+
+        // Act
+        HttpResponseMessage response = await client.PostAsync(
+            ImportRoute(versionId),
+            ExportContent(DigestedLine(1, "Alpha"), $"{FileId}||2||{damagedColumns}"));
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+        (await ReadErrorCodeAsync(response)).ShouldBe("Import.ParseFailed");
+        (await response.Content.ReadAsStringAsync()).ShouldContain(
+            $"line 2: The approved column '{expectedValue}' is neither 0 nor 1. "
+            + "A source_digest that is not 16 hex characters is read as this column too.");
+        (await CountTranslationsAsync()).ShouldBe(0);
+        (await GetVersionStatusAsync(versionId)).ShouldBe(GameVersionStatus.Unprocessed);
+    }
+
+    [Theory]
+    [InlineData("Gamma||NULL||NULL||1||0")]
+    [InlineData("Moria||NULL||NULL||1||1")]
+    [InlineData("Gamma||NULL||NULL||1")]
+    public async Task Import_ExportWithARowThatLostItsDigest_ShouldReturn422NamingTheLineAndPersistNothing(
+        string damagedColumns)
+    {
+        // Arrange: each of these is a legal six-column row, so only the other row shows the damage.
+        GameVersionId versionId = await SeedVersionAsync("48.0");
+        using HttpClient client = AdminClient();
+
+        // Act
+        HttpResponseMessage response = await client.PostAsync(
+            ImportRoute(versionId),
+            ExportContent(DigestedLine(1, "Alpha"), $"{FileId}||2||{damagedColumns}"));
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+        (await ReadErrorCodeAsync(response)).ShouldBe("Import.ParseFailed");
+        (await response.Content.ReadAsStringAsync()).ShouldContain(
+            "line 2: The row has no source_digest, but line 1 has one. In an export every row has it or none does.");
+        (await CountTranslationsAsync()).ShouldBe(0);
+        (await GetVersionStatusAsync(versionId)).ShouldBe(GameVersionStatus.Unprocessed);
+    }
+
+    [Fact]
+    public async Task Import_ExportWhoseFirstRowLostItsDigest_ShouldReturn422NamingTheFirstLineAndPersistNothing()
+    {
+        // Arrange
+        GameVersionId versionId = await SeedVersionAsync("48.0");
+        using HttpClient client = AdminClient();
+
+        // Act
+        HttpResponseMessage response = await client.PostAsync(
+            ImportRoute(versionId),
+            ExportContent(Line(1, "Alpha"), DigestedLine(2, "Beta")));
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+        (await ReadErrorCodeAsync(response)).ShouldBe("Import.ParseFailed");
+        (await response.Content.ReadAsStringAsync()).ShouldContain(
+            "line 1: The row has no source_digest, but line 2 has one. In an export every row has it or none does.");
+        (await CountTranslationsAsync()).ShouldBe(0);
+        (await GetVersionStatusAsync(versionId)).ShouldBe(GameVersionStatus.Unprocessed);
+    }
+
+    [Fact]
+    public async Task Import_ExportWithARefusedRowAfterTheRowThatLostItsDigest_ShouldNameTheLowestDamagedLine()
+    {
+        // Arrange: line 2 is refused first, because the damage of line 1 shows only on line 3.
+        GameVersionId versionId = await SeedVersionAsync("48.0");
+        using HttpClient client = AdminClient();
+
+        // Act
+        HttpResponseMessage response = await client.PostAsync(
+            ImportRoute(versionId),
+            ExportContent(Line(1, "Alpha"), $"{FileId}||2||Beta||NULL||NULL||7", DigestedLine(3, "Gamma")));
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+        string body = await response.Content.ReadAsStringAsync();
+        body.ShouldContain("at least 2 unparseable line(s)");
+        body.ShouldContain("line 1: The row has no source_digest, but line 3 has one.");
     }
 
     private static string ImportRoute(GameVersionId versionId)

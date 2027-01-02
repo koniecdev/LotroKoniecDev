@@ -740,7 +740,7 @@ Failure modes (all **422 `DataConflict`** unless noted):
 
 | `errorCode` | When |
 |---|---|
-| `Import.ParseFailed` | the upload has lines that cannot be parsed, is not valid UTF-8, or has a `source_digest` that does not match its row (the cut-off file guard) |
+| `Import.ParseFailed` | the upload has lines that cannot be parsed, is not valid UTF-8, has an `approved` value other than `0` or `1`, has a `source_digest` that does not match its row, or has a `source_digest` on only some of its rows (the cut-off file guard) |
 | `Import.EmptyUpload` | no translatable rows (empty or comments only) |
 | `Import.InvalidRow` | a row has an invalid `(FileId, GossipId)` or source |
 | `Import.DuplicateFragmentKey` | two rows share one fragment key |

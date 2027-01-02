@@ -146,9 +146,8 @@ public sealed class TranslationLineCarverTests
     [InlineData("620756992||1001||Witaj||NULL||NULL||1||a37cc1683216cd32 \t")]
     public void TryCarve_DigestFollowedByTrailingWhitespace_ShouldStillCarveSevenColumns(string line)
     {
-        // Act: the readers trim `approved`, so the sniff must look past trailing spaces too. Otherwise
-        // the line reads as six columns, its content swallows "||NULL", the approved column becomes
-        // the digest, and the TMS import would quietly store that as the row's source.
+        // Act: as six columns, the approved column would be the digest, and the patcher would never write
+        // this good row.
         bool carved = TranslationLineCarver.TryCarve(line, out CarvedTranslationLine? fields);
 
         // Assert

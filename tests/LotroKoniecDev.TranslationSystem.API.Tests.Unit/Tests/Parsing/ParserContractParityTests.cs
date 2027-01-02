@@ -199,6 +199,35 @@ public sealed class ParserContractParityTests
     }
 
     [Theory]
+    [InlineData("||1||a37cc168321")]
+    [InlineData("||1||a37cc1683216cd3g")]
+    [InlineData("||1||a37cc1683216cd321")]
+    [InlineData("||1||")]
+    [InlineData("||1||0")]
+    [InlineData("||1||1")]
+    [InlineData("||1")]
+    [InlineData("||1|")]
+    [InlineData("||")]
+    [InlineData("||7||a37cc1683216cd32")]
+    [InlineData("||||a37cc1683216cd32")]
+    public async Task BothParsers_OnARowWithADamagedLastColumn_ShouldNeverLetItThrough(string lineEnd)
+    {
+        // Arrange: the import refuses the file. The patcher reads the row, but writes only a row that is
+        // approved and has a digest (ADR-0047, amendment of #1857).
+        string damaged = $"620756992||1002||Witaj w Srodziemiu!||NULL||NULL{lineEnd}";
+        string export = $"620756992||1001||Witaj w Srodziemiu!||NULL||NULL||1||a37cc1683216cd32\n{damaged}";
+
+        // Act
+        LotroKoniecDev.Domain.Models.Translation patcher = new TranslationFileParser().ParseLine(damaged).Value;
+        CollectedLines tmsExport = await ParseTextAsync(export);
+
+        // Assert
+        tmsExport.Rows.ShouldHaveSingleItem().GossipId.ShouldBe(1001);
+        tmsExport.Errors.ShouldHaveSingleItem().LineNumber.ShouldBe(2);
+        (patcher.IsApproved && patcher.SourceDigest is not null).ShouldBeFalse();
+    }
+
+    [Theory]
     [MemberData(nameof(NaughtyStringCases.All), MemberType = typeof(NaughtyStringCases))]
     public async Task PatcherExporterEscape_ThenTmsImportParse_ShouldRecoverTheOriginal(string naughty)
     {

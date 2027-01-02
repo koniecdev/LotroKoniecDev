@@ -8,6 +8,7 @@ using Microsoft.Extensions.Options;
 using OpenTelemetry.Metrics;
 using RabbitMQ.Client;
 using Testcontainers.RabbitMq;
+using LotroKoniecDev.SharedKernel.IntegrationEvents;
 using LotroKoniecDev.SharedKernel.Messaging;
 using LotroKoniecDev.SharedKernel.Monads;
 using LotroKoniecDev.Tests.Shared;
@@ -69,6 +70,25 @@ public sealed class BrokeredTranslationSystemApiFactory : TranslationSystemApiFa
         return await connectionFactory.CreateConnectionAsync(cancellationToken);
     }
 
+    /// <summary>
+    /// The exchange stands in for the AuthSystem's, which the TMS only checks.
+    /// </summary>
+    internal static Task DeclareAccountEventsWhenReadyAsync(Func<CancellationToken, Task<IConnection>> connect) =>
+        BrokerReadiness.DeclareWhenReadyAsync(
+            connect,
+            async (channel, cancellationToken) =>
+            {
+                await channel.ExchangeDeclareAsync(
+                    AccountEvents.Exchange,
+                    ExchangeType.Topic,
+                    durable: true,
+                    autoDelete: false,
+                    cancellationToken: cancellationToken);
+                await AccountEventsTopology.DeclareAsync(channel, cancellationToken);
+            },
+            [AccountEventsTopology.ErasedQueue, AccountEventsTopology.ErasedDeadLetterQueue],
+            WaitLimit);
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         base.ConfigureWebHost(builder);
@@ -125,6 +145,8 @@ public sealed class BrokeredTranslationSystemApiFactory : TranslationSystemApiFa
         // Before the base touches Services: building the host needs the container's mapped port.
         await _broker.StartAsync();
         BrokerUri = new Uri(_broker.GetConnectionString());
+        // Also before the base: once the host runs, its consumer would create the queues at the same time.
+        await DeclareAccountEventsWhenReadyAsync(ConnectToBrokerAsync);
         await base.InitializeAsync();
     }
 

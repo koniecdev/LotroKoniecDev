@@ -29,7 +29,10 @@ public sealed class AccountEventsTopologyTests : IAsyncLifetime
         try
         {
             await _broker.StartAsync();
-            await OpenChannelAsync();
+            await BrokeredTranslationSystemApiFactory.DeclareAccountEventsWhenReadyAsync(ConnectAsync);
+            _connection = await ConnectAsync(CancellationToken.None);
+            _channel = await _connection.CreateChannelAsync(
+                new CreateChannelOptions(publisherConfirmationsEnabled: true, publisherConfirmationTrackingEnabled: true));
         }
         catch
         {
@@ -116,7 +119,7 @@ public sealed class AccountEventsTopologyTests : IAsyncLifetime
         dead.Body.ToArray().ShouldBe(body);
     }
 
-    private async Task OpenChannelAsync()
+    private async Task<IConnection> ConnectAsync(CancellationToken cancellationToken)
     {
         // The client's own limits, 10 seconds for a connect and 20 for a call, are shorter than the waits
         // below (#1471).
@@ -126,13 +129,8 @@ public sealed class AccountEventsTopologyTests : IAsyncLifetime
             HandshakeContinuationTimeout = DeliveryTimeout,
             ContinuationTimeout = DeliveryTimeout
         };
-        _connection = await connectionFactory.CreateConnectionAsync();
-        _channel = await _connection.CreateChannelAsync(
-            new CreateChannelOptions(publisherConfirmationsEnabled: true, publisherConfirmationTrackingEnabled: true));
 
-        // Stands in for the AuthSystem's exchange, then the TMS's own part.
-        await Channel.ExchangeDeclareAsync(AccountEvents.Exchange, ExchangeType.Topic, durable: true, autoDelete: false);
-        await AccountEventsTopology.DeclareAsync(Channel, CancellationToken.None);
+        return await connectionFactory.CreateConnectionAsync(cancellationToken);
     }
 
     private async Task PublishAsync(byte[] body)

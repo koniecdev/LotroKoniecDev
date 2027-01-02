@@ -47,8 +47,7 @@ public sealed class AccountErasedConsumerTests : IClassFixture<BrokeredTranslati
         _channel = await _connection.CreateChannelAsync(
             new CreateChannelOptions(publisherConfirmationsEnabled: true, publisherConfirmationTrackingEnabled: true));
 
-        // Stands in for the AuthSystem, which declares the exchange. The queue is bound before the first
-        // publish, even if the consumer has not attached yet.
+        // The factory declared all this before the host started. This puts back what a failed test left deleted.
         await Channel.ExchangeDeclareAsync(AccountEvents.Exchange, ExchangeType.Topic, durable: true, autoDelete: false);
         await AccountEventsTopology.DeclareAsync(Channel, CancellationToken.None);
     }
@@ -125,6 +124,7 @@ public sealed class AccountErasedConsumerTests : IClassFixture<BrokeredTranslati
     {
         // Arrange: deleting the queue, the way to change its arguments, cancels the subscription, which
         // automatic recovery does not bring back.
+        await WaitUntilAttachedAsync();
         await Channel.QueueDeleteAsync(AccountEventsTopology.ErasedQueue);
         Guid identity = Guid.NewGuid();
         TranslatorId translatorId = await SeedTranslatorAsync(identity);

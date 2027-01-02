@@ -48,6 +48,17 @@ public sealed class RabbitMqBrokerFixture : IAsyncLifetime
     }
 
     /// <summary>
+    /// Not part of this fixture's own start: a publisher that stopped declaring the queues must still fail
+    /// <c>RabbitMqMessagePublisherTests</c>.
+    /// </summary>
+    public Task DeclareTopologyWhenReadyAsync() =>
+        BrokerReadiness.DeclareWhenReadyAsync(
+            ConnectAsync,
+            RabbitMqTopologyDeclaration.DeclareAsync,
+            [RabbitMqTopology.EmailQueue, RabbitMqTopology.EmailDeadLetterQueue],
+            WaitLimit);
+
+    /// <summary>
     /// In the settings shape production binds, so a test can build the real publisher against this broker.
     /// </summary>
     public RabbitMqOptions BuildOptions()

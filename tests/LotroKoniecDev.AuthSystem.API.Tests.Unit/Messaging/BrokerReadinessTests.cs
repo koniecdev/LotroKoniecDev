@@ -7,8 +7,8 @@ using RabbitMQ.Client.Exceptions;
 namespace LotroKoniecDev.AuthSystem.API.Tests.Unit.Messaging;
 
 /// <summary>
-/// Every test start that creates queues on a real broker goes through this wait (#1856). The refusals here
-/// carry the codes and the text a real broker sent when its quorum queue part was stopped.
+/// The wait behind the tests that create queues on a real broker (#1856). The refusals here carry the codes
+/// and the text a real broker sent when its quorum queue part was stopped.
 /// </summary>
 public sealed class BrokerReadinessTests
 {
@@ -84,21 +84,39 @@ public sealed class BrokerReadinessTests
         exception.InnerException.ShouldBe(refusal);
     }
 
-    [Fact]
-    public async Task DeclareWhenReadyAsync_BrokerNeverAnswers_ThrowsAtTheLimitWithTheQueuesAndTheTime()
+    [Theory]
+    [InlineData("connect", 0)]
+    [InlineData("channel", 1)]
+    [InlineData("declaration", 1)]
+    public async Task DeclareWhenReadyAsync_BrokerNeverAnswers_ThrowsAtTheLimitWithTheQueuesAndTheTime(
+        string silentStep, int disconnects)
     {
         // A real channel waits for the silent broker again when it is disposed while it is open.
         _channel.DisposeAsync().Returns(new ValueTask(new TaskCompletionSource().Task));
 
         TimeoutException exception = await Should.ThrowAsync<TimeoutException>(() => BrokerReadiness.DeclareWhenReadyAsync(
-            ConnectAsync,
-            (_, cancellationToken) => Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken),
+            async cancellationToken =>
+            {
+                await AnswerAsync("connect", cancellationToken);
+                IConnection connection = await ConnectAsync(cancellationToken);
+                connection.CreateChannelAsync(Arg.Any<CreateChannelOptions?>(), Arg.Any<CancellationToken>())
+                    .Returns(async call =>
+                    {
+                        await AnswerAsync("channel", call.Arg<CancellationToken>());
+                        return _channel;
+                    });
+                return connection;
+            },
+            (_, cancellationToken) => AnswerAsync("declaration", cancellationToken),
             Queues,
             ShortLimit).WaitAsync(TestLimit));
 
         exception.Message.ShouldContain("emails, emails.dlq within 1 s");
         exception.Message.ShouldContain("last answer: none");
-        _steps.ShouldBe(["connect", "disconnect"]);
+        _steps.Count(step => step == "disconnect").ShouldBe(disconnects);
+
+        Task AnswerAsync(string step, CancellationToken cancellationToken) =>
+            step == silentStep ? Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken) : Task.CompletedTask;
     }
 
     [Fact]
@@ -119,21 +137,24 @@ public sealed class BrokerReadinessTests
         exception.InnerException.ShouldBe(refusal);
     }
 
-    [Theory]
-    [InlineData(Constants.NotFound, "NOT_FOUND - no exchange 'lotro.accounts' in vhost '/'", 40)]
-    [InlineData(Constants.PreconditionFailed, "PRECONDITION_FAILED - inequivalent arg 'x-delivery-limit'", 50)]
-    public async Task DeclareWhenReadyAsync_DeclarationIsWrong_ThrowsTheBrokersAnswerAfterOneTry(
-        int replyCode, string replyText, int classId)
+    public static TheoryData<Exception> DefectsOfTheDeclaration() => new()
     {
-        Exception wrongDeclaration = Refused(replyCode, replyText, classId, methodId: 10);
+        Refused(Constants.NotFound, "NOT_FOUND - no exchange 'lotro.accounts' in vhost '/'", classId: 40, methodId: 10),
+        Refused(Constants.PreconditionFailed, "PRECONDITION_FAILED - inequivalent arg 'x-delivery-limit'", classId: 50, methodId: 10),
+        new InvalidOperationException("The declaration has a defect.")
+    };
 
-        Exception exception = await Should.ThrowAsync<OperationInterruptedException>(() => BrokerReadiness.DeclareWhenReadyAsync(
+    [Theory]
+    [MemberData(nameof(DefectsOfTheDeclaration))]
+    public async Task DeclareWhenReadyAsync_DeclarationIsWrong_ThrowsTheErrorAfterOneTry(Exception defect)
+    {
+        Exception exception = await Should.ThrowAsync<Exception>(() => BrokerReadiness.DeclareWhenReadyAsync(
             ConnectAsync,
-            (_, _) => Task.FromException(wrongDeclaration),
+            (_, _) => Task.FromException(defect),
             Queues,
             ShortLimit).WaitAsync(TestLimit));
 
-        exception.ShouldBe(wrongDeclaration);
+        exception.ShouldBe(defect);
         _steps.ShouldBe(["connect", "disconnect"]);
     }
 

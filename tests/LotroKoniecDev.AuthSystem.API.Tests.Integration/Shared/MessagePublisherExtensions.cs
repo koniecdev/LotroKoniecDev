@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using LotroKoniecDev.AuthSystem.Infrastructure.Messaging;
+using LotroKoniecDev.Tests.Shared;
 using RabbitMQ.Client;
 using RabbitMQ.Client.Exceptions;
 
@@ -7,11 +8,15 @@ namespace LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared;
 
 internal static class MessagePublisherExtensions
 {
-    // The AMQP numbers of the exchange and queue methods. The publisher calls them only to declare.
+    /// <summary>
+    /// The AMQP number of the exchange methods. The publisher calls one only to declare.
+    /// </summary>
     private const int ExchangeClassId = 40;
-    private const int QueueClassId = 50;
 
-    private static readonly TimeSpan RetryPause = TimeSpan.FromMilliseconds(250);
+    /// <summary>
+    /// The AMQP number of the queue methods. The publisher calls them only to declare.
+    /// </summary>
+    private const int QueueClassId = 50;
 
     /// <summary>
     /// Well below the publisher's shortest limit of 10 seconds. A failure that comes sooner is not a wait that
@@ -34,36 +39,18 @@ internal static class MessagePublisherExtensions
         string payload,
         Guid messageId)
     {
-        using CancellationTokenSource limit = new(RabbitMqBrokerFixture.WaitLimit);
-        Stopwatch elapsed = Stopwatch.StartNew();
-        Exception? lastAnswer = null;
+        long attemptStart = 0;
 
-        while (true)
-        {
-            TimeSpan attemptStart = elapsed.Elapsed;
-            try
+        await BrokerReadiness.TryUntilReadyAsync(
+            cancellationToken =>
             {
-                await publisher.PublishAsync(exchange, routingKey, type, payload, messageId, limit.Token);
-                return;
-            }
-            catch (Exception exception) when (limit.IsCancellationRequested)
-            {
-                lastAnswer = exception is OperationCanceledException ? lastAnswer : exception;
-                throw new TimeoutException(
-                    $"The broker did not take the {type} message within {RabbitMqBrokerFixture.WaitLimit.TotalSeconds:0} s. "
-                    + $"The publisher first creates the queues {RabbitMqTopology.EmailQueue}, "
-                    + $"{RabbitMqTopology.EmailDeadLetterQueue}. The broker's last answer: {lastAnswer?.Message ?? "none"}",
-                    lastAnswer ?? exception);
-            }
-            catch (Exception exception) when (
-                IsRefusedDeclaration(exception)
-                || exception is BrokerUnreachableException or OperationCanceledException
-                && elapsed.Elapsed - attemptStart >= ShortestTimedOutAttempt)
-            {
-                lastAnswer = exception is OperationCanceledException ? lastAnswer : exception;
-                await Task.Delay(RetryPause);
-            }
-        }
+                attemptStart = Stopwatch.GetTimestamp();
+                return publisher.PublishAsync(exchange, routingKey, type, payload, messageId, cancellationToken);
+            },
+            exception => IsRefusedDeclaration(exception) || IsTimedOut(exception, Stopwatch.GetElapsedTime(attemptStart)),
+            $"The broker did not create the queues {RabbitMqTopology.EmailQueue}, {RabbitMqTopology.EmailDeadLetterQueue} "
+            + $"and take the {type} message",
+            RabbitMqBrokerFixture.WaitLimit);
     }
 
     private static bool IsRefusedDeclaration(Exception exception) =>
@@ -71,4 +58,8 @@ internal static class MessagePublisherExtensions
         {
             ShutdownReason: { ReplyCode: Constants.InternalError, ClassId: ExchangeClassId or QueueClassId }
         };
+
+    private static bool IsTimedOut(Exception exception, TimeSpan attemptDuration) =>
+        exception is BrokerUnreachableException or OperationCanceledException
+        && attemptDuration >= ShortestTimedOutAttempt;
 }

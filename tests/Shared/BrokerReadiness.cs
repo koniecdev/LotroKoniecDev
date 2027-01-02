@@ -23,10 +23,25 @@ internal static class BrokerReadiness
     /// still creating it is told that the queue is there, and the broker then refuses its first message.
     /// </summary>
     /// <param name="connect">The connection's own limits must not be shorter than <paramref name="waitLimit"/>.</param>
-    public static async Task DeclareWhenReadyAsync(
+    public static Task DeclareWhenReadyAsync(
         Func<CancellationToken, Task<IConnection>> connect,
         Func<IChannel, CancellationToken, Task> declare,
         IReadOnlyList<string> queues,
+        TimeSpan waitLimit) =>
+        TryUntilReadyAsync(
+            cancellationToken => DeclareOnceAsync(connect, declare, cancellationToken),
+            IsNotReadyYet,
+            $"The broker was not ready to create the queues {string.Join(", ", queues)}",
+            waitLimit);
+
+    /// <summary>
+    /// Tries again while <paramref name="isNotReadyYet"/> accepts the failure, and throws any other one at once.
+    /// </summary>
+    /// <param name="failure">The start of the message at the limit: what the broker did not do, with the queues.</param>
+    public static async Task TryUntilReadyAsync(
+        Func<CancellationToken, Task> attempt,
+        Func<Exception, bool> isNotReadyYet,
+        string failure,
         TimeSpan waitLimit)
     {
         using CancellationTokenSource limit = new(waitLimit);
@@ -36,20 +51,19 @@ internal static class BrokerReadiness
         {
             try
             {
-                await DeclareOnceAsync(connect, declare, limit.Token);
+                await attempt(limit.Token);
                 return;
             }
             catch (Exception exception) when (limit.IsCancellationRequested)
             {
                 lastAnswer = exception is OperationCanceledException ? lastAnswer : exception;
                 throw new TimeoutException(
-                    $"The broker was not ready to create the queues {string.Join(", ", queues)} within "
-                    + $"{waitLimit.TotalSeconds:0} s. The broker's last answer: {lastAnswer?.Message ?? "none"}",
+                    $"{failure} within {waitLimit.TotalSeconds:0} s. The broker's last answer: {lastAnswer?.Message ?? "none"}",
                     lastAnswer ?? exception);
             }
-            catch (Exception exception) when (IsNotReadyYet(exception))
+            catch (Exception exception) when (isNotReadyYet(exception))
             {
-                lastAnswer = exception;
+                lastAnswer = exception is OperationCanceledException ? lastAnswer : exception;
                 await Task.Delay(RetryPause);
             }
         }

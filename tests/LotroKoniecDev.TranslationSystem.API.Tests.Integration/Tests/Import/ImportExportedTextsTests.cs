@@ -541,6 +541,61 @@ public sealed class ImportExportedTextsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Import_ExportWithAnOlderApprovedTextFullOfDelimiters_ShouldCountAnEcho()
+    {
+        // Arrange: the characters that an array or a joined text would have to escape.
+        const string olderText = "Rzekł: \"Witaj, {druhu}\"\nC:\\ścieżka, NULL";
+        const string olderTextInTheFile = "Rzekł: \"Witaj, {druhu}\"\\nC:\\\\ścieżka, NULL";
+        GameVersionId firstVersion = await SeedVersionAsync("48.0");
+        using HttpClient client = AdminClient();
+        await client.PostAsync(ImportRoute(firstVersion), ExportContent(Line(1, "Alpha")));
+        await ApproveInTurnAsync(1, olderText, "Alfa");
+        GameVersionId secondVersion = await SeedVersionAsync("48.1");
+
+        // Act
+        HttpResponseMessage response = await client.PostAsync(
+            ImportRoute(secondVersion), ExportContent(Line(1, olderTextInTheFile)));
+        ImportSummary? summary = await response.Content.ReadFromJsonAsync<ImportSummary>();
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        summary.ShouldNotBeNull();
+        summary.Echoed.ShouldBe(1);
+        summary.SourceChanged.ShouldBe(0);
+        Translation? row = await GetTranslationAsync(1);
+        row!.Source.Text.ShouldBe("Alpha");
+        row.Status.ShouldBe(TranslationStatus.Approved);
+    }
+
+    [Fact]
+    public async Task Import_ExportWithAnOlderApprovedTextOfARowInNeedsReview_ShouldCountAnEchoAndKeepTheStatus()
+    {
+        // Arrange: the English changed and nobody approved the row again yet, so it is not in the players' file.
+        // The import still knows its older texts, unlike the builder of that file, which reads only approved rows.
+        GameVersionId firstVersion = await SeedVersionAsync("48.0");
+        using HttpClient client = AdminClient();
+        await client.PostAsync(ImportRoute(firstVersion), ExportContent(Line(1, "Alpha")));
+        await ApproveInTurnAsync(1, "Alfa stara", "Alfa");
+        GameVersionId secondVersion = await SeedVersionAsync("48.1");
+        await client.PostAsync(ImportRoute(secondVersion), ExportContent(Line(1, "Alpha reworded")));
+        GameVersionId thirdVersion = await SeedVersionAsync("48.2");
+
+        // Act
+        HttpResponseMessage response = await client.PostAsync(ImportRoute(thirdVersion), ExportContent(Line(1, "Alfa stara")));
+        ImportSummary? summary = await response.Content.ReadFromJsonAsync<ImportSummary>();
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        summary.ShouldNotBeNull();
+        summary.Echoed.ShouldBe(1);
+        summary.SourceChanged.ShouldBe(0);
+        Translation? row = await GetTranslationAsync(1);
+        row!.Source.Text.ShouldBe("Alpha reworded");
+        row.Status.ShouldBe(TranslationStatus.NeedsReview);
+        row.LastSourceChangeInVersion.ShouldBe(secondVersion);
+    }
+
+    [Fact]
     public async Task Import_RemovedRowThatComesBackWithAnOlderApprovedText_ShouldRestoreItAndCountAnEcho()
     {
         // Arrange

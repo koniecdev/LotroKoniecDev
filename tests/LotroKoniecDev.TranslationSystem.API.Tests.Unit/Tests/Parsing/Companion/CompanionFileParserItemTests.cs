@@ -170,6 +170,22 @@ public sealed class CompanionFileParserItemTests
     }
 
     [Fact]
+    public async Task ParseAsync_WithItemThatNamesItsNameTextItself_ShouldNotAddThatTextAgain()
+    {
+        // Act: another file has the same GossipId, and that text is not the name of this item.
+        CompanionParseResult result = await ParseAsync(
+            Item(Did, "description=\"key:1:2\" rawName=\"key:1:228870261\"")
+            + Item(OtherDid, "description=\"key:4:2\" label=\"key:5:228870261\"", "B"));
+
+        // Assert
+        result.Entries.Select(entry => string.Join(", ", TextsOf(entry))).ShouldBe(
+        [
+            "description - 1/2, rawName - 1/228870261",
+            "FoundName - 4/228870261, description - 4/2, label - 5/228870261"
+        ]);
+    }
+
+    [Fact]
     public async Task ParseAsync_WithDifferentNamesInOneGameFile_ShouldFindNoNameForAnyItemOfThatFile()
     {
         // Act: the third item has the name of the first one, and the last one stands in a file of its own.

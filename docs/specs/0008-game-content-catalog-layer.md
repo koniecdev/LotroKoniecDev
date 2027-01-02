@@ -251,6 +251,7 @@ item can stand at 100% with some English left. They stay in the normal translati
   description, always under the GossipId 228870261. The import stores it as the first slot of the item, with the role
   `FoundName`:
   - an item with no description takes the file of its first text. No item has texts in two files;
+  - an item whose record already names that text gets no second one. No item does that today;
   - the name is used only when all items of that file have one name. The names are compared with each other, never with
     a text of the game. In a file with different names no item gets one;
   - while that text has no live row, no page shows the slot, and it counts neither in the total nor in `MissingSlots`.

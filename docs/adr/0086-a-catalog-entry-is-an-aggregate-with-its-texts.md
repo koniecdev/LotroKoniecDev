@@ -204,8 +204,10 @@ grow by 844 MB. So:
 
 Two files at the limit of rows made the process grow by 214 to 450 MB. That depends on the size of the records and on
 how much memory the process already held. A file with 4.4 million texts is refused in half a second.
-All three real files together, the items included, made it grow by about 325 MB, and the import took 81 s on a quarter
-of a CPU (measured for #374).
+Measured again for #374, which builds the entries of a file after the whole file is read: all three real files
+together, the items included, made the process grow by about 325 MB, and the import took 81 s on a quarter of a CPU.
+With the smallest records (250,000 entries with one text in each file) two files at the limit made it grow by 658 MB,
+549 MB before #374, and three files by 920 MB.
 An import that waits for another one already holds its files, so several uploads at once add up.
 
 **These limits are for records and texts, not for every possible file.** A file that looks like nothing Companion

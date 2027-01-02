@@ -56,7 +56,7 @@ public sealed record CatalogListQuery
     /// </summary>
     public string Kind { get; }
 
-    /// <summary>A whole name from the start page.</summary>
+    /// <summary>A whole name from the start page, or from a row of the list for a kind that is not there.</summary>
     public string? Category { get; }
 
     /// <summary>The name of a zone, which can have more than one category.</summary>
@@ -76,7 +76,7 @@ public sealed record CatalogListQuery
     /// <summary>The kind is no filter: the list always shows one.</summary>
     public bool HasFilters => ChosenName is not null || Search is not null || Progress is not null;
 
-    /// <summary>What the reader chose on the start page, or null for a whole list. A category says more than its zone.</summary>
+    /// <summary>What the reader chose, or null for a whole list. A category says more than its zone.</summary>
     public string? ChosenName => Category ?? Zone;
 
     public ListCatalogEntriesRequest ToListRequest() =>

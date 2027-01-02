@@ -27,7 +27,7 @@ by Damien Morcellet (`dmorcellet`), org `github.com/LotroCompanion` (19 repos). 
 | **`lotro-data`** | **The published dataset itself** — `lore/*.xml` + `lore/labels/{de,en,es,fr,ru,zh}/` (`zh` since 2026-11-02, Update 50) + `lore/enums/`. Git history shows updates **within days of every LOTRO patch** (e.g. "Updated for Update 48.8" extracted 2026-07-01; Russian labels v335 2026-07-04). | **Primary data source for us** |
 | **`lotro-tools`** | The DAT→XML extraction pipeline (quest/deed loaders, the i18n label writer — the code that generates the `key:T:K` tokens). | Evidence + role taxonomy |
 | **`lotro-core`** | Data-access library (XML schema constants, runtime label resolution). | Schema reference |
-| `lotro-items-db`, `lotro-maps-db` | Items and maps live in separate repos (per `lotro-data/README.txt`). | Only if we extend beyond quests/deeds |
+| `lotro-items-db`, `lotro-maps-db` | Items and maps live in separate repos (per `lotro-data/README.txt`). | `items.xml` is the source of the catalog's items (#374). The maps are not used |
 | `lotro-dat-utils` | **Closed-source** (`com.dam.delta4j:delta-lotro-dat-utils`, not on GitHub/Maven Central) — their DAT parser. API reconstructable from call sites; irrelevant to us (we have our own DAT layer). | None |
 
 **No repo carries a LICENSE file.** The underlying texts are SSG's game content; the community

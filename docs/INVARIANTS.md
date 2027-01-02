@@ -310,9 +310,9 @@ Krótka lista miejsc oznaczonych ⚠️; szczegóły są w podanym wierszu.
 ## 13. Katalog treści gry
 
 Dwa agregaty (ADR-0086, spec 0008): `CatalogEntry` ze swoimi tekstami i `CompanionDataset`, czyli zapis jednego
-importu. Dziś są one, tabele, import pliku zip z `quests.xml` i `deeds.xml` razem z listami kategorii (#366, parser w
-`API/Parsing/Companion/`), strona do wysyłania tego pliku (#1952), odczyt jednego wpisu (#368) oraz lista wpisów z ich
-kategoriami (#367); pozostałe odczyty dojdą w kolejnych ticketach epika #362.
+importu. Dziś są one, tabele, import pliku zip z `quests.xml`, `deeds.xml` i `items.xml` razem z listami kategorii
+(#366 i #374, parser w `API/Parsing/Companion/`), strona do wysyłania tego pliku (#1952), odczyt jednego wpisu (#368)
+oraz lista wpisów z ich kategoriami (#367); pozostałe odczyty dojdą w kolejnych ticketach epika #362.
 
 | Value Object | Reguła | Dokładna wartość | Błąd |
 |--------------|--------|------------------|------|

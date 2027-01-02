@@ -299,7 +299,7 @@ public sealed class CatalogStartTests : BunitContext
         // Assert
         component.Find(".empty h2").TextContent.ShouldBe("Brak danych");
         component.Find(".empty p").TextContent
-            .ShouldBe("Katalog nie ma jeszcze danych. Pojawią się tutaj, gdy administrator je wczyta.");
+            .ShouldBe("Katalog nie ma jeszcze zadań ani czynów. Pojawią się tutaj, gdy administrator je wczyta.");
         component.FindAll("[data-catalog-no-name]").ShouldBeEmpty();
     }
 

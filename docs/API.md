@@ -877,7 +877,7 @@ is a 404.
 | Option | Meaning |
 |---|---|
 | `kind` | the kind, in any letter case. Default: `Quest`. An unknown one gives an empty list |
-| `category` | the whole name of a category, as `/categories` gives it |
+| `category` | the whole name of a category, as `/categories` gives it for quests and deeds, or as an entry of the list carries it. `/categories` has no categories of items (#374) |
 | `zone` | the name of a zone, as `/categories` gives it (#1974). It takes every category of that zone. Accents, letter case and "The" at the start do not matter. An unknown one gives an empty list. With `category` both must match |
 | `search` | a part of the entry's name, in any letter case |
 | `progress` | `Untouched` (no approved text, also when drafts wait), `InProgress` (some approved, not all) or `Complete` (all approved). An entry with no text to translate is in none of them |
@@ -982,8 +982,9 @@ import (ADR-0086 §3). The `Other` texts are a second one, which looks up by kin
 
 Upload of one zip with the files of LOTRO Companion (spec 0008, ADR-0086), **admin only**, `multipart/form-data`:
 
-- form field `file`: the zip. It can be a zip of the whole `lotro-data` repository: the import reads
-  `quests.xml`, `deeds.xml`, `items.xml`, and the two files of each category list (`enums/<list>.xml` and
+- form field `file`: the zip. It can be a zip of the whole `lotro-data` repository, which has no items: `items.xml`
+  comes from the repository `lotro-items-db`, and its zip also needs the two `ItemClass` files of `lotro-data`. The
+  import reads `quests.xml`, `deeds.xml`, `items.xml`, and the two files of each category list (`enums/<list>.xml` and
   `labels/en/enum-<list>.xml`), from any folder. It ignores every other file, and the copies of a data file under
   `labels/`. The size limit is **256 MB** by default (`CatalogImport:MaxUploadBytes`); a larger file → **413**.
   The files it reads may have 128 MB together when they are unpacked (`CatalogImport:MaxUnpackedBytes`);

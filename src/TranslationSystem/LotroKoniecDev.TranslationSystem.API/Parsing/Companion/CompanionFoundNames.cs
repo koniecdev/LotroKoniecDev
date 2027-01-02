@@ -38,13 +38,15 @@ internal static class CompanionFoundNames
         long nameGossipId)
     {
         int fileId = OwnFileOf(record);
-        if (!filesWithOneName.Contains(fileId))
+        FragmentKey nameKey = FragmentKey.Create(fileId, nameGossipId).Value;
+
+        // A record that names the text itself would show it and count it twice.
+        if (!filesWithOneName.Contains(fileId) || record.Texts.Any(text => text.FragmentKey == nameKey))
         {
             return record;
         }
 
-        CatalogText name = new(
-            CompanionTextRoles.FoundName, ObjectiveIndex: null, FragmentKey.Create(fileId, nameGossipId).Value);
+        CatalogText name = new(CompanionTextRoles.FoundName, ObjectiveIndex: null, nameKey);
 
         return record with { Texts = [name, .. record.Texts] };
     }

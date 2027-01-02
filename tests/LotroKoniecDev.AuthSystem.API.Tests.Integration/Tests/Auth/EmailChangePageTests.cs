@@ -7,6 +7,8 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Primitives;
 using LotroKoniecDev.AuthSystem.API.Outbox;
+using LotroKoniecDev.AuthSystem.API.Services.Accounts;
+using LotroKoniecDev.AuthSystem.API.Services.Emails;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Bases;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Factories;
 using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Account;
@@ -15,6 +17,8 @@ using LotroKoniecDev.AuthSystem.Domain.Aggregates.ApplicationUsers.Entities;
 using LotroKoniecDev.AuthSystem.Persistence.DbContexts;
 using LotroKoniecDev.AuthSystem.Persistence.Outbox;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared;
+using LotroKoniecDev.SharedKernel.Monads;
+using NSubstitute;
 using OpenIddict.Abstractions;
 
 namespace LotroKoniecDev.AuthSystem.API.Tests.Integration.Tests.Auth;
@@ -109,6 +113,52 @@ public sealed partial class EmailChangePageTests : EndpointsTestBase
             ConfirmUrl(userId, newEmail, token),
             ConfirmForm(userId, newEmail, token));
 
+        (await response.Content.ReadAsStringAsync()).ShouldContain("Link wygasł lub jest nieprawidłowy");
+        (await LoadUserByIdAsync(userId)).Email.ShouldBe(user.Email);
+    }
+
+    /// <summary>
+    /// The stamp check reads the user loaded before the warning goes out, so this change passes it and a link
+    /// is sent. It is dead only because the token is made from that same user.
+    /// </summary>
+    [Fact]
+    public async Task ConfirmPage_Post_ShouldMoveNothing_WhenThePasswordWasChangedWhileTheMailsWereSent()
+    {
+        (RegisterRequest user, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
+            ApiClient, Faker, AccountConfirmationEmailSpy, Password);
+        Guid userId = await UserIdOfAsync(user.Email);
+        string newEmail = UserFactory.GenerateUniqueEmail(Faker);
+        string stampAtTheRequest = (await LoadUserByIdAsync(userId)).SecurityStamp!;
+        string accessToken = await GetAccessTokenAsync(user.Email, Password);
+        using HttpRequestMessage changePassword = new(HttpMethod.Post, "auth/change-password");
+        changePassword.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+        changePassword.Content = JsonContent.Create(
+            new Contracts.Features.Auth.Password.ChangePasswordRequest(Password, "OtherPass2@"));
+        string? sentToken = null;
+        IEmailChangeEmailSender sender = Substitute.For<IEmailChangeEmailSender>();
+        sender.SendChangeRequestedWarningAsync(default, default!, default!, default, default).ReturnsForAnyArgs(
+            async _ =>
+            {
+                (await ApiClient.Http.SendAsync(changePassword)).StatusCode.ShouldBe(HttpStatusCode.OK);
+                return Result.Success();
+            });
+        sender.SendVerificationAsync(
+                userId, newEmail, Arg.Do<string>(token => sentToken = token), Arg.Any<CancellationToken>())
+            .Returns(Result.Success());
+        await using AsyncServiceScope scope = Factory.Services.CreateAsyncScope();
+        EmailChangeRequestProcessor processor =
+            ActivatorUtilities.CreateInstance<EmailChangeRequestProcessor>(scope.ServiceProvider, sender);
+
+        Result delivery = await processor.ProcessAsync(
+            new EmailChangeRequested(userId, user.Email, newEmail, SecurityStampDigest.Of(stampAtTheRequest)),
+            CancellationToken.None);
+
+        delivery.IsSuccess.ShouldBeTrue();
+        sentToken.ShouldNotBeNull();
+        HttpResponseMessage response = await PostToPageAsync(
+            "/Account/ConfirmEmailChange",
+            ConfirmUrl(userId, newEmail, sentToken),
+            ConfirmForm(userId, newEmail, sentToken));
         (await response.Content.ReadAsStringAsync()).ShouldContain("Link wygasł lub jest nieprawidłowy");
         (await LoadUserByIdAsync(userId)).Email.ShouldBe(user.Email);
     }

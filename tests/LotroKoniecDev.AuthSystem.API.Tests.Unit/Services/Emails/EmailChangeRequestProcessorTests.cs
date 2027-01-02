@@ -313,6 +313,31 @@ public sealed class EmailChangeRequestProcessorTests
     }
 
     /// <summary>
+    /// The mail server fails on the notice after the password has changed. The owner of the taken address
+    /// still has to learn about the try, so the message must come back.
+    /// </summary>
+    [Fact]
+    public async Task ProcessAsync_StampChangedAndAddressTakenNoticeFails_AsksForARetry()
+    {
+        ApplicationUser user = CreateUser();
+        ApplicationUser owner = new() { Id = Guid.NewGuid(), UserName = "sam", Email = NewEmail };
+        EmailChangeRequested message = RequestOf(user);
+        user.SecurityStamp = StampAfterAPasswordChange;
+        _userManager.FindByIdAsync(user.Id.ToString()).Returns(user);
+        _userManager.FindByEmailAsync(NewEmail).Returns(owner);
+        StubSuccessfulSends();
+        Error smtpError = new("Email.SendFailed", "SMTP relay refused the message.");
+        _emailSender.SendAddressTakenNoticeAsync(owner.Id, NewEmail, Arg.Any<CancellationToken>())
+            .Returns(Result.Failure(smtpError));
+        EmailChangeRequestProcessor sut = CreateSut();
+
+        Result result = await sut.ProcessAsync(message, CancellationToken.None);
+
+        result.IsFailure.ShouldBeTrue();
+        result.Error.ShouldBe(smtpError);
+    }
+
+    /// <summary>
     /// The JSON is what an older version stored. Such a message can wait for days in the dead-letter queue.
     /// </summary>
     [Fact]

@@ -105,6 +105,9 @@ address, spends nothing. That also means a stranger cannot empty the budget befo
 > branch, still as the last check before the enqueue. A wrong password, an unchanged address or a taken
 > username still spend nothing.
 
+> **Amended by ADR-0093 (2027-01-02, #1151):** the sign-up form has no branches any more. Every valid
+> request spends one permit, and the budget counts the mails of the form, not new accounts.
+
 ### 4. One class per kind of key, one instance per budget
 
 The ticket asked whether the throttles should become one service keyed by (flow, address). They

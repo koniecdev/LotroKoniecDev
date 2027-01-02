@@ -90,6 +90,36 @@ public sealed partial class RegisterPageTests : EndpointsTestBase
         html.ShouldNotContain("<form");
     }
 
+    /// <summary>
+    /// Anybody can put a return address into this view's own address, so it is checked here again.
+    /// </summary>
+    [Fact]
+    public async Task RegisterPage_ShouldDropAForeignReturnAddress_WhenTheDoneViewIsOpenedWithOne()
+    {
+        // Act
+        string html = await ApiClient.Http.GetStringAsync(new Uri(
+            $"/Account/Register?handler=Done&returnUrl={Uri.EscapeDataString("https://evil.example/")}",
+            UriKind.Relative));
+
+        // Assert
+        html.ShouldContain("href=\"/Account/Login\"");
+        html.ShouldNotContain("evil.example");
+    }
+
+    [Fact]
+    public async Task RegisterPage_ShouldMailTheTrimmedAddress_WhenItIsTypedWithSpacesAround()
+    {
+        // Arrange
+        string email = UserFactory.GenerateUniqueEmail(Faker);
+
+        // Act
+        using HttpResponseMessage response = await PostToRegisterPageAsync(BuildForm($" {email} "));
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.Redirect);
+        await AccountConfirmationEmailSpy.WaitForRegistrationLinkAsync(email);
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData("   ")]
@@ -185,7 +215,7 @@ public sealed partial class RegisterPageTests : EndpointsTestBase
         html.ShouldContain("register-accept-terms");
         // The terms URL comes from the web client's first post-logout redirect URI (https://localhost:5001
         // here). Without it the checkbox would point at terms nobody can open.
-        html.ShouldContain("""<a href="https://localhost:5001/regulamin" target="_blank" rel="noopener">regulamin serwisu</a>""");
+        html.ShouldContain("""<a href="https://localhost:5001/regulamin" target="_blank" rel="noopener">regulamin serwisu</a>, w tym licencję""");
     }
 
     /// <summary>

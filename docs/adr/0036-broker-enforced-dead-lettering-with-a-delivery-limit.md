@@ -89,6 +89,9 @@ future re-drive tooling: **ack-and-republish, never reject-requeue** — the DLQ
 quorum default delivery limit (20) and has no DLX of its own, so a reject-requeue loop against
 it would silently drop the parked message after 20 attempts.
 
+> **Amended by ADR-0093 (2027-01-02, #1151).** The resend endpoint helps only an account made before that
+> ADR. A person whose sign-up mail is parked sends the form again.
+
 ## Consequences
 
 ### Positive

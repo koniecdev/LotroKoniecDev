@@ -113,14 +113,15 @@
                                     <span class="box" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span>
                                     <span>
                                         Akceptuję
+                                        @* The comma stays inside the branches: after them Razor prints a space before it. *@
                                         @if (Model.TermsOfServiceUrl is not null)
                                         {
-                                            <a href="@Model.TermsOfServiceUrl" target="_blank" rel="noopener">regulamin serwisu</a>
+                                            <a href="@Model.TermsOfServiceUrl" target="_blank" rel="noopener">regulamin serwisu</a><text>, w tym licencję na wkład tłumaczeniowy.</text>
                                         }
                                         else
                                         {
-                                            <text>regulamin serwisu</text>
-                                        }, w tym licencję na wkład tłumaczeniowy.
+                                            <text>regulamin serwisu, w tym licencję na wkład tłumaczeniowy.</text>
+                                        }
                                     </span>
                                 </label>
                             </div>

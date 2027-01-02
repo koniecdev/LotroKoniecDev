@@ -128,6 +128,10 @@ home from now on — today the API handler has it and the SSR page forgot it), a
 deletion-scheduled processor acks-and-skips a gone schedule instead of computing `finalizesAt`
 from a null.
 
+> **Amended by ADR-0093 (2027-01-02, #1151).** One payload carries no account id: `RegistrationRequested`
+> holds the typed address, because no account exists yet. The relay cuts that payload in the save that
+> marks the row sent. Every other contract still names its account.
+
 ### 3. Topology unchanged: one queue, three new routing keys
 
 `lotro.emails` + `emails.send` + the existing DLX/DLQ stay exactly as declared. New types bind
@@ -146,6 +150,10 @@ pipeline itself is the thing that is stuck (relay dead, broker down, consumer we
 **only** intentional direct-SMTP call on a request path; rate limiting already bounds its abuse.
 MSG-05 (#583) reduces to documenting this in code so a future cleanup doesn't "helpfully"
 migrate it and silently invalidate ADR-0035's pricing.
+
+> **Amended by ADR-0093 (2027-01-02, #1151).** The direct send stays, for accounts made before that ADR.
+> A new person has no account until the mailed link is used, so their only retry is the sign-up form,
+> which goes through the pipeline. Accepted there.
 
 ### 5. Request success means "outbox row committed" — delivery failure is the pipeline's
 

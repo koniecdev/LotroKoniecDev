@@ -88,6 +88,10 @@ floor of ADR-0059 is not needed here. A stranger can send any cookie they like, 
 answer to their own request: the done view tells them nothing, and only a cookie this server encrypted
 leads to a password form.
 
+> **One page does look the account up since ADR-0093 (2027-01-02, #1151):** the page behind the "finish
+> registration" mail. Its sealed token proves the inbox before the lookup, so the answer goes to nobody
+> else, and it needs no cookie: the account itself says that the link did its work.
+
 ### 5. The POST reads the cookie too, except on the reset page
 
 A browser can still show the old form: a second tab on the same link, or a page the browser brought back

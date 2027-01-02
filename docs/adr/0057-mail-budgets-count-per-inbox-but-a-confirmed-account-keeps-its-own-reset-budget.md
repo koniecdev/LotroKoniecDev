@@ -118,6 +118,10 @@ request, whatever her account budget says.
 > the same key the free branch had. A taken username, a password the rules or the breach check refuse,
 > and Identity's own errors still spend nothing.
 
+> **Amended by ADR-0093 (2027-01-02, #1151):** the form asks for no name and no password, so nothing is
+> refused after the validator except a spent budget. The budget counts the mails of the form, not new
+> accounts, and a stranger can no longer leave accounts at spellings of somebody's inbox.
+
 ### 5. The key is a type, not a string
 
 Every mail budget takes a `MailboxKey`, so every budget goes through the one fold that type owns. The key

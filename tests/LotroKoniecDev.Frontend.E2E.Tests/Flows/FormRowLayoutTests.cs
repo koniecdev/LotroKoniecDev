@@ -7,7 +7,7 @@ namespace LotroKoniecDev.Frontend.E2E.Tests.Flows;
 /// <summary>
 /// The fields and the buttons of one form row are equally tall and start level, also with a hint under a field
 /// (#1935). On a phone the fields stack, each with its own hint. <see cref="TranslationsFilterLayoutTests"/> checks
-/// the filter of the translation list, and <see cref="ActionRowLayoutTests"/> the buttons of the account forms.
+/// the filter of the translation list, and <see cref="ActionRowLayoutTests"/> the two buttons of the e-mail change form.
 /// </summary>
 public sealed class FormRowLayoutTests : E2ETestBase
 {
@@ -136,7 +136,7 @@ public sealed class FormRowLayoutTests : E2ETestBase
         await OpenTheAddFormAsync();
 
         // Act
-        await ShowOnAPhoneAsync();
+        await ShowAtWidthAsync(PhoneWidth);
         LocatorBoundingBoxResult english = await Page.Locator("#new-english").RequireBoundingBoxAsync();
         LocatorBoundingBoxResult hint = await Page.Locator("#new-english-hint").RequireBoundingBoxAsync();
         LocatorBoundingBoxResult polish = await Page.Locator("#new-polish").RequireBoundingBoxAsync();
@@ -155,7 +155,7 @@ public sealed class FormRowLayoutTests : E2ETestBase
         // Arrange: the table is wider than a phone, and „Zmień” stands at its far end.
         await SignInAsync();
         await OpenARowOfANewTermAsync("Zmień", ".glossary-edit");
-        await ShowOnAPhoneAsync();
+        await ShowAtWidthAsync(PhoneWidth);
         ILocator table = Page.Locator(".table-wrap:has(.glossary-edit)");
 
         // Act
@@ -178,8 +178,11 @@ public sealed class FormRowLayoutTests : E2ETestBase
         }
     }
 
-    [Fact]
-    public async Task On_a_phone_the_button_of_the_terms_file_stands_right_under_the_hint()
+    [Theory]
+    [InlineData(PhoneWidth)]
+    // The widest window where the buttons take a line of their own.
+    [InlineData(880)]
+    public async Task On_a_narrow_screen_the_button_of_the_terms_file_stands_right_under_the_hint(int width)
     {
         // Arrange
         await SignInAsync();
@@ -187,7 +190,7 @@ public sealed class FormRowLayoutTests : E2ETestBase
         await Page.Locator("#terms-file").WaitForAsync(LongWait);
 
         // Act
-        await ShowOnAPhoneAsync();
+        await ShowAtWidthAsync(width);
         LocatorBoundingBoxResult file = await Page.Locator("#terms-file").RequireBoundingBoxAsync();
         LocatorBoundingBoxResult hint = await Page.Locator("#terms-file-hint").RequireBoundingBoxAsync();
         LocatorBoundingBoxResult button = await Page.GetByRole(AriaRole.Button, new() { Name = "Wczytaj", Exact = true })
@@ -228,9 +231,9 @@ public sealed class FormRowLayoutTests : E2ETestBase
         await Page.Locator(openedRow).WaitForAsync(LongWait);
     }
 
-    private async Task ShowOnAPhoneAsync()
+    private async Task ShowAtWidthAsync(int width)
     {
-        await Page.SetViewportSizeAsync(PhoneWidth, 844);
+        await Page.SetViewportSizeAsync(width, 844);
         await Page.WaitForFontsAsync();
     }
 

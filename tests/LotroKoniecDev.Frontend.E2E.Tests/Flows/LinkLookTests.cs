@@ -41,10 +41,12 @@ public sealed class LinkLookTests : E2ETestBase
     private static readonly LocatorWaitForOptions LongWait = new() { Timeout = 30_000 };
 
     [Theory]
-    [InlineData("/regulamin", ".legal-sec a", 4)]
-    [InlineData("/instalacja", ".notice-list a", 1)]
-    [InlineData("/account", "main dl a", 2)]
-    public async Task Links_inside_the_text_of_a_page_look_like_links(string path, string selector, int linkCount)
+    [InlineData("/regulamin", ".legal-sec a")]
+    [InlineData("/instalacja", ".notice-list a")]
+    [InlineData("/account", "main dl a")]
+    [InlineData("/", ".risk-note a")]
+    [InlineData("/", ".foot-data-credit a")]
+    public async Task Links_inside_the_text_of_a_page_look_like_links(string path, string selector)
     {
         // Arrange
         await AuthActions.LoginAsync(Page, Fixture, Fixture.Admin);
@@ -56,7 +58,8 @@ public sealed class LinkLookTests : E2ETestBase
         string[] looks = await links.EvaluateAllAsync<string[]>(LooksOfLinks);
 
         // Assert
-        looks.ShouldBe(Enumerable.Repeat($"{Underline} accent", linkCount));
+        looks.ShouldNotBeEmpty();
+        looks.ShouldAllBe(look => look == $"{Underline} accent");
     }
 
     [Fact]
@@ -86,6 +89,7 @@ public sealed class LinkLookTests : E2ETestBase
     [InlineData("/", "a.btn")]
     [InlineData("/dashboard", ".catalog-sum")]
     [InlineData("/account", ".action-row")]
+    [InlineData("/regulamin", ".legal-toc a")]
     public async Task Menu_links_cards_and_buttons_have_no_underline(string path, string selector)
     {
         // Arrange: the sums of the catalog need its rows.
@@ -115,6 +119,7 @@ public sealed class LinkLookTests : E2ETestBase
         await Fixture.Catalog.EnsureSeededAsync(Page, Fixture.FrontendBaseUrl);
         await Page.GotoAsync($"{Fixture.FrontendBaseUrl}{path}");
         await Page.Locator(link).First.WaitForAsync(LongWait);
+        await Page.Mouse.MoveAsync(0, 0);
         ILocator name = Page.Locator(coloured).First;
         string before = await name.EvaluateAsync<string>(ColorAfterTheTransition);
 

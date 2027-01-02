@@ -95,8 +95,8 @@ button {
     cursor: pointer;
 }
 
-/* Every link looks like a link, and a menu, a card or a button that is one switches it off (#1935). :where() keeps
-   the hover colour weaker than the colour of any class. */
+/* Every link looks like a link. One that is a menu item, a card or a button switches that off (#1935). :where()
+   keeps the hover colour weaker than the colour of any class. */
 a {
     color: var(--accent-hi);
     text-decoration: underline;

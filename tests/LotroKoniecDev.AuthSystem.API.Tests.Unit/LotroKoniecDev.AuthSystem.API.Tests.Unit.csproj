@@ -47,8 +47,10 @@
         <Compile Include="..\Shared\GaugeReader.cs" Link="Shared\GaugeReader.cs" />
         <Compile Include="..\Shared\LogTemplates.cs" Link="Shared\LogTemplates.cs" />
         <Compile Include="..\Shared\TimerWatchingTimeProvider.cs" Link="Shared\TimerWatchingTimeProvider.cs" />
-        <!-- Only its parser is tested here; nothing in this suite starts a broker (#1739). -->
+        <!-- Nothing in this suite starts a broker: it tests the image parser (#1739), and the wait for a new
+             broker on stubs (#1856). -->
         <Compile Include="..\Shared\RabbitMqImage.cs" Link="Shared\RabbitMqImage.cs" />
+        <Compile Include="..\Shared\BrokerReadiness.cs" Link="Shared\BrokerReadiness.cs" />
     </ItemGroup>
 
     <ItemGroup>

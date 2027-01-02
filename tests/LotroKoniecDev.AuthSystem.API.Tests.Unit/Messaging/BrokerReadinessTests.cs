@@ -1,0 +1,158 @@
+using LotroKoniecDev.Tests.Shared;
+using NSubstitute;
+using RabbitMQ.Client;
+using RabbitMQ.Client.Events;
+using RabbitMQ.Client.Exceptions;
+
+namespace LotroKoniecDev.AuthSystem.API.Tests.Unit.Messaging;
+
+/// <summary>
+/// Every test start that creates queues on a real broker goes through this wait (#1856). The refusals here
+/// carry the codes and the text a real broker sent when its quorum queue part was stopped.
+/// </summary>
+public sealed class BrokerReadinessTests
+{
+    private const string Refusal =
+        "INTERNAL_ERROR - Cannot declare quorum queue 'emails' in vhost '/' on node 'rabbit@1': cluster_not_formed";
+
+    private static readonly string[] Queues = ["emails", "emails.dlq"];
+    private static readonly TimeSpan ShortLimit = TimeSpan.FromSeconds(1);
+
+    /// <summary>
+    /// Ends a test whose wait would never end. A healthy run stays far below it.
+    /// </summary>
+    private static readonly TimeSpan TestLimit = TimeSpan.FromSeconds(30);
+
+    private readonly IChannel _channel = Substitute.For<IChannel>();
+    private readonly List<string> _steps = [];
+
+    public static TheoryData<Exception> NotReadyYet() => new()
+    {
+        Refused(Constants.InternalError, Refusal, classId: 50, methodId: 10),
+        new OperationInterruptedException(new ShutdownEventArgs(ShutdownInitiator.Library, 0, "End of stream"))
+    };
+
+    [Theory]
+    [MemberData(nameof(NotReadyYet))]
+    public async Task DeclareWhenReadyAsync_BrokerRefusesAndThenAccepts_TriesAgainOnANewConnection(Exception refusal)
+    {
+        int declarations = 0;
+
+        await BrokerReadiness.DeclareWhenReadyAsync(
+            ConnectAsync,
+            (_, _) => ++declarations == 1 ? Task.FromException(refusal) : Task.CompletedTask,
+            Queues,
+            TestLimit);
+
+        _steps.ShouldBe(["connect", "disconnect", "connect", "disconnect"]);
+    }
+
+    [Fact]
+    public async Task DeclareWhenReadyAsync_BrokerCannotBeReachedAtFirst_TriesAgain()
+    {
+        int connects = 0;
+        int declarations = 0;
+
+        await BrokerReadiness.DeclareWhenReadyAsync(
+            cancellationToken => ++connects == 1
+                ? Task.FromException<IConnection>(new BrokerUnreachableException(new IOException("Connection refused")))
+                : ConnectAsync(cancellationToken),
+            (_, _) =>
+            {
+                declarations++;
+                return Task.CompletedTask;
+            },
+            Queues,
+            TestLimit);
+
+        declarations.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task DeclareWhenReadyAsync_BrokerRefusesUntilTheLimit_ThrowsWithTheQueuesTheTimeAndItsAnswer()
+    {
+        Exception refusal = Refused(Constants.InternalError, Refusal, classId: 50, methodId: 10);
+
+        TimeoutException exception = await Should.ThrowAsync<TimeoutException>(() => BrokerReadiness.DeclareWhenReadyAsync(
+            ConnectAsync,
+            (_, _) => Task.FromException(refusal),
+            Queues,
+            ShortLimit).WaitAsync(TestLimit));
+
+        exception.Message.ShouldContain("emails, emails.dlq within 1 s");
+        exception.Message.ShouldContain("cluster_not_formed");
+        exception.InnerException.ShouldBe(refusal);
+    }
+
+    [Fact]
+    public async Task DeclareWhenReadyAsync_BrokerNeverAnswers_ThrowsAtTheLimitWithTheQueuesAndTheTime()
+    {
+        // A real channel waits for the silent broker again when it is disposed while it is open.
+        _channel.DisposeAsync().Returns(new ValueTask(new TaskCompletionSource().Task));
+
+        TimeoutException exception = await Should.ThrowAsync<TimeoutException>(() => BrokerReadiness.DeclareWhenReadyAsync(
+            ConnectAsync,
+            (_, cancellationToken) => Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken),
+            Queues,
+            ShortLimit).WaitAsync(TestLimit));
+
+        exception.Message.ShouldContain("emails, emails.dlq within 1 s");
+        exception.Message.ShouldContain("last answer: none");
+        _steps.ShouldBe(["connect", "disconnect"]);
+    }
+
+    [Fact]
+    public async Task DeclareWhenReadyAsync_BrokerRefusesAndThenGoesSilent_StillReportsTheRefusal()
+    {
+        Exception refusal = Refused(Constants.InternalError, Refusal, classId: 50, methodId: 10);
+        int declarations = 0;
+
+        TimeoutException exception = await Should.ThrowAsync<TimeoutException>(() => BrokerReadiness.DeclareWhenReadyAsync(
+            ConnectAsync,
+            (_, cancellationToken) => ++declarations == 1
+                ? Task.FromException(refusal)
+                : Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken),
+            Queues,
+            ShortLimit).WaitAsync(TestLimit));
+
+        exception.Message.ShouldContain("cluster_not_formed");
+        exception.InnerException.ShouldBe(refusal);
+    }
+
+    [Theory]
+    [InlineData(Constants.NotFound, "NOT_FOUND - no exchange 'lotro.accounts' in vhost '/'", 40)]
+    [InlineData(Constants.PreconditionFailed, "PRECONDITION_FAILED - inequivalent arg 'x-delivery-limit'", 50)]
+    public async Task DeclareWhenReadyAsync_DeclarationIsWrong_ThrowsTheBrokersAnswerAfterOneTry(
+        int replyCode, string replyText, int classId)
+    {
+        Exception wrongDeclaration = Refused(replyCode, replyText, classId, methodId: 10);
+
+        Exception exception = await Should.ThrowAsync<OperationInterruptedException>(() => BrokerReadiness.DeclareWhenReadyAsync(
+            ConnectAsync,
+            (_, _) => Task.FromException(wrongDeclaration),
+            Queues,
+            ShortLimit).WaitAsync(TestLimit));
+
+        exception.ShouldBe(wrongDeclaration);
+        _steps.ShouldBe(["connect", "disconnect"]);
+    }
+
+    private static OperationInterruptedException Refused(int replyCode, string replyText, int classId, int methodId) =>
+        new(new ShutdownEventArgs(
+            ShutdownInitiator.Peer, (ushort)replyCode, replyText, (ushort)classId, (ushort)methodId));
+
+    private Task<IConnection> ConnectAsync(CancellationToken cancellationToken)
+    {
+        IConnection connection = Substitute.For<IConnection>();
+        connection.CreateChannelAsync(Arg.Any<CreateChannelOptions?>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(_channel));
+        connection.DisposeAsync().Returns(_ =>
+        {
+            _steps.Add("disconnect");
+            return ValueTask.CompletedTask;
+        });
+        _steps.Add("connect");
+
+        return Task.FromResult(connection);
+    }
+}

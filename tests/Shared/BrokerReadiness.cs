@@ -1,0 +1,72 @@
+using RabbitMQ.Client;
+using RabbitMQ.Client.Exceptions;
+
+namespace LotroKoniecDev.Tests.Shared;
+
+/// <summary>
+/// Creates the queues on a broker a test has just started, and waits while the broker cannot (#1856). On a
+/// busy machine the broker can give up on a new quorum queue. It then closes the whole connection, so every
+/// try opens a new one.
+/// </summary>
+internal static class BrokerReadiness
+{
+    private const int NoReplyCode = 0;
+
+    private static readonly TimeSpan RetryPause = TimeSpan.FromMilliseconds(250);
+
+    /// <summary>
+    /// A host's factory calls it before the host starts. A client that declares a queue while another client is
+    /// still creating it is told that the queue is there, and the broker then refuses its first message.
+    /// </summary>
+    /// <param name="connect">The connection's own limits must not be shorter than <paramref name="waitLimit"/>.</param>
+    public static async Task DeclareWhenReadyAsync(
+        Func<CancellationToken, Task<IConnection>> connect,
+        Func<IChannel, CancellationToken, Task> declare,
+        IReadOnlyList<string> queues,
+        TimeSpan waitLimit)
+    {
+        using CancellationTokenSource limit = new(waitLimit);
+        Exception? lastAnswer = null;
+
+        while (true)
+        {
+            try
+            {
+                await DeclareOnceAsync(connect, declare, limit.Token);
+                return;
+            }
+            catch (Exception exception) when (limit.IsCancellationRequested)
+            {
+                lastAnswer = exception is OperationCanceledException ? lastAnswer : exception;
+                throw new TimeoutException(
+                    $"The broker was not ready to create the queues {string.Join(", ", queues)} within "
+                    + $"{waitLimit.TotalSeconds:0} s. The broker's last answer: {lastAnswer?.Message ?? "none"}",
+                    lastAnswer ?? exception);
+            }
+            catch (Exception exception) when (IsNotReadyYet(exception))
+            {
+                lastAnswer = exception;
+                await Task.Delay(RetryPause);
+            }
+        }
+    }
+
+    private static async Task DeclareOnceAsync(
+        Func<CancellationToken, Task<IConnection>> connect,
+        Func<IChannel, CancellationToken, Task> declare,
+        CancellationToken cancellationToken)
+    {
+        // Closing the connection closes its channel too. Disposing the channel first would wait for a silent
+        // broker once more, as long as the connection's own limit.
+        await using IConnection connection = await connect(cancellationToken);
+        IChannel channel = await connection.CreateChannelAsync(cancellationToken: cancellationToken);
+        await declare(channel, cancellationToken);
+    }
+
+    /// <summary>
+    /// A wrong declaration comes back as 404 or 406, and trying again would only hide it.
+    /// </summary>
+    private static bool IsNotReadyYet(Exception exception) =>
+        exception is BrokerUnreachableException
+            or OperationInterruptedException { ShutdownReason.ReplyCode: NoReplyCode or Constants.InternalError };
+}

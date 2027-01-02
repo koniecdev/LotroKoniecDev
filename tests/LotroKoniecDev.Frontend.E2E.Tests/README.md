@@ -154,7 +154,14 @@ One test class per flow, in `Flows/`:
   moved side by side, and the signed-in pair shares one row at 1280 px (#1582).
 - `ActionRowLayoutTests`: on a 360 px phone the two buttons of the e-mail change form and the two above the
   history of one glossary term keep their labels on one line and stay in the form and on the screen, and at
-  1280 px each pair shares one row (#1582).
+  1280 px each pair shares one row (#1582), with both buttons equally tall (#1935).
+- `FormRowLayoutTests`: at 1280 and 1920 px the fields and the buttons of one form row are level: the two forms of a
+  glossary term, its terms file, the search on the glossary and on the catalog's start page, the catalog's filter, the
+  import and both forms of „Wersje gry”, and the two buttons of a delete question; at 390 px the fields stack, each with
+  its own hint, and the form that changes a term stays in view when its table is scrolled sideways (#1935).
+- `LinkLookTests`: a link in the text of a page, and the editor's two links to the rows with the same English, have the
+  accent colour and an underline; menu links, cards and buttons have no underline, and a gold button keeps the colour
+  of its label under the mouse (#1935).
 - `TopBarLayoutTests`: the Discord pill sits at the right end of the logo's row on a 360 px phone and on
   a row of its own at 320 px, the bar never scrolls sideways, and the links take a second row only when
   they do not fit, with "Wyloguj" as tall as the other links (#1590); signed in, that second row still
@@ -241,7 +248,7 @@ One test class per flow, in `Flows/`:
   builds no players' file; no page shows that, so two SQL reads of the fixture tell. Its quest is a real one from the
   LOTRO Companion sample of the API's tests, and only this flow's zip has it, next to all the other ones of
   `CatalogSeed`.
-- Both list flows, `CatalogTests`, `CatalogStartTests`, `DashboardCatalogTests`, `CatalogEntryTests`, `EditorCatalogEntryTests`, `CatalogQuestToPlayersFileTests`, `EditorLayoutTests`, `EditorSaveAndNextTests`, `EditorHistoryTests`, `EditorStaleSaveTests` and `GlossaryTests` get their rows from `TranslationRowsSeed`
+- Both list flows, `CatalogTests`, `CatalogStartTests`, `DashboardCatalogTests`, `CatalogEntryTests`, `EditorCatalogEntryTests`, `CatalogQuestToPlayersFileTests`, `EditorLayoutTests`, `EditorSaveAndNextTests`, `EditorHistoryTests`, `EditorStaleSaveTests`, `GlossaryTests`, `FormRowLayoutTests` and `LinkLookTests` get their rows from `TranslationRowsSeed`
   (`PlaywrightStackFixture.TranslationRows`):
   the first flow that needs them signs in as the admin the auth host seeds
   (`PlaywrightStackFixture.Admin`), registers a game version and uploads one `exported.txt` built in

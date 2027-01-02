@@ -536,7 +536,8 @@ with its own DbContext must adopt the seam (a new script file name and the same 
   from the same file (#1349)
 - A test start that creates queues on a new broker does it through `BrokerReadiness`
   (`tests/Shared/BrokerReadiness.cs`), and a host's factory does it before the host starts, so the
-  host's consumer never creates them at the same time (#1856)
+  host's consumer never creates them at the same time (#1856). `RabbitMqMessagePublisherTests` lets
+  the real publisher create them instead, or a publisher that stopped declaring would stay green
 - A test that needs a host outside Development and Testing (because Testing turns the rule off)
   boots it in **Production**, as both boxes run it (`compose.hetzner.yaml`). A Staging row may sit
   next to it, never in its place: a test that boots only Staging stays green when a change breaks

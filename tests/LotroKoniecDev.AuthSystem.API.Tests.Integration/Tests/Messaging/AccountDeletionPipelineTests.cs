@@ -64,11 +64,8 @@ public sealed class AccountDeletionPipelineTests : IClassFixture<BrokeredAuthSys
         // is clean, and the pauses start again from the shortest.
         _factory.Services.GetRequiredService<OutboxSignal>().Notify();
 
-        // The factory declared the topology before the host started. This puts back what a failed test left
-        // deleted, because a purge of a missing queue fails.
         await using IConnection connection = await _factory.Broker.ConnectAsync(CancellationToken.None);
         await using IChannel channel = await connection.CreateChannelAsync();
-        await RabbitMqTopologyDeclaration.DeclareAsync(channel, CancellationToken.None);
         await channel.QueuePurgeAsync(RabbitMqTopology.EmailQueue);
         await channel.QueuePurgeAsync(RabbitMqTopology.EmailDeadLetterQueue);
     }

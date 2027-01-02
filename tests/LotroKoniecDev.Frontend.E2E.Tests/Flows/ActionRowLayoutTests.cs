@@ -70,11 +70,12 @@ public sealed class ActionRowLayoutTests : E2ETestBase
         (_, List<(LocatorBoundingBoxResult Box, int LabelLines)> buttons) =
             await MeasureTheRowAsync(Page.Locator(rowSelector));
 
-        // Assert: the row centres a link and a button of different heights, so the middles are level, not the tops.
+        // Assert: the e-mail form has a link next to a button (#1935).
         buttons.Count.ShouldBe(2);
         LocatorBoundingBoxResult first = buttons[0].Box;
         LocatorBoundingBoxResult second = buttons[1].Box;
-        (second.Y + second.Height / 2).ShouldBe(first.Y + first.Height / 2, 1d);
+        second.Y.ShouldBe(first.Y, 0.5);
+        second.Height.ShouldBe(first.Height, 0.5);
         second.X.ShouldBe(first.X + first.Width + 10, 1d);
     }
 

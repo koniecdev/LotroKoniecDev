@@ -429,7 +429,8 @@ account's GDPR self-service, the home page's Discord band and its box layout, it
 visitor's top bar on a phone (#1575), the top bar's Discord pill and its rows: next to the logo, its own
 row on a phone too narrow for it, and the links on a second row only when they do not fit (#1590), the
 rows of buttons whose labels stay on one line on a phone: the home page's, the e-mail change form's and the ones
-above the history of one glossary term (#1582), the
+above the history of one glossary term (#1582), the fields and buttons of every form row, which are level on a wide
+screen and stack on a phone, and the look of a link, in text and in a menu, a card or a button (#1935), the
 footer's columns and risk note (#1575) and the partner logo (#1681), the page width up to
 1920 px and the gap between boxes on the home page and in the editor (#1572), the translation list's
 filter row layout, the list's copy button (#1683: the exact English on the clipboard, the label and what

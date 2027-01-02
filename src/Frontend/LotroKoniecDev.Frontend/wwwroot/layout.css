@@ -53,6 +53,9 @@
     --container-px: 32px;
     /* Boxes that belong together sit no further apart than the page edge (#1572). */
     --block-gap: min(24px, var(--container-px));
+    /* The line of a field and of a full-size button, in px so that it is the same in a table with smaller letters.
+       Both have the same padding and border, so in one row they are equally tall (#1935). */
+    --control-line: calc(15px * 1.55);
 }
 
 * {
@@ -92,9 +95,16 @@ button {
     cursor: pointer;
 }
 
+/* Every link looks like a link. One that is a menu item, a card or a button switches that off (#1935). :where()
+   keeps the hover colour weaker than the colour of any class. */
 a {
-    color: inherit;
-    text-decoration: none;
+    color: var(--accent-hi);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
+
+a:where(:hover) {
+    color: var(--accent);
 }
 
 img {
@@ -160,6 +170,7 @@ code {
     align-items: center;
     gap: 10px;
     color: var(--text);
+    text-decoration: none;
     font-weight: 700;
     font-size: 17px;
     letter-spacing: -0.01em;
@@ -189,6 +200,7 @@ code {
     border: 1px solid var(--border);
     border-radius: 999px;
     color: var(--text-mute);
+    text-decoration: none;
     font-size: 14px;
     font-weight: 600;
     line-height: 1;
@@ -217,6 +229,7 @@ code {
 .nav-link {
     padding: 8px;
     color: var(--text-mute);
+    text-decoration: none;
     font-size: 14px;
     font-weight: 500;
     line-height: inherit;
@@ -345,8 +358,7 @@ code {
     gap: 10px;
 }
 
-/* The translators' wiki pages (#1579). A FileId link (#1756) looks the same. nowrap keeps a link name
-   whole on a phone. */
+/* nowrap keeps a link to the wiki (#1579) and a FileId link (#1756) whole on a phone. */
 .guide-links {
     font-size: 14px;
     color: var(--text-mute);
@@ -355,36 +367,7 @@ code {
 .guide-links a,
 .page-head .lede a,
 .file-id-link {
-    color: var(--accent-hi);
-    text-decoration: underline;
-    text-underline-offset: 2px;
     white-space: nowrap;
-}
-
-/* The name of a catalog entry (#370) can be long, so this link may break. */
-.col-entry-name a,
-.catalog-path a,
-.catalog-place-list a,
-.catalog-whole-lists a,
-.catalog-kind a,
-.catalog-sum-label,
-.chosen-name a {
-    color: var(--accent-hi);
-    text-decoration: underline;
-    text-underline-offset: 2px;
-}
-
-.guide-links a:hover,
-.page-head .lede a:hover,
-.file-id-link:hover,
-.col-entry-name a:hover,
-.catalog-path a:hover,
-.catalog-place-list a:hover,
-.catalog-whole-lists a:hover,
-.catalog-kind a:hover,
-.catalog-sum:hover .catalog-sum-label,
-.chosen-name a:hover {
-    color: var(--accent);
 }
 
 .page-head .guide-links {
@@ -441,12 +424,6 @@ code {
     margin-left: auto;
 }
 
-/* As tall as the fields next to them: one line of their text, which is the size and the line height of the page. The
-   letters of a button are smaller, and it does not take the line height by itself. */
-.filter > .filter-actions > .btn {
-    line-height: calc(15px * 1.55);
-}
-
 /* A name can have 100 letters, so it gets more room than the search. */
 .filter > .field-chosen {
     flex: 2 1 256px;
@@ -494,11 +471,13 @@ code {
     border-radius: var(--radius-sm);
     color: var(--text);
     font: inherit;
+    line-height: var(--control-line);
     transition: border-color .15s, box-shadow .15s;
 }
 
+/* The button inside it is taller than a line of text, so less padding keeps the field as tall as the others. */
 .field input[type="file"] {
-    padding: 9px 14px;
+    padding: 6px 14px;
 }
 
 .field input[type="file"]::file-selector-button {
@@ -578,6 +557,16 @@ code {
     padding: 12px 0;
 }
 
+/* A hint under a field would push that field up, so a row with a hint lines up at the top (#1935). What has no
+   label starts one label lower: the line of the label and the gap under it. */
+.form-row:has(.field-hint) {
+    align-items: flex-start;
+}
+
+.form-row:has(.field-hint) > :not(.field) {
+    margin-top: calc(11px * 1.55 + 6px);
+}
+
 /* ───────── Buttons ───────── */
 .btn {
     display: inline-flex;
@@ -590,6 +579,7 @@ code {
     font-weight: 600;
     font-size: 14px;
     font-family: inherit;
+    line-height: var(--control-line);
     transition: transform .08s, background .15s, border-color .15s, color .15s;
     background: var(--bg-2);
     color: var(--text);
@@ -635,6 +625,7 @@ code {
 .btn-sm {
     padding: 7px 13px;
     font-size: 13px;
+    line-height: inherit;
 }
 
 .btn-block {
@@ -1427,6 +1418,7 @@ details[open] > summary.catalog-row > .catalog-name::before {
     gap: 4px 20px;
     padding: 10px 0;
     font-size: 14px;
+    text-decoration: none;
 }
 
 .catalog-sum-name {
@@ -1435,6 +1427,13 @@ details[open] > summary.catalog-row > .catalog-name::before {
 
 .catalog-sum-label {
     font-weight: 600;
+    color: var(--accent-hi);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
+
+.catalog-sum:hover .catalog-sum-label {
+    color: var(--accent);
 }
 
 .catalog-sum-entries {
@@ -1624,6 +1623,18 @@ details[open] > summary.catalog-row > .catalog-name::before {
     margin: 0;
 }
 
+/* The table can be wider than its box and scroll in it. The change form stays as wide as the visible part, and in
+   it, so its fields stack on a phone (#1935). 16px is the padding of the cell. */
+.table-wrap:has(.glossary-edit) {
+    container-type: inline-size;
+}
+
+.glossary-edit .glossary-form {
+    position: sticky;
+    left: 16px;
+    max-width: calc(100cqi - 2 * 16px);
+}
+
 .glossary-form .checkbox {
     width: fit-content;
 }
@@ -1802,6 +1813,7 @@ details[open] > summary.catalog-row > .catalog-name::before {
 .pager .btn {
     padding: 9px 14px;
     font-size: 13px;
+    line-height: inherit;
 }
 
 .pager-status {
@@ -2379,6 +2391,7 @@ details[open] > summary.catalog-row > .catalog-name::before {
 
 .foot a {
     color: var(--text-dim);
+    text-decoration: none;
     transition: color .15s;
 }
 
@@ -2433,10 +2446,16 @@ details[open] > summary.catalog-row > .catalog-name::before {
     gap: 10px;
 }
 
+/* Two links in the footer's text, so they look like every other one (#1935). */
 .risk-note a,
 .foot-data-credit a {
     color: var(--accent-hi);
     text-decoration: underline;
+}
+
+.risk-note a:hover,
+.foot-data-credit a:hover {
+    color: var(--accent);
 }
 
 .foot-bottom {
@@ -2510,16 +2529,6 @@ details[open] > summary.catalog-row > .catalog-name::before {
     font-size: 13.5px;
     line-height: 1.5;
     color: var(--text-mute);
-}
-
-.cookie-bar-text a {
-    color: var(--accent-hi);
-    text-decoration: underline;
-    text-underline-offset: 2px;
-}
-
-.cookie-bar-text a:hover {
-    color: var(--accent);
 }
 
 .cookie-bar-form {
@@ -2679,6 +2688,11 @@ details[open] > summary.catalog-row > .catalog-name::before {
 
     .filter-actions {
         width: 100%;
+    }
+
+    /* On a line of their own, the buttons have no label to match. */
+    .form-row:has(.field-hint) > .filter-actions {
+        margin-top: 0;
     }
 
     .filter-actions .btn-primary {
@@ -2945,10 +2959,6 @@ details[open] > summary.catalog-row > .catalog-name::before {
 
 .legal-sec li strong {
     color: var(--text);
-}
-
-.legal-sec a {
-    color: var(--accent-hi);
 }
 
 @media (max-width: 880px) {

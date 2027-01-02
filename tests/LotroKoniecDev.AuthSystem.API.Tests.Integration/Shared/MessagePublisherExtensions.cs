@@ -28,16 +28,18 @@ internal static class MessagePublisherExtensions
     /// Tries again like the relay in production when the broker does not answer within the publisher's own
     /// limit, 10 seconds for a connect and 20 for a declaration (#1471), or cannot create a queue yet (#1856).
     /// Nothing is sent at that point, so the message never goes out twice, and any other failure is thrown at
-    /// once. The publisher waits for the confirmation with no limit, so
-    /// <see cref="RabbitMqBrokerFixture.WaitLimit"/> ends everything.
+    /// once. The publisher waits for the confirmation with no limit, so <paramref name="waitLimit"/> ends
+    /// everything.
     /// </summary>
+    /// <param name="waitLimit"><see cref="RabbitMqBrokerFixture.WaitLimit"/> when not given.</param>
     public static async Task PublishWhenReachableAsync(
         this IMessagePublisher publisher,
         string exchange,
         string routingKey,
         string type,
         string payload,
-        Guid messageId)
+        Guid messageId,
+        TimeSpan? waitLimit = null)
     {
         long attemptStart = 0;
 
@@ -50,7 +52,7 @@ internal static class MessagePublisherExtensions
             exception => IsRefusedDeclaration(exception) || IsTimedOut(exception, Stopwatch.GetElapsedTime(attemptStart)),
             $"The broker did not create the queues {RabbitMqTopology.EmailQueue}, {RabbitMqTopology.EmailDeadLetterQueue} "
             + $"and take the {type} message",
-            RabbitMqBrokerFixture.WaitLimit);
+            waitLimit ?? RabbitMqBrokerFixture.WaitLimit);
     }
 
     private static bool IsRefusedDeclaration(Exception exception) =>

@@ -10,7 +10,7 @@ namespace LotroKoniecDev.AuthSystem.API.Tests.Integration.Tests.Messaging;
 /// <summary>
 /// When <see cref="MessagePublisherExtensions.PublishWhenReachableAsync"/> may try again, on a stub publisher
 /// (#1856). A healthy broker never refuses a queue, so <see cref="RabbitMqMessagePublisherTests"/> stays green
-/// with a wrong rule. What happens at the limit is in <c>BrokerReadinessTests</c>.
+/// with a wrong rule. The wait itself is in <c>BrokerReadinessTests</c>.
 /// </summary>
 public sealed class PublishWhenReachableTests
 {
@@ -24,25 +24,50 @@ public sealed class PublishWhenReachableTests
     [InlineData(50)]
     public async Task PublishWhenReachableAsync_BrokerCannotCreateAQueueYet_TriesAgain(int classId)
     {
-        Answer(() => Task.FromException(Refused(Constants.InternalError, classId)));
+        Answer(_ => Task.FromException(Refused(Constants.InternalError, classId)));
 
         await PublishAsync();
 
         _tries.ShouldBe(2);
     }
 
-    [Fact]
-    public async Task PublishWhenReachableAsync_ThePublishersOwnLimitRanOut_TriesAgain()
+    /// <summary>
+    /// How the real publisher reports its limit on a declaration, and its limit on a connect.
+    /// </summary>
+    public static TheoryData<Exception> OwnLimitsThatRanOut() => new()
     {
-        Answer(async () =>
+        new OperationCanceledException("The publisher gave up on a silent broker."),
+        new BrokerUnreachableException(new OperationCanceledException("The handshake timed out."))
+    };
+
+    [Theory]
+    [MemberData(nameof(OwnLimitsThatRanOut))]
+    public async Task PublishWhenReachableAsync_ThePublishersOwnLimitRanOut_TriesAgain(Exception failure)
+    {
+        Answer(async _ =>
         {
             await Task.Delay(TimeSpan.FromSeconds(5.2));
-            throw new OperationCanceledException("The publisher gave up on a silent broker.");
+            throw failure;
         });
 
         await PublishAsync();
 
         _tries.ShouldBe(2);
+    }
+
+    /// <summary>
+    /// The publisher waits for the confirmation with no limit of its own.
+    /// </summary>
+    [Fact]
+    public async Task PublishWhenReachableAsync_BrokerNeverConfirms_ThrowsAtTheLimitWithTheQueuesAndTheTime()
+    {
+        Answer(cancellationToken => Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken));
+
+        TimeoutException exception = await Should.ThrowAsync<TimeoutException>(
+            () => PublishAsync(waitLimit: TimeSpan.FromSeconds(1)));
+
+        exception.Message.ShouldContain($"{RabbitMqTopology.EmailQueue}, {RabbitMqTopology.EmailDeadLetterQueue}");
+        exception.Message.ShouldContain("within 1 s");
     }
 
     /// <summary>
@@ -63,11 +88,21 @@ public sealed class PublishWhenReachableTests
     [MemberData(nameof(FailuresToReport))]
     public async Task PublishWhenReachableAsync_AnyOtherFailure_ThrowsItAfterOneTry(Exception failure)
     {
-        Answer(() => Task.FromException(failure));
+        Answer(_ => Task.FromException(failure));
 
-        Exception exception = await Should.ThrowAsync<Exception>(PublishAsync);
+        Exception exception = await Should.ThrowAsync<Exception>(() => PublishAsync());
 
         exception.ShouldBe(failure);
+        _tries.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task PublishWhenReachableAsync_ThePublisherCancelsAtOnce_ThrowsAfterOneTry()
+    {
+        Answer(_ => Task.FromException(new OperationCanceledException("A defect of the publisher.")));
+
+        await Should.ThrowAsync<OperationCanceledException>(() => PublishAsync());
+
         _tries.ShouldBe(1);
     }
 
@@ -78,7 +113,7 @@ public sealed class PublishWhenReachableTests
     /// <summary>
     /// The second try always succeeds.
     /// </summary>
-    private void Answer(Func<Task> firstTry) =>
+    private void Answer(Func<CancellationToken, Task> firstTry) =>
         _publisher.PublishAsync(
                 Arg.Any<string>(),
                 Arg.Any<string>(),
@@ -86,14 +121,15 @@ public sealed class PublishWhenReachableTests
                 Arg.Any<string>(),
                 Arg.Any<Guid>(),
                 Arg.Any<CancellationToken>())
-            .Returns(_ => ++_tries == 1 ? firstTry() : Task.CompletedTask);
+            .Returns(call => ++_tries == 1 ? firstTry(call.Arg<CancellationToken>()) : Task.CompletedTask);
 
-    private Task PublishAsync() =>
+    private Task PublishAsync(TimeSpan? waitLimit = null) =>
         _publisher.PublishWhenReachableAsync(
                 RabbitMqTopology.EmailsExchange,
                 RabbitMqTopology.EmailConfirmationRoutingKey,
                 type: "EmailConfirmationRequested",
                 payload: "{}",
-                Guid.NewGuid())
+                Guid.NewGuid(),
+                waitLimit)
             .WaitAsync(TestLimit);
 }

@@ -137,6 +137,47 @@ public sealed class BrokerReadinessTests
         exception.InnerException.ShouldBe(refusal);
     }
 
+    /// <summary>
+    /// The publish helper counts a cancellation as "not ready yet", so the answer before it must stay.
+    /// </summary>
+    [Fact]
+    public async Task TryUntilReadyAsync_BrokerRefusesAndThenTheClientGivesUp_StillReportsTheRefusal()
+    {
+        Exception refusal = Refused(Constants.InternalError, Refusal, classId: 50, methodId: 10);
+        int tries = 0;
+
+        TimeoutException exception = await Should.ThrowAsync<TimeoutException>(() => BrokerReadiness.TryUntilReadyAsync(
+            _ => Task.FromException(++tries == 1 ? refusal : new OperationCanceledException("The client gave up.")),
+            _ => true,
+            "The broker did not take the message",
+            ShortLimit).WaitAsync(TestLimit));
+
+        exception.Message.ShouldStartWith("The broker did not take the message within 1 s.");
+        exception.Message.ShouldContain("cluster_not_formed");
+        exception.InnerException.ShouldBe(refusal);
+    }
+
+    [Fact]
+    public async Task TryUntilReadyAsync_FirstAnswerComesAfterTheLimit_ReportsIt()
+    {
+        Exception refusal = Refused(Constants.InternalError, Refusal, classId: 50, methodId: 10);
+
+        TimeoutException exception = await Should.ThrowAsync<TimeoutException>(() => BrokerReadiness.TryUntilReadyAsync(
+            async cancellationToken =>
+            {
+                TaskCompletionSource limitReached = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                await using CancellationTokenRegistration registration = cancellationToken.Register(limitReached.SetResult);
+                await limitReached.Task;
+                throw refusal;
+            },
+            _ => true,
+            "The broker did not take the message",
+            ShortLimit).WaitAsync(TestLimit));
+
+        exception.Message.ShouldContain("cluster_not_formed");
+        exception.InnerException.ShouldBe(refusal);
+    }
+
     public static TheoryData<Exception> DefectsOfTheDeclaration() => new()
     {
         Refused(Constants.NotFound, "NOT_FOUND - no exchange 'lotro.accounts' in vhost '/'", classId: 40, methodId: 10),

@@ -5045,8 +5045,8 @@ works for `up` too. It does not.
   counts only the home page numbers. To count after one, restart `tms-api`, or wait for the next approval or import.
 
   `Progress of … catalog entries counted in … ms` (Information, event 1407) shows how long each count takes. It took 3
-  to 6 seconds on a local database held to a quarter of a CPU. When it takes much longer on production, read "Not
-  chosen" in the ADR's amendment of 2026-12-31 first. `Could not count the progress of the catalog entries` (a
+  to 6 seconds on a local database held to a quarter of a CPU, and 5 to 11 with the items in the catalog (#374). When
+  it takes much longer on production, read "Not chosen" in the ADR's amendment of 2026-12-31 first. `Could not count the progress of the catalog entries` (a
   Warning, event 1406) means that these pages use the last good count for now. When no count was good since the start,
   each such page view counts by itself, waits for it and can fail. The API tries again by itself: after a few seconds,
   then after 30 seconds, and then after twice as long each time, up to an hour. An approval or an import counts at

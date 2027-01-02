@@ -33,11 +33,15 @@ This file holds the detail a session needs when it changes the translation syste
   the catalog (#1974) and its sums on „Panel” (#372) read held numbers. A handler that schedules a rebuild asks for
   this count too. Any other one calls `ICatalogProgressRefreshScheduler.ScheduleCatalogCount()` right after its
   commit, with no `await` in between, as the catalog import does. #1422 needs it when it changes a total by hand. A
-  save changes neither number, so it never asks: this count takes 3 to 6 seconds on a quarter of a CPU.
+  save changes neither number, so it never asks: this count takes 3 to 6 seconds on a quarter of a CPU, and 5 to 11
+  with the items in the catalog (#374).
 - **A new category name of the game that stands in „Pozostałe” gets one line in `CatalogCategoryLines`** (spec 0008,
   #1974). The notice of the catalog import names it. A name with a colon mostly needs none. The zone of a category is
   never stored: every reader asks `CatalogCategoryPlaces` with the names of the quests and the deeds together
   (ADR-0086, amendment of 2026-12-31).
+- **A stored slot with the role `FoundName` shows and counts only while it has a live row** (#374, ADR-0086, amendment of
+  2027-01-02). It is the name of an item, which LOTRO Companion does not name, so it is never a missing text. A new
+  read of stored slots leaves it out too, and a test compares its answer with the read of the entry.
 - **Who wrote a row.** `Translation.SubmittedById` and `ApprovedById` describe the text in
   `TranslatedText`: the live text, or the waiting text on a row with nothing live (ADR-0078).
 - **A write of a row's Polish that a person sends names the text its page showed** (`If-Match`, #1589).

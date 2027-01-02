@@ -603,8 +603,9 @@ rows answer with them too. The API never refuses a text for a missing term.
 
 `memberships` are the places where a catalog entry uses this text (spec 0008), ordered by kind, name, DID and
 the place in the entry. An entry that names the text in two places is there twice. A quest or a deed that
-does not name the text but has it in its own file is there once, with the role `Other` (#1895). A text that an
-import removed keeps only the entries that name it. An empty list means that no entry names the text or has it,
+does not name the text but has it in its own file is there once, with the role `Other` (#1895). The name text of
+items lists every item with that name, with the role `FoundName` (#374). A text that an
+import removed keeps only the entries for which LOTRO Companion names it. An empty list means that no entry names the text or has it,
 still live, in its own file. Each one has a `catalog-entry` link to the entry (§8.8). The answers of a save and of a fill carry the
 same list without links, as they carry no links at all.
 
@@ -956,7 +957,9 @@ as every unknown address does.
 
 - **`slots`** are the texts that LOTRO Companion names for the object, in their order. For a quest or a deed the
   other live texts of its own file follow, in the order of `gossipId`, with the role `Other` and no
-  `objectiveIndex` (#1895). Nobody knows where the game shows those.
+  `objectiveIndex` (#1895). Nobody knows where the game shows those. An item starts with its name, with the role
+  `FoundName`, and only while that text has a live row (#374): Companion does not name it, so it is never missing. The
+  other roles of an item are the names of the attributes in Companion's file, such as `description`.
 - **`translation`** is the item `GET /translations` returns for the same row to the same caller, with the same
   links, so it has all a bulk approve needs. Only `place` is always `null`. The whole field is `null` when we have
   no live row for the text: it never came in an import, or an import removed it.
@@ -980,7 +983,7 @@ import (ADR-0086 §3). The `Other` texts are a second one, which looks up by kin
 Upload of one zip with the files of LOTRO Companion (spec 0008, ADR-0086), **admin only**, `multipart/form-data`:
 
 - form field `file`: the zip. It can be a zip of the whole `lotro-data` repository: the import reads
-  `quests.xml`, `deeds.xml`, and the two files of each category list (`enums/<list>.xml` and
+  `quests.xml`, `deeds.xml`, `items.xml`, and the two files of each category list (`enums/<list>.xml` and
   `labels/en/enum-<list>.xml`), from any folder. It ignores every other file, and the copies of a data file under
   `labels/`. The size limit is **256 MB** by default (`CatalogImport:MaxUploadBytes`); a larger file → **413**.
   The files it reads may have 128 MB together when they are unpacked (`CatalogImport:MaxUnpackedBytes`);
@@ -1012,7 +1015,8 @@ translation and schedules no rebuild of the players' file.
 
 - **`matchedSlots`** are the texts that have a live row at the time of the import, also a row with nothing to
   translate. **`danglingSlots`** are the others. Some are normal, because the files and our export can come from
-  different game versions.
+  different game versions. A name of an item that the import found and the game does not have is one of them too,
+  although no other answer calls it missing (#374).
 - **`warnings`** are notices, not errors. Each one has a `code`, the whole notice in English and its data, so a client
   can say it in its own language (#1952). `count` and `firstDid` are `null` for the two notices about names (#1974):
 
@@ -1031,7 +1035,7 @@ No file, or a missing, blank or too long label (`CompanionDataset.Label.NullOrEm
 | `errorCode` | When |
 |---|---|
 | `CatalogImport.NotAZip` | the file is not a zip, or its list of files is damaged |
-| `CatalogImport.NoKnownFile` | the zip has neither `quests.xml` nor `deeds.xml` |
+| `CatalogImport.NoKnownFile` | the zip has none of `quests.xml`, `deeds.xml` and `items.xml` |
 | `CatalogImport.SameFileTwice` | the zip has a file the import reads more than once |
 | `CatalogImport.CategoryListMissing` | a kind in the zip lacks one or both files of its category list. The answer names every missing file (#1974) |
 | `CatalogImport.UnpackedTooLarge` | the files the import reads are over the unpacked limit |

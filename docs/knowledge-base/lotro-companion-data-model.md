@@ -126,7 +126,7 @@ value under the same key — which is why key sets are byte-identical across loc
 
 | File | Size | Elements | Token-bearing fields (counts where sampled) |
 |---|---|---|---|
-| `items.xml` | 72.5 MB | 149,710 `<item>` | `description` (41,502), `pluralName`, `descriptionOverride` (3,246) |
+| `items.xml` | 72.5 MB | 149,710 `<item>` | `description`, `pluralName`, `descriptionOverride`, `label` (counted below for Update 50.3) |
 | `quests.xml` | 34.1 MB | 14,974 `<quest>` | `text` (93,996), `progressOverride` (50,001), `rawName` (14,974), `description` (14,643), `questArc` (1,580), `billboardOverride` (644) |
 | `deeds.xml` | 5.6 MB | 5,394 `<deed>` | `rawName`, `description`, `progressOverride`, `loreInfo` (~39k token labels) |
 | `skills.xml` | 6.3 MB | 11,486 | descriptions |
@@ -295,12 +295,47 @@ none of them malformed. All of them are texts of deeds:
 - Four texts are not in the text file of their own deed, unlike quests: one each in deeds 1879114136,
   1879114137, 1879114138 and 1879239085.
 
+## Where `items.xml` holds texts, and where the name of an item is (counted 2027-01-02, for #374)
+
+Counted in `items.xml` of `lotro-items-db` at `e444a5c1` (Update 50.3), against our own export of Update 50.4. The file
+has 152,208 records, 65,896 of them with texts, and 108,075 tokens, none of them malformed:
+
+| Place in the record | Tokens |
+|---|---|
+| `@description` | 62,574 |
+| `@pluralName` | 42,194 |
+| `stats/stat/@descriptionOverride` | 3,271 |
+| `stats/specialEffect/@label` | 36 |
+
+- **331 values in two of these places are plain words, not tokens:** 312 `descriptionOverride="-"` and 19 descriptions
+  such as "It Toggles". 475 more `pluralName` values are blank.
+- **All texts of one item are in one text file**, also the ones on inner elements. 3,317 named items have no
+  description. No text file of an item is a file of a quest or a deed.
+- An item names at most 12 texts. One description stands in up to 171 items.
+- **`class` is the category a player knows** ("Armour: Head", "Quest Item"). Its list is `ItemClass`, in `lotro-data`. 263
+  classes are in use, and only class 0 has no English name (`Undef`, 27 named items). The attribute `category` is an
+  internal type: 88% of the items are `ITEM`.
+
+**The name of an item has no token, but it has a key.** The game keeps it in the item's own text file under the GossipId
+228870261, the same number as in the `rawName` of most quests. Of the 65,886 items with a name and texts:
+
+| | Items |
+|---|---|
+| The file has that text, and all items of the file have one name | 65,565 |
+| The items of the file have different names (10 files) | 311 |
+| The file has no such text (5 files) | 10 |
+
+- In 65,560 of the 65,565 the text is Companion's name with at most a mark such as `[e]` behind it. Four "Yules Past"
+  boxes got "2019-2024" in Update 50.4, and one "Westernesse-make Longbow" is a "Staff" in the game's text.
+- One name text belongs to at most 41 items.
+- 3,584 more texts stand in the files of 2,695 items, and Companion names none of them. 2,779 of them have letters.
+
 ## Data acquisition for the TMS
 
 - **Primary: the `lotro-data` GitHub repo** — raw fetch
   `https://raw.githubusercontent.com/LotroCompanion/lotro-data/master/lore/quests.xml` (+
   `deeds.xml`, `enums/…`, `labels/en/enum-*.xml`), updated within days of each game update.
-  Items would come from `lotro-items-db` if ever needed.
+  The items come from `lotro-items-db` (`items.xml`), and the names of their classes from `lotro-data`.
 - Alternative: the packaged app data (`app/data/lore/`) or the SourceForge package chain
   (`software.xml` descriptor) — both lag the repo slightly. Version metadata:
   `data/config/params.txt` (`current.version.name=24.9 Update 48.5`).
@@ -318,7 +353,7 @@ none of them malformed. All of them are texts of deeds:
    `GossipId` is stored as `long`. If an id > 2^31 ever appears, verify their decimal rendering —
    non-issue today.
 4. **Names:** prefer `rawName` (`key:T:K`) as the name slot; the plain-DID label key is their
-   convenience alias. Don't confuse deeds' legacy `key="Lore_of_the_Blade"` slug with i18n keys.
+   convenience alias. An item has no `rawName`, but its name has a key of ours to find (the items above). Don't confuse deeds' legacy `key="Lore_of_the_Blade"` slug with i18n keys.
 5. **Version skew is normal** in both directions (their 48.5/48.8 vs our 48.7): tokens referencing
    rows we don't have yet (or that we soft-removed) must be tolerated as dangling, not errors.
 6. **No LICENSE anywhere** — attribution/contact is a courtesy decision, not a legal gate we can

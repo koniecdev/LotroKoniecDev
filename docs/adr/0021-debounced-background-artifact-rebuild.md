@@ -291,6 +291,9 @@ all data in the database's memory:
   translation list with a status filter took 981 ms. The plain list stayed under 700 ms and the editor under
   800 ms.
 - The first progress view right after a restart waits for the count: 5.6 to 5.8 s.
+- With the items in the catalog (86,910 entries with 391,816 stored texts, #374) one count took 5.2 to 10.8 s, next to
+  4.3 to 5.7 s without them in the same run. The first view of the start page after a restart waited 11.5 s once. So
+  the first upload of the items on production waits for #1980.
 - Nobody has measured how long the same count takes on the production database, whose storage is slower. Event 1407
   shows it.
 

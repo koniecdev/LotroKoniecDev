@@ -123,8 +123,8 @@ that answer (`CatalogEntryWalk`).
   of the entry's order, other texts included.
 - Ready previous and next links in the API's answer were the other option. They would save sending the whole entry
   (at most 243 texts today) with every editor page. They cost a contract field, a query and a link rule, and picking a
-  neighbour from the server's own list copies no rule of the server. Look at this again if entries get much longer
-  (#374).
+  neighbour from the server's own list copies no rule of the server. Look at this again if entries get much longer. The
+  items did not change it: an item has at most 13 texts (#374).
 
 ## References
 

@@ -1,13 +1,52 @@
 # ADR-0086: A catalog entry is an aggregate with its texts
 
-**Status:** Accepted (amended 2026-12-29, #1895 and #366; 2026-12-30, #1966; 2026-12-31, #1974)
+**Status:** Accepted (amended 2026-12-29, #1895 and #366; 2026-12-30, #1966; 2026-12-31, #1974; 2027-01-02, #374)
 **Date:** 2026-12-24
 **Decision-makers:** Solo maintainer (owner decisions of 2026-11-16 and 2026-12-24 on #363, of
-2026-12-24 on #368 and #375, and of 2026-12-26 and 2026-12-29 on #1895)
+2026-12-24 on #368 and #375, of 2026-12-26 and 2026-12-29 on #1895, and of 2027-01-02 on #374)
 **Related:** spec 0008 (the catalog; this ADR amends its model, its key, its DID range, its re-import
 rule and the type of a kind); ADR-0079 (how an aggregate loads its parts, amended for this ADR);
 ADR-0007 (what is not an aggregate); ADR-0011 (COPY); ADR-0023; ADR-0043; tickets #362 (epic),
 #363–#375, #1425, #1600
+
+## Amendment (2027-01-02, #374): the name of an item is found at the import and stored under a role of its own
+
+LOTRO Companion gives the name of an item only as plain words. Without a text for it, an item could show 100% with its
+name still in English. The game keeps that name in the file of the item's description, always under the GossipId
+228870261, so it can be found by a key and with no comparing of texts. The owner decided that the page of an item shows
+it and that it counts (2027-01-02). The rule is in spec 0008, "The name of an item".
+
+**The import stores it as the first slot of the item.** Everything the rule needs is in `items.xml`, and an import
+replaces all items together (§2), so the stored answer cannot become old. That is why the reason against stored "other"
+texts (amendment of 2026-12-29 for #1895) does not hold here: their keys come from our export, this key comes from
+Companion's file and a fixed number. The entry is built once, after the whole file is read, because the rule compares
+the names of all items of one game file.
+
+**The role is `FoundName`, not `Name`.** Companion does not name this text, so without a live row nothing is missing.
+With a role of its own every slot says that by itself. All three reads of stored slots leave such a slot out while it
+has no live row: the entry, the counts of the list and the memberships of a translation.
+
+**What it costs**
+
+- A new read of stored slots can forget that condition, and the compiler does not notice. So it needs a test that
+  compares its answer with the read of the entry, as for the "other" texts.
+- A change of the rule, or of the word, needs a new import of the items.
+- The answer of an upload counts a found name with no live row under `DanglingSlots`, although no page calls it
+  missing. There are 10 today.
+
+**Rejected**
+
+- **Work the name out on every read**, like the "other" texts: the same result, with a second rule in the SQL of three
+  reads and in the count after every approval.
+- **Store it only when our export has the text:** when Companion's files come first, a new item would have no name
+  until the next upload, and it could show 100% by mistake.
+- **The role `Name` and a list of the kinds that find it:** every read would need that list, and the query for the
+  "other" texts starts from all `Name` slots, which would be four times as many.
+- **Show it as missing when the game has no such text:** the owner decided that such an item shows no name.
+
+**A kind of the registry reads every value that starts with `key:`**, and its role is the name of the attribute. The
+maps of quests and deeds list every place instead, because their roles need the place. For `items.xml` such a list would
+refuse the real file: 331 of its values are plain words.
 
 ## Amendment (2026-12-31, #1974): the zone of an entry is worked out on every read, not stored
 
@@ -158,12 +197,15 @@ grow by 844 MB. So:
 - a record has at most 1,000 texts (the largest real one has 163). `GET /catalog-entries/{kind}/{did}` shows all
   texts of an entry to everybody, so this limit protects that read too;
 - a file has at most 500,000 rows, where an entry is one row and so is each of its texts (`quests.xml` has 196,897).
-  All of them stay in memory until the import ends;
+  All of them stay in memory until the import ends. A found name does not count, because the file does not hold it;
 - a save has at most 2,000 rows. A number of entries is no limit, because an entry can have 1 or 1,000 texts;
-- the files that are read have at most 128 MB together when they are unpacked (41 MB today).
+- the files that are read have at most 128 MB together when they are unpacked (41 MB today, and 113 MB with the items
+  of #374).
 
 Two files at the limit of rows made the process grow by 214 to 450 MB. That depends on the size of the records and on
 how much memory the process already held. A file with 4.4 million texts is refused in half a second.
+All three real files together, the items included, made it grow by about 325 MB, and the import took 81 s on a quarter
+of a CPU (measured for #374).
 An import that waits for another one already holds its files, so several uploads at once add up.
 
 **These limits are for records and texts, not for every possible file.** A file that looks like nothing Companion
@@ -308,8 +350,8 @@ label (amendment of 2026-12-29).
 ### 7. A role is text. A kind is an enum to write and text to read
 
 Quests and deeds use a fixed list of roles from spec 0008. The other kinds use the name of the XML
-attribute. LOTRO Companion decides when a new name appears, so an enum would need a change of ours each
-time.
+attribute, and our own `FoundName` for a name that the import found. LOTRO Companion decides when a new name
+appears, so an enum would need a change of ours each time.
 
 The list of kinds is ours. A Companion file becomes a kind only when our code learns to read it. So the
 domain uses the enum `CatalogKind`, and a misspelled kind does not compile. The database keeps the name
@@ -333,7 +375,8 @@ meet a kind it does not know. The rules:
 
 `Name` is never NULL and never blank, and one refused record rejects the whole upload (spec 0008). So a
 mapper gives a record with no name a fallback name, or leaves it out, before it builds the entry. 1,036
-records with texts have no name. Every quest and every deed has one.
+records with texts have no name. Every quest and every deed has one. The 14 items with no name are left out (#374):
+nobody would recognise them, and their texts stay in the translation list.
 
 In four files no record with texts has a name: emotes, houses, trait trees and legacies. To leave those
 records out would drop the whole kind, against Q1 of spec 0008, so they need a fallback name (#375). In

@@ -14,7 +14,8 @@
   them, #370, and the upload page with warnings that a client can translate, #1952. Amended 2026-12-31: the catalog
   starts with the zones and the groups, the list filters by a zone, and an upload without the lists of the category
   names is refused, #1974. Amended 2027-01-01: „Panel” shows the sums of the start page, with no address of their own
-  in the API, and every level range and group of that page has an address, #372)
+  in the API, and every level range and group of that page has an address, #372. Amended 2027-01-02: the items are in
+  the catalog, each with its name, which the import finds by its key, #374)
 - **Date:** 2026-07-06
 - **Author:** Artur Koniec (vision) — researched & structured by Claude
 - **Ticket:** epic **#362** (M7-00) + #363–#375 (M7-01…M7-13), #1895 (M7-14), #1952 (M7-16), #1968
@@ -57,12 +58,13 @@ catalog entry covers.
 | **Kind** | The entry's type. The domain uses the enum `CatalogKind`, the database keeps the name as text, and every page and API read keeps the text (ADR-0086 §7). **Every Companion lore file that carries `key:` tokens is a kind** (decided Q1), except the four files whose records have no id of their own (decided 2026-12-24); quests + deeds ship first, the rest follow via the harvester registry within the same epic. |
 | **TextSlot** | One translatable position within an entry: `(Role, ObjectiveIndex?, SortOrder)` → `(FileId, GossipId)`. The join to the Translation row is **logical by key**, never an FK — the row may not exist (dangling). The list of slots in an answer also holds the entry's **other texts**, which are not stored slots. |
 | **Other text** | A live row in the own text file of a quest or a deed that the entry does not name (#1895). The own file is the file of its `Name` text: the game keeps all texts of one quest together in one file. An entry of another kind has no other texts, and neither has an entry with no `Name` text. They are worked out on every read and never stored. |
-| **Role** | The slot's semantic function. **Curated taxonomy for quests/deeds** (derived from XML structure): `Name`, `Description`, `Bestowal`, `Objective`, `ObjectiveDialog`, `ObjectiveProgress`, `Billboard`, `EndDialog` (the line said when the player leaves the instance), `CompletionComment` (what an NPC says about the finished quest), `LoreInfo` (only in deeds: the story text of an objective, on the objective itself or on an element inside it, such as one page of a book); **attribute-derived for registry kinds** (e.g. `description`, `pluralName`, `title`). Stored as a bounded string. A text inside an objective carries the number of that objective. A progress text can stand outside all of them, for a condition that fails the whole quest, and then it has no number. A lore text there is read the same way, but no deed has one today. An answer has one more role, `Other`, for the entry's other texts. The catalog never stores it. |
+| **Found name** | The text that holds the name of an item (#374). Companion gives the name only as plain words, so the import finds the text by its key and stores it as the first slot, with the role `FoundName` ("The name of an item" below). Companion does not name it, so without a live row it is not missing: no page shows it or counts it. |
+| **Role** | The slot's semantic function. **Curated taxonomy for quests/deeds** (derived from XML structure): `Name`, `Description`, `Bestowal`, `Objective`, `ObjectiveDialog`, `ObjectiveProgress`, `Billboard`, `EndDialog` (the line said when the player leaves the instance), `CompletionComment` (what an NPC says about the finished quest), `LoreInfo` (only in deeds: the story text of an objective, on the objective itself or on an element inside it, such as one page of a book); **attribute-derived for registry kinds** (e.g. `title`; items have `description`, `pluralName`, `descriptionOverride` for the text of a stat, and `label` for the text of a special effect). Our own words start with a capital letter and the names of attributes with a small one. Stored as a bounded string. A text inside an objective carries the number of that objective. A progress text can stand outside all of them, for a condition that fails the whole quest, and then it has no number. A lore text there is read the same way, but no deed has one today. An answer has one more role, `Other`, for the entry's other texts. The catalog never stores it. |
 | **Zone** | A land of the game, such as Moria. It is no row of ours: we work it out on every read from the names of the categories ("The start page" below). It joins its quests and its deeds, and it can have **parts**, such as "The Great Delving". |
 | **Group** | Where a category stands on the start page: „Krainy” for the zones, or one of nine others, such as „Fabuła”. |
-| **Harvester registry** | Code-side (static) per-file config for the long-tail kinds: file name → kind, record element, id/name/category attributes. One registry row, one line in the `CatalogKind` enum and one fixture per kind — no per-kind parser code. |
+| **Harvester registry** | Code-side (static) per-file config for the long-tail kinds: file name → kind, record element, id/name/category attributes, category list, the number that means no category, and the key of the name when the file has none. One registry row, one line in the `CatalogKind` enum and one fixture per kind — no per-kind parser code. That holds for a file with the shape of `items.xml`: one record element, a name and a category list (#374). A file with several record elements, no names or no categories needs more (#375). |
 | **Companion dataset** | One uploaded snapshot of LOTRO Companion's `lore/*.xml` files (e.g. "Update 48.5"). Replace-per-kind on import; carries a freeform label + import stats. |
-| **Dangling slot** | A slot whose `(FileId, GossipId)` matches no live Translation row (version skew or our soft-removal). Kept, counted, hidden from progress denominators. |
+| **Dangling slot** | A slot whose `(FileId, GossipId)` matches no live Translation row (version skew or our soft-removal). Kept, counted, hidden from progress denominators. A found name with no live row is counted only in the answer of an upload. |
 | **Membership** | The reverse view: the catalog entries (+roles) a given translation row belongs to, as a named text or as an other text. One row can belong to many entries; most rows belong to none ("uncategorized"). |
 | **Entry progress** | Per-entry counters over its non-dangling slots and its other texts: `Total / Approved / Draft / NeedsReview / Untranslated`. "Complete" = all Approved. A slot whose row is `NothingToTranslate` (#1421) is in no counter, `Total` included, as in every other progress number. |
 
@@ -119,15 +121,18 @@ catalog entry covers.
   row had no approved version before. A row that had one gets it back from its history (spec 0014). Only an import
   takes a text out, when the English changed or disappeared.
 - One form can approve at most 511 texts, because a form takes 1,024 fields. With more, the admin gets the bad
-  request page. The longest quest has 243 texts, and #374 checks the kinds it brings.
+  request page. The longest quest has 243 texts, and an item has at most 13 (#374).
+
+**Known gap of the items (#374, counted on Update 50.4, not a decision of the user):** 2,695 items have 3,584 more texts
+in their game files that Companion does not name, 2,779 of them with letters. The catalog does not show them, so such an
+item can stand at 100% with some English left. They stay in the normal translation list.
 
 ## Out of scope
 
-- **Name slots for kinds whose XML carries no name token.** Quests/deeds emit `rawName`
-  (`key:T:K`); some kinds (observed: items) expose the name only as an inline string + DID-keyed
-  label, which carries no `(FileId, GossipId)`. Those kinds get description/pluralName/… slots
-  but **no Name slot** — and there is **no text-matching fallback** (join on keys, never text).
-  Honest per-kind coverage; revisit only if a deterministic name source appears.
+- **Finding a name by comparing texts.** Quests and deeds emit `rawName` (`key:T:K`). Some kinds (observed: items) give
+  the name only as an inline string, with no `(FileId, GossipId)`. There is **no text-matching fallback** (join on keys,
+  never text). For items a source with a key was found, so their name is in the catalog (owner decision of 2027-01-02,
+  #374). Each kind of #375 is checked for the same.
 - **Auto-fetch from the `lotro-data` GitHub repo** — decided (Q2): the epic ships
   admin-uploads-a-zip, same trust and offline model as `exported.txt`. A "fetch latest from
   GitHub" button is a named fast-follow after the epic.
@@ -160,8 +165,10 @@ catalog entry covers.
 - All-or-nothing: each of these rejects the whole upload (422, ProblemDetails with collected errors capped
   like the text import), and there are no partial datasets:
   - any XML parse failure;
-  - a known text place whose value is neither blank nor a well-formed token (`key:<int>:<long>`, ASCII
-    digits only). A blank value means that the game has no text there;
+  - a known text place of a quest or a deed whose value is neither blank nor a well-formed token
+    (`key:<int>:<long>`, ASCII digits only). A blank value means that the game has no text there. In a registry kind a
+    value that does not start with `key:` is no text and refuses nothing, because 331 values in `items.xml` are "-" or
+    a note of the game's developers. A value that starts with `key:` and is broken refuses the upload there too;
   - an objective with no readable number, or a level that is not a number;
   - a DID that is missing or outside 1879048192 to 2147483647 (ADR-0086);
   - a name longer than 256 characters or a category longer than 100. The English name of a category counts
@@ -174,8 +181,8 @@ catalog entry covers.
   - the same DID in two entries of one file;
   - a file that is not a zip, or a zip whose files cannot be unpacked;
   - a kind whose category list lacks one or both of its files (#1974);
-  - files that have more than 128 MB together when they are unpacked. Only the files we read count (41 MB in
-    Update 50.3).
+  - files that have more than 128 MB together when they are unpacked. Only the files we read count (113 MB in
+    Update 50.3, 73 MB of them `items.xml`).
 - The answer to a refused upload names the number of errors and shows the first 10, from all files together,
   each with its file, its line and its DID. A message is cut at 300 characters, because it can repeat a value
   of the file.
@@ -189,17 +196,19 @@ catalog entry covers.
   attributes are read. One thing is not silent: a token in an attribute that is not on that list gives a
   warning, one per place with a count (at most 100 places), because the catalog would lose its role and its
   place without a trace. A text of the entry's own file still shows, as an other text. A text of another file
-  would be lost completely.
+  would be lost completely. A registry kind reads a token in every attribute of the record and of the elements inside
+  it, so a new attribute needs no change of ours. If one attribute lost its tokens one day, the only sign would be a
+  lower number of texts in the answer of the upload.
   `questArc` gives none: it names a story line, not a text of the quest, and arcs are out of scope (#386).
   A file yielding **zero** entries is treated as malformed (422), not as "delete all". This is about files
   with records, such as quests and deeds. A category file is not one of them: when both files of a category
   list are there but give no names, the codes stay and the import warns.
-- Only a record with texts becomes an entry. A record with none is skipped, and so is a quest or a deed
+- Only a record with texts becomes an entry. A record with none is skipped, and so is a quest, a deed or an item
   with no name. Each of the two reasons gives one warning with a count. The order of the texts in the
-  file is the order of the slots.
+  file is the order of the slots, and the name of an item stands before them.
 - Entry fields: `Name` = inline English `name=` attribute (display convenience; its *translation*
-  lives in the `Name` slot via `rawName`'s token). `Name` is never blank; ADR-0086 says what a mapper
-  does with a record that has no name. `Category` = the English label of its code, or the code as text when the list
+  lives in the `Name` slot via `rawName`'s token, or in the found name of an item). `Name` is never blank; ADR-0086
+  says what a mapper does with a record that has no name. `Category` = the English label of its code, or the code as text when the list
   gives it no name. Quests and deeds have a list each
   (`QuestCategory`, `DeedCategory`), and the same number means different things in them: 9 is "Hoarhallow"
   for quests and "Class" for deeds. So each kind names its list (owner decision on #365, 2026-12-28), and a
@@ -207,14 +216,17 @@ catalog entry covers.
   `labels/en/enum-<list>.xml`. When a kind in the zip lacks one of them, the whole upload is refused (422), and the
   answer names every missing file of every kind (owner decision of 2026-12-31, #1974): without the names every row of
   the start page would be a number. A zip with only the deeds needs only the list of the deeds. A code that the list
-  gives no name keeps its number, and the import gives one warning with a count. `Level` = `level=` when
-  present. Two values are codes, not levels: `-1` means the level of the character and `-2` the level of the
-  skirmish (`ChallengeLevel` in LOTRO Companion). 2,280 of 15,489 quests carry one (Update 50.3), so a sort
+  gives no name keeps its number, and the import gives one warning with a count. The category of an item is its
+  item class (`class=`, with the list `ItemClass`), such as "Armour: Head". Class 0 has no name in that list, so it
+  means no category, and only for items: in other lists 0 is a real category. `Level` = `level=` when
+  present, for an item the level of the item and not the level a character needs. Two values are codes, not levels:
+  `-1` means the level of the character and `-2` the level of the skirmish (`ChallengeLevel` in LOTRO Companion). 2,280 of 15,489 quests carry one (Update 50.3), so a sort
   and a page must not treat them as low levels.
 - **Two notices about the start page** (#1974). One names the categories that no rule places, so somebody can add
   their lines. It leaves out a bare number, which has the warning above. The other one names the zones that the
   catalog did not have before this import. A catalog that had no zone at all gives none, or it would list every one.
-  Both name only what the uploaded files bring, and both stand under the data file that brought it.
+  Both name only what the uploaded files bring, and both stand under the data file that brought it. Both are about
+  quests and deeds only: an item class such as "Armour: Head" would read as the zone "Armour".
 - The dataset row records: freeform label (admin-entered, e.g. "24.9 / U48.5"), counts
   (entries, slots, matched, dangling, per kind), `ImportedAt`, `ImportedById`. History appends;
   the newest row is "current" (display-only metadata — slots/entries themselves are the truth).
@@ -235,6 +247,19 @@ catalog entry covers.
   not an other text, and it is not dangling either, because nobody names it. Two entries can share one file
   (three pairs today), and then each one shows here the texts that only the other one names. An entry's own
   `Name` text says which file is its own, also when that text has no live row.
+- **The name of an item** (owner decision of 2027-01-02, #374). The game keeps it in the same file as the item's
+  description, always under the GossipId 228870261. The import stores it as the first slot of the item, with the role
+  `FoundName`:
+  - an item with no description takes the file of its first text. No item has texts in two files;
+  - the name is used only when all items of that file have one name. The names are compared with each other, never with
+    a text of the game. In a file with different names no item gets one;
+  - while that text has no live row, no page shows the slot, and it counts neither in the total nor in `MissingSlots`.
+    When an export brings the text, the name shows with no new catalog import. The editor does not lead from a removed
+    name text to the item either;
+  - items that share the file and the name share the text, so one approval counts for all of them (at most 41).
+
+  Of the 65,886 items of Update 50.3, 65,565 show a name, 311 stand in a file with different names, and for 10 the file
+  has no such text. In five items the game's own name differs from Companion's word, and the game's one is shown.
 - One row may appear in many entries (shared strings) — memberships are a list. Rows with no
   membership remain exactly where they are today: the flat list. **Nothing about the flat
   workflow regresses.**
@@ -247,8 +272,8 @@ catalog entry covers.
 ### The start page: zones and groups (#1974)
 
 - **`/catalog` starts with the zones and the groups, not with a list.** Each zone stands there once, with its quests
-  and its deeds: the level, the number of entries and the share of approved texts, with a bar for each kind. The two
-  links „Wszystkie zadania” and „Wszystkie czyny” open the whole lists.
+  and its deeds: the level, the number of entries and the share of approved texts, with a bar for each kind. The
+  links „Wszystkie zadania”, „Wszystkie czyny” and „Wszystkie przedmioty” open the whole lists.
 - **We keep the groups in code** (`CatalogCategoryLines`), because no data says which name is a zone. The first rule
   that fits decides, and it reads the name only:
   1. a line by hand for this name, such as the deeds "Southern Mirkwood", which belong to Mirkwood;
@@ -281,6 +306,9 @@ catalog entry covers.
 - **On the list the chosen zone or category stands in the form** as „Shire · zmień”, and the link leads back to the
   start page. The other filters keep it. „Wyczyść” clears them and keeps the kind and the chosen name. After a change
   of the kind, a name that the other kind lacks gives an empty list.
+- **A kind that is not on the start page has its categories in its own list** (#374). Each category in the table links
+  to the list of that category, and „zmień” leads from there back to the whole list of the kind. On the whole list there
+  is no „zmień”.
 - **The search box** looks for quests by name on Enter. A small script also hides the names that do not match while
   the reader types; without it every name stays there. It also finds a part by its whole name, as the list writes it
   ("Moria: The Great Delving"), and it closes again only the zones and groups that it opened itself.
@@ -367,7 +395,8 @@ catalog entry covers.
   not use the text gives only the way back.
 - **The panel „W katalogu”** lists every place of the text: kind, name, role and step, one line per entry, with a
   link to the entry's page. With `?entry=` it shows only when the text has more places than the one the page
-  already names. Without the param, this panel is the only thing the editor has more than before.
+  already names. Without the param, this panel is the only thing the editor has more than before. One text can stand in
+  171 items, so the panel shows the first 10 entries and folds the rest under „Pokaż pozostałe (N)” (#374).
 
 ## Contract
 
@@ -377,8 +406,8 @@ catalog entry covers.
   (Admin; `DisableAntiforgery` like the text import; size cap via settings, default 256 MB
   compressed, because a zip of the whole `lotro-data` repo has 110 MB). Response `CatalogImportSummary {
   DatasetLabel, PerKind: [{ Kind, Entries, Slots, MatchedSlots, DanglingSlots }], Warnings: [{ Code, Message,
-  File, Count?, FirstDid?, Details }] }`. It counts only
-  named texts, because it reports on the uploaded files. A warning carries its data and not only an English
+  File, Count?, FirstDid?, Details }] }`. It counts the stored texts: the ones the files name and the found names. A found name with no live row is in `DanglingSlots`, although
+  no page calls it missing (10 items today). A warning carries its data and not only an English
   sentence, because the website shows every one of them in Polish (#1952). ADR-0044 §4 took no such fields for the
   errors of the text import, whose English stands in a drawer under a Polish headline. Errors: 400 no file, or a missing, blank or too long
   label / 401 / 403 / 413 over the size cap / 422 malformed-or-empty (ProblemDetails). The service document
@@ -407,7 +436,8 @@ catalog entry covers.
 - **Membership:** `GetTranslation` response gains
   `Memberships: [{ Did, Kind, Name, Role, ObjectiveIndex? }]` (empty list for uncategorized), each with a
   `catalog-entry` link to the entry. One item per slot, so an entry can be there twice. A quest or a deed
-  that does not name the text but has it in its own file is there once, with the role `Other`. The answers of a save
+  that does not name the text but has it in its own file is there once, with the role `Other`. The name text of items
+  lists each of them with the role `FoundName`, and none of them once an import removed that text. The answers of a save
   and of a fill of identical rows carry the same list without links, as they carry no links at all.
 - **Upload form:** a second panel on `/import-export`, drawn only when the service document has the link
   `catalog-import`, also when there is no game version or the version list fails. The answer stands in that panel, with
@@ -455,9 +485,10 @@ catalog entry covers.
       ticks every approvable slot that is not in "Do ponownego sprawdzenia" (#370).
 - [x] Catalog import alone never schedules an artifact rebuild and never mutates any
       `Translations` row (byte-identical rows incl. timestamps).
-- [ ] A registry-kind fixture (items) harvests exactly its token-bearing attributes as slots
-      (description/pluralName), invents **no** Name slot, and lands under its own kind without
-      touching quest/deed data (replace-per-kind proof across tiers).
+- [x] A registry-kind fixture (items) harvests exactly its token-bearing attributes as slots
+      (description/pluralName and the ones inside the record), finds the name only where every item of the game file has
+      the same one, and lands under its own kind without touching quest/deed data (replace-per-kind proof across tiers,
+      #374).
 - [x] The frontend shows the LOTRO Companion credit (footer/about) once catalog pages ship.
 - [ ] Authorization: import is Admin-only (403 for translator — the wrong-role matrix extends per
       AUDIT-TEST-02); reads need a signed-in user (#1955); SSR purity gate stays green with the new pages.
@@ -495,6 +526,16 @@ catalog entry covers.
   `travelsMap.xml`, `pvp.xml` and `non_imbued_legacies.xml` the records with texts have no id of their
   own, so they are not kinds (decided 2026-12-24). 1,036 records with an id and texts have no name,
   none of them a quest or a deed.
+
+### Business decisions — resolved by the user, 2027-01-02 (#374)
+
+- **The page of an item also shows its name as a text to translate, and the name counts in the progress.** It is found
+  by its key and never by comparing texts: the text with GossipId 228870261 in the same game file as the item's
+  description, used only when all items of that file have one name. An item with no such text, or from a file with
+  different names, shows no name. The accepted cost: an item reaches 100% only when its name is approved too.
+
+Not a decision of the user, but our working rule: the first upload of `items.xml` on production waits for #1980, because
+every approval counts the whole catalog again, and with the items that count reads almost twice as many stored texts.
 
 ### Business decisions — resolved by the user, 2026-12-31 (#1974)
 
@@ -570,7 +611,8 @@ catalog entry covers.
 - One current Companion dataset at a time (per kind); no per-version catalog snapshots.
 - Import cadence ≈ once per game update, admin-driven, one at a time. Volumes: ≈20k entries / ≈220k slots
   for quests+deeds; ≈120k entries / ≈375k slots at full registry coverage (counted 2026-12-24). The real quests
-  and deeds import in one request in 14 s on a PC, and in 48 s with the database on a quarter of a CPU (#366).
+  and deeds import in one request in 14 s on a PC, and in 48 s with the database on a quarter of a CPU (#366). With
+  the items the catalog has 86,910 entries and 391,816 slots, and all three kinds import in 81 s there (#374).
 - Companion's XML schema evolves additively in practice; the importer does not break on something new
   inside a known file. "Import & dataset lifecycle" says what it reads and what it skips.
 - The existing editor, upsert, approve, bulk-approve, artifact and distribution slices remain the
@@ -605,7 +647,7 @@ catalog entry covers.
 | M7-09 | #371 | FE: editor catalog context | #368, #1895 | breadcrumb, prev/next, next-untranslated |
 | M7-10 | #372 | FE: the progress of each level range and group on „Panel” | #367, #1974 | sums of the numbers of the start page, no new endpoint; an address for each range and group |
 | M7-11 | #373 | E2E: atomic quest translation loop | #366, #369–#371, #1952 | Playwright scenario per the E2E acceptance criterion |
-| M7-12 | #374 | Harvester registry + items kind | #366 | generic token harvester over registry config; `items.xml` (152,275 records, 65,948 with texts — descriptions/pluralName, **no Name slot**); fixture + integration tests |
+| M7-12 | #374 | Harvester registry + items kind | #366 | generic token harvester over registry config; `items.xml` (152,275 records, 65,948 with texts — descriptions, plural names, texts of stats and effects, and the name found by its key); fixture + integration tests |
 | M7-13 | #375 | Long-tail kinds via registry | #374 | NPCs, skills, traits, titles, emotes, factions, effects, sets, … — one registry row + one `CatalogKind` line + one fixture each; kind dropdown fed from data |
 | M7-14 | #1895 | The texts of a quest's own file that Companion does not name | #368 | role `Other` in the detail and in the memberships, counted in the progress; one shared query for the list and the page of an entry |
 | M7-16 | #1952 | FE: the upload page for the catalog zip | #366 | a form on `/import-export`, admin only |

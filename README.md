@@ -339,8 +339,8 @@ Blazor frontend (**M3**) and the deployment pipeline (**M6** — Docker Compose 
 Neon Postgres, staging → production promotion) are built and **deployed** (see the live link above).
 Next up: a
 **game-content catalog** layer over the flat rows (M7 — started: the database tables, the API, the upload of its data,
-the start page with the zones of the game and its sums on „Panel”, the list of quests and deeds and the page of one
-entry exist) and a **desktop player app** (M4, Avalonia) — a GUI over the same patcher engine and TMS download. Backlog and
+the start page with the zones of the game and its sums on „Panel”, the list of quests, deeds and items and the page of
+one entry exist) and a **desktop player app** (M4, Avalonia) — a GUI over the same patcher engine and TMS download. Backlog and
 milestones: GitHub issues (`M{milestone}-{nn}` titles).
 
 ## License & disclaimer

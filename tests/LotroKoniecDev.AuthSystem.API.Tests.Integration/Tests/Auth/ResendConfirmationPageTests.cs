@@ -66,7 +66,7 @@ public sealed partial class ResendConfirmationPageTests : EndpointsTestBase
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
 
         string html = await response.Content.ReadAsStringAsync();
-        html.ShouldContain("link z maila nie przyszedł? <a href=\"/Account/Register\">Zarejestruj się →</a>");
+        html.ShouldContain("nie przyszedł link do rejestracji? <a href=\"/Account/Register\">Zarejestruj się →</a>");
         html.ShouldNotContain("/Account/ResendConfirmation");
     }
 

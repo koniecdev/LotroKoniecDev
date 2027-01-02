@@ -80,7 +80,8 @@ both alone.
   silently eat the page's own policy (on a minimal-API endpoint the winner is the other way round).
 - A page budget counts **POSTs only**: a Razor Page is one endpoint for GET and POST, so a
   send-sized budget would be spent on page views (ADR-0046's lesson, also in
-  `forgot-password-limit`).
+  `forgot-password-limit`). The pages behind a mailed link are the exception: `auth-endpoint-limit`
+  counts their views too, because such a view can read the database.
 - **Mail sent to a caller-typed address gets a second budget keyed by the recipient's inbox**, not
   the IP, because an attacker rotating IPs gets a fresh IP budget every time (ADR-0055;
   registration, password reset, resend confirmation and e-mail change each have one). The key is a

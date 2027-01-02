@@ -1,6 +1,8 @@
 using FluentValidation;
 using FluentValidation.Results;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using LotroKoniecDev.AuthSystem.API.ApiErrors;
 using LotroKoniecDev.AuthSystem.API.Common;
 using LotroKoniecDev.AuthSystem.API.Extensions;
@@ -65,9 +67,12 @@ internal sealed partial class RequestRegistration : IApiEndpoint
                 return Result.Failure(validationResult.ToValidationError(nameof(RequestRegistration)));
             }
 
+            // The validator let only accepted documents through, so this is the time of both consents.
+            RegistrationRequested message = new(command.Email, _timeProvider.GetUtcNow());
+
             return await _responseTimeFloor.HoldAsync(
                 ResponseTimeFloors.Registration,
-                () => QueueMailAsync(command, cancellationToken));
+                () => QueueMailAsync(message, cancellationToken));
         }
 
         public Handler(
@@ -90,20 +95,42 @@ internal sealed partial class RequestRegistration : IApiEndpoint
             _logger = logger;
         }
 
-        private async Task<Result> QueueMailAsync(Command command, CancellationToken cancellationToken)
+        /// <summary>
+        /// The permit is the last step before the commit, so a database that is down uses up nobody's budget.
+        /// A replay after a passing error writes a new row and takes no second permit. If only the commit's
+        /// answer was lost, the person gets two good links instead of an error page.
+        /// </summary>
+        private async Task<Result> QueueMailAsync(RegistrationRequested message, CancellationToken cancellationToken)
         {
-            if (!_mailboxThrottle.TryAcquire(MailboxKey.FromNormalizedEmail(_userManager.NormalizeEmail(command.Email))))
+            bool permitTaken = false;
+
+            // With EnableRetryOnFailure on, EF refuses our own transaction outside an execution strategy.
+            IExecutionStrategy executionStrategy = _db.Database.CreateExecutionStrategy();
+
+            return await executionStrategy.ExecuteAsync(async () =>
             {
-                LogMailboxThrottled(_logger, command.Email.MaskEmail());
-                return Result.Failure(AuthErrors.RegistrationMailboxThrottled);
-            }
+                _db.ChangeTracker.Clear();
 
-            // The validator let only accepted documents through, so this is the time of both consents.
-            _outboxWriter.Enqueue(new RegistrationRequested(command.Email, _timeProvider.GetUtcNow()));
-            await _db.SaveChangesAsync(cancellationToken);
+                await using IDbContextTransaction transaction =
+                    await _db.Database.BeginTransactionAsync(cancellationToken);
 
-            return Result.Success();
+                _outboxWriter.Enqueue(message);
+                await _db.SaveChangesAsync(cancellationToken);
+
+                permitTaken = permitTaken || TryTakePermit(message.Email);
+                if (!permitTaken)
+                {
+                    LogMailboxThrottled(_logger, message.Email.MaskEmail());
+                    return Result.Failure(AuthErrors.RegistrationMailboxThrottled);
+                }
+
+                await transaction.CommitAsync(cancellationToken);
+                return Result.Success();
+            });
         }
+
+        private bool TryTakePermit(string email) =>
+            _mailboxThrottle.TryAcquire(MailboxKey.FromNormalizedEmail(_userManager.NormalizeEmail(email)));
 
         [LoggerMessage(EventId = EventIds.RegisterMailboxThrottled, Level = LogLevel.Warning, Message = "Registration refused for {Email}: the registration budget of the inbox is spent")]
         private static partial void LogMailboxThrottled(ILogger logger, string email);

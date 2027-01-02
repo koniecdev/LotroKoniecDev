@@ -239,6 +239,7 @@ internal static class EventIds
     public const int RegistrationLinkSent = 2774;
     public const int RegistrationAddressTaken = 2775;
     public const int RegistrationAddressReserved = 2776;
+    public const int RegistrationAddressErased = 2777;
 
     // Reviewer role given or taken away by the admin (2790-2799, #1488). 2780-2789 is reserved for the
     // security event trail (#695).

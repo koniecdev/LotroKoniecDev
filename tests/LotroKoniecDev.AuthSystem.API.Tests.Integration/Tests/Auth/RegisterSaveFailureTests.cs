@@ -7,6 +7,8 @@ using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Bases;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Factories;
 using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Register;
 using LotroKoniecDev.AuthSystem.Persistence;
+using LotroKoniecDev.AuthSystem.Persistence.DbContexts;
+using LotroKoniecDev.AuthSystem.Persistence.Outbox;
 
 namespace LotroKoniecDev.AuthSystem.API.Tests.Integration.Tests.Auth;
 
@@ -19,8 +21,7 @@ public sealed class RegisterSaveFailureTests : EndpointsTestBase
     private static readonly Uri RegisterEndpoint = new("auth/register", UriKind.Relative);
 
     /// <summary>
-    /// EF replays the save on its own, and the permit is taken before it, so the replay spends no second one:
-    /// the inbox still has the rest of its budget.
+    /// The replay writes one row and spends one permit, so the inbox still has the rest of its budget.
     /// </summary>
     [Fact]
     public async Task Register_ShouldQueueOneMessageAndSpendOnePermit_WhenATransientFailureHitsTheWrite()
@@ -42,6 +43,60 @@ public sealed class RegisterSaveFailureTests : EndpointsTestBase
             using HttpResponseMessage next = await ApiClient.Http.PostAsJsonAsync(RegisterEndpoint, request);
             next.StatusCode.ShouldBe(HttpStatusCode.Accepted);
         }
+    }
+
+    /// <summary>
+    /// The commit landed and only its answer was lost. The person gets the usual answer, one permit is spent,
+    /// and the replay's second row only brings a second good link.
+    /// </summary>
+    [Fact]
+    public async Task Register_ShouldAcceptAndSpendOnePermit_WhenTheAnswerOfTheCommitIsLost()
+    {
+        // Arrange
+        RegisterRequest request = NewRequest();
+        Factory.DbCommitFailures.FailNextCommitAfterItLands(
+            eventData => eventData.Context is AuthDbContext db
+                         && db.ChangeTracker.Entries<OutboxMessage>()
+                             .Any(entry => entry.Entity.Type == nameof(RegistrationRequested)),
+            CreateTransientFailure);
+
+        // Act
+        using HttpResponseMessage response = await ApiClient.Http.PostAsJsonAsync(RegisterEndpoint, request);
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.Accepted);
+        Factory.DbCommitFailures.FailuresInjected.ShouldBe(1);
+        (await OutboxAssertions.CountOutboxRowsAsync(Factory, nameof(RegistrationRequested))).ShouldBe(2);
+
+        for (int permit = 1; permit < AccountBudgets.RegistrationPermitLimit; permit++)
+        {
+            using HttpResponseMessage next = await ApiClient.Http.PostAsJsonAsync(RegisterEndpoint, request);
+            next.StatusCode.ShouldBe(HttpStatusCode.Accepted);
+        }
+    }
+
+    /// <summary>
+    /// The form is the only way for a new person to get a mail, so an outage must not use up their tries.
+    /// </summary>
+    [Fact]
+    public async Task Register_ShouldSpendNoPermit_WhenTheDatabaseIsDown()
+    {
+        // Arrange
+        RegisterRequest request = NewRequest();
+        Factory.DbCommandFailures.FailEvery(IsOutboxInsert, CreatePermanentFailure);
+        for (int attempt = 0; attempt < AccountBudgets.RegistrationPermitLimit; attempt++)
+        {
+            using HttpResponseMessage failed = await ApiClient.Http.PostAsJsonAsync(RegisterEndpoint, request);
+            failed.StatusCode.ShouldBe(HttpStatusCode.InternalServerError);
+        }
+
+        Factory.DbCommandFailures.Disarm();
+
+        // Act
+        using HttpResponseMessage response = await ApiClient.Http.PostAsJsonAsync(RegisterEndpoint, request);
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.Accepted);
     }
 
     [Theory]

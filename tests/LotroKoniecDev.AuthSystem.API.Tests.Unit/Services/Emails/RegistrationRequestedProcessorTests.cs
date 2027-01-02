@@ -9,6 +9,7 @@ using LotroKoniecDev.AuthSystem.API.Services.Emails;
 using LotroKoniecDev.AuthSystem.API.Tests.Unit.Shared;
 using LotroKoniecDev.AuthSystem.Domain.Aggregates.ApplicationUsers.Entities;
 using LotroKoniecDev.SharedKernel.BuildingBlocks;
+using LotroKoniecDev.SharedKernel.Constants;
 using LotroKoniecDev.SharedKernel.Monads;
 using NSubstitute;
 using Shouldly;
@@ -67,6 +68,22 @@ public sealed class RegistrationRequestedProcessorTests
             .SendRegistrationAttemptedNoticeAsync(owner.Id, owner.Email, Arg.Any<CancellationToken>());
         await _emailSender.DidNotReceiveWithAnyArgs().SendRegistrationLinkAsync(default!, default!, default);
         LoggedEvent().ShouldBe((EventIds.RegistrationAddressTaken, LogLevel.Information));
+    }
+
+    [Fact]
+    public async Task ProcessAsync_TheAddressIsAnErasedAccountsMarker_SucceedsAndMailsNobody()
+    {
+        string marker = $"{AnonymizationConstants.EmailPrefix}{Guid.NewGuid():N}{AnonymizationConstants.EmailDomain}";
+        ApplicationUser erased = new() { Id = Guid.CreateVersion7(), Email = marker, PasswordHash = null };
+        _userManager.FindByEmailAsync(marker).Returns(erased);
+
+        Result result = await CreateSut().ProcessAsync(
+            new RegistrationRequested(marker, DocumentsAcceptedAt), CancellationToken.None);
+
+        result.IsSuccess.ShouldBeTrue();
+        await _emailSender.DidNotReceiveWithAnyArgs().SendRegistrationAttemptedNoticeAsync(default, default!, default);
+        await _emailSender.DidNotReceiveWithAnyArgs().SendRegistrationLinkAsync(default!, default!, default);
+        LoggedEvent().ShouldBe((EventIds.RegistrationAddressErased, LogLevel.Information));
     }
 
     [Fact]

@@ -494,7 +494,8 @@ simplified hash-check → patch → launch flow is validated. Re-investigating a
   script in a file under `wwwroot`, and the frontend keeps `ResponseMode.Query` (OpenIddict's
   form_post page uses an inline script this CSP blocks). **Auth Razor Pages are rate limited by
   default; opting out is the explicit act (#692)**: never replace the group default with a plain
-  `RequireRateLimiting` on that group, and a page budget counts POSTs only.
+  `RequireRateLimiting` on that group, and a page budget counts POSTs only, except on a page behind a
+  mailed link (`auth-endpoint-limit`).
   Mail sent to a caller-typed address gets a second budget keyed by the recipient's inbox, a
   `MailboxKey` built from Identity's normalized form, never the typed text (ADR-0055, ADR-0057); a
   confirmed account's password reset keys on the account id; the permit is the last check before

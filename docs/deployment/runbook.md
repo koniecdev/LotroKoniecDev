@@ -479,7 +479,7 @@ dig +short CNAME brevo2._domainkey.lotro-translator.pl @ns1.webio.pl
 ```
 
 Then ask for a password reset of an account you own, on the changed box, to a Gmail address. Never
-make a test sign-up on prod: the test account would sit among real users' data, and deleting it
+finish a test sign-up on prod: the test account would sit among real users' data, and deleting it
 takes 14 days. In Gmail, "Show original" must show `dkim=pass header.i=@lotro-translator.pl` and
 `dmarc=pass (…) header.from=lotro-translator.pl`, as the prod mail of 2026-11-20 did. The `spf=pass`
 part names Brevo's own domain (`smtp.mailfrom=…@….sender-sib.com`), and that is expected. Last,
@@ -495,7 +495,8 @@ it as **Delivered** in Brevo's log: the password reset does not prove Grafana's 
    the account is made only behind the link (ADR-0093). Skip the id and search Loki for the masked
    address (`a***@wp.pl`). 2774 means the link went out, 2775 that the address has an account and its
    owner got a notice, 2776 that the address is still held for another account's undo link, so nobody got
-   a mail, and 2273 that the inbox used up its three sign-ups of a quarter of an hour. With none of them,
+   a mail, and 2273 that the inbox used up its three sign-ups of a quarter of an hour (2777 is only the
+   anonymized address of an erased account). With none of them,
    look for 2333, 2334 and 2339 around that time and check the outbox, as in step 2. To get a new mail,
    the person fills in the sign-up form again; the resend page sends them nothing.
 2. Loki (Grafana on the staging box → **Explore** → Loki; 14 days, best effort): search the auth-api

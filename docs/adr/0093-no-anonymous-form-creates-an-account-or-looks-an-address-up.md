@@ -33,8 +33,9 @@ had to create the account.
 
 ### 1. The form queues one message for every address, and looks nothing up
 
-`RequestRegistration` validates, takes the permit of the inbox (ADR-0057) and commits one
-`RegistrationRequested(Email, DocumentsAcceptedAt)`. It reads no account and no reservation. So the
+`RequestRegistration` validates, writes one `RegistrationRequested(Email, DocumentsAcceptedAt)`, takes the
+permit of the inbox (ADR-0057) and commits. The permit comes last, so an outage of the database uses up
+nobody's tries, and a replay takes no second one. It reads no account and no reservation. So the
 answer, its time, the budget and a failed write are the same for a free, a taken and a reserved address
 by construction, not by three branches that a parity test holds level. There is no dummy hash either: the
 rule of ADR-0059 §5 is about paths after an address lookup, and there is none.
@@ -42,7 +43,8 @@ rule of ADR-0059 §5 is about paths after an address lookup, and there is none.
 ### 2. The mail worker decides, on the state when it sends
 
 `RegistrationRequestedProcessor` sends the "finish registration" link to a free address, the notice of
-#860 to the owner of a taken one, and nothing to a reserved one. A message can wait for hours, or for
+#860 to the owner of a taken one, and nothing to a reserved one or to the anonymized address of an erased
+account. A message can wait for hours, or for
 days in the dead-letter queue, so the state at the form would be stale (ADR-0038 §2).
 
 One thing a stranger could still try to see: a reserved address sends no mail, and the consumer handles
@@ -96,6 +98,11 @@ The wait hides nothing any more. It stays because the owner asked for it on #860
 accounts made before this release. `EmailConfirmationRequested` and
 `RegistrationAttemptedOnExistingAccount` keep their routes and processors for the rows and the parked
 messages an older release left behind. All of it can go after #1418.
+
+The sign-in page lost its plain link to the resend page on purpose: it would send a new person, who has no
+account yet, to a page that can mail them nothing. An old account still reaches it after the right
+password, from a dead activation link and through the notice of #860. Somebody who forgot the password too
+resets it first.
 
 ## Consequences
 
@@ -169,7 +176,7 @@ It would close the consent gap above. The owner put them on the form, and the wi
 - `Features/Auth/RequestRegistration.cs` keeps the route `auth/register` and the rel `register`.
   `CompleteRegistration.cs` is a handler with a page and no endpoint, like `ConfirmEmailChange`.
 - `RegistrationLinkService` gives the page and the handler one answer: dead, address unavailable, usable.
-- Log lines: 2273 (budget spent) on the form; 2774, 2775 and 2776 in the worker; 2271, 2272 and 2274 on
+- Log lines: 2273 (budget spent) on the form; 2774 to 2777 in the worker; 2271, 2272 and 2274 on
   the page behind the link. 2271 and 2272 are Information now, because a second send causes them (#977).
   2275 is retired.
 - Tests: `RegistrationProbeTests` (both probes), `RegisterEndpointTests` (the request reads no account),

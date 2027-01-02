@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Identity;
 using LotroKoniecDev.AuthSystem.API.Extensions;
 using LotroKoniecDev.AuthSystem.API.Outbox;
 using LotroKoniecDev.AuthSystem.API.Services.Accounts;
+using LotroKoniecDev.AuthSystem.API.Services.Gdpr;
 using LotroKoniecDev.AuthSystem.Domain.Aggregates.ApplicationUsers.Entities;
 using LotroKoniecDev.SharedKernel.Monads;
 
@@ -11,7 +12,7 @@ namespace LotroKoniecDev.AuthSystem.API.Services.Emails;
 /// <summary>
 /// Decides what the sign-up form's address gets, so the anonymous request never looks it up (ADR-0093): a
 /// free one the "finish registration" link, a taken one the notice to its owner (#860), a reserved one
-/// nothing (#684).
+/// nothing (#684). An erased account's anonymized address gets nothing either, because no mail reaches it.
 /// </summary>
 /// <remarks>
 /// Safe to run twice: a repeat sends one more good link, or the notice when the person finished in between.
@@ -54,6 +55,12 @@ internal sealed partial class RegistrationRequestedProcessor : IEmailMessageProc
         cancellationToken.ThrowIfCancellationRequested();
 
         ApplicationUser? addressOwner = await _userManager.FindByEmailAsync(message.Email);
+        if (addressOwner is not null && ErasedAccounts.Includes(addressOwner))
+        {
+            LogAddressErased(_logger, addressOwner.Id);
+            return Result.Success();
+        }
+
         if (addressOwner is { Email: { } ownerEmail })
         {
             Result noticeResult = await _accountConfirmationEmailSender.SendRegistrationAttemptedNoticeAsync(
@@ -116,4 +123,10 @@ internal sealed partial class RegistrationRequestedProcessor : IEmailMessageProc
         Level = LogLevel.Information,
         Message = "No registration link for {Email}: the address is still reserved as another account's undo target")]
     private static partial void LogAddressReserved(ILogger logger, string email);
+
+    [LoggerMessage(
+        EventId = EventIds.RegistrationAddressErased,
+        Level = LogLevel.Information,
+        Message = "No registration mail: the typed address is the anonymized one of erased user {UserId}")]
+    private static partial void LogAddressErased(ILogger logger, Guid userId);
 }

@@ -243,9 +243,10 @@ czy adres ma konto.
 `/Account/Register` (`auth-page-limit`), oba przez `RequestRegistration.cs`:
 1. walidacja: e-mail pasuje do regexu i ma ≤250 znaków; **obie akceptacje `true`** (polityka prywatności
    i regulamin). Zgody na przetwarzanie danych nie ma (#1073, ADR-0068);
-2. limit 3 maili na 15 minut na jedną skrzynkę (ADR-0057);
-3. jedna wiadomość `RegistrationRequested` w outboxie, taka sama dla każdego adresu. Żądanie w ogóle nie
+2. jedna wiadomość `RegistrationRequested` w outboxie, taka sama dla każdego adresu. Żądanie w ogóle nie
    czyta kont;
+3. limit 3 maili na 15 minut na jedną skrzynkę (ADR-0057), sprawdzany tuż przed commitem, więc awaria bazy
+   nie zużywa prób;
 4. **202** bez treści, po co najmniej 1 s.
 
 **Mail.** Relay wysyła wiadomość po commicie (ADR-0035, ADR-0038) i od razu usuwa adres z wiersza outboxu.
@@ -541,8 +542,8 @@ kończy zmiana hasła (a także reset, zmiana e-maila i usunięcie konta), bo zm
 Gdy użytkownik nie istnieje, `TokenEndpoint.cs` i strona logowania i tak sprawdzają hasło z **dummy
 hashem**, żeby czas odpowiedzi nie zdradzał „nie ma użytkownika" kontra „złe hasło". Anonimowe
 odpowiedzi, które ukrywają istnienie konta, czekają też do minimalnego czasu (`IResponseTimeFloor`,
-ADR-0059: 500 ms, rejestracja 1 s, ponowne wysłanie potwierdzenia 3 s). Forgot password i resend
-confirmation zawsze zwracają sukces.
+ADR-0059: 500 ms, ponowne wysłanie potwierdzenia 3 s). Forgot password i resend confirmation zawsze
+zwracają sukces. Formularz rejestracji też czeka 1 s, choć niczego już nie ukrywa: nie czyta kont (ADR-0093 §7).
 
 ### 10.5 HTTPS i metadata
 W `tms-api` `RequireHttpsMetadata` jest włączony poza Development i Testing, gdy issuer to `https://`, więc JWKS

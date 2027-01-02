@@ -36,6 +36,8 @@ public sealed partial class FormPostWhileTheLoadFailsTests : IClassFixture<Produ
     private const string TranslationSystemClientName = "ITranslationSystemClient";
     private const string AuthSystemClientName = "IAuthSystemClient";
 
+    private const string BadRequestTitle = "<title>Nieprawidłowe żądanie — lotro-translator.pl</title>";
+
     private readonly ProductionFrontendFactory _factory;
 
     [Fact]
@@ -291,6 +293,7 @@ public sealed partial class FormPostWhileTheLoadFailsTests : IClassFixture<Produ
 
         // Assert
         posted.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await posted.Content.ReadAsStringAsync()).ShouldContain(BadRequestTitle);
     }
 
     public FormPostWhileTheLoadFailsTests(ProductionFrontendFactory factory)

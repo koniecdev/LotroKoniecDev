@@ -54,6 +54,7 @@ public sealed partial class TranslationListInlineSaveTests : IClassFixture<Produ
     private const string ListState = "page=2&search=Frodo%20%26%20Sam&match=WholeText&status=Draft&conflictsOnly=true&mine=true&pageSize=25";
 
     private const string AccessDeniedTitle = "<title>Brak dostępu — lotro-translator.pl</title>";
+    private const string BadRequestTitle = "<title>Nieprawidłowe żądanie — lotro-translator.pl</title>";
 
     /// <summary>The ways a post comes with no live session, and the two places the Ajax mark can be.</summary>
     private const string EndedSession = "ended session";
@@ -709,6 +710,7 @@ public sealed partial class TranslationListInlineSaveTests : IClassFixture<Produ
 
         // Assert
         posted.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await posted.Content.ReadAsStringAsync()).ShouldContain(BadRequestTitle);
         translationSystem.Upserts.ShouldBeEmpty();
     }
 

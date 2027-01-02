@@ -22,19 +22,33 @@ public sealed class RefusedPageFormTests : IClassFixture<ProductionFrontendFacto
 
     private readonly ProductionFrontendFactory _factory;
 
+    /// <summary>Every form of every page, by the page's address and the form's name.</summary>
+    public static TheoryData<string, string> PageForms => new()
+    {
+        { "/import-export", "import-export" },
+        { "/import-export", "catalog-import" },
+        { "/game-versions", "register-version" },
+        { "/game-versions", "renumber-version" },
+        { "/game-versions", $"delete-{SomeId}" },
+        { "/glossary", "add-term" },
+        { "/glossary", "change-term" },
+        { "/glossary", "remove-term" },
+        { "/glossary", "import-terms" },
+        { "/translations", "bulk-approve" },
+        { "/translations", $"inline-save-{SomeId}" },
+        { CatalogEntryPage, ApproveEntryForm },
+        { $"/editor/{SomeId}", "save-translation" },
+        { $"/editor/{SomeId}", "approve-translation" },
+        { $"/editor/{SomeId}", "restore-translation" },
+        { "/account/change-email", "change-email" },
+        { "/account/change-password", "change-password" },
+        { "/account/delete", "delete-account" },
+        { "/admin/accounts", $"grant-reviewer-{SomeId}" },
+        { "/admin/accounts", $"remove-reviewer-{SomeId}" }
+    };
+
     [Theory]
-    [InlineData("/import-export", "catalog-import")]
-    [InlineData("/import-export", "import-export")]
-    [InlineData("/game-versions", "register-version")]
-    [InlineData("/glossary", "add-term")]
-    [InlineData("/translations", "bulk-approve")]
-    [InlineData("/translations", $"inline-save-{SomeId}")]
-    [InlineData(CatalogEntryPage, ApproveEntryForm)]
-    [InlineData($"/editor/{SomeId}", "save-translation")]
-    [InlineData("/account/change-email", "change-email")]
-    [InlineData("/account/change-password", "change-password")]
-    [InlineData("/account/delete", "delete-account")]
-    [InlineData("/admin/accounts", $"grant-reviewer-{SomeId}")]
+    [MemberData(nameof(PageForms))]
     public async Task Post_APageFormWithATokenOfAnotherAccount_ShowsTheBadRequestPage(string path, string formName)
     {
         // Arrange: the form comes from one account, and another account signed in later in a second tab.
@@ -52,18 +66,7 @@ public sealed class RefusedPageFormTests : IClassFixture<ProductionFrontendFacto
 
     /// <summary>The post has no antiforgery cookie and no form token, as after the cookie was deleted.</summary>
     [Theory]
-    [InlineData("/import-export", "catalog-import")]
-    [InlineData("/import-export", "import-export")]
-    [InlineData("/game-versions", "register-version")]
-    [InlineData("/glossary", "add-term")]
-    [InlineData("/translations", "bulk-approve")]
-    [InlineData("/translations", $"inline-save-{SomeId}")]
-    [InlineData(CatalogEntryPage, ApproveEntryForm)]
-    [InlineData($"/editor/{SomeId}", "save-translation")]
-    [InlineData("/account/change-email", "change-email")]
-    [InlineData("/account/change-password", "change-password")]
-    [InlineData("/account/delete", "delete-account")]
-    [InlineData("/admin/accounts", $"grant-reviewer-{SomeId}")]
+    [MemberData(nameof(PageForms))]
     public async Task Post_APageFormWithNoToken_ShowsTheBadRequestPage(string path, string formName)
     {
         // Arrange

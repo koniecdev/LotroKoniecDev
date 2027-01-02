@@ -34,12 +34,12 @@ found nothing, and a new run could do the same work again (#443 and #362 were in
 asks for the branches and for the pull requests, both every time.
 
 **The Dependabot sweep stays, as a precaution.** None of the 35 pull requests merged from
-2026-12-28 16:00 UTC to 2027-01-02 11:00 UTC kept its branch, so nobody has seen the setting miss
-one. Only one of the 35 was Dependabot's. The other reasons of 2026-12-19 still hold: the setting lives outside the
-code, and it does not catch a missed delete, which stops Dependabot's next pull request with no
-error. The sweep's run after each merge stays too, because the daily run comes too late for that
-morning: from 2026-12-20 to 2027-01-01 GitHub started it between 10:48 and 14:14 UTC, after
-Dependabot's runs of about 06:00 UTC.
+2026-12-28 16:00 UTC to 2027-01-02 11:01 UTC kept its branch, so nobody has seen the setting miss
+one. Only one of the 35 was Dependabot's. The other reasons of 2026-12-19 still hold: the setting
+lives outside the code, and it does not catch a missed delete, which stops Dependabot's next pull
+request with no error. The sweep's run after each merge stays too, because the daily run comes too
+late for that morning: from 2026-12-20 to 2027-01-01 GitHub started it between 10:48 and 14:14 UTC,
+after Dependabot's runs of about 06:00 UTC.
 
 **Alternatives weighed.**
 - *Keep the setting off, and let the sweep delete our merged branches too.* The rule would live in
@@ -77,10 +77,10 @@ from 2026-12-16.
 **What runs.** `delete-merged-dependabot-branches.yml` runs `delete-merged-dependabot-branches.sh`
 on three triggers: a merged Dependabot pull request, every day at 05:17 UTC (corrected 2027-01-02:
 GitHub started that run hours late on every day measured, after Dependabot's own runs of about 06:00
-UTC; the amendment above has the times), and by hand. Every run checks every branch under `dependabot/` and deletes
-one only when no pull request is open on it, its newest pull request was opened by `dependabot[bot]`
-and merged, and the branch still points at that pull request's head commit when it is read right
-before the delete. A merged one that points at another commit fails the run, because it blocks
+UTC; the amendment above has the times), and by hand. Every run checks every branch under
+`dependabot/` and deletes one only when no pull request is open on it, its newest pull request was
+opened by `dependabot[bot]` and merged, and the branch still points at that pull request's head commit
+when it is read right before the delete. A merged one that points at another commit fails the run, because it blocks
 Dependabot like the others and only a person can tell why it moved. A branch with no pull request,
 or whose newest pull request was closed without a merge, stays with a warning. The branches that
 existed on 2026-12-19 go once, before the merge, in one run of the workflow from #1763's branch:

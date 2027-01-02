@@ -4022,8 +4022,8 @@ names an environment"). To drop a waiting run, choose *Reject* in the same dialo
   the safety net for a Dependabot branch the setting missed. It runs about a minute after a
   Dependabot merge, every day (cron 05:17 UTC), and on demand:
   `gh workflow run delete-merged-dependabot-branches.yml`. GitHub can start the daily run many hours
-  late, after that morning's Dependabot runs, so of these runs only the one after the merge is sure to
-  come before Dependabot's next pull request. Every run checks every branch under `dependabot/` and
+  late, after that morning's Dependabot runs, so of these runs only the one after the merge normally
+  comes before Dependabot's next pull request. Every run checks every branch under `dependabot/` and
   deletes one only when no pull request is open on it, its newest pull request is a merged Dependabot
   one, and the branch still points at that pull request's head commit. Its job summary has one line
   per branch: `DELETED`, `GONE` (deleted before this run reached it), `KEPT` with the reason, or

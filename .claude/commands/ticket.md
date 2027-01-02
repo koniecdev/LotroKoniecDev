@@ -80,13 +80,14 @@ Run this before anything else, even before reading the ticket:
   gh pr list --state all --limit 100000 --json number,state,url,headRefName,isCrossRepository --jq '.[] | select((.isCrossRepository | not) and (.headRefName | startswith("<n>-")))'
   ```
 
-  The first lists the branches, each with its SHA. The second reads every PR of the repository
-  (about 5 seconds) and prints the ticket's own, the newest first. A branch has a PR when a row's
-  `headRefName` is its name. `gh issue develop <n> --list` is no check: GitHub drops a branch from
-  it when a PR opens. A lookup that fails is not "no PR": ask again, three times at most, then
-  **STOP**. The first case that fits, over all the branches and PRs together, decides ("the owner
-  says so" means this run's words, or an `Owner decision` comment that passes step 2's test; read
-  them now with `gh issue view <n> --json comments`):
+  Run them as two calls: in one call, the second hides that the first failed. The first lists the
+  branches, each with its SHA. The second reads every PR of the repository (about 5 seconds) and
+  prints the ticket's own, the newest first. A branch has a PR when a row's `headRefName` is its
+  name. `gh issue develop <n> --list` is no check: GitHub drops a branch from it when a PR opens. A
+  lookup that fails is not "no PR": ask again, three times at most, then **STOP**. The first case
+  that fits, over all the branches and PRs together, decides ("the owner says so" means this run's
+  words, or an `Owner decision` comment that passes step 2's test; read them now with
+  `gh issue view <n> --json comments`):
   - **An open PR** → **STOP** with its link: the ticket waits for the owner's review. Go on only
     when the user's words ask for work on that PR (its number alone does not). Then step 5 takes its
     branch, and step 8 treats the PR as one this session opened: no second `gh pr create`, and its
@@ -96,8 +97,8 @@ Run this before anything else, even before reading the ticket:
     in a new ticket that links back. Name each branch the first command still lists and say which
     kind it is, because it can hold commits `main` lacks: one with no PR (a parked `-follow-up`), a
     closed PR's, or the merged PR's own (pushed after the merge, or restored). The owner can pick
-    only one with no PR: step 5 goes on from it only when the owner says so, and never from the
-    other two.
+    only a branch with no PR: step 5 goes on from it only when the owner says so, and never from
+    the other two kinds.
   - **A branch with no PR** → step 5 goes on from it. More than one such branch → the one the owner
     named, otherwise **STOP** and ask which.
   - **No branch and no PR, or only closed PRs** → step 5 makes a new one. It goes on from a closed
@@ -1197,7 +1198,9 @@ rebase brings them.
     no new PR, and stop. The final reply says the PR was closed and names the commits that stay
     unpushed on the local ticket branch. It also says that the next session for this ticket
     starts a new branch from `main`, unless the owner says to go on from this one in a comment that
-    starts with `**Owner decision:**`.
+    starts with `**Owner decision:**`. When an earlier PR of this ticket was merged (the closed one
+    is a follow-up PR), it says instead that what is left needs a new ticket, because step 0 stops
+    on the merged PR.
   - No state (an error, an empty answer): wait a minute and ask again, three times at most. Still
     none: push nothing, and stop with a final reply that names the check that failed.
 - **Merging is the one step that always needs a separate explicit ask.** Never merge, and never

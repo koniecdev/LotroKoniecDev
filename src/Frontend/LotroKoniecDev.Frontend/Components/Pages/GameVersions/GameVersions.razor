@@ -93,7 +93,7 @@
     @if (_versions is not null)
     {
         @* A reload, a double click or a stale tab posts a form the fresh list no longer draws. This lets the
-           post find a form, so the page shows the fresh list instead of Blazor's blank 400 (#1488). *@
+           post find a form, so the page shows the fresh list instead of the bad request page (#1488). *@
         <PostedFormTarget IsPageForm="IsOwnFormTheListDoesNotDraw"/>
     }
 

@@ -24,6 +24,7 @@ namespace LotroKoniecDev.Frontend.Tests.Integration.Tests.Forms;
 public sealed class FormBodyLimitTests : IClassFixture<FormBodyLimitTests.KestrelFrontendFactory>
 {
     private const int LimitOfAnOrdinaryForm = 1024 * 1024;
+    private const string BadRequestTitle = "<title>Nieprawidłowe żądanie — lotro-translator.pl</title>";
 
     /// <summary>One byte more than ASP.NET Core takes for one part of a form by default.</summary>
     private const long SizeOfAGameExport = 128L * 1024 * 1024 + 1;
@@ -46,6 +47,21 @@ public sealed class FormBodyLimitTests : IClassFixture<FormBodyLimitTests.Kestre
         // Assert
         response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         form.BytesSent.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task Post_FromAVisitorOverTheLimit_ShowsTheBadRequestPage()
+    {
+        // Arrange
+        using HttpClient client = _factory.CreateBrowser();
+        CountedContent form = CountedContent.UrlEncodedForm(LimitOfAnOrdinaryForm + 1);
+
+        // Act
+        using HttpResponseMessage response = await client.SendAsync(PostOf("/terms", form));
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await response.Content.ReadAsStringAsync()).ShouldContain(BadRequestTitle);
     }
 
     [Fact]

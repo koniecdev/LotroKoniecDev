@@ -118,8 +118,8 @@ catalog entry covers.
 - No action of an admin takes an approved text out of the game, so a wrong press can publish a text for good when the
   row had no approved version before. A row that had one gets it back from its history (spec 0014). Only an import
   takes a text out, when the English changed or disappeared.
-- One form can approve at most 511 texts, because a form takes 1,024 fields. With more, the admin gets an empty 400
-  page. The longest quest has 243 texts, and #374 checks the kinds it brings.
+- One form can approve at most 511 texts, because a form takes 1,024 fields. With more, the admin gets the bad
+  request page. The longest quest has 243 texts, and #374 checks the kinds it brings.
 
 ## Out of scope
 

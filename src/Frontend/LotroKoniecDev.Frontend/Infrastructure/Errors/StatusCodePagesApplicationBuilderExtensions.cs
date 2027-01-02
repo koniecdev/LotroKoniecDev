@@ -6,10 +6,11 @@ namespace LotroKoniecDev.Frontend.Infrastructure.Errors;
 
 /// <summary>
 /// Like the built-in <c>UseStatusCodePagesWithReExecute</c>, but with a page per status code, so each
-/// error lands on a page that says what really happened. The status code page always runs as GET
-/// (#1555). The pages take only GET and POST, and a POST run would check the antiforgery token again:
-/// ASP.NET Core throws when a form whose token check failed is read. That failed check stays on the
-/// request, so an error page and its layout must never read the form.
+/// error lands on a page that says what really happened. An error answer with no body gets its page even
+/// when it names a content type (#1562). The status code page always runs as GET (#1555). The pages take
+/// only GET and POST, and a POST run would check the antiforgery token again: ASP.NET Core throws when a
+/// form whose token check failed is read. That failed check stays on the request, so an error page and its
+/// layout must never read the form.
 /// </summary>
 public static class StatusCodePagesApplicationBuilderExtensions
 {
@@ -21,7 +22,7 @@ public static class StatusCodePagesApplicationBuilderExtensions
         {
             ArgumentNullException.ThrowIfNull(pathSelector);
 
-            return app.UseStatusCodePages(async context =>
+            app.UseStatusCodePages(async context =>
             {
                 HttpContext httpContext = context.HttpContext;
                 int statusCode = httpContext.Response.StatusCode;
@@ -84,6 +85,18 @@ public static class StatusCodePagesApplicationBuilderExtensions
                     httpContext.Request.QueryString = originalQueryString;
                     httpContext.Request.Path = originalPath;
                     httpContext.Features.Set<IStatusCodeReExecuteFeature?>(null);
+                }
+            });
+
+            return app.Use(async (context, next) =>
+            {
+                await next(context);
+
+                // Blazor names a content type before it refuses a post, and the status code pages draw only
+                // an answer that names none. In Development it writes a sentence too, and that answer stays.
+                if (context.Response is { HasStarted: false, StatusCode: >= StatusCodes.Status400BadRequest })
+                {
+                    context.Response.ContentType = null;
                 }
             });
         }

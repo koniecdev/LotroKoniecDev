@@ -118,7 +118,7 @@
     else if (_entries is { } entries)
     {
         @* A double click, a stale tab or a term somebody removed posts a form this list does not draw. This lets
-           the post find a form, so the page shows the fresh list instead of Blazor's blank 400 (#1122). *@
+           the post find a form, so the page shows the fresh list instead of the bad request page (#1122). *@
         <PostedFormTarget IsPageForm="IsOwnFormThePageDoesNotDraw"/>
 
         @if (entries.Links.HasLink(Rels.Create))

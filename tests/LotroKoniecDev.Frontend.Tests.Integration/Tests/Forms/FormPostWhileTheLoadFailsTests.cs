@@ -15,7 +15,7 @@ namespace LotroKoniecDev.Frontend.Tests.Integration.Tests.Forms;
 
 /// <summary>
 /// #1122: each page's real form post, with antiforgery, sent while the API the page loads from is down,
-/// must show the page with its Polish error and never the blank page (see <c>PostedFormTarget</c>).
+/// must show the page with its Polish error and never the bad request page (see <c>PostedFormTarget</c>).
 /// bUnit cannot show this: it calls a form's handler directly and never looks the form up by name.
 /// Each test reads its antiforgery token from the sign-out form, which every page has for a signed-in user.
 /// </summary>
@@ -35,6 +35,8 @@ public sealed partial class FormPostWhileTheLoadFailsTests : IClassFixture<Produ
     /// <summary>The names ASP.NET Core gives the typed clients, which are internal to the Frontend.</summary>
     private const string TranslationSystemClientName = "ITranslationSystemClient";
     private const string AuthSystemClientName = "IAuthSystemClient";
+
+    private const string BadRequestTitle = "<title>Nieprawidłowe żądanie — lotro-translator.pl</title>";
 
     private readonly ProductionFrontendFactory _factory;
 
@@ -279,7 +281,7 @@ public sealed partial class FormPostWhileTheLoadFailsTests : IClassFixture<Produ
         string path,
         string formName)
     {
-        // Arrange: a post to a name the page never drew is broken and keeps Blazor's own answer.
+        // Arrange: a post to a name the page never drew is broken and gets the bad request page.
         StubTranslationSystem translationSystem = new();
         StubAuthSystem authSystem = new(HttpStatusCode.ServiceUnavailable);
         using WebApplicationFactory<Program> host = CreateHost(translationSystem, authSystem);
@@ -291,6 +293,7 @@ public sealed partial class FormPostWhileTheLoadFailsTests : IClassFixture<Produ
 
         // Assert
         posted.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await posted.Content.ReadAsStringAsync()).ShouldContain(BadRequestTitle);
     }
 
     public FormPostWhileTheLoadFailsTests(ProductionFrontendFactory factory)

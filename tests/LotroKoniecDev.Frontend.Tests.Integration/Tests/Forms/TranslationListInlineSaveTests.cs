@@ -54,6 +54,7 @@ public sealed partial class TranslationListInlineSaveTests : IClassFixture<Produ
     private const string ListState = "page=2&search=Frodo%20%26%20Sam&match=WholeText&status=Draft&conflictsOnly=true&mine=true&pageSize=25";
 
     private const string AccessDeniedTitle = "<title>Brak dostępu — lotro-translator.pl</title>";
+    private const string BadRequestTitle = "<title>Nieprawidłowe żądanie — lotro-translator.pl</title>";
 
     /// <summary>The ways a post comes with no live session, and the two places the Ajax mark can be.</summary>
     private const string EndedSession = "ended session";
@@ -697,7 +698,7 @@ public sealed partial class TranslationListInlineSaveTests : IClassFixture<Produ
     public async Task Post_FromASignedInSessionWithATokenThatDoesNotFit_StillGetsTheBadRequest()
     {
         // Arrange: only a caller with no session is sent to sign in; a live session with a wrong token is a
-        // broken post and keeps Blazor's own answer.
+        // broken post and gets the bad request page.
         StubTranslationSystem translationSystem = new();
         using WebApplicationFactory<Program> host = CreateHost(translationSystem);
         using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
@@ -709,6 +710,7 @@ public sealed partial class TranslationListInlineSaveTests : IClassFixture<Produ
 
         // Assert
         posted.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await posted.Content.ReadAsStringAsync()).ShouldContain(BadRequestTitle);
         translationSystem.Upserts.ShouldBeEmpty();
     }
 

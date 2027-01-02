@@ -32,9 +32,9 @@ public sealed class LinkLookTests : E2ETestBase
 
     private const string ColorAfterTheTransition =
         """
-        async button => {
-            await Promise.all(button.getAnimations().map(animation => animation.finished));
-            return getComputedStyle(button).color;
+        async element => {
+            await Promise.all(element.getAnimations().map(animation => animation.finished));
+            return getComputedStyle(element).color;
         }
         """;
 
@@ -102,6 +102,28 @@ public sealed class LinkLookTests : E2ETestBase
         // Assert
         lines.ShouldNotBeEmpty();
         lines.ShouldAllBe(line => line == "none");
+    }
+
+    [Theory]
+    [InlineData("/regulamin", ".legal-sec a", ".legal-sec a")]
+    [InlineData("/dashboard", ".catalog-sum", ".catalog-sum-label")]
+    public async Task A_link_changes_its_colour_under_the_mouse(string path, string link, string coloured)
+    {
+        // Arrange: on „Panel” the whole row is the link, and only its name has the colour.
+        await AuthActions.LoginAsync(Page, Fixture, Fixture.Admin);
+        await Fixture.TranslationRows.EnsureSeededAsync(Page, Fixture.FrontendBaseUrl);
+        await Fixture.Catalog.EnsureSeededAsync(Page, Fixture.FrontendBaseUrl);
+        await Page.GotoAsync($"{Fixture.FrontendBaseUrl}{path}");
+        await Page.Locator(link).First.WaitForAsync(LongWait);
+        ILocator name = Page.Locator(coloured).First;
+        string before = await name.EvaluateAsync<string>(ColorAfterTheTransition);
+
+        // Act
+        await Page.Locator(link).First.HoverAsync();
+        string hovered = await name.EvaluateAsync<string>(ColorAfterTheTransition);
+
+        // Assert
+        hovered.ShouldNotBe(before);
     }
 
     [Fact]

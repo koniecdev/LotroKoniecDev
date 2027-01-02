@@ -160,8 +160,8 @@ One test class per flow, in `Flows/`:
   import and both forms of „Wersje gry”, and the two buttons of a delete question; at 390 px the fields stack, each with
   its own hint, and the form that changes a term stays in view when its table is scrolled sideways (#1935).
 - `LinkLookTests`: a link in the text of a page, and the editor's two links to the rows with the same English, have the
-  accent colour and an underline; menu links, cards and buttons have no underline, and a gold button keeps the colour
-  of its label under the mouse (#1935).
+  accent colour and an underline, and another colour under the mouse; menu links, cards and buttons have no underline,
+  and a gold button keeps the colour of its label under the mouse (#1935).
 - `TopBarLayoutTests`: the Discord pill sits at the right end of the logo's row on a 360 px phone and on
   a row of its own at 320 px, the bar never scrolls sideways, and the links take a second row only when
   they do not fit, with "Wyloguj" as tall as the other links (#1590); signed in, that second row still

@@ -45,14 +45,18 @@ This file holds the detail a session needs when it changes the translation syste
   (`TranslatedTextETag`) is a hash of the shown text and of nothing else, so an approval or an import never
   refuses a translator. Its shape is a contract with the website (`docs/API.md`).
 - **The domain model stays whole** (#1600, ADR-0079). No load brings a translation's older
-  proposals (ADR-0078 §2): only the restore reads one, by its id, as read-only input
-  (`GetProposalAsync`, #50). "The table will grow" or "it loads 5,000 rows at
-  a time" is a guess, not a measurement. The rule is not retroactive: a shortcut that an ADR or an
-  owner decision took before it stays, such as the import's `COPY` of new rows (a full import took
-  about 3 minutes through EF; ADR-0011, spec 0004) and the set-based bulk paths of ADR-0078 §5. One came
+  proposals (ADR-0078 §2). The restore reads one by its id, as read-only input (`GetProposalAsync`, #50),
+  and the import's diff reads the approved ones as hashes (`StreamSourceDigestsAsync`, #1901). "The table
+  will grow" or "it loads 5,000 rows at a time" is a guess, not a measurement. The rule is not retroactive: a
+  shortcut that an ADR or an owner decision took before it stays, such as the import's `COPY` of new rows (a
+  full import took about 3 minutes through EF; ADR-0011, spec 0004) and the set-based bulk paths of ADR-0078 §5. One came
   later, with its reason and its numbers: the catalog import deletes a whole kind with one statement
   (ADR-0086, amendment of 2026-12-29).
   Data backfills in migrations (ADR-0023) are not domain writes.
+- **Which older texts count as ours differs between the import and the players' file, on purpose** (#1901,
+  ADR-0047). The import counts every approved text the row ever had. The `#older` line of the file holds only
+  those approved since the row's last English change. Never align the two: a miss in the import stores our
+  Polish as the English, and a wrong match in the patcher writes Polish over a new English.
 - **A read query follows a foreign key through a navigation of the read model** (#1921).
   `TranslationReadModel.SubmittedBy` and its configuration are the template. A read model that lacks the
   navigation gets it in the same change. That needs no migration, because only the write context has

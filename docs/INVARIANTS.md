@@ -182,7 +182,7 @@ bazy** — handler wykonuje plan, gdy przejdzie guard truncacji.
 | INV-6.2 | 🟢 Unieważnienie liczy się tylko, gdy wiersz **miał polski** | `HasPolish` = `Draft`/`Approved`/`NeedsReview`. | `TranslationDiffService.cs` |
 | INV-6.3 | 🟢 `RemovedFraction` = 0 przy pierwszym imporcie | Brak aktywnych wierszy ⇒ mianownik 0 ⇒ ułamek 0; guard truncacji nie zadziała na pierwszym wczytaniu. | `TranslationDiffPlan.cs` |
 | INV-6.4 | 🟢 `Removed` liczy tylko aktywne, nieobecne pary | `!stored.IsRemoved` i klucza nie ma w uploadzie. | `TranslationDiffService.cs` |
-| INV-6.5 | 🟢 ⚠️ Echo naszego polskiego to nie zmiana źródła (spec 0012) | Gdy przychodzący hash różni się od źródła, ale równa się `StoredSourceDigest.EchoHash` (obecny polski wiersza), wiersz liczy się jako `Unchanged` (albo `Restored`, jeśli był usunięty). `EchoedCount` służy tylko do raportu. | `TranslationDiffService.cs`, `TranslationDiffPlan.cs` |
+| INV-6.5 | 🟢 ⚠️ Echo naszego polskiego to nie zmiana źródła (spec 0012) | Gdy przychodzący hash różni się od źródła, ale równa się `StoredSourceDigest.EchoHash` (obecny polski wiersza) albo jednemu z `OlderEchoHashes` (starsze zatwierdzone teksty wiersza, bez granicy czasu, #1901), wiersz liczy się jako `Unchanged` (albo `Restored`, jeśli był usunięty). `EchoedCount` służy tylko do raportu. | `TranslationDiffService.cs`, `TranslationDiffPlan.cs` |
 
 ---
 

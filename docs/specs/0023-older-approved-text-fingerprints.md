@@ -48,7 +48,8 @@ game holds, at the next patch, with no step for the player.
   row whose English changed keeps only the texts decided at or after the registration time
   (`DetectedAt`) of the game version in its `LastSourceChangeInVersion`. A text written for an older
   English does not open a fragment that now holds a newer English, except a text approved between
-  registering that version and importing it (see Assumptions).
+  registering that version and importing it (see Assumptions). The cutoff belongs to this file only: the
+  import compares with every older approved text, on purpose (#1901, ADR-0047).
 - **The digest** is the patcher's export form of the Polish text: identity args `1-2-…-n`, where `n`
   is the number of positions in the row's own English `args_order`, never the file's column (#1532).
 - **Order.** Digests sorted ordinally, no duplicates, so the same data always gives the same file and

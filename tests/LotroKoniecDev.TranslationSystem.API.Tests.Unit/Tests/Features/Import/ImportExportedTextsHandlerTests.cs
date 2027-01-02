@@ -110,7 +110,8 @@ public sealed class ImportExportedTextsHandlerTests
                 SourceHash.Compute(translation.Source),
                 SourceHash.ComputeEcho(translation.TranslatedText, translation.Source.ArgsOrder, translation.Source.ArgsId),
                 translation.Status,
-                translation.IsRemoved);
+                translation.IsRemoved,
+                []);
         }
     }
 

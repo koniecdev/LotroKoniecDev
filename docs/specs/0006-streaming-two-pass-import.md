@@ -52,7 +52,7 @@ not with the file or the catalog.
   compare incoming vs stored sources without retaining either string in memory.
 - **Compact projection:** per stored row, a value struct `(TranslationId, FragmentKey, sourceHash,
   Status, IsRemoved)` streamed untracked from the DB — never a tracked aggregate, never retained
-  strings.
+  strings. Spec 0012 added the hash of the row's Polish, and #1901 the hashes of its older approved texts.
 - **Chunked apply:** loading affected aggregates in ID batches (~2–5k), mutating via the existing
   domain methods, saving, then clearing the change tracker — bounded memory regardless of how many
   rows changed.

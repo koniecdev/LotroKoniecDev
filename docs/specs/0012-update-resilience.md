@@ -252,13 +252,12 @@ faster repair) — not a correctness or UX requirement.
   verbatim, never changes the argument count, and the exporter re-emits identity args from that
   count). The source check runs first, so an already-poisoned row (source == Polish, see #564) is
   plain Unchanged, never an echo. An echo on a soft-removed row follows the identical-source re-add
-  rule (restore). A different Polish text — e.g. an older Polish still resident after a newer one was
-  approved (approve P1 → admin patches → P2 is approved → the next export echoes P1) — is
-  indistinguishable from a real change and re-creates a poisoned source of the kind #564 repairs. The
-  older texts are stored since #1384 and the editor shows them since #50, but the import does not
-  compare with them yet (#1901). Until it does, patch with the current file right before an export, or
-  export from a game without our patch. Echoes are counted in
-  `ImportSummary.Echoed` (a subset of `Unchanged`; the import page shows it as "W tym echo patcha")
+  rule (restore). **An older approved text of the row is an echo too** (#1901): approve P1 → admin
+  patches → P2 is approved → the next export echoes P1. Each older approved text is hashed like the
+  current one and counts whenever it was approved; a replaced draft and a text that waits next to a
+  live one do not count. What the guard still cannot recognise, and the price of having no time limit,
+  are in ADR-0047 (amendment of 2027-01-02). Echoes are counted in `ImportSummary.Echoed` (already in
+  `Unchanged` or among the restored rows; the import page shows it as "W tym echo patcha")
   and in the import-passes log line — observability only, no warning: with today's manual ceremony
   every export comes from a patched DAT, so echoes are the norm, not an anomaly. **Interaction
   with the invariant (ADR-0047 Context):** an echo also hides a row whose *new* English our patch
@@ -443,6 +442,10 @@ code ticket. It carries no milestone and stays that way: the backlog loop must n
       **#563 done 2026-08-17**: `TranslationDiffServiceTests` (echo matrix incl. the U49 shape),
       `ImportExportedTextsTests.Import_ExportFromPatchedDat_…` (echo rows + collateral revert +
       one real English change, end-to-end through the artifact).
+- [x] Echo-guard, older texts: an export from a game with an older approved text of ours changes neither
+      the English nor the status of the row, and the row stays in the players' file — **#1901 done
+      2027-01-02**: `TranslationDiffServiceTests`, `ImportExportedTextsTests.Import_ExportWithAnOlderApprovedText_…`
+      and the tests after it.
 - [ ] ~~Repair-set: post-update repair touches only rows in update-touched SubFiles~~ —
       dropped from MVP per E3 (full-corpus re-patch = 14.7 s; repair-set is an optional
       later optimization).

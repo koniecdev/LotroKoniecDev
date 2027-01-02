@@ -264,7 +264,8 @@ This is the scenario the whole domain model was designed around:
 
    One special case counts as unchanged: the **echo**. The admin exports from their own patched
    game, so a translated row comes back with our Polish as its "English". The diff recognizes our
-   own text and does not invalidate the row (spec 0012).
+   own text, the current one and every older approved one (#1901), and does not invalidate the row
+   (spec 0012).
 6. The version becomes Processed; older waiting versions become Superseded.
 7. The distributed file is rebuilt in the background. Invalidated rows are excluded, so no
    player ever sees Polish that no longer matches the game.
@@ -589,7 +590,8 @@ side effects, so it is easy to unit-test.
 Because the catalog is ~790k rows, the service stays **small in memory**:
 
 - The stored side streams through as compact value structs (`StoredSourceDigest`: ID, key,
-  hash, echo hash, status, removed flag) — never full aggregates, never all rows at once.
+  hash, echo hash, status, removed flag, hashes of the older approved texts) — never full
+  aggregates, never all rows at once.
 - Source texts are compared by a **128-bit hash** (`SourceHash`, SHA-256 cut to 128 bits) of
   *(text, args order, args id)*, with length framing so `("ab","c")` and `("a","bc")` hash
   differently. The chance of a false "unchanged" at this scale is about 10⁻²⁶.

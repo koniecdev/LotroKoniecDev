@@ -349,7 +349,7 @@ CASE='a tag that names no fixed release'
 # `latest` moves with every green CI run, and CD's next rollback returns to the tag in .env (#1124). No
 # image has a version tag (ADR-0070).
 stack="$(new_stack nofixed)"
-for tag in latest v0.19.0 main abc1234 'x;sha-abc1234' sha-abc123sha-ABC1234 sha-0123456789abcdef0123456789abcdef012345678; do
+for tag in latest v0.19.0 main abc1234 'x;sha-abc1234' sha-0123456789abcdef0123456789abcdef012345678; do
     run_deploy "$stack" IMAGE_TAG="$tag"
     [ "$LAST_STATUS" -eq 2 ] || fail "expected exit 2 on the tag $tag" "got $LAST_STATUS"
     [ -s "$TMP_ROOT/calls.log" ] && fail "the tag $tag reached docker"

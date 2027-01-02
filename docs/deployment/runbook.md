@@ -1564,8 +1564,9 @@ compose or Caddyfile change, not just an image change.
 broke, and the box has not finished it. A new deploy changes nothing until it ends, or the old one would
 later put its own old files over the new ones (#1205). `ps -fu deploy` on the box shows what it still
 does. Wait for it, then start the deploy again. When it hangs, stop its `docker` command with `kill`:
-`deploy.sh` then ends, and the box puts the old config back by itself. It does not put the old images
-back, because a cancelled run gets no rollback: `docker compose ps` shows what runs.
+`deploy.sh` then ends, and the box puts the old config back by itself when the new tag is not pinned
+yet. It does not put the old images back, because a cancelled run gets no rollback: `docker compose ps`
+shows what runs.
 
 Two edges worth knowing. `deploy.sh` prunes unused images older than 14 days
 (`PRUNE_UNUSED_OLDER_THAN`), so an older tag may need a fresh pull on the box; GHCR still has it.

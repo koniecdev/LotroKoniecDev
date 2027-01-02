@@ -9,13 +9,57 @@
 `merge-train` skill (outside this repo); ADR-0026 (its §D is reversed here); ticket #884 / PR #895
 (per-worktree E2E images); ticket #1317 (the loop's code becomes a copy of the shared engine);
 ticket #1763 (Dependabot's branches are deleted), `.github/workflows/delete-merged-dependabot-branches.yml`,
-`scripts/ci/delete-merged-dependabot-branches.sh`
+`scripts/ci/delete-merged-dependabot-branches.sh`; ticket #1923 (GitHub deletes every merged branch),
+`.claude/commands/ticket.md` (step 0)
+
+## Amendment (2027-01-02): GitHub deletes the branch of every merged pull request
+
+**Replaces the house rule "branches are never deleted", which §5 leans on, and the "our own branches
+stay" part of the 2026-12-19 amendment (owner decision of 2026-12-28, #1923).** The repository
+setting "Automatically delete head branches" is on. GitHub deletes the branch of a merged pull
+request within seconds of the merge, ours and Dependabot's alike, and "Restore branch" on the pull
+request brings it back. A branch with no merged pull request stays, so parked work is safe, and the
+local branch in a clone stays too. Nobody deletes a branch by hand, except a stuck Dependabot branch
+as the runbook says. The train still passes no `--delete-branch`: the setting does that work.
+
+**Why.** On 2026-12-28 the repository had 765 branches, and 719 of them belonged to merged pull
+requests. The owner had those 719 deleted and no longer wants to keep our merged branches. Keeping
+them was the first reason to turn this setting down on 2026-12-19. Nothing here needs such a branch:
+GitHub keeps a pull request's commits under `refs/pull/<n>/head`, and the loop and `/ticket` read
+them there.
+
+**A ticket's pull requests prove that its work shipped, never its branches.** `/ticket` step 0
+looked for the ticket's branch and then for that branch's pull requests. With the branch gone it
+found nothing, and a new run could do the same work again (#443 and #362 were in that state). It now
+asks for the branches and for the pull requests, both every time.
+
+**The Dependabot sweep stays, as a precaution.** None of the 35 pull requests merged from
+2026-12-28 16:00 UTC to 2027-01-02 11:00 UTC kept its branch, so nobody has seen the setting miss
+one. Only one of the 35 was Dependabot's. The other reasons of 2026-12-19 still hold: the setting lives outside the
+code, and it does not catch a missed delete, which stops Dependabot's next pull request with no
+error. The sweep's run after each merge stays too, because the daily run comes too late for that
+morning: from 2026-12-20 to 2027-01-01 GitHub started it between 10:48 and 14:14 UTC, after
+Dependabot's runs of about 06:00 UTC.
+
+**Alternatives weighed.**
+- *Keep the setting off, and let the sweep delete our merged branches too.* The rule would live in
+  the repository. But the owner chose the setting, and a missed branch of ours blocks nobody.
+- *Remove the sweep, or only its run after a merge.* One missed branch would then cost at least
+  Dependabot's next pull request with that name, with no error to tell us.
+- *Find a ticket's pull requests with `gh pr list --search "head:<n>-"`.* It is faster (under a
+  second against about five) and gave the right answer every time we compared. But `gh` cannot tell
+  that a search answer is partial, so a miss would look like "no pull request". The full list with a
+  filter on the branch name fails with an error instead, and the loop already uses the same filter.
+- *`gh issue develop --list`, or the pull requests that close the issue.* GitHub drops a branch from
+  the first when a pull request opens, and the second misses a "Part of #n" pull request such as
+  #446.
 
 ## Amendment (2026-12-19): Dependabot's branches are deleted, and only Dependabot's
 
 **Narrows §5 and the house rule "branches are never deleted" (owner decision on #1762, #1763).**
 Our own branches stay, as before, and the train still never passes `--delete-branch`. A workflow
-now deletes the branch of a merged pull request that `dependabot[bot]` opened.
+now deletes the branch of a merged pull request that `dependabot[bot]` opened. (Replaced 2027-01-02,
+see the amendment above: GitHub now deletes our merged branches too.)
 
 **Why.** Dependabot names its branch after what it updates: the image or group and the target
 version, never the digest. It uses the same name for the next update of the same image or group,
@@ -31,8 +75,9 @@ hand, after every deploy had stopped at the image scan. postgres and RabbitMQ lo
 from 2026-12-16.
 
 **What runs.** `delete-merged-dependabot-branches.yml` runs `delete-merged-dependabot-branches.sh`
-on three triggers: a merged Dependabot pull request, every day at 05:17 UTC (before the daily
-Dependabot runs at 06:00 UTC), and by hand. Every run checks every branch under `dependabot/` and deletes
+on three triggers: a merged Dependabot pull request, every day at 05:17 UTC (corrected 2027-01-02:
+GitHub started that run hours late on every day measured, after Dependabot's own runs of about 06:00
+UTC; the amendment above has the times), and by hand. Every run checks every branch under `dependabot/` and deletes
 one only when no pull request is open on it, its newest pull request was opened by `dependabot[bot]`
 and merged, and the branch still points at that pull request's head commit when it is read right
 before the delete. A merged one that points at another commit fails the run, because it blocks
@@ -46,7 +91,8 @@ Dependabot closed itself without a merge, so the daily run does not warn about i
 - *GitHub's "Automatically delete head branches" setting.* It deletes every head branch, ours too.
   A repository rule against deleting branches other than `dependabot/**` could keep ours, but both
   are settings outside the code that only the owner can change, neither catches a missed delete,
-  and the ruling asked for a small workflow.
+  and the ruling asked for a small workflow. (Chosen on 2026-12-28 after all, beside the workflow:
+  see the amendment above.)
 - *Delete only on the merge event.* A run that is missed or fails, or a merge before the workflow
   landed, would leave a branch that blocks its image or group for good, which is the bug itself.
 - *Delete only once a day.* Up to a day late; a Dependabot run right after a merge would still lose
@@ -316,7 +362,8 @@ approval rule: GitHub never merges a closed PR anyway.
 
 `merge-train` merges without `--delete-branch` in this repo, as the house rule requires. Other
 repos keep their own setting. (Amended 2026-12-19, see the amendment above: a workflow, not the
-train, deletes the branches of merged Dependabot pull requests.)
+train, deletes the branches of merged Dependabot pull requests. Amended 2027-01-02, see the amendment
+above: GitHub's own setting, not the train, deletes the branch of every merged pull request.)
 
 ### 6. The provenance gate stays
 

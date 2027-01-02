@@ -3605,7 +3605,10 @@ drops** the parked message. In the management UI:
    routing key (e.g. `email.confirmation`), its original **`message_id` and `type` properties** and
    body. The consumer picks its processor by `type` (ADR-0038), so a replay without it is parked
    again at once. The inbox deduplicates on the message id (ADR-0037), so replaying an id that was
-   already processed is a safe no-op.
+   already processed is a safe no-op. A replayed `EmailChangeRequested` sends only the warning, with no
+   link, when the account changed after the request (a new password, for example) or the message has no
+   `SecurityStampDigest` because an older version wrote it. That is correct: the user asks for the change
+   again (#1799).
 3. Only after the replay has visibly worked (e-mail sent / inbox row present): remove the parked
    copy with *Get messages*, ack mode *Automatic ack*.
 

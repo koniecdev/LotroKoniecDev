@@ -111,12 +111,16 @@ outlier and explicitly **not** the pattern here.
   a delayed or dead-lettered redelivery the row already holds the **new** address, and a warning
   meant for the old mailbox would go to the attacker. The **tokens** are still created by the
   processor at send time, so "the link expires 24 h from when you receive this" stays true.
+  > **Amended 2027-01-02 (#1799):** `EmailChangeRequested` has a fourth value,
+  > `string? SecurityStampDigest`: a SHA-256 digest of the account's security stamp at the request,
+  > never the stamp itself (ADR-0038 §2).
 - **Routing** — two entries in `OutboxMessageRouting` and two routing keys in `RabbitMqTopology`
   (`email.change-requested`, `email.change-completed`). The queue binds `email.#`, so no binding
   or queue-argument change, hence no `PRECONDITION_FAILED` risk (ADR-0036).
 - **Processors** `Services/Emails/EmailChangeRequestProcessor.cs` (verification link → new,
   warning → old; skips when `user.Email` no longer equals `CurrentEmail`, because the request is
-  already resolved) and `EmailChangeCompletedProcessor.cs` (notice → new, notice + revert link →
+  already resolved; sends no link when the security stamp has changed since the request or the message
+  has no digest, #1799) and `EmailChangeCompletedProcessor.cs` (notice → new, notice + revert link →
   old), registered as keyed `IEmailMessageProcessor` (ADR-0038). Both are safe to run twice.
 - **Sender + link factories** `Services/Emails/IEmailChangeEmailSender` + `EmailChangeEmailSender`
   (four templates), `EmailChangeVerificationLinkFactory`, `EmailChangeRevertLinkFactory` — scheme
@@ -273,6 +277,8 @@ outlier and explicitly **not** the pattern here.
   > does this form. The request never looks the new address up and always answers 200. The dispatch
   > processor decides: a taken address gets a notice to its owner instead of the link, a reserved one
   > gets nothing, and the warning to the old address goes out first on every branch.
+  > **Amended 2027-01-02 (#1799):** a free address gets the link only while the account's security stamp
+  > is still the one from the request.
 - **A scheduled deletion blocks the change**, for ADR-0031's reason: the account is locked and the
   emailed cancel link is the only way back in; a stamp rotation here would break it.
 - **A deletion cannot be timed to outlive the undo (#685, SEC-07).** The block above runs one way
@@ -290,8 +296,10 @@ outlier and explicitly **not** the pattern here.
 - **Confirming and reverting both rotate the security stamp**, which makes each link single-use,
   ends every cookie session via `SecurityStampCookieValidator` and — with `IUserSessionRevoker` —
   revokes the OpenIddict tokens and authorizations. Same treatment as `ChangePassword`.
-- **A password change invalidates a pending e-mail change** (same stamp) but **not** a revert link
-  (ADR-0048 — that is the point). The user simply requests the change again.
+- **Any change of the security stamp (password change or reset, address change, undo, deletion step)
+  invalidates a pending e-mail change** but **not** a revert link (ADR-0048 — that is the point). That
+  holds for a link that was sent and for one that still waits to be sent (#1799): then only the warning
+  goes out. The user simply requests the change again.
 - **Only the first change of a chain arms an undo, and it arms
   `ApplicationUser.EmailChangeRevertTo` at the address the chain started from.** A later change in
   the same chain sends its notices without a link. A revert restores that armed address — never the
@@ -328,7 +336,8 @@ outlier and explicitly **not** the pattern here.
 - **A stale request warning is dropped, not sent.** If `EmailChangeRequested` is delivered after
   the change already completed, `user.Email` no longer equals its `CurrentEmail`; the processor
   acknowledges and sends nothing, so the warning can never reach the new (possibly attacker's)
-  mailbox.
+  mailbox. When the address is still the same but the security stamp is not, the warning goes out and
+  the link does not (#1799).
 - **Case and whitespace.** Addresses are trimmed before use, like `LoginModel` does, and compared
   through `UserManager.NormalizeEmail`, so `Jan@X.pl` is "the same address" as `jan@x.pl`.
 - **At-least-once delivery can double a send.** `EmailDeliveryProcessor` writes the inbox row only
@@ -395,7 +404,8 @@ outlier and explicitly **not** the pattern here.
       *(Superseded by #860: a taken address answers 200 and its owner gets a notice instead.)*
 - [ ] A valid request **commits** exactly one `EmailChangeRequested` row (asserted against the DB,
       not against the writer), and its processor sends the verification link to the **new** address
-      and a warning naming that address to the **old** one.
+      and a warning naming that address to the **old** one. *(Since #1799 only the warning, when the
+      account's security stamp has changed before the mail leaves.)*
 - [ ] The account's e-mail is unchanged until the confirmation is submitted; the user can still log
       in with the old address in the meantime.
 - [ ] **A `GET` of either the confirm or the revert URL changes nothing** — it only renders a form.

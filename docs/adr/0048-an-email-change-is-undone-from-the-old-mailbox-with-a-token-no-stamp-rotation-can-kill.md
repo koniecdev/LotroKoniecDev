@@ -4,10 +4,11 @@
 #685 — a scheduled deletion may not outlive the undo, see rule 5 — and by #864 — only a real
 duplicate is reported as a taken address, and by #866 — so is a duplicate Identity's own check finds —
 and on 2026-11-14 by #905 — rule 4 is enforced by one Identity user validator — and on 2026-12-24 by
-#1789 — a chain also ends when its undo ends, see rule 1)
+#1789 — a chain also ends when its undo ends, see rule 1 — and on 2027-01-02 by #1799 — a change of the
+security stamp also stops a request whose link is not sent yet, see Consequences)
 **Date:** 2026-08-20
 **Decision-makers:** Solo maintainer (ticket #671, LEGAL-14, legal & GDPR pack #459; amendments #684, SEC-06,
-#685, SEC-07, #864, #866, #905, SEC-32, and #1789, SEC-40)
+#685, SEC-07, #864, #866, #905, SEC-32, #1789, SEC-40, and #1799, SEC-41)
 **Related:** ADR-0031 (the same threat, answered for deletion), ADR-0038 (the one dispatch
 pipeline every e-mail here rides), ADR-0046 (what may be said behind a verified password),
 spec 0013, `Features/Auth/RequestEmailChange`, `Pages/Account/ConfirmEmailChange`,
@@ -270,8 +271,11 @@ revert token must do.
   message, so a failure on the second retries the first. Duplicated warnings and duplicated
   verification links are harmless — a resent link is the same link — which is the bar ADR-0038's
   registry sets for any new message type.
-- **A password change kills a *pending* change**, because the confirm token is stamp-bound. The
-  user simply asks again. Only the revert token is exempt.
+- **Any change of the security stamp (password change or reset, address change, undo, deletion step)
+  kills a *pending* change.** A link that was sent dies because its token is stamp-bound. A request
+  whose link still waits to be sent has no token yet, so its message carries a digest of the stamp, and
+  the processor sends only the warning when the stamp has changed since (#1799, ADR-0038 §2). The user
+  simply asks again. Only the revert token is exempt.
 - **A lost data-protection keyring kills a revert link with no way to reissue it.** The runbook
   already notes that losing the auth keyring breaks antiforgery plus the password-reset and
   confirmation links — but those live 24 h, so the damage self-heals in a day. A revert token lives
@@ -330,7 +334,9 @@ revert token must do.
   `EmailRevertTokenHash`, `EmailRevertUntil`). Robust and inspectable, and it would give a real
   audit row. Rejected as YAGNI for now: it buys nothing the token does not already give, and it
   costs a migration plus expand/backfill discipline on a ~zero-user table. Revisit if we ever need
-  to *show* a pending change in the UI or to cancel one administratively.
+  to *show* a pending change in the UI or to cancel one administratively. (2027-01-02, #1799: "nothing
+  the token does not already give" is not true for a request that still waits in the queue, because it
+  has no token yet. The digest in its message covers that time without a migration.)
 - **An undo link for every change** (weighed again for #1789). It would also give the owner a link
   after every later change. Rejected: after A→B→C the thief at B would hold a working link and could
   click first, which is the second rejected shape above.

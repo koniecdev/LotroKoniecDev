@@ -3186,8 +3186,11 @@ versions lotro_translation/
    b2 -o repo.bundle "$B2/<name>?versionId=<version id>"
    git clone --mirror repo.bundle check.git && git -C check.git fsck --full \
      && git -C check.git bundle verify ../repo.bundle
-   git clone check.git LotroKoniecDev                     # a working copy, with the full history
+   git clone check.git LotroKoniecDev                     # a working copy, with the full history of main
    ```
+
+   The copy holds branches and tags. GitHub deletes the branch of a merged pull request, so the
+   separate commits of such a pull request are not in it, only its squash commit on `main`.
 
 5. Clean up: `unset PAPER_ID PAPER_KEY KEY && cd .. && rm -rf restore`. The encrypted files and the
    bundles hold nothing plain, but a drill keeps nothing.

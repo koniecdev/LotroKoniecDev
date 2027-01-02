@@ -1079,13 +1079,18 @@ rebase brings them.
   own last push. Never leave it out, and never look it up in `origin/<branch>` now: every
   `git fetch origin`, this step's too, moves that ref to commits this run never saw. `stale info`
   with the right SHA, or a `non-fast-forward` or `fetch first` refusal when nobody here rewrote
-  anything, means somebody else pushed: overwrite nothing, say so and stop. One exception: when a PR
-  of this branch was merged meanwhile, GitHub has deleted the branch. A force push then answers
-  `stale info`, and a plain push makes the branch again (`[new branch]` in its output). So on a
-  branch that has had a PR, either answer means: run the state check below ("Once the PR is open")
-  again and do what it says for that state. Only with `OPEN` does `stale info` mean that somebody
-  else pushed. While a PR is open, a stop pushes nothing, also where step 7 or 8 says to push the
-  branch: the final reply names the commits that wait.
+  anything, means somebody else pushed: overwrite nothing, say so and stop. One exception: a merge
+  that this run did not see, also of a PR somebody else opened from this branch. GitHub has deleted
+  the branch then, so a force push answers `stale info`, and a plain push makes the branch again
+  (`[new branch]` in its output). When either answer comes for a branch that was on GitHub earlier
+  in this run, run step 0's PR lookup again first:
+  - It shows a merged PR of this branch: that is the reason, so go on with the `MERGED` case below
+    ("Once the PR is open"). When the push made the branch again, the report's **Doubts** names it,
+    because nobody deletes it by hand.
+  - It shows none: `stale info` means somebody else pushed, also when the PR is open or closed.
+
+  While a PR is open, a stop pushes nothing, also where step 7 or 8 says to push the branch: the
+  final reply names the commits that wait.
 - **Every pushed commit has a whole-suite run behind it** (#1319, #1594, #1748). Every push needs a
   `GATES: GREEN` report that covers the pushed commit (step 7), and a look that covers it when one
   is due: the push before `gh pr create`, every push to an open PR, and a push that parks the branch

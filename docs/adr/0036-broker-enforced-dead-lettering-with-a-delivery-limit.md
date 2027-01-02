@@ -12,7 +12,7 @@ ADR-0031 (the 14-day deletion grace period), ADR-0065 (what an account erasure r
 
 ## Context
 
-The rabbitmq-introduction branch gave the confirmation e-mail an outbox → broker → consumer
+PR #575 gave the confirmation e-mail an outbox → broker → consumer
 pipeline, but both consumer failure paths ended badly:
 
 - **Poison** (unreadable payload): `basic.nack` with `requeue: false` — and without a dead-letter

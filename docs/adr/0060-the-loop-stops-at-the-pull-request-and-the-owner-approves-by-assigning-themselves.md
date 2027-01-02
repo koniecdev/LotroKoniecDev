@@ -24,9 +24,14 @@ as the runbook says. The train still passes no `--delete-branch`: the setting do
 
 **Why.** On 2026-12-28 the repository had 765 branches, and 719 of them belonged to merged pull
 requests. The owner had those 719 deleted and no longer wants to keep our merged branches. Keeping
-them was the first reason to turn this setting down on 2026-12-19. Nothing here needs such a branch:
-GitHub keeps a pull request's commits under `refs/pull/<n>/head`, and the loop and `/ticket` read
-them there.
+them was the first reason to turn this setting down on 2026-12-19. No command or script here needs
+such a branch: GitHub keeps a pull request's commits under `refs/pull/<n>/head`, and the loop and
+`/ticket` read them there.
+
+**One cost: the off-site copy holds less.** The nightly copy of the repository takes branches and
+tags only, and leaves `refs/pull` out on purpose (ADR-0071, point 10). So it no longer holds the
+separate commits of a merged pull request, only its one squash commit on `main`. Should GitHub be
+lost, all the code is there, but not the steps inside each pull request.
 
 **A ticket's pull requests prove that its work shipped, never its branches.** `/ticket` step 0
 looked for the ticket's branch and then for that branch's pull requests. With the branch gone it

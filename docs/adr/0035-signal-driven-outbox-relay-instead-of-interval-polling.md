@@ -3,7 +3,7 @@
 **Status:** Accepted
 **Date:** 2026-08-02
 **Decision-makers:** Solo maintainer
-**Related:** AuthSystem messaging (rabbitmq-introduction branch), `OutboxRelay`, `RegisterUser`, ADR-0025 (Neon probe burn), ADR-0034 (Hetzner hosting), `docs/knowledge-base` Neon PITR topology notes
+**Related:** AuthSystem messaging (PR #575), `OutboxRelay`, `RegisterUser`, ADR-0025 (Neon probe burn), ADR-0034 (Hetzner hosting), `docs/knowledge-base` Neon PITR topology notes
 
 ## Context
 

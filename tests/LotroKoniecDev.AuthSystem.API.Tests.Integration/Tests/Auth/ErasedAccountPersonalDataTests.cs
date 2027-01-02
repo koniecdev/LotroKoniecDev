@@ -31,24 +31,7 @@ public sealed class ErasedAccountPersonalDataTests : EndpointsTestBase
     private const string TestPassword = "TestPass1!";
     private static readonly TimeSpan RelayReactionTimeout = TimeSpan.FromSeconds(15);
 
-    private readonly SpyMessagePublisher _messagePublisherSpy;
-
-    public ErasedAccountPersonalDataTests(AuthSystemApiFactory appFactory) : base(appFactory)
-    {
-        _messagePublisherSpy = appFactory.Services.GetRequiredService<SpyMessagePublisher>();
-    }
-
-    public override async Task InitializeAsync()
-    {
-        await base.InitializeAsync();
-        _messagePublisherSpy.Reset();
-    }
-
-    public override Task DisposeAsync()
-    {
-        _messagePublisherSpy.Reset();
-        return base.DisposeAsync();
-    }
+    public ErasedAccountPersonalDataTests(AuthSystemApiFactory appFactory) : base(appFactory) { }
 
     [Fact]
     public async Task Finalizer_AfterAnEmailChange_ShouldLeaveNoTextColumnNamingThePerson()
@@ -155,7 +138,7 @@ public sealed class ErasedAccountPersonalDataTests : EndpointsTestBase
         // erased. A cut payload would reach the consumer as poison, so the run must wait for the relay.
         (RegisterRequest registerRequest, IdentityId identityId) = await RegisterAndScheduleDeletionAsync();
         await MarkEverySentAsync();
-        _messagePublisherSpy.FailWith = new InvalidOperationException("broker down");
+        MessagePublisherSpy.FailWith = new InvalidOperationException("broker down");
         await EnqueueAsync(new EmailChangeCompleted(identityId.Value, registerRequest.Email, "nowy@shire.me"));
         await BackdateScheduleAsync(identityId.Value, TimeSpan.FromDays(15));
 
@@ -437,7 +420,7 @@ public sealed class ErasedAccountPersonalDataTests : EndpointsTestBase
 
         while (true)
         {
-            SpyMessagePublisher.PublishedMessage? match = _messagePublisherSpy.Published
+            SpyMessagePublisher.PublishedMessage? match = MessagePublisherSpy.Published
                 .FirstOrDefault(message => message.Type == type);
 
             if (match is not null || DateTimeOffset.UtcNow > deadline)

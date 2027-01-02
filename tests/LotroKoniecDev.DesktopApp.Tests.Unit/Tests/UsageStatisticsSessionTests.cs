@@ -142,12 +142,6 @@ public sealed class UsageStatisticsSessionTests
     }
 
     /// <summary>The send runs on the thread pool, as in the app, so the test waits for it.</summary>
-    private async Task SentAsync(int count)
-    {
-        using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(10));
-        while (_builder.SentSessions.Count < count || _builder.UsageSessions.Record is { Pending.Count: > 0 })
-        {
-            await Task.Delay(TimeSpan.FromMilliseconds(5), timeout.Token);
-        }
-    }
+    private Task SentAsync(int count) =>
+        WaitUntil(() => _builder.SentSessions.Count >= count && _builder.UsageSessions.Record is not { Pending.Count: > 0 });
 }

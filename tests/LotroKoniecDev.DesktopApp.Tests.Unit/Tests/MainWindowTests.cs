@@ -591,7 +591,7 @@ public sealed class MainWindowTests
         ViewModelBuilder builder = new();
         builder.Locator.LocateAll(Arg.Any<Action<string>?>()).Returns(_ =>
         {
-            searchEnds.Wait(TimeSpan.FromSeconds(10));
+            searchEnds.Wait(TestWait.Limit);
             return Result.Success<IReadOnlyList<DatFileLocation>>([]);
         });
 
@@ -1251,8 +1251,7 @@ public sealed class MainWindowTests
                 finally
                 {
                     launch.TrySetResult(Result.Success(new GameLaunchingResponse(null, false, 0)));
-                    await WaitUntil(() => !builder.Gate.IsBusy);
-                    window.Close();
+                    window.ForceClose();
                 }
             },
             CancellationToken.None);
@@ -1312,8 +1311,7 @@ public sealed class MainWindowTests
                 finally
                 {
                     launch.TrySetResult(Result.Success(new GameLaunchingResponse(null, false, 0)));
-                    await WaitUntil(() => !builder.Gate.IsBusy);
-                    window.Close();
+                    window.ForceClose();
                 }
             },
             CancellationToken.None);
@@ -1383,7 +1381,10 @@ public sealed class MainWindowTests
                     TextBlock percent = window.FindControl<TextBlock>("ProgressText").ShouldNotBeNull();
 
                     playButton.Command.ShouldNotBeNull().Execute(playButton.CommandParameter);
-                    await WaitUntil(() => bar.IsIndeterminate);
+
+                    // The run writes its line right before the download starts, and the bar moves before both.
+                    await WaitUntil(() => builder.SyncHandler.ReceivedCalls().Any());
+                    Dispatcher.UIThread.RunJobs();
                     bool indeterminateDuring = bar.IsIndeterminate;
                     bool percentVisibleDuring = percent.IsVisible;
                     string? statusDuring = window.FindControl<TextBlock>("StatusText")?.Text;
@@ -1397,8 +1398,7 @@ public sealed class MainWindowTests
                 finally
                 {
                     download.TrySetResult(Result.Success(new TranslationFileSyncResponse(TranslationFileSyncOutcome.UpToDate, null)));
-                    await WaitUntil(() => !builder.Gate.IsBusy);
-                    window.Close();
+                    window.ForceClose();
                 }
             },
             CancellationToken.None);
@@ -1447,8 +1447,7 @@ public sealed class MainWindowTests
                 finally
                 {
                     launch.TrySetResult(Result.Success(new GameLaunchingResponse(null, false, 0)));
-                    await WaitUntil(() => !builder.Gate.IsBusy);
-                    window.Close();
+                    window.ForceClose();
                 }
             },
             CancellationToken.None);
@@ -1479,16 +1478,17 @@ public sealed class MainWindowTests
                 {
                     await viewModel.GameFolder.StartAsync();
                     Dispatcher.UIThread.RunJobs();
-                    _ = viewModel.PatchAndPlay.PlayAsync();
+                    Task run = viewModel.PatchAndPlay.PlayAsync();
                     await WaitUntil(() => builder.SyncHandler.ReceivedCalls().Any());
 
                     PlayersClose.Request(window, reason);
-                    return closed;
+                    bool atOnce = closed;
+                    await run;
+                    return atOnce;
                 }
                 finally
                 {
-                    await WaitUntil(() => !builder.Gate.IsBusy);
-                    window.Close();
+                    window.ForceClose();
                 }
             },
             CancellationToken.None);
@@ -1564,7 +1564,7 @@ public sealed class MainWindowTests
         ViewModelBuilder builder = new ViewModelBuilder().Locating(installs);
         builder.Locator.LocateAll(Arg.Any<Action<string>?>()).Returns(_ =>
         {
-            searchEnds.Wait(TimeSpan.FromSeconds(10));
+            searchEnds.Wait(TestWait.Limit);
             return Result.Success<IReadOnlyList<DatFileLocation>>(installs);
         });
         return builder.MainWindow();
@@ -1617,16 +1617,6 @@ public sealed class MainWindowTests
         Point topLeft = control.TranslatePoint(new Point(0, 0), window)!.Value;
         double top = window.Position.Y + topLeft.Y;
         return (top, top + control.Bounds.Height, window.Position.Y, window.Position.Y + window.ClientSize.Height);
-    }
-
-    private static async Task WaitUntil(Func<bool> condition)
-    {
-        DateTime deadline = DateTime.UtcNow.AddSeconds(10);
-        while (!condition() && DateTime.UtcNow < deadline)
-        {
-            await Task.Delay(TimeSpan.FromMilliseconds(20));
-            Dispatcher.UIThread.RunJobs();
-        }
     }
 
     private sealed record WriteSnapshot(

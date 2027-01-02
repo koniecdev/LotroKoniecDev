@@ -56,6 +56,8 @@ public sealed class ConsentLook
 mkdir -p <folder> && LOOK_DIR=<folder> dotnet test tests/LotroKoniecDev.DesktopApp.Tests.Unit -p:Look=true --filter "FullyQualifiedName~.Look."
 ```
 
+- An async action must return a value. This is Avalonia's own session, which does not wait for one that
+  returns nothing, so the look would pass with no picture (#1689).
 - Give each window or state its own fact, in this class or in another one, and its own file name.
 - The app follows the theme of the player's Windows, so look at both themes.
 - Every look class carries `[Collection("Look")]`. Without it xUnit runs two classes at the same time, and

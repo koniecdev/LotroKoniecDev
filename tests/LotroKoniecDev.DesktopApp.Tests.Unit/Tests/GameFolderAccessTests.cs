@@ -59,7 +59,7 @@ public sealed class GameFolderAccessTests
 
                 // Act
                 Task play = viewModel.PlayAsync();
-                await WaitForTheQuestion(viewModel);
+                await WaitUntil(() => viewModel.Access.IsPanelVisible);
                 AskingSnapshot snapshot = new(
                     viewModel.Access.QuestionText,
                     viewModel.StatusText,
@@ -277,7 +277,7 @@ public sealed class GameFolderAccessTests
             {
                 PatchAndPlayViewModel viewModel = Create(builder);
                 Task play = viewModel.PlayAsync();
-                await WaitForTheQuestion(viewModel);
+                await WaitUntil(() => viewModel.Access.IsPanelVisible);
                 builder.Store.Save(builder.Store.Current);
                 await play;
                 return Snapshot(builder, viewModel);
@@ -306,7 +306,7 @@ public sealed class GameFolderAccessTests
 
                 // Act: the player closed the launcher and the game.
                 Task second = viewModel.PlayAsync();
-                await WaitForTheQuestion(viewModel);
+                await WaitUntil(() => viewModel.Access.IsPanelVisible);
                 bool visible = viewModel.Access.IsPanelVisible;
                 viewModel.Access.Withdraw();
                 await second;
@@ -424,7 +424,7 @@ public sealed class GameFolderAccessTests
     private static async Task AnswerAsync(PatchAndPlayViewModel viewModel, GameFolderAccessAnswer answer)
     {
         Task play = viewModel.PlayAsync();
-        await WaitForTheQuestion(viewModel);
+        await WaitUntil(() => viewModel.Access.IsPanelVisible);
         DelegateCommand button = answer switch
         {
             GameFolderAccessAnswer.WholeFolder => viewModel.Access.AllowWholeFolderCommand,
@@ -445,21 +445,6 @@ public sealed class GameFolderAccessTests
             viewModel.Report.IsVisible,
             viewModel.Report.EventText,
             viewModel.PlayCommand.CanExecute(null));
-    }
-
-    private static async Task WaitForTheQuestion(PatchAndPlayViewModel viewModel)
-    {
-        DateTime deadline = DateTime.UtcNow.AddSeconds(10);
-        while (!viewModel.Access.IsPanelVisible)
-        {
-            if (DateTime.UtcNow > deadline)
-            {
-                throw new TimeoutException("The app did not ask about the game folder.");
-            }
-
-            await Task.Delay(TimeSpan.FromMilliseconds(20));
-            Dispatcher.UIThread.RunJobs();
-        }
     }
 
     private sealed record AskingSnapshot(

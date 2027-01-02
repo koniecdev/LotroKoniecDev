@@ -312,7 +312,6 @@ public sealed class ErrorReportWindowTests
                     Press(window, "PrivacyPolicyButton");
                     Press(window, "CopyErrorReportButton");
                     await WaitUntil(() => report.NoticeText is not null);
-                    return true;
                 }
                 finally
                 {
@@ -850,15 +849,6 @@ public sealed class ErrorReportWindowTests
         }
 
         command.Execute(button.CommandParameter);
-    }
-
-    private static async Task WaitUntil(Func<bool> condition)
-    {
-        using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(10));
-        while (!condition())
-        {
-            await Task.Delay(TimeSpan.FromMilliseconds(10), timeout.Token);
-        }
     }
 
     private static void Click(Control root, string name) =>

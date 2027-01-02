@@ -1,7 +1,9 @@
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Interactivity;
+using Avalonia.Threading;
 using LotroKoniecDev.Application.Abstractions.Messaging;
 using LotroKoniecDev.Application.Features.AppUpdating;
 using LotroKoniecDev.Application.Features.ErrorReporting;
@@ -322,7 +324,7 @@ public sealed class AppStartTests
             .Add(() => new InstalledAppVersion("0.2.0"))
             .Add(() => ViewModelBuilder.WithASavedGame().MainWindow());
 
-        object? mainWindowAfterWire = await _fixture.Session.Dispatch(
+        Window mainWindowAfterWire = await _fixture.Session.Dispatch(
             async () =>
             {
                 IClassicDesktopStyleApplicationLifetime desktop = Substitute.For<IClassicDesktopStyleApplicationLifetime>();
@@ -367,9 +369,6 @@ public sealed class AppStartTests
                 try
                 {
                     await WaitUntil(() => desktop.ReceivedCalls().Any(call => call.GetMethodInfo().Name == nameof(desktop.Shutdown)));
-
-                    // A value, so the session awaits the whole action (#1689).
-                    return true;
                 }
                 finally
                 {
@@ -509,6 +508,41 @@ public sealed class AppStartTests
     }
 
     [Fact]
+    public async Task Wire_TheStartWindowClosesBeforeTheStartGoesOn_KeepsTheQuestionForTheNextStart()
+    {
+        // Arrange: nobody saw the question yet, so the crash must still be there at the next start.
+        InMemoryCrashReportStore store = new() { Marker = InMemoryCrashReportStore.Crash() };
+        FakeServiceProvider services = new FakeServiceProvider()
+            .Add<StartWindowViewModel>(() => throw new InvalidOperationException("The start window's code is broken."))
+            .Add(() => ViewModelBuilder.WithASavedGame().MainWindow())
+            .Add(new ViewModelBuilder().ErrorReport);
+
+        await _fixture.Session.Dispatch(
+            () =>
+            {
+                IClassicDesktopStyleApplicationLifetime desktop = Substitute.For<IClassicDesktopStyleApplicationLifetime>();
+                AppStart.Wire(desktop, services, store.Recorder(), startedAfterFailedInstall: false, TimeSpan.Zero);
+                Window start = desktop.MainWindow.ShouldNotBeNull();
+                start.Show();
+                try
+                {
+                    // Act
+                    start.Close();
+                    Dispatcher.UIThread.RunJobs();
+                }
+                finally
+                {
+                    desktop.MainWindow?.Close();
+                    start.Close();
+                }
+            },
+            CancellationToken.None);
+
+        // Assert
+        store.Marker.ShouldNotBeNull();
+    }
+
+    [Fact]
     public async Task Wire_TheStartWindowClosesWhileTheQuestionIsOpen_NeverOpensTheMainWindow()
     {
         // Arrange: a Windows shutdown closes every window, and the app must not open a new one then.
@@ -524,7 +558,7 @@ public sealed class AppStartTests
         InMemoryCrashReportStore store = new() { Marker = InMemoryCrashReportStore.Crash() };
 
         // Act
-        bool asked = await _fixture.Session.Dispatch(
+        await _fixture.Session.Dispatch(
             async () =>
             {
                 IClassicDesktopStyleApplicationLifetime desktop = Substitute.For<IClassicDesktopStyleApplicationLifetime>();
@@ -536,7 +570,6 @@ public sealed class AppStartTests
                     await WaitUntil(() => start.OwnedWindows.Count > 0);
                     PlayersClose.Request(start, WindowCloseReason.OSShutdown);
                     await Task.Delay(TimeSpan.FromMilliseconds(200));
-                    return true;
                 }
                 finally
                 {
@@ -551,7 +584,6 @@ public sealed class AppStartTests
             CancellationToken.None);
 
         // Assert
-        asked.ShouldBeTrue();
         mainWindowsBuilt.ShouldBe(0);
     }
 
@@ -610,10 +642,9 @@ public sealed class AppStartTests
             .Add<ILoggerFactory>(() => loggerFactory);
 
         // Act
-        bool handedOver = await StartAsync(services, store, desktop => desktop.MainWindow is MainWindow);
+        await StartAsync(services, store, desktop => desktop.MainWindow is MainWindow);
 
         // Assert
-        handedOver.ShouldBeTrue();
         store.Marker.ShouldBeNull();
         loggerFactory.Entries.Where(entry => entry.Exception == bug).ShouldHaveSingleItem().Level.ShouldBe(LogLevel.Error);
     }
@@ -629,11 +660,10 @@ public sealed class AppStartTests
             ViewModelBuilder.InstallAnswering(Result.Success()));
 
         // Act
-        bool ended = await StartAsync(
+        await StartAsync(
             services, store, desktop => desktop.ReceivedCalls().Any(call => call.GetMethodInfo().Name == nameof(desktop.Shutdown)));
 
         // Assert
-        ended.ShouldBeTrue();
         store.Marker.ShouldNotBeNull();
     }
 
@@ -717,7 +747,7 @@ public sealed class AppStartTests
                 finally
                 {
                     launch.TrySetResult(Result.Success(new GameLaunchingResponse(null, false, 0)));
-                    desktop.MainWindow?.Close();
+                    desktop.MainWindow?.ForceClose();
                     start.Close();
                 }
             },
@@ -764,7 +794,7 @@ public sealed class AppStartTests
                 }
                 finally
                 {
-                    desktop.MainWindow?.Close();
+                    desktop.MainWindow?.ForceClose();
                     start.Close();
                 }
             },
@@ -795,9 +825,6 @@ public sealed class AppStartTests
                 try
                 {
                     await WaitUntil(() => desktop.MainWindow is MainWindow);
-
-                    // A value, so the session awaits the whole action (#1689).
-                    return true;
                 }
                 finally
                 {
@@ -869,7 +896,6 @@ public sealed class AppStartTests
         InvalidOperationException bug = new("a bug in the lifetime");
         desktop.When(lifetime => lifetime.Shutdown(1)).Do(_ => throw bug);
 
-        // The action returns a value, so the session awaits the whole of it, the wait included.
         CapturingLoggerFactory.LogEntry[] logged = await _fixture.Session.Dispatch(
             async () =>
             {
@@ -1079,7 +1105,6 @@ public sealed class AppStartTests
                     await WaitUntil(() => start.OwnedWindows.Count > 0);
                     start.OwnedWindows[0].Close();
                     await WaitUntil(() => desktop.MainWindow is MainWindow && consent.SentSessions.Count >= 2);
-                    return true;
                 }
                 finally
                 {
@@ -1173,7 +1198,7 @@ public sealed class AppStartTests
                     await WaitUntil(() => start.OwnedWindows.Count > 0);
                     bool isReportWindow = start.OwnedWindows[0] is ErrorReportWindow;
                     start.OwnedWindows[0].Close();
-                    await WaitUntil(() => desktop.MainWindow is MainWindow);
+                    await WaitUntil(() => desktop.MainWindow is MainWindow && consent.SentSessions.Count > 0);
                     return isReportWindow;
                 }
                 finally
@@ -1272,7 +1297,6 @@ public sealed class AppStartTests
                     PlayersClose.Request(question);
                     // The send runs on a pool thread, after the statistics were taken.
                     await WaitUntil(() => statisticsTaken == 2 && (!isTickedAtTheClose || consent.SentSessions.Count > 0));
-                    return true;
                 }
                 finally
                 {
@@ -1349,10 +1373,9 @@ public sealed class AppStartTests
             .Add<ILoggerFactory>(() => loggerFactory);
 
         // Act
-        bool handedOver = await StartAsync(services, new InMemoryCrashReportStore(), desktop => desktop.MainWindow is MainWindow);
+        await StartAsync(services, new InMemoryCrashReportStore(), desktop => desktop.MainWindow is MainWindow);
 
         // Assert
-        handedOver.ShouldBeTrue();
         loggerFactory.Entries.Count(entry => entry.Exception == bug).ShouldBe(2);
     }
 
@@ -1455,11 +1478,12 @@ public sealed class AppStartTests
             .Add(mainWindow);
     }
 
-    /// <summary>Starts the app and waits for how it ends. The action returns a value, so the session awaits all of it (#1689).</summary>
-    private Task<bool> StartAsync(
+    /// <summary>Starts the app and waits for how it ends.</summary>
+    private Task StartAsync(
         FakeServiceProvider services,
         InMemoryCrashReportStore store,
-        Func<IClassicDesktopStyleApplicationLifetime, bool> hasEnded) =>
+        Func<IClassicDesktopStyleApplicationLifetime, bool> hasEnded,
+        [CallerArgumentExpression(nameof(hasEnded))] string expression = "") =>
         _fixture.Session.Dispatch(
             async () =>
             {
@@ -1469,8 +1493,7 @@ public sealed class AppStartTests
                 start.Show();
                 try
                 {
-                    await WaitUntil(() => hasEnded(desktop));
-                    return true;
+                    await WaitUntil(() => hasEnded(desktop), expression: expression);
                 }
                 finally
                 {
@@ -1523,17 +1546,5 @@ public sealed class AppStartTests
         ShutdownRequestedEventArgs request = new();
         desktop.ShutdownRequested += Raise.EventWith(desktop, request);
         return request.Cancel;
-    }
-
-    /// <summary>
-    /// Awaiting on the UI thread lets the headless dispatcher run its timers; a blocking wait would not.
-    /// </summary>
-    private static async Task WaitUntil(Func<bool> condition)
-    {
-        using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(10));
-        while (!condition())
-        {
-            await Task.Delay(TimeSpan.FromMilliseconds(10), timeout.Token);
-        }
     }
 }

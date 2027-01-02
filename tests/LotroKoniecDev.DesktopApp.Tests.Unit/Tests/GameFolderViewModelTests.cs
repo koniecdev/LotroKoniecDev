@@ -1222,7 +1222,7 @@ public sealed class GameFolderViewModelTests
             _ => Result.Success<IReadOnlyList<DatFileLocation>>([scanned]),
             _ =>
             {
-                release.Wait(TimeSpan.FromSeconds(10));
+                release.Wait(TestWait.Limit);
                 return Result.Success<IReadOnlyList<DatFileLocation>>([]);
             });
         GameFolderViewModel viewModel = _builder.GameFolder();
@@ -1259,7 +1259,7 @@ public sealed class GameFolderViewModelTests
             _ => Result.Success<IReadOnlyList<DatFileLocation>>([known, scanned]),
             _ =>
             {
-                release.Wait(TimeSpan.FromSeconds(10));
+                release.Wait(TestWait.Limit);
                 return Result.Success<IReadOnlyList<DatFileLocation>>([]);
             });
         GameFolderViewModel viewModel = _builder.GameFolder();
@@ -1447,7 +1447,7 @@ public sealed class GameFolderViewModelTests
 
         _builder.Locator.LocateAll(Arg.Any<Action<string>?>()).Returns(_ =>
         {
-            release.Wait(TimeSpan.FromSeconds(10));
+            release.Wait(TestWait.Limit);
             return Result.Success<IReadOnlyList<DatFileLocation>>(locations);
         });
     }
@@ -1463,7 +1463,7 @@ public sealed class GameFolderViewModelTests
         _builder.Locator.LocateAll(Arg.Any<Action<string>?>()).Returns(
             _ =>
             {
-                release.Wait(TimeSpan.FromSeconds(10));
+                release.Wait(TestWait.Limit);
                 return Result.Success<IReadOnlyList<DatFileLocation>>(first);
             },
             _ => Result.Success<IReadOnlyList<DatFileLocation>>(later));

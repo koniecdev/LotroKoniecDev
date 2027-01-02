@@ -5,6 +5,7 @@ using Avalonia.VisualTree;
 using Avalonia.Threading;
 using LotroKoniecDev.Application.Features.ErrorReporting;
 using LotroKoniecDev.DesktopApp.Presentation.Consent;
+using LotroKoniecDev.DesktopApp.Presentation.ErrorReporting;
 using LotroKoniecDev.DesktopApp.Presentation.ViewModels;
 using LotroKoniecDev.DesktopApp.Tests.Unit.Shared;
 using LotroKoniecDev.Domain.Core.Monads;
@@ -179,7 +180,7 @@ public sealed class ConsentQuestionTests
                     bool openDuring = window.IsVisible;
                     bool dalejDuring = window.FindControl<Button>("ConsentContinueButton")!.IsEffectivelyEnabled;
                     answer.SetResult(Result.Success());
-                    await Task.Delay(TimeSpan.FromMilliseconds(100));
+                    await WaitUntil(() => viewModel.Report.State == ErrorReportState.Sent);
                     Dispatcher.UIThread.RunJobs();
                     bool dalejAfter = window.FindControl<Button>("ConsentContinueButton")!.IsEffectivelyEnabled;
                     PlayersClose.Request(window);

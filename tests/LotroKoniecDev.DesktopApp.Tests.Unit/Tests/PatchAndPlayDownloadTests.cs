@@ -260,7 +260,7 @@ public sealed class PatchAndPlayDownloadTests
         builder.Workspace.UseTranslationFile(OverrideFile, Arg.Any<DesktopPatchFiles>())
             .Returns(_ =>
             {
-                copy.Wait(TimeSpan.FromSeconds(30));
+                copy.Wait(TestWait.Limit);
                 return Result.Success();
             });
 
@@ -359,15 +359,5 @@ public sealed class PatchAndPlayDownloadTests
         }
 
         return Result.Success(new TranslationFileSyncResponse(answer ?? TranslationFileSyncOutcome.Updated, null));
-    }
-
-    private static async Task WaitUntil(Func<bool> condition)
-    {
-        DateTime deadline = DateTime.UtcNow.AddSeconds(10);
-        while (!condition() && DateTime.UtcNow < deadline)
-        {
-            await Task.Delay(TimeSpan.FromMilliseconds(20));
-            Dispatcher.UIThread.RunJobs();
-        }
     }
 }

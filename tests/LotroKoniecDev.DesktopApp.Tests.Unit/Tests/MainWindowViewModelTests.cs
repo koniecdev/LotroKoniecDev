@@ -43,7 +43,7 @@ public sealed class MainWindowViewModelTests
         builder.Files.AddGame(knownFolder);
         builder.Locator.LocateAll(Arg.Any<Action<string>?>()).Returns(_ =>
         {
-            release.Wait(TimeSpan.FromSeconds(10));
+            release.Wait(TestWait.Limit);
             return Result.Success<IReadOnlyList<DatFileLocation>>([ViewModelBuilder.Location(knownFolder, DatFileSource.Steam)]);
         });
         MainWindowViewModel viewModel = builder.MainWindow();

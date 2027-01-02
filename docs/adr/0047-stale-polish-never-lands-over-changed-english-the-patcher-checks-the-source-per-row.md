@@ -2,7 +2,8 @@
 
 **Status:** Accepted (amended 2026-12-19: #1728 adds the older approved texts of a row as a fourth
 source, and the API rebuilds the stored file at every start; amended 2027-01-02: #1901, the import
-counts every older approved text of a row as ours, with no time limit; see the amendments at the end)
+counts every older approved text of a row as ours, with no time limit; amended 2027-01-02: #1857, the
+import refuses a file with a damaged last column; see the amendments at the end)
 **Date:** 2026-08-17
 **Decision-makers:** Solo maintainer
 **Related:** Patcher (`Features/Patching/PatchingService`, `Parsers/*`, `Infrastructure/Storage/TranslationFileCache`), TMS distribution (`Parsing/TranslationFileSerializer`, `Features/TranslationFiles/PrecomputedTranslationFileProjector`), `TranslationSystem.Domain` `SourceHash`, `docs/specs/0001-game-update-lifecycle-and-translation-invalidation.md` (§"Invalidation & fallback-to-English" — amended), `docs/specs/0012-update-resilience.md` (Tier 0 + Tier 1 — amended), ADR-0045 (one Consequences bullet superseded, the verdict demoted), ADR-0039/0042/0043 (the `||` contract), tickets #659 (UR-27, the implementation), #563 (UR-20, `SourceHash`), #565 (UR-10), #566 (UR-11), #660 (UR-28)
@@ -109,7 +110,8 @@ fixtures) — the last field tells them apart without ambiguity: `approved` is `
 16 hex characters, nothing else can occupy that slot. So both carvers keep their shape (ADR-0042:
 forward two, backward *n*) with *n* sniffed from the last field (3 or 4), and the digest, being hex,
 can never hold a `|`. What differs is what a *missing* digest means: on the import side it is merely
-"no parity check for this row"; on the patch side it is "not patchable" (§3).
+"no parity check for this row"; on the patch side it is "not patchable" (§3). *(Changed by #1857: on
+import a missing digest is fine only when no row of the file has one. See the amendment at the end.)*
 
 ### 3. The write rule
 
@@ -298,7 +300,8 @@ can and does rewrite. Rejected; the sidecar is keyed to the translation file nex
 
 - **Contract:** `TranslationLineCarver` (both contexts) — backward search for **three or four**
   trailing separators, decided by sniffing the last field (`0`/`1` ⇒ six columns, 16 lowercase hex ⇒
-  seven; anything else stays a per-row rejection as today); `Translation` (patcher) and
+  seven; anything else stays a per-row rejection as today — *this was not true for either parser before
+  #1857; since then it holds for the import, see the amendment at the end*); `Translation` (patcher) and
   `ArtifactRow` (TMS) gain a nullable `SourceDigest`; the patcher `TranslationFileParser` accepts
   both widths and **does not** reject a missing digest — that is the guard's `no source digest`
   skip in `PatchingService` (§3); the TMS `TranslationExportParser` accepts both widths and, when a
@@ -577,3 +580,55 @@ to 0.93 s (median of ten runs each), with the same peak heap of 238 MB under the
   the command-line tool will keep only `export` (#1784).
 - *Always export from a game without our patch* (spec 0012, "Pristine-source direction"): it would remove
   the problem, but it is a manual step for every import, and the wiki allows both ways.
+
+## Amendment 2027-01-02 (#1857): the import checks the columns of the whole file
+
+**The gap.** §2 says that nothing else can stand in the last column. That holds only for a line that is
+not damaged. A `source_digest` that is not 16 hex characters, for example one that was cut, is read as
+`approved` of a six-column line. Every other column then moves by one place, `||NULL` becomes a part of
+the English text, and the check of the digest does not run. The import stored such a row with no error.
+
+**Rule 1, for one row.** On import `approved` must be `0` or `1`, in a six-column and in a seven-column
+line. Spaces around it are allowed. Any other value refuses the row, so the import refuses the file and
+names the line. The import still does not use the value. This is the owner's decision of 2026-12-24 (the
+last column) and the wiki page about `exported.txt` (the column as such).
+
+**Rule 2, for the whole file.** When one good row has a digest, every good row must have one. The error
+names the first row without it, and the import stops reading there, so it does not count the damaged
+lines after that point. Rule 1 cannot see this case: a digest cut down to its first character, when that
+is `0` or `1`, and a line cut right before its digest are letter for letter legal six-column rows, because
+content may hold `||` (ADR-0042). The owner was not asked about rule 2. It follows from what #1857
+promises (a cut export is refused) and from the truncation guard of spec 0001. It refuses no file that the
+exporter writes, because the exporter writes the digest on every row.
+
+**The patcher does not change.** Its files may mix both widths: `translations/polish.txt` does, and its
+header tells the maintainer to paste the digests row by row. The patcher writes no text from a damaged
+row, because such a row is not approved or has no digest. It skips a row with a damaged `approved` without
+a warning, which the wiki says it should give. #1992 asks the owner about that.
+
+**What the import still does not see:**
+
+- A cut exactly between two lines. The 20% limit on removed rows covers it.
+- A file in which no good row kept its digest, such as a cut file with only one row.
+- A changed digit of an id, and a `1` changed to `0`. The digest covers only the text and the args.
+- A `#` at the start of a line. It makes the line a comment, so the row counts as removed.
+
+**Alternatives.**
+
+- *A digest on every row, so the import reads no six-column file.* This removes the guess about the width.
+  The exporter has written only seven columns since 2026-08-17 (#665). Not taken: #1857 promises that older
+  six-column files still work, so a change needs the owner. The import tests and the E2E seeds also write
+  six columns. Compared with the two rules it adds only the files in which no good row kept its digest.
+- *The width fixed once per file, and every row cut at that width.* It refuses the same files with a
+  clearer message, but it changes both copies of the carver.
+- *The width read from the `# Format:` line.* It also covers a file with one row, but it makes a comment a
+  part of the contract.
+- *`args_id` different from `args_order` as the sign of a moved row*, because the exporter always writes
+  them equal. It misses every row with one argument, which moves to `1` and `1`. It also refuses legal rows
+  such as `1-2||3-4` in the golden fixture.
+- *A closing line with the number of rows.* It is the only one that catches a cut between two lines. It
+  does not catch a changed character, and it is a new feature.
+- *The check in the carver.* The carver only cuts a line, and the parsers judge the columns, as they do for
+  the args. Tests in both copies pin that such a field stays `approved`.
+- *The patcher's parser refuses such rows too.* No wrong text reaches the game, so it would only add a
+  report. A file in which every line is refused would also stop the game from starting.

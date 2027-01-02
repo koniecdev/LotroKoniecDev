@@ -87,7 +87,8 @@ player's patcher downloads a translation file that never shows outdated text in 
   `file_id||gossip_id||text||args_order||args_id||approved||source_digest`
   (`ExportTextsQueryHandler.FormatRow`). The trailing `source_digest` arrived with ADR-0047 and is
   the digest of the very triple the row carries; readers on both sides still accept the older
-  six-column form. On export: `text` = English pieces joined with
+  six-column form (the import only when no row of the file has a `source_digest`, ADR-0047, #1857).
+  On export: `text` = English pieces joined with
   `<--DO_NOT_TOUCH!-->`, then run through the file's escape (`\`→`\\`, CR→`\r`, LF→`\n`; ADR-0039 —
   the import unfolds it again, so the catalog stores the raw text); `args_order`/`args_id` = `NULL` when the
   fragment has no arguments, otherwise the identity order `1-2-…-N`; `approved` = constant `1`.
@@ -163,7 +164,8 @@ For every row of the uploaded export, compared against the stored source state b
   warn-and-skip, because on import a skipped line is indistinguishable from a removed row), and
   **rejected when the would-be-removed fraction exceeds a threshold** (default 20%, configurable)
   unless the admin passes an explicit override flag (legitimate mass cuts happen — SSG removed
-  2,319 lines in one window).
+  2,319 lines in one window). A line whose `approved` is not `0` or `1`, and a row without a
+  `source_digest` in a file where another row has one, count as lines that fail to parse (#1857).
 
 ### Invalidation & fallback-to-English (the physics)
 

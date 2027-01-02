@@ -277,7 +277,8 @@ characters of a hash over that text and its argument columns. The patcher writes
 the DAT still holds that English (or what the patcher itself last wrote there), so a translation
 made for the previous game version never lands on top of a reworded one: the player sees English
 instead. A row without the column is parsed, reported and **not** written. Readers on both sides
-still accept the older six-column form; the writers always emit seven.
+still accept the older six-column form; the writers always emit seven. A file for the import has the
+column on every row or on none; a file for the patcher may mix both.
 
 A row may be followed by a line that lists the digests of its older approved texts (ADR-0047,
 amendment of 2026-12-19; spec 0023):

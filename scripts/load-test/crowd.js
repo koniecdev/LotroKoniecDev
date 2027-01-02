@@ -18,6 +18,11 @@ const TRANSLATION_API = 'https://tms.lotro.test';
 const FILE_REL = 'translation-file';
 // The API writes links only for a client that asks for them with this type.
 const WITH_LINKS = 'application/vnd.dev-lotrokoniecdev.hateoas.json';
+// The website compresses a page only for a browser on our own site (#1568). k6 unpacks it.
+const AS_A_BROWSER = {
+    headers: { 'Accept-Encoding': 'gzip, br', 'Sec-Fetch-Site': 'same-origin' },
+    responseType: 'text',
+};
 
 const CROWD = __ENV.CROWD;
 const CLIENTS = Number(__ENV.CLIENTS || 1);
@@ -246,7 +251,7 @@ function count(part, action, time, worked) {
 /** A mix with a translator missing would still look like a good one, so every failure here ends the run. */
 function signIn(translator) {
     const giveUp = reason => exec.test.abort(`Translator ${translator + 1} could not sign in: ${reason}`);
-    const page = http.get(`${SITE}/auth/login`, { responseType: 'text' });
+    const page = http.get(`${SITE}/auth/login`, AS_A_BROWSER);
     if (!page.body) {
         giveUp(`the sign-in page did not come (${page.status})`);
         return;
@@ -255,7 +260,7 @@ function signIn(translator) {
     const fields = page.html('#login-form').serializeObject();
     fields.Email = __ENV.ADMIN_EMAIL;
     fields.Password = __ENV.ADMIN_PASSWORD;
-    const answer = http.post(page.url, fields, { responseType: 'text' });
+    const answer = http.post(page.url, fields, AS_A_BROWSER);
     let worked = false;
     openList((_, __, listWorked) => { worked = listWorked; });
     const address = (answer.url || '').split('?')[0];
@@ -282,7 +287,7 @@ function checkTheEditorIsRealistic() {
 
 /** A page that could not load its data answers 200 too, so only its content says that it worked. */
 function openList(record) {
-    const page = http.get(`${SITE}/translations?page=${1 + Math.floor(Math.random() * 20)}`, { responseType: 'text' });
+    const page = http.get(`${SITE}/translations?page=${1 + Math.floor(Math.random() * 20)}`, AS_A_BROWSER);
     record('list', page.timings.duration, page.status === 200 && page.body.includes('class="data-table"'));
 }
 
@@ -291,7 +296,7 @@ function editorAddress(row) {
 }
 
 function openEditor(address, record) {
-    const page = http.get(address, { responseType: 'text' });
+    const page = http.get(address, AS_A_BROWSER);
     record('editor', page.timings.duration, page.status === 200 && page.body.includes('id="translated"'));
     return page;
 }
@@ -316,7 +321,7 @@ function formFields(page, name) {
 }
 
 function post(action, address, fields, flag, record) {
-    const answer = http.post(address, fields, { redirects: 0, responseType: 'text' });
+    const answer = http.post(address, fields, { ...AS_A_BROWSER, redirects: 0 });
     const location = answer.headers.Location || '';
     const worked = answer.status === 302 && location.includes(flag);
     record(action, answer.timings.duration, worked);

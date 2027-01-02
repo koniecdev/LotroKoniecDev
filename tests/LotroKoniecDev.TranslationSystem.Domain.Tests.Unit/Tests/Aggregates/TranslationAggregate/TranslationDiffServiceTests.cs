@@ -17,14 +17,16 @@ public sealed class TranslationDiffServiceTests
         string? argsOrder = null,
         TranslationStatus status = TranslationStatus.Untranslated,
         bool isRemoved = false,
-        string? polish = null)
+        string? polish = null,
+        params string[] olderPolish)
         => new(
             TranslationId.Create(),
             new FragmentKeyValue(fileId, gossipId),
             Hash(text, argsOrder),
             SourceHash.ComputeEcho(polish, argsOrder, argsOrder),
             status,
-            isRemoved);
+            isRemoved,
+            olderPolish.Select(older => Hash(older, argsOrder)).ToArray());
 
     private static KeyValuePair<FragmentKeyValue, SourceHash> Incoming(
         int fileId,
@@ -272,8 +274,7 @@ public sealed class TranslationDiffServiceTests
     [Fact]
     public async Task ComputePlanAsync_WhenIncomingSourceIsSomeoneElsesPolish_ShouldBeSourceChange()
     {
-        // Arrange: a different Polish, such as an older one still in the DAT after a re-edit, is a real
-        // change the guard cannot recognise.
+        // Arrange: a Polish the row never had is a real change the guard cannot recognise.
         StoredSourceDigest stored = Stored(1, 1, "Alpha", status: TranslationStatus.Approved, polish: "Alfa");
         Dictionary<FragmentKeyValue, SourceHash> incoming = Map(Incoming(1, 1, "Alfa stara"));
 
@@ -369,6 +370,116 @@ public sealed class TranslationDiffServiceTests
         plan.EchoedCount.ShouldBe(1);
         plan.UnchangedCount.ShouldBe(0);
         plan.SourceChangedByKey.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData(TranslationStatus.Approved)]
+    [InlineData(TranslationStatus.NeedsReview)]
+    public async Task ComputePlanAsync_WhenIncomingSourceIsAnOlderPolishOfTheRow_ShouldBeUnchangedEcho(TranslationStatus status)
+    {
+        // Arrange: the game was patched before the newer text was approved (#1901).
+        StoredSourceDigest stored = Stored(1, 1, "Alpha", status: status, polish: "Alfa", olderPolish: "Alfa stara");
+        Dictionary<FragmentKeyValue, SourceHash> incoming = Map(Incoming(1, 1, "Alfa stara"));
+
+        // Act
+        TranslationDiffPlan plan = await TranslationDiffService.ComputePlanAsync(Existing(stored), incoming, CancellationToken.None);
+
+        // Assert
+        plan.EchoedCount.ShouldBe(1);
+        plan.UnchangedCount.ShouldBe(1);
+        plan.SourceChangedByKey.ShouldBeEmpty();
+        plan.InvalidatedCount.ShouldBe(0);
+        plan.RestoredIds.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("Alfa pierwsza")]
+    [InlineData("Alfa druga")]
+    public async Task ComputePlanAsync_WhenTheRowHasSeveralOlderTexts_ShouldRecogniseEachOfThem(string inTheGame)
+    {
+        // Arrange
+        StoredSourceDigest stored = Stored(
+            1, 1, "Alpha", status: TranslationStatus.Approved, polish: "Alfa", olderPolish: ["Alfa pierwsza", "Alfa druga"]);
+        Dictionary<FragmentKeyValue, SourceHash> incoming = Map(Incoming(1, 1, inTheGame));
+
+        // Act
+        TranslationDiffPlan plan = await TranslationDiffService.ComputePlanAsync(Existing(stored), incoming, CancellationToken.None);
+
+        // Assert
+        plan.EchoedCount.ShouldBe(1);
+        plan.UnchangedCount.ShouldBe(1);
+        plan.SourceChangedByKey.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task ComputePlanAsync_WhenAnOlderPolishComesWithDifferentArgs_ShouldBeSourceChange()
+    {
+        // Arrange: the whole triple counts for an older text too.
+        StoredSourceDigest stored = Stored(
+            1, 1, "Alpha", argsOrder: "1-2", status: TranslationStatus.Approved, polish: "Alfa", olderPolish: "Alfa stara");
+        Dictionary<FragmentKeyValue, SourceHash> incoming = Map(Incoming(1, 1, "Alfa stara", argsOrder: "1-2-3"));
+
+        // Act
+        TranslationDiffPlan plan = await TranslationDiffService.ComputePlanAsync(Existing(stored), incoming, CancellationToken.None);
+
+        // Assert
+        plan.EchoedCount.ShouldBe(0);
+        plan.SourceChangedByKey.Count.ShouldBe(1);
+        plan.InvalidatedCount.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task ComputePlanAsync_WhenAnOlderPolishEqualsTheStoredSource_ShouldBePlainUnchangedNotEcho()
+    {
+        // Arrange: a name once left in English and translated later.
+        StoredSourceDigest stored = Stored(
+            1, 1, "Westfold", status: TranslationStatus.Approved, polish: "Zachodnia Bruzda", olderPolish: "Westfold");
+        Dictionary<FragmentKeyValue, SourceHash> incoming = Map(Incoming(1, 1, "Westfold"));
+
+        // Act
+        TranslationDiffPlan plan = await TranslationDiffService.ComputePlanAsync(Existing(stored), incoming, CancellationToken.None);
+
+        // Assert
+        plan.UnchangedCount.ShouldBe(1);
+        plan.EchoedCount.ShouldBe(0);
+        plan.SourceChangedByKey.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task ComputePlanAsync_WhenRemovedRowReappearsAsAnOlderPolish_ShouldRestoreAndCountEcho()
+    {
+        // Arrange
+        StoredSourceDigest removed = Stored(
+            1, 1, "Alpha", status: TranslationStatus.Approved, isRemoved: true, polish: "Alfa", olderPolish: "Alfa stara");
+        Dictionary<FragmentKeyValue, SourceHash> incoming = Map(Incoming(1, 1, "Alfa stara"));
+
+        // Act
+        TranslationDiffPlan plan = await TranslationDiffService.ComputePlanAsync(Existing(removed), incoming, CancellationToken.None);
+
+        // Assert
+        plan.RestoredIds.Count.ShouldBe(1);
+        plan.RestoredIds[0].ShouldBe(removed.Id);
+        plan.EchoedCount.ShouldBe(1);
+        plan.UnchangedCount.ShouldBe(0);
+        plan.SourceChangedByKey.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task ComputePlanAsync_WhenTheEnglishOfARowWithOlderTextsReallyChanges_ShouldChangeAndInvalidate()
+    {
+        // Arrange
+        StoredSourceDigest stored = Stored(
+            1, 1, "Alpha", status: TranslationStatus.Approved, polish: "Alfa", olderPolish: "Alfa stara");
+        Dictionary<FragmentKeyValue, SourceHash> incoming = Map(Incoming(1, 1, "Alpha reworded"));
+
+        // Act
+        TranslationDiffPlan plan = await TranslationDiffService.ComputePlanAsync(Existing(stored), incoming, CancellationToken.None);
+
+        // Assert
+        plan.SourceChangedByKey[new FragmentKeyValue(1, 1)].ShouldBe(stored.Id);
+        plan.InvalidatedCount.ShouldBe(1);
+        plan.EchoedCount.ShouldBe(0);
+        plan.UnchangedCount.ShouldBe(0);
     }
 
     [Fact]

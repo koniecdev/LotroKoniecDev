@@ -15,8 +15,8 @@ namespace LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregat
 public interface ITranslationRepository : IRepository<Translation, TranslationId>
 {
     /// <summary>
-    /// Hashes each row as it streams and drops the strings, so memory stays flat whatever the catalog
-    /// size (spec 0006). A full scan, but admin-only and about once per game update.
+    /// Hashes each row and its older approved texts as they stream and drops the strings, so memory stays
+    /// flat whatever the catalog size (spec 0006). A full scan, but admin-only and about once per game update.
     /// </summary>
     IAsyncEnumerable<StoredSourceDigest> StreamSourceDigestsAsync(CancellationToken cancellationToken);
 

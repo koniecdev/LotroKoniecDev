@@ -11,10 +11,9 @@ namespace LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregat
 /// The echo guard (spec 0012): the admin exports from their own patched DAT, so a still-patched row
 /// comes back with our Polish as its "source". Without the guard every translated row would look
 /// source-changed on every update, be invalidated, and get Polish written over its English. A row
-/// that matches <see cref="StoredSourceDigest.EchoHash"/> is treated as unchanged (or restored).
-/// The guard knows only the row's current Polish. An older approved Polish still in the DAT looks like a
-/// real change and puts Polish in the source (the case #564 repairs): the import does not read the row's
-/// older proposals (#1901).
+/// that matches its current Polish or one of its older approved texts is treated as unchanged (or
+/// restored). The older texts count whenever they were approved, unlike in the players' file: a miss here
+/// stores our Polish as the English (ADR-0047, amendment of 2027-01-02).
 /// </remarks>
 public static class TranslationDiffService
 {
@@ -57,7 +56,8 @@ public static class TranslationDiffService
 
             // The source check runs first, so a row whose stored source is already its own Polish (a
             // poisoned source from an import before the guard) counts as unchanged, not as an echo.
-            bool isEcho = incomingHash != stored.SourceHash && incomingHash == stored.EchoHash;
+            bool isEcho = incomingHash != stored.SourceHash
+                && (incomingHash == stored.EchoHash || stored.OlderEchoHashes.Contains(incomingHash));
             if (incomingHash == stored.SourceHash || isEcho)
             {
                 if (isEcho)

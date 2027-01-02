@@ -24,14 +24,23 @@ internal sealed class TranslationRepository : GenericRepository<Translation, Tra
     private static readonly TimeSpan SourceDigestReadTimeout = TimeSpan.FromMinutes(5);
 
     /// <summary>
-    /// Must match <c>TranslationConfiguration</c>, like the <c>COPY</c> list in
-    /// <c>BulkTranslationInserter</c> (ADR-0011). The import integration tests fail if it drifts.
+    /// Must match <c>TranslationConfiguration</c> and <c>TranslationProposalConfiguration</c>, like the
+    /// <c>COPY</c> list in <c>BulkTranslationInserter</c> (ADR-0011). The import integration tests fail if it
+    /// drifts. The last column holds the row's older approved texts (#1901). Only a row with a live text can
+    /// have one, so the <c>CASE</c> saves the lookup for all the others.
     /// </summary>
     private const string SourceDigestQuery =
-        """
-        SELECT "Id", "FileId", "GossipId", "SourceText", "ArgsOrder", "ArgsId", "Status", "RemovedInVersion", "TranslatedText"
-        FROM translation."Translations"
-        """;
+        $"""
+         SELECT t."Id", t."FileId", t."GossipId", t."SourceText", t."ArgsOrder", t."ArgsId", t."Status", t."RemovedInVersion", t."TranslatedText",
+                CASE WHEN t."LiveProposalId" IS NOT NULL THEN ARRAY(
+                    SELECT p."Text"
+                    FROM translation."TranslationProposals" p
+                    WHERE p."TranslationId" = t."Id"
+                      AND p."Outcome" = '{nameof(TranslationProposalOutcome.Approved)}'
+                      AND p."Id" <> t."LiveProposalId")
+                END
+         FROM translation."Translations" t
+         """;
 
     public TranslationRepository(ApplicationWriteDbContext db) : base(db)
     {
@@ -62,6 +71,7 @@ internal sealed class TranslationRepository : GenericRepository<Translation, Tra
             string? argsOrder = reader.IsDBNull(4) ? null : reader.GetString(4);
             string? argsId = reader.IsDBNull(5) ? null : reader.GetString(5);
             string? translatedText = reader.IsDBNull(8) ? null : reader.GetString(8);
+            string[] olderTexts = reader.IsDBNull(9) ? [] : reader.GetFieldValue<string[]>(9);
 
             yield return new StoredSourceDigest(
                 TranslationId.FromValue(reader.GetGuid(0)),
@@ -69,7 +79,8 @@ internal sealed class TranslationRepository : GenericRepository<Translation, Tra
                 SourceHash.Compute(text, argsOrder, argsId),
                 SourceHash.ComputeEcho(translatedText, argsOrder, argsId),
                 Enum.Parse<TranslationStatus>(reader.GetString(6)),
-                !reader.IsDBNull(7));
+                !reader.IsDBNull(7),
+                olderTexts.Select(olderText => SourceHash.Compute(olderText, argsOrder, argsId)).ToArray());
         }
     }
 

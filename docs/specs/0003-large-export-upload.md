@@ -4,7 +4,7 @@
 - **Date:** 2026-06-28
 - **Author:** ticket-worker
 - **Ticket:** #208 (Critical bug — exported.txt is too large to upload)
-- **Related:** spec 0001 (import lifecycle), KittySaver `CreateCatGalleryItem` (RequestSizeLimit mirror), branch `208-critical-bug-exportedtxt-is-too-large-to-upload`
+- **Related:** spec 0001 (import lifecycle), KittySaver `CreateCatGalleryItem` (RequestSizeLimit mirror), PR #213, PR #215
 
 ## Business context
 

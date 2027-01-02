@@ -42,8 +42,8 @@ Azure Container Apps + Key Vault · `az` CLI.
   **only** in Key Vault. The connection string given out-of-band is:
   `postgresql://neondb_owner:<NEON_PASSWORD>@ep-small-water-as8kmmo2.c-4.eu-central-1.aws.neon.tech/neondb?sslmode=require`
 - **Zero-warnings build gate** is repo-wide; doc-only changes still run through `pr-verify`/`ci`.
-- **Git house rules:** branch off `main`, rebase (never merge `main` in), squash-merge, **never delete
-  branches**, PR body `Closes #<n>` if a ticket is cut.
+- **Git house rules:** branch off `main`, rebase (never merge `main` in), squash-merge, PR body
+  `Closes #<n>` if a ticket is cut.
 - **Code wins over docs.** Auth schema is `authsystem` (`DatabaseSchemas.Auth`), **not** `auth` — the
   runbook's verify query is stale and is fixed in Task 2.3.
 

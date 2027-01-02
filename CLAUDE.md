@@ -586,20 +586,24 @@ simplified hash-check → patch → launch flow is validated. Re-investigating a
   `MapStaticAssets` resolved its manifest. `scripts/smoke.{sh,ps1}` leg 2 asserts that. CD smokes
   the live origins right after the new containers start, because the box has no 0%-traffic
   candidate, and a red smoke rolls the box back (runbook → "There is no blue/green").
-- **Git is rebase-based, and branches are never deleted.** Bring a feature branch up to date with
+- **Git is rebase-based, and GitHub deletes a merged branch.** Bring a feature branch up to date with
   `git rebase main`, never `git merge main`; no merge commits in feature branches, from any tool
   (remote `main` is squash-only). `/merge-train` updates a branch with GitHub's rebase, never falls
   back to a merge, and never merges a branch that holds a merge commit. An approved branch in
   conflict, or one with a merge commit, is the train's own job: it rebases locally, fixes the
   conflict, runs the full gate and pushes with `--force-with-lease`. A rebase keeps the owner's
   approval when its result is exactly the approved code on top of `main`, and so does the train's
-  own recorded conflict fix (ADR-0060, amended 2026-09-28 and 2026-10-05). After a squash merge,
-  **keep both the local and the remote branch**: plain `gh pr merge --squash` (never
-  `--delete-branch`), and never `git branch -d/-D` or `git push origin --delete`. The one exception
-  is Dependabot's branches (owner decision on #1762, ADR-0060 amendment of 2026-12-19):
-  `delete-merged-dependabot-branches.yml` deletes the branch of a merged `dependabot[bot]` pull
-  request, because Dependabot uses the same branch name again and loses its next pull request,
-  with no error, while the old branch exists (#1763). Our own branches stay.
+  own recorded conflict fix (ADR-0060, amended 2026-09-28 and 2026-10-05). The repository setting
+  "Automatically delete head branches" deletes the branch of every merged pull request, ours too
+  (owner decision of 2026-12-28, ADR-0060 amendment of 2027-01-02); "Restore branch" on the pull
+  request brings it back. **So a missing branch never proves that the work is not in `main`:** look
+  for the ticket's pull requests (`/ticket` step 0). Nobody deletes a branch by hand: plain
+  `gh pr merge --squash` (never `--delete-branch`), never `git branch -d/-D`, never
+  `git push origin --delete`. The local branch stays, and so does a branch with no merged pull
+  request. `delete-merged-dependabot-branches.yml` is the safety net for a Dependabot branch the
+  setting missed, because Dependabot uses the same branch name again and loses its next pull
+  request, with no error, while the old branch exists (#1763). One that this workflow kept or could
+  not delete is the one exception to "never by hand" (runbook → "The Dependabot branch sweep").
 
 ## Code style (C#) — repo-authoritative
 

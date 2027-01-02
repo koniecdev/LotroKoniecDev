@@ -6,7 +6,7 @@ refresh is a set-based `ExecuteUpdate`, and `PrecomputedTranslationFile` is immu
 (`Refresh(...)` deleted).
 **Date:** 2026-06-14
 **Decision-makers:** Solo maintainer
-**Related:** spec 0001 (translation-file distribution), ADR-0002 (TMS pivot + CQRS read/write split), branch `refactor/precomputed-translation-file-projection`, ADR-0021 (amendment)
+**Related:** spec 0001 (translation-file distribution), ADR-0002 (TMS pivot + CQRS read/write split), PR #136, ADR-0021 (amendment)
 
 ## Context
 

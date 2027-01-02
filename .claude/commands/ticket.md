@@ -67,31 +67,42 @@ Run this before anything else, even before reading the ticket:
   work after its PR was merged (step 8 waits for CodeQL after the PR opens). A merged branch is
   never worked again (the check below stops on it); a closed, unmerged one may be, by a later run
   of its ticket, so its worktree stays for the user to remove. Never `--force`: git refuses a folder
-  with changes, and that folder stays. The branch stays too. Leave a detached worktree alone: the
-  loop and this step create theirs detached, so it may be a run that has not reached step 5 yet. One
-  worktree takes gigabytes after a build. A refused command is skipped, never a stop.
+  with changes, and that folder stays. The local branch stays too. Leave a detached worktree alone:
+  the loop and this step create theirs detached, so it may be a run that has not reached step 5 yet.
+  One worktree takes gigabytes after a build. A refused command is skipped, never a stop.
 - **The loop owns ticket `<n>` → STOP** and say so, whether `ticket-<n>` exists yet or not (a
   worker writes its `.meta` a few seconds before it creates the folder).
-- **Does the ticket already have a branch?** `git ls-remote --heads origin "refs/heads/<n>-*"` lists
-  its branches, each with its SHA. For each one,
-  `gh pr list --head "<branch>" --state all --json number,state,url,isCrossRepository` lists the PRs
-  (rows with `isCrossRepository` true do not count). `gh issue develop <n> --list` is no check:
-  GitHub drops a branch from it when a PR opens. A lookup that fails is not "no PR": ask again,
-  three times at most, then **STOP**. The first case that fits, over all the branches together,
-  decides ("the owner says so" means this run's words, or an `Owner decision` comment that passes
-  step 2's test; read them now with `gh issue view <n> --json comments`):
+- **Does the ticket already have a branch?** Ask for its branches and for its PRs, both every time.
+  GitHub deletes the branch of a merged PR (#1923), so "no branch" does not mean "no PR":
+
+  ```bash
+  git ls-remote --heads origin "refs/heads/<n>-*"
+  gh pr list --state all --limit 100000 --json number,state,url,headRefName,isCrossRepository --jq '.[] | select((.isCrossRepository | not) and (.headRefName | startswith("<n>-")))'
+  ```
+
+  Run them as two calls: in one call, the second hides that the first failed. The first lists the
+  branches, each with its SHA. The second reads every PR of the repository (about 5 seconds) and
+  prints the ticket's own, the newest first. A branch has a PR when a row's `headRefName` is its
+  name. `gh issue develop <n> --list` is no check: GitHub drops a branch from it when a PR opens. A
+  lookup that fails is not "no PR": ask again, three times at most, then **STOP**. The first case
+  that fits, over all the branches and PRs together, decides ("the owner says so" means this run's
+  words, or an `Owner decision` comment that passes step 2's test; read them now with
+  `gh issue view <n> --json comments`):
   - **An open PR** → **STOP** with its link: the ticket waits for the owner's review. Go on only
     when the user's words ask for work on that PR (its number alone does not). Then step 5 takes its
     branch, and step 8 treats the PR as one this session opened: no second `gh pr create`, and its
     text comes from `gh pr view <pr> --json body --jq .body`.
-  - **A merged PR** → **STOP**: that work shipped, and a push to its branch never reaches `main`
-    (#1097). Say that what is left belongs in a new ticket that links back, and name each branch
-    with no PR: a parked `-follow-up` can hold commits `main` lacks. Step 5 goes on from such a
-    branch only when the owner says so.
+  - **A merged PR** → **STOP** with its link: that work shipped, and a push to its branch never
+    reaches `main` (#1097). Its branch is normally gone from GitHub. Say that what is left belongs
+    in a new ticket that links back. Name each branch the first command still lists and say which
+    kind it is, because it can hold commits `main` lacks: one with no PR (a parked `-follow-up`), a
+    closed PR's, or the merged PR's own (pushed after the merge, or restored). The owner can pick
+    only a branch with no PR: step 5 goes on from it only when the owner says so, and never from
+    the other two kinds.
   - **A branch with no PR** → step 5 goes on from it. More than one such branch → the one the owner
     named, otherwise **STOP** and ask which.
-  - **No branch, or only closed PRs** → step 5 makes a new one. It goes on from a closed PR's branch
-    only when the owner says so.
+  - **No branch and no PR, or only closed PRs** → step 5 makes a new one. It goes on from a closed
+    PR's branch only when the owner says so.
 - **Enter the ticket's worktree:**
   - `ticket-<n>` exists → `EnterWorktree(path: <main checkout>/.claude/worktrees/ticket-<n>)`.
     `git rev-parse --show-toplevel` must print that folder; anything else is a half-removed
@@ -424,7 +435,8 @@ from an earlier run; anything dirty now is this session's own work (e.g. the ste
 an untracked file travels with the checkout. Before any checkout, `git rev-parse --show-toplevel`
 must print `<main checkout>/.claude/worktrees/ticket-<n>`; anything else (the main checkout) → back
 to step 0. Then take the branch that step 0's check decided on. After a gate that waited for the
-user, run that check again first: a PR may have opened or merged meanwhile.
+user, or when the fetch below says `couldn't find remote ref`, run that check again first: a PR may
+have opened or merged meanwhile.
 
 - **A new one** → `gh issue develop <n> --base main --checkout` creates and checks out the linked
   `{n}-{kebab-title}` branch off `main`.
@@ -1067,9 +1079,19 @@ rebase brings them.
   own last push. Never leave it out, and never look it up in `origin/<branch>` now: every
   `git fetch origin`, this step's too, moves that ref to commits this run never saw. `stale info`
   with the right SHA, or a `non-fast-forward` or `fetch first` refusal when nobody here rewrote
-  anything, means somebody else pushed: overwrite nothing, say so and stop. While a PR is open, a
-  stop pushes nothing, also where step 7 or 8 says to push the branch: the final reply names the
-  commits that wait.
+  anything, means somebody else pushed: overwrite nothing, say so and stop. One exception: a merge
+  that this run did not see, also of a PR somebody else opened from this branch. GitHub has deleted
+  the branch then, so a force push answers `stale info`, and a plain push makes the branch again
+  (`[new branch]` in its output). When either answer comes for a branch that was on GitHub earlier
+  in this run, run step 0's PR lookup again first:
+  - It shows a merged PR of this branch: that is the reason, so run the state check below ("Once the
+    PR is open") for that PR and go on with its `MERGED` case. When the push made the branch again,
+    the report's **Doubts** names it, because nobody deletes it by hand.
+  - It shows none: `stale info` means somebody else pushed, also when the PR is open or closed, and
+    `[new branch]` changes nothing: go on.
+
+  While a PR is open, a stop pushes nothing, also where step 7 or 8 says to push the branch: the
+  final reply names the commits that wait.
 - **Every pushed commit has a whole-suite run behind it** (#1319, #1594, #1748). Every push needs a
   `GATES: GREEN` report that covers the pushed commit (step 7), and a look that covers it when one
   is due: the push before `gh pr create`, every push to an open PR, and a push that parks the branch
@@ -1156,8 +1178,8 @@ rebase brings them.
   after you open it.
 - **Once the PR is open, check its state right before every push** (#1097):
   `gh pr view <pr> --json state,headRefOid`. The owner may merge or close the PR while you wait
-  for CodeQL. GitHub still accepts a push to its branch, but no PR takes it, so the fix never
-  reaches `main`.
+  for CodeQL. GitHub still accepts a push to its branch (after a merge, a plain push makes the
+  deleted branch again), but no PR takes it, so the fix never reaches `main`.
   - `OPEN`: push.
   - `MERGED`: push nothing to that branch. Run `git fetch origin` and
     `git fetch origin "refs/pull/<pr>/head"`, then `git cherry <headRefOid> <ticket branch>`. The
@@ -1182,7 +1204,9 @@ rebase brings them.
     no new PR, and stop. The final reply says the PR was closed and names the commits that stay
     unpushed on the local ticket branch. It also says that the next session for this ticket
     starts a new branch from `main`, unless the owner says to go on from this one in a comment that
-    starts with `**Owner decision:**`.
+    starts with `**Owner decision:**`. When an earlier PR of this ticket was merged (the closed one
+    is a follow-up PR), it says instead that what is left needs a new ticket, because step 0 stops
+    on the merged PR.
   - No state (an error, an empty answer): wait a minute and ask again, three times at most. Still
     none: push nothing, and stop with a final reply that names the check that failed.
 - **Merging is the one step that always needs a separate explicit ask.** Never merge, and never

@@ -319,9 +319,10 @@ tells them apart (`gh run list --workflow "Dependabot Updates"`, then `gh run vi
 - The log says `created`, and the call that creates the pull request answers 204, but no pull
   request appears. A branch with the same name still exists, and Dependabot loses the pull request
   with no error. `gh api repos/{owner}/{repo}/git/matching-refs/heads/dependabot/` lists them.
-  `delete-merged-dependabot-branches.yml` deletes the branch of a merged Dependabot pull request
-  right after the merge and every morning before Dependabot runs (ADR-0060, amendment of
-  2026-12-19); a red run of it names the branch it could not delete. This is what stopped the
+  GitHub deletes the branch of a merged pull request by itself, and
+  `delete-merged-dependabot-branches.yml` catches a Dependabot branch it missed, right after the
+  merge and once a day (corrected 2027-01-02, #1923; ADR-0060, amendments of 2026-12-19 and
+  2027-01-02); a red run of it names the branch it could not delete. This is what stopped the
   postgres and RabbitMQ pull requests from 2026-12-16 and the .NET base images' from 2026-11-09.
 - The log says there is no update and makes no create call, although the registry has a newer
   build under the tag. Then dependabot-core's experiment `docker_digest_only_update_suppression`

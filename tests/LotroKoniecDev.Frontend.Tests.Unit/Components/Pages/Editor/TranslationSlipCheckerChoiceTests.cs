@@ -29,6 +29,7 @@ public sealed class TranslationSlipCheckerChoiceTests
     [InlineData(Token + " did well.[m]", "#2:" + Token + " #2:{dobrze zrobił.[m]|dobrze zrobiła.[f]}[m]")]
     [InlineData("You did well." + Br, "#-1:{Dobrze zrobiłeś." + Br + "[D]|Dobrze zrobiłaś." + Br + "[U]}")]
     [InlineData("{{keepspaces}}You did well.", "{{keepspaces}}#-1:{Dobrze zrobiłeś.[D]|Dobrze zrobiłaś.[U]}")]
+    [InlineData("{{keepspaces}}Hello. {{keepspaces}}You did well.", "{{keepspaces}}Cześć. {{keepspaces}}#-1:{Dobrze zrobiłeś.[D]|Dobrze zrobiłaś.[U]}")]
     public void Check_WhenEveryVersionAtAnEdgeHasTheSign_FindsNoSlip(string sourceText, string translatedText)
     {
         IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);

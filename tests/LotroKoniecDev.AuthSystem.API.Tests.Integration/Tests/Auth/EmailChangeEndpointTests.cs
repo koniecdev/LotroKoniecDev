@@ -1,4 +1,5 @@
 using System.Net.Http.Headers;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using LotroKoniecDev.AuthSystem.API.Outbox;
@@ -124,6 +125,30 @@ public sealed class EmailChangeEndpointTests : EndpointsTestBase
         string? digest = payload.RootElement.GetProperty("SecurityStampDigest").GetString();
         digest.ShouldBe(SecurityStampDigest.Of(securityStamp));
         digest.ShouldNotBe(securityStamp);
+    }
+
+    /// <summary>
+    /// The password check stores an old hash again in the present format, and that sets a new stamp. The
+    /// message needs the new one, or the user's own request would get no link.
+    /// </summary>
+    [Fact]
+    public async Task RequestEmailChange_ShouldSendTheLink_WhenThePasswordCheckRenewsAnOldHash()
+    {
+        RegisterRequest registerRequest = await RegisterAsync();
+        string accessToken = await GetAccessTokenAsync(registerRequest.Email, Password);
+        string newEmail = UserFactory.GenerateUniqueEmail(Faker);
+        await StorePasswordInAnOldFormatAsync(registerRequest.Email);
+        string? stampBeforeTheRequest = (await LoadUserAsync(registerRequest.Email)).SecurityStamp;
+
+        using HttpResponseMessage response = await RequestChangeAsync(accessToken, newEmail, Password);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await LoadUserAsync(registerRequest.Email)).SecurityStamp.ShouldNotBe(stampBeforeTheRequest);
+        OutboxMessage? row = await OutboxAssertions.WaitForOutboxRowAsync(
+            Factory, message => message.Type == nameof(EmailChangeRequested));
+        row.ShouldNotBeNull();
+        (await OutboxAssertions.WaitForInboxRowsAsync(Factory, row.Id)).ShouldBe(1);
+        EmailChangeEmailSpy.VerificationsTo(newEmail).ShouldHaveSingleItem();
     }
 
     [Fact]
@@ -280,6 +305,23 @@ public sealed class EmailChangeEndpointTests : EndpointsTestBase
         return await ApiClient.Http.PostAsJsonAsync(
             new Uri("auth/reset-password", UriKind.Relative),
             new ResetPasswordRequest(email, PasswordResetEmailSpy.LastResetTokenSentTo(email)!, NewPassword));
+    }
+
+    /// <summary>
+    /// Identity still reads its version 2 format, and replaces it at the next password check.
+    /// </summary>
+    private async Task StorePasswordInAnOldFormatAsync(string email)
+    {
+        PasswordHasher<ApplicationUser> oldHasher = new(Microsoft.Extensions.Options.Options.Create(
+            new PasswordHasherOptions { CompatibilityMode = PasswordHasherCompatibilityMode.IdentityV2 }));
+        string oldHash = oldHasher.HashPassword(new ApplicationUser(), Password);
+
+        await using AsyncServiceScope scope = Factory.Services.CreateAsyncScope();
+        AuthDbContext db = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
+
+        await db.Set<ApplicationUser>()
+            .Where(user => user.NormalizedEmail == email.ToUpperInvariant())
+            .ExecuteUpdateAsync(setters => setters.SetProperty(user => user.PasswordHash, oldHash));
     }
 
     private async Task<ApplicationUser> LoadUserAsync(string email)

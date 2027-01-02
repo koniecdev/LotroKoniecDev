@@ -425,8 +425,8 @@ plan w swojej transakcji, gdy przejdzie guard truncacji. Pięć wyników:
 wraca jako „źródło". Gdy przychodzący hash różni się od źródła, ale pasuje do
 `StoredSourceDigest.EchoHash` (hash obecnego polskiego) albo do jednego z `OlderEchoHashes` (hashe
 starszych zatwierdzonych tekstów wiersza, #1901), wiersz liczy się jak niezmieniony (albo przywrócony,
-jeśli był usunięty). Szkic, który ktoś zastąpił, i tekst czekający się nie liczą, bo nie trafiają do
-pliku dla graczy. `EchoedCount` służy tylko do raportu.
+jeśli był usunięty). Zastąpiony szkic i tekst, który czeka obok zatwierdzonego, się nie liczą, bo nie
+trafiły do pliku dla graczy. `EchoedCount` służy tylko do raportu.
 
 `TranslationDiffPlan` (`…/Services/TranslationDiffPlan.cs`) liczy też `RemovedFraction`: jaką część
 aktywnych wierszy upload by usunął. Przy pierwszym imporcie nie ma aktywnych wierszy, więc wynosi 0

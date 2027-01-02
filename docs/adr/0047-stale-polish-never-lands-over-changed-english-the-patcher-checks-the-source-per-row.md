@@ -492,11 +492,12 @@ change made by SSG, wrote our Polish over the English and sent the row to review
 players' file. On 2027-01-02 production had 4,263 rows that an export from such a game would
 have broken. No row is known to have broken this way so far.
 
-**The rule.** An incoming text that differs from the stored English, and equals the row's live text or
-any text of the row that was ever approved, is our own text. The row's args count in the comparison, as
-before. The English and the status stay, and the row counts as an echo; a removed row is restored. A
-replaced draft and a waiting text do not count, because they never reach a players' file. There is **no
-time limit**: the cutoff of the amendment above belongs to the players' file.
+**The rule.** An incoming text that differs from the stored English, and equals the row's current Polish
+or any text of the row that was ever approved, is our own text. The current Polish is the live text, or
+the waiting text of a row with nothing live, as before. The row's args count in the comparison. The
+English and the status stay, and the row counts as an echo; a removed row is restored. A replaced draft
+and a text that waits next to a live one do not count, because neither ever reached a players' file.
+There is **no time limit**: the cutoff of the amendment above belongs to the players' file.
 
 **Why the two sides differ.** They fail in opposite directions, so never align them:
 
@@ -532,7 +533,8 @@ the player sees English although we have Polish, or gets a Polish made for anoth
 **The sign and the way out.** On an export from a game without our patch the tile „W tym echo patcha”
 should show 0. Any other number means such a wrong match. A row that lost its Polish in the first case
 gets it back when a reviewer restores the older text and then restores the current one: the copy of the
-older text is then decided after the cutoff, so it goes into the players' file.
+older text is then decided after the cutoff, so it goes into the players' file. Do it only when the
+current Polish fits the English that came back: the database still shows the other one.
 
 **What can still put our Polish in the English:**
 

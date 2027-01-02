@@ -25,9 +25,9 @@ internal sealed class TranslationRepository : GenericRepository<Translation, Tra
 
     /// <summary>
     /// Must match <c>TranslationConfiguration</c> and <c>TranslationProposalConfiguration</c>, like the
-    /// <c>COPY</c> list in <c>BulkTranslationInserter</c> (ADR-0011). The import integration tests fail if it
-    /// drifts. The last column holds the row's older approved texts (#1901). A join, not a lookup per row: it
-    /// takes half the time once most rows have a live text.
+    /// <c>COPY</c> list in <c>BulkTranslationInserter</c> (ADR-0011); the import integration tests fail if it
+    /// drifts. The last column holds the row's older approved texts (#1901). It comes from a join, because a
+    /// lookup per row takes twice the time once most rows have a live text.
     /// </summary>
     private const string SourceDigestQuery =
         $"""

@@ -254,10 +254,9 @@ faster repair) — not a correctness or UX requirement.
   plain Unchanged, never an echo. An echo on a soft-removed row follows the identical-source re-add
   rule (restore). **An older approved text of the row is an echo too** (#1901): approve P1 → admin
   patches → P2 is approved → the next export echoes P1. Each older approved text is hashed like the
-  current one and counts whenever it was approved; a replaced draft and a waiting text do not count.
-  What the guard still cannot recognise, and the price of having no time limit, are in ADR-0047
-  (amendment of 2027-01-02). Echoes are counted in
-  `ImportSummary.Echoed` (a subset of `Unchanged`; the import page shows it as "W tym echo patcha")
+  current one and counts whenever it was approved; a replaced draft and a text that waits next to a
+  live one do not count. What the guard still cannot recognise, and the price of having no time limit,
+  are in ADR-0047 (amendment of 2027-01-02). Echoes are counted in `ImportSummary.Echoed` (a subset of `Unchanged`; the import page shows it as "W tym echo patcha")
   and in the import-passes log line — observability only, no warning: with today's manual ceremony
   every export comes from a patched DAT, so echoes are the norm, not an anomaly. **Interaction
   with the invariant (ADR-0047 Context):** an echo also hides a row whose *new* English our patch

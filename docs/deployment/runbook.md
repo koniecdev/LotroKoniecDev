@@ -63,7 +63,7 @@ error by enabling emulation.
 
 | Path | Contents | Owner |
 |---|---|---|
-| `/opt/lotro` | LotroKoniecDev stack: `compose.hetzner.yaml`, `.docker/hetzner/Caddyfile`, `.env` (`chmod 600`, never committed — template: `.env.hetzner.example`), `deploy.sh`, `.previous/` (the last-good config snapshot) | `deploy` |
+| `/opt/lotro` | LotroKoniecDev stack: `compose.hetzner.yaml`, `.docker/hetzner/Caddyfile`, `.env` (`chmod 600`, never committed — template: `.env.hetzner.example`), `deploy.sh`, `.previous/` (the config that was live before the last CD deploy), `.incoming/` (the files the last CD run uploaded) | `deploy` |
 | `/opt/tks` | TheKittySaver stack (its own epic; joins the same Caddy through its own vhosts) | `deploy` |
 | `/opt/actions-runner` · `/home/ci-runner` | **Staging box only — a guest.** TheKittySaver's self-hosted GitHub Actions runner (koniecdev/TheKittySaver#831, its ADR-0047): user `ci-runner` (in `docker` — its integration suite uses Testcontainers), unit `tks-ci-runner.service`, the .NET SDK and NuGet cache under its home. Disk: 4.8 GB after its first job (2026-10-02), about 7–9 GB once a full Release build tree sits in `_work`. One job at a time; registered to the **private** TKS repo only — never register a runner on these boxes to this public repo. To uninstall, delete the runner on the TKS side first, then follow TheKittySaver `docs/deployment/runbook.md` → "CI runner on the staging box" → Uninstall | `ci-runner` (TKS) |
 | `/opt/obs` | The observability stack: `compose.observability.yaml`, the Alloy/Loki/Prometheus/Tempo configs, Grafana provisioning, `.env` (`chmod 600` — template: `.env.observability.example`). Its **own** compose project, brought to the deployed commit by the last step of every CD deploy (ADR-0050 §2). `.deploy/` holds the state of that step | `deploy` |
@@ -1024,8 +1024,8 @@ against `https://auth.lotro.test` and read the reset mail in Mailpit at `http://
 5. **Bring-up (staging box first, as the rehearsal):** as `deploy`, on each box, through `deploy.sh`
    and not a plain `up -d`. It is the same rollout CD runs, and it is the one step that gives a new
    broker its policy for parked e-mail (ADR-0036 §6). Name a `sha-<short sha>` tag of a green commit
-   on `main`, never `latest`: the script pins the tag in `.env`, CD's next rollback returns to whatever
-   `.env` names, and `latest` moves with every green CI run on `main`:
+   on `main`. The script refuses every other tag, `latest` too: it pins the tag in `.env`, CD's next
+   rollback returns to whatever `.env` names, and `latest` moves with every green CI run on `main`:
 
    ```bash
    cd /opt/lotro     # .env is picked up automatically; COMPOSE_PROJECT_NAME comes from it
@@ -1063,7 +1063,7 @@ Everything in that list that is **not** ours (every `tks-*` container) is what t
 off. If Caddy already sits at `10.60.0.100` and a `lotro-prod_tks` network exists, the box has been
 cut over already: stop here.
 
-1. **Deploy lotro.** CD does it (staging on merge, prod on request); by hand: `IMAGE_TAG=<tag> bash /opt/lotro/deploy.sh`.
+1. **Deploy lotro.** CD does it (staging on merge, prod on request); by hand: `IMAGE_TAG=sha-<short sha> bash /opt/lotro/deploy.sh`.
 2. **Verify the boundary before touching TKS**: Caddy must hold both pinned addresses, and nothing
    but our containers may remain on `10.60.0.0/24`:
 
@@ -1220,9 +1220,10 @@ On the runner, the job then resolves the tag to **digests** and checks that each
 attested by this repository's `cd.yml` from the run's own ref, which is always `main`
 (`scripts/ci/resolve-verified-digests.sh`; fails closed). Then it cuts the Neon pre-migration snapshot branch (MIGR-04) and publishes the restore
 point. Then it ssh-es to **that environment's box** (`vars.HETZNER_HOST`: one box IS one
-environment), refuses a box whose logs have no 14-day limit ([Gotchas](#gotchas)), snapshots the live
-config into `/opt/lotro/.previous/`, copies `compose.hetzner.yaml`,
-the Caddyfile and `scripts/hetzner/deploy.sh` into `/opt/lotro`, and runs the script:
+environment), refuses a box whose logs have no 14-day limit ([Gotchas](#gotchas)), and uploads
+`compose.hetzner.yaml`, the Caddyfile and `scripts/hetzner/deploy.sh` to `/opt/lotro/.incoming/`. An
+upload that breaks half-way changes no live file. One command on the box then saves the live config to
+`/opt/lotro/.previous/`, copies the three new files over the live ones, and runs the script:
 
 1. validates the composed config **and the Caddyfile**: a typo stops here, while the running Caddy
    still serves its current config;
@@ -1243,11 +1244,17 @@ the Caddyfile and `scripts/hetzner/deploy.sh` into `/opt/lotro`, and runs the sc
 9. pins `IMAGE_TAG` in the box `.env` **last, and only on success**, so the file always describes
    what is actually running.
 
-Finally the runner waits for the public origins to answer, then smokes them. A red smoke rolls the
-box back automatically, **images and config** (from `.previous/`), and the job fails. The previous
+When the script stops before step 9, the same command puts the old config back. It needs no second
+connection, so this also works when the network fails, when somebody cancels the run, and when the script
+stops at its first checks, before it has told CD which release to return to (#1205). After step 9 the new
+files stay, because they belong to the release that `.env` names.
+
+Finally the runner waits for the public origins to answer, then smokes them. A rollout that failed after
+the script's first checks, or a red smoke, rolls the box back automatically, **images and config**
+(from `.previous/`), and the job fails. The previous
 tag gets the same provenance check first, against `main` and tried up to three times, and its
 digests go to the box (`scripts/ci/rollback-to-previous-tag.sh`). If the tag cannot be verified (the check refuses it, or
-its digests cannot be looked up), only the config is restored, the run summary says **Not rolled
+its digests cannot be looked up), or it is not a `sha-…` tag, only the config is restored, the run summary says **Not rolled
 back**, and the box keeps the release that just failed: roll back by hand
 ([Deploy or roll back by hand](#deploy-or-roll-back-by-hand)).
 
@@ -1535,7 +1542,7 @@ line="$(REGISTRY=ghcr.io IMAGE_NAMESPACE=koniecdev GITHUB_REPOSITORY=koniecdev/L
 With `EXPECTED_DIGESTS`, `deploy.sh` refuses any pulled image that is not one of the checked digests,
 so a tag moved between the check and the pull cannot slip in.
 
-Always name a `sha-<short>` tag, never `latest`: the script pins the tag in `.env`, the next
+Name a `sha-<short>` tag. The script refuses every other one, `latest` too: it pins the tag in `.env`, the next
 automatic rollback returns to whatever `.env` names, and `latest` moves with every green CI run.
 Never skip the check above: `deploy.sh` itself checks no build provenance, so without
 `EXPECTED_DIGESTS` it would also run a tag that never passed CD's checks (one pushed by hand, or one
@@ -1552,6 +1559,12 @@ rollback to an older RabbitMQ minor leaves the box with no broker, so no e-mail 
 ([New broker versions](#new-broker-versions-and-their-feature-flags)). The config that was live before
 the last deploy sits in `/opt/lotro/.previous/`: restore those three files first if you are undoing a
 compose or Caddyfile change, not just an image change.
+
+**CD says that an earlier deploy still runs on this box.** Somebody cancelled a run, or its connection
+broke, and the box has not finished it. A new deploy changes nothing until it ends, or the old one would
+later put its own old files over the new ones (#1205). `ps -fu deploy` on the box shows what it still
+does. Wait for it, then start the deploy again. When it hangs, stop its `docker` command with `kill`:
+`deploy.sh` then ends, and the box puts the old config back by itself.
 
 Two edges worth knowing. `deploy.sh` prunes unused images older than 14 days
 (`PRUNE_UNUSED_OLDER_THAN`), so an older tag may need a fresh pull on the box; GHCR still has it.
@@ -2296,8 +2309,8 @@ as in [Deploy or roll back by hand](#deploy-or-roll-back-by-hand):
 
 ```bash
 line="$(REGISTRY=ghcr.io IMAGE_NAMESPACE=koniecdev GITHUB_REPOSITORY=koniecdev/LotroKoniecDev \
-  GITHUB_REF=refs/heads/main scripts/ci/resolve-verified-digests.sh <previous-good-sha>)"   # on your machine
-[ -n "$line" ] && ssh deploy@<box> "IMAGE_TAG=<previous-good-sha> EXPECTED_DIGESTS='${line#EXPECTED_DIGESTS=}' bash /opt/lotro/deploy.sh"
+  GITHUB_REF=refs/heads/main scripts/ci/resolve-verified-digests.sh sha-<previous good short sha>)"   # on your machine
+[ -n "$line" ] && ssh deploy@<box> "IMAGE_TAG=sha-<previous good short sha> EXPECTED_DIGESTS='${line#EXPECTED_DIGESTS=}' bash /opt/lotro/deploy.sh"
 ```
 
 (When the rollout failed on its own, CD's automatic rollback already did this, and only steps 2–7
@@ -4881,10 +4894,11 @@ works for `up` too. It does not.
 - **`/opt/lotro` belongs to `deploy`: never write into it as `root`.** CD connects as `deploy` and
   **overwrites** `compose.hetzner.yaml`, `.docker/hetzner/Caddyfile` and `deploy.sh` on every
   rollout. A file that a hand-run `scp` left **root-owned** is not writable by `deploy` (a
-  deploy-owned directory does not help: `scp` truncates the existing file, it does not unlink it), so
-  the next CD run dies in *"Sync the stack files to the box"* and the rollout never starts. That failed
-  the #507 production rollout on 2026-07-13. If you must stage files by hand, `scp` as `deploy`, or
-  run `chown -R deploy:deploy /opt/lotro` afterwards. Run `deploy.sh` itself **as `deploy`** too
+  deploy-owned directory does not help: the copy writes into the existing file, because Caddy mounts its
+  Caddyfile as one file), so the next CD run that changes the file stops in *"Deploy"*, names the file,
+  puts the others back and starts no rollout. That failed the #507 production rollout on 2026-07-13. If
+  you must stage files by hand, `scp` as `deploy`, or run `chown -R deploy:deploy /opt/lotro`
+  afterwards. Run `deploy.sh` itself **as `deploy`** too
   (`sudo -u deploy env IMAGE_TAG=… bash /opt/lotro/deploy.sh`), so a hand run does what CD does.
   - A root run does not lock CD out: the last step rewrites `.env` and gives the new file the owner of
     the old one (#1206). Any other user who does not own `.env` (`deploy` aside) is refused before

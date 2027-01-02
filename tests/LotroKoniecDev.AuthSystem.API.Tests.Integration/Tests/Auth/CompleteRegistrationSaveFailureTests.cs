@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Npgsql;
 using LotroKoniecDev.AuthSystem.API.BackgroundServices;
 using LotroKoniecDev.AuthSystem.API.Features.Auth;
@@ -17,6 +18,7 @@ using LotroKoniecDev.AuthSystem.Persistence.DbContexts;
 using LotroKoniecDev.SharedKernel.Authorization;
 using LotroKoniecDev.SharedKernel.Messaging;
 using LotroKoniecDev.SharedKernel.Monads;
+using LotroKoniecDev.Tests.Shared;
 
 namespace LotroKoniecDev.AuthSystem.API.Tests.Integration.Tests.Auth;
 
@@ -29,8 +31,6 @@ public sealed class CompleteRegistrationSaveFailureTests : EndpointsTestBase
 {
     private const string AddressTaken = "Auth.UserAlreadyExistsByEmail";
     private const string UsernameTaken = "Auth.UserAlreadyExistsByUsername";
-
-    public CompleteRegistrationSaveFailureTests(AuthSystemApiFactory appFactory) : base(appFactory) { }
 
     /// <summary>
     /// One write for each save in the registration: the account and its role.
@@ -227,6 +227,61 @@ public sealed class CompleteRegistrationSaveFailureTests : EndpointsTestBase
         (await AccountExistsOnAsync(account.Email)).ShouldBeFalse();
     }
 
+    /// <summary>
+    /// A double click causes this every day, so it is no warning (#977).
+    /// </summary>
+    [Theory]
+    [InlineData("insert")]
+    [InlineData("Identity's own check")]
+    public async Task Complete_ShouldLogTheLostRaceAsInformation_WhereverItIsLost(string lostAt)
+    {
+        // Arrange
+        TestAccount account = UserFactory.GenerateRandomAccount(Faker);
+        CompetitorCommitsFirstInterceptor interceptor = new(
+            command => lostAt is "insert"
+                ? IsTheAccountInsert(command, account.Email)
+                : IsLookupOf(command, "NormalizedUserName", account.Username),
+            () => UserFactory.RegisterAsync(ApiClient, account));
+        using CapturingLoggerFactory log = new();
+        await using WebApplicationFactory<Program> host = CreateHostWith(log, interceptor);
+
+        // Act
+        await CompleteAsync(host.Services, account);
+
+        // Assert
+        CapturingLoggerFactory.LogEntry entry = log.Entries
+            .Where(entry => entry.EventId.Id == EventIds.RegisterConcurrentRace)
+            .ShouldHaveSingleItem();
+        entry.Level.ShouldBe(LogLevel.Information);
+        entry.Message.ShouldNotContain(account.Email);
+    }
+
+    /// <summary>
+    /// The operator's only sign of this refusal: the person reads the same answer as for a taken address.
+    /// </summary>
+    [Fact]
+    public async Task Complete_ShouldLogTheReservedAddressAsInformation_WhenItIsReservedAfterTheLinkWasChecked()
+    {
+        // Arrange
+        TestAccount account = UserFactory.GenerateRandomAccount(Faker);
+        (TestAccount holder, _) = await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker);
+        CompetitorCommitsFirstInterceptor interceptor = new(
+            command => IsLookupOf(command, "NormalizedUserName", account.Username),
+            () => AccountStateFactory.ReserveAddressAsync(Factory.Services, holder.Email, account.Email));
+        using CapturingLoggerFactory log = new();
+        await using WebApplicationFactory<Program> host = CreateHostWith(log, interceptor);
+
+        // Act
+        await CompleteAsync(host.Services, account);
+
+        // Assert
+        CapturingLoggerFactory.LogEntry entry = log.Entries
+            .Where(entry => entry.EventId.Id == EventIds.RegisterReservedAddressRefused)
+            .ShouldHaveSingleItem();
+        entry.Level.ShouldBe(LogLevel.Information);
+        entry.Message.ShouldNotContain(account.Email);
+    }
+
     public enum Clash
     {
         Email,
@@ -236,6 +291,8 @@ public sealed class CompleteRegistrationSaveFailureTests : EndpointsTestBase
         Username,
         UsernameInOtherCase
     }
+
+    public CompleteRegistrationSaveFailureTests(AuthSystemApiFactory appFactory) : base(appFactory) { }
 
     private TestAccount CompetitorFor(Clash clash, TestAccount account)
     {
@@ -252,6 +309,10 @@ public sealed class CompleteRegistrationSaveFailureTests : EndpointsTestBase
             _ => throw new ArgumentOutOfRangeException(nameof(clash), clash, null)
         };
     }
+
+    private WebApplicationFactory<Program> CreateHostWith(CapturingLoggerFactory log, IInterceptor interceptor) =>
+        CreateHostWith(interceptor).WithWebHostBuilder(builder =>
+            builder.ConfigureTestServices(services => services.AddSingleton<ILoggerFactory>(log)));
 
     private WebApplicationFactory<Program> CreateHostWith(params IInterceptor[] interceptors) =>
         Factory.WithWebHostBuilder(builder =>

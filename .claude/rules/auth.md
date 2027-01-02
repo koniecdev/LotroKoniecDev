@@ -20,9 +20,9 @@ session needs when it changes the sign-in server, its Razor Pages or its tests.
 - Only `CompleteRegistration`, the page behind the mailed link, creates an account, and it starts
   confirmed. The sealed link holds the address and the time of the consents, so there is no row for a
   started registration.
-- On that page a taken or reserved address always wins over a taken username, also after an insert that
-  lost at a unique index. Otherwise a double click says that the name of the account it just made is taken
-  (#1877).
+- On that page a taken address always wins over a taken username, also after an insert that lost at a
+  unique index. Otherwise a double click says that the name of the account it just made is taken (#1877).
+  A reserved address (#684) answers like a taken one.
 - An outbox contract with no `IdentityUserId` needs a route with `ErasePayloadOnceSent`, because an
   erasure finds rows by that id. `OutboxMessageRoutingTests` checks it.
 - `ConfirmEmail`, `ResendConfirmation`, the unconfirmed branch of the sign-in page,

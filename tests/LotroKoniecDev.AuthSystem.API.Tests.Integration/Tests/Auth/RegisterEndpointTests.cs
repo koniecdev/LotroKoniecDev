@@ -168,11 +168,11 @@ public sealed class RegisterEndpointTests : EndpointsTestBase
     }
 
     /// <summary>
-    /// A page opened before the deploy of #1151 still posts a username and a password. Both are ignored: the
-    /// person gets the new mail, and a bad password refuses nothing.
+    /// A client written before #1151 still sends a username and a password. Both are ignored: the person gets
+    /// the new mail, and a bad password refuses nothing.
     /// </summary>
     [Fact]
-    public async Task Register_ShouldIgnoreAUsernameAndAPassword_WhenAnOlderFormStillSendsThem()
+    public async Task Register_ShouldIgnoreAUsernameAndAPassword_WhenAnOlderClientStillSendsThem()
     {
         // Arrange
         RegisterRequest request = NewRequest();

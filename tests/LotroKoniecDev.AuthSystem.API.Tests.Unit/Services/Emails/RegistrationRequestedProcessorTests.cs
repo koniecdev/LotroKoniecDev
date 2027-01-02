@@ -99,7 +99,7 @@ public sealed class RegistrationRequestedProcessorTests
     }
 
     [Fact]
-    public async Task ProcessAsync_TheNoticeCannotBeSent_ReturnsTheFailure()
+    public async Task ProcessAsync_TheNoticeCannotBeSent_ReturnsTheFailureAndLogsNoNotice()
     {
         Error smtpDown = new("Email.SendFailed", "SMTP is down");
         _userManager.FindByEmailAsync(TypedEmail)
@@ -110,6 +110,7 @@ public sealed class RegistrationRequestedProcessorTests
         Result result = await CreateSut().ProcessAsync(Message(), CancellationToken.None);
 
         result.Error.ShouldBe(smtpDown);
+        _logger.Entries.ShouldBeEmpty();
     }
 
     [Fact]

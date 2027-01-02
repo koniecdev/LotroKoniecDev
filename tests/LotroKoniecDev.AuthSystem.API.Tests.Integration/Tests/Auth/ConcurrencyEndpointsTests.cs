@@ -17,7 +17,7 @@ public sealed class ConcurrencyEndpointsTests : EndpointsTestBase
     public ConcurrencyEndpointsTests(AuthSystemApiFactory appFactory) : base(appFactory) { }
 
     /// <summary>
-    /// Ten sends of one link, which decide who gets the account, are in <c>CompleteRegistrationPageTests</c>.
+    /// Parallel sends of one link, which decide who gets the account, are in <c>CompleteRegistrationPageTests</c>.
     /// </summary>
     [Fact]
     public async Task ConcurrentRegister_ShouldQueueOnlyTheBudgetOfTheInbox_WhenTheFormIsSentTenTimesAtOnce()

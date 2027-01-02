@@ -45,6 +45,26 @@ public sealed class SignUpSecondSendTests : E2ETestBase
     }
 
     [Fact]
+    public async Task Back_from_the_check_your_inbox_view_shows_a_ready_form_and_sends_nothing()
+    {
+        // Arrange
+        TestUser user = TestUser.CreateRandom();
+        PostWatch posts = PostWatch.StartCounting(Page);
+        await AuthActions.RegisterAsync(Page, Fixture, user);
+
+        // Act
+        await Page.GoBackAsync();
+        ILocator button = Page.GetByTestId("register-submit");
+        await button.WaitForAsync(LongWait);
+
+        // Assert
+        posts.PostsTo(RegisterPath).ShouldBe(1);
+        (await button.IsDisabledAsync()).ShouldBeFalse();
+        (await button.InnerTextAsync()).ShouldContain(Buttons.Register);
+        CspViolations.ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task Double_click_and_reload_on_the_page_behind_the_link_make_one_account_and_show_it_as_done()
     {
         // Arrange

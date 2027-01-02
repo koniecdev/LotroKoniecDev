@@ -14,9 +14,9 @@ namespace LotroKoniecDev.AuthSystem.API.Services.Accounts;
 /// </remarks>
 internal sealed class RegistrationLinkTokens
 {
-    internal static readonly TimeSpan Lifetime = TimeSpan.FromHours(24);
-
     private const string ProtectorPurpose = "LotroKoniecDev.AuthSystem.RegistrationLink.v1";
+
+    internal static readonly TimeSpan Lifetime = TimeSpan.FromHours(24);
 
     private readonly IDataProtector _protector;
     private readonly TimeProvider _timeProvider;

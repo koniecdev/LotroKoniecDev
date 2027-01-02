@@ -90,6 +90,26 @@ public sealed partial class MailboxBudgetTests : EndpointsTestBase
     }
 
     [Fact]
+    public async Task Register_ShouldNotSpendTheBudget_WhenTheRequestIsRefused()
+    {
+        // Arrange
+        RegisterRequest good = new(
+            GmailInbox.New().Plain, AcceptedPrivacyPolicy: true, AcceptedTermsOfService: true);
+        for (int i = 0; i < AccountBudgets.RegistrationPermitLimit; i++)
+        {
+            using HttpResponseMessage refused = await ApiClient.Http.PostAsJsonAsync(
+                RegisterEndpoint, good with { AcceptedTermsOfService = false });
+            refused.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        }
+
+        // Act
+        using HttpResponseMessage accepted = await ApiClient.Http.PostAsJsonAsync(RegisterEndpoint, good);
+
+        // Assert
+        accepted.StatusCode.ShouldBe(HttpStatusCode.Accepted);
+    }
+
+    [Fact]
     public async Task RegisterPage_ShouldExplainTheRefusalInPolish_WhenTheInboxBudgetIsSpent()
     {
         // Arrange: the page and the endpoint share the handler, so they share the budget too

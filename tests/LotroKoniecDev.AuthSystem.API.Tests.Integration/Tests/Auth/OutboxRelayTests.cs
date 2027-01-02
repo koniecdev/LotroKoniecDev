@@ -105,6 +105,27 @@ public sealed class OutboxRelayTests : EndpointsTestBase
         MessagePublisherSpy.Published.ShouldHaveSingleItem().Payload.ShouldBe(payload);
     }
 
+    /// <summary>
+    /// Nothing writes this message since #1151. A row that the release before it left in the outbox must
+    /// still reach the owner of the address (ADR-0093 §8).
+    /// </summary>
+    [Fact]
+    public async Task Relay_ShouldStillMailTheNotice_WhenAnOlderReleaseQueuedIt()
+    {
+        // Arrange
+        (TestAccount owner, IdentityId ownerId) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker);
+
+        // Act
+        await InsertOutboxRowAsync(
+            nameof(RegistrationAttemptedOnExistingAccount),
+            JsonSerializer.Serialize(new RegistrationAttemptedOnExistingAccount(ownerId.Value, owner.Email)));
+
+        // Assert
+        await AccountConfirmationEmailSpy.WaitForRegistrationAttemptedCaptureAsync(owner.Email);
+        AccountConfirmationEmailSpy.RegistrationAttemptedNoticeCountTo(owner.Email).ShouldBe(1);
+    }
+
     [Fact]
     public async Task Relay_ShouldStillPublishANewRow_WhenMoreThanABatchOfOlderRowsKeepsFailing()
     {

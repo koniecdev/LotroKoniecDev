@@ -56,9 +56,14 @@ internal sealed partial class RegistrationRequestedProcessor : IEmailMessageProc
         ApplicationUser? addressOwner = await _userManager.FindByEmailAsync(message.Email);
         if (addressOwner is { Email: { } ownerEmail })
         {
-            LogAddressTaken(_logger, message.Email.MaskEmail(), addressOwner.Id);
-            return await _accountConfirmationEmailSender.SendRegistrationAttemptedNoticeAsync(
+            Result noticeResult = await _accountConfirmationEmailSender.SendRegistrationAttemptedNoticeAsync(
                 addressOwner.Id, ownerEmail, cancellationToken);
+            if (noticeResult.IsSuccess)
+            {
+                LogAddressTaken(_logger, message.Email.MaskEmail(), addressOwner.Id);
+            }
+
+            return noticeResult;
         }
 
         if (await _revertReservation.IsReservedAsync(message.Email, null, cancellationToken))
@@ -103,7 +108,7 @@ internal sealed partial class RegistrationRequestedProcessor : IEmailMessageProc
     [LoggerMessage(
         EventId = EventIds.RegistrationAddressTaken,
         Level = LogLevel.Information,
-        Message = "No registration link for {Email}: the address belongs to user {OwnerUserId}, who gets a notice instead")]
+        Message = "No registration link for {Email}: the address belongs to user {OwnerUserId}, who got a notice instead")]
     private static partial void LogAddressTaken(ILogger logger, string email, Guid ownerUserId);
 
     [LoggerMessage(

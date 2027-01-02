@@ -128,6 +128,27 @@ public sealed partial class RegisterPageTests : EndpointsTestBase
         html.ShouldContain($"href=\"/Account/Register?returnUrl={continuation}\"");
     }
 
+    /// <summary>
+    /// A form opened before the deploy of #1151 and sent after it. Its weak password refuses nothing.
+    /// </summary>
+    [Fact]
+    public async Task RegisterPage_ShouldMailTheLink_WhenTheOldFormPostsAUsernameAndAPasswordToo()
+    {
+        // Arrange
+        string email = UserFactory.GenerateUniqueEmail(Faker);
+        Dictionary<string, string> oldForm = BuildForm(email);
+        oldForm["Username"] = "kasia 92";
+        oldForm["Password"] = "weak";
+        oldForm["ConfirmPassword"] = "other";
+
+        // Act
+        using HttpResponseMessage response = await PostToRegisterPageAsync(oldForm);
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.Redirect);
+        await AccountConfirmationEmailSpy.WaitForRegistrationLinkAsync(email);
+    }
+
     [Fact]
     public async Task RegisterPage_ShouldMailTheTrimmedAddress_WhenItIsTypedWithSpacesAround()
     {

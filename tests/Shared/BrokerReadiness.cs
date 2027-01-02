@@ -8,6 +8,10 @@ namespace LotroKoniecDev.Tests.Shared;
 /// busy machine the broker can give up on a new quorum queue. It then closes the whole connection, so every
 /// try opens a new one.
 /// </summary>
+/// <remarks>
+/// A wait that runs out can mean a stuck broker: RabbitMQ sometimes leaves a half-made queue behind, and then
+/// refuses that name on every try.
+/// </remarks>
 internal static class BrokerReadiness
 {
     private const int NoReplyCode = 0;

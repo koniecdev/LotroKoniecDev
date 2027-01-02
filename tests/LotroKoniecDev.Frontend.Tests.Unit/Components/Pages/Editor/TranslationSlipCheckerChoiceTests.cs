@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using LotroKoniecDev.Frontend.Components.Pages.Editor;
 
 namespace LotroKoniecDev.Frontend.Tests.Unit.Components.Pages.Editor;
@@ -88,6 +87,7 @@ public sealed class TranslationSlipCheckerChoiceTests
     [InlineData(
         "Hello." + ParagraphBr + "#1:{the[!n]} #1:" + Token + " is here.",
         "Cześć." + ParagraphBr + "#1:{[!n]} #1:" + Token + " jest tutaj.")]
+    [InlineData("#1:{ [P]| [p]| The } #1:" + Token + " is here.", "#1:{ [P]| [p]| } #1:" + Token + " jest tutaj.")]
     public void Check_WhenTheWikisEmptyVersionLeavesASpaceAtAStart_FindsNoSlip(string sourceText, string translatedText)
     {
         IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
@@ -154,6 +154,16 @@ public sealed class TranslationSlipCheckerChoiceTests
     }
 
     [Theory]
+    [InlineData("You won, go.", "#-1:{Wygrałeś[D]|Wygrałaś[U]}, #-1:{idź.[1]|biegnij.[2]|leć}")]
+    [InlineData("#-1:{You[D]|She[U]} won, #-1:{go.[1]|run.[2]|fly!}", "Wygrana, idź.")]
+    public void Check_WhenALaterChoiceHasMoreVersionsThanTheFirst_ReadsItsLastVersionToo(string sourceText, string translatedText)
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
+
+        slips.Select(slip => slip.Kind).ShouldBe([TranslationSlipKind.FinalSign]);
+    }
+
+    [Theory]
     [InlineData("#-1:{'Zrobiłeś[D]|Zrobiłaś[U]} to dobrze.'")]
     [InlineData("#-1:{Zrobiłeś[D]|'Zrobiłaś[U]} to dobrze.'")]
     [InlineData("#-1:{'Tak[1]|'No[2]|Nie} to #-1:{zrobiłeś[D]|zrobiłaś[U]}.'")]
@@ -205,7 +215,7 @@ public sealed class TranslationSlipCheckerChoiceTests
     [InlineData(
         "Hello." + ParagraphBr + "You won." + ParagraphBr + "Go.",
         "Witaj." + ParagraphBr + "#-1:{Tak[D]|#-1:{on[D]|ona[U]}}" + ParagraphBr + "Idź.",
-        "akapit 2 („#-1:{Tak[D]|on}”): w angielskim kropka (.), w tłumaczeniu brak znaku (na końcu jest }).")]
+        "akapit 2 („#-1:{Tak[D]|#-1:{on[”): w angielskim kropka (.), w tłumaczeniu brak znaku (na końcu jest }).")]
     public void Check_WhenAVersionEndsAMiddleParagraphWithAnotherSign_QuotesTheFirstSuchVersion(
         string sourceText,
         string translatedText,
@@ -292,6 +302,16 @@ public sealed class TranslationSlipCheckerChoiceTests
     }
 
     [Theory]
+    [InlineData("Hello." + ParagraphBr + "Go." + ParagraphBr, "Cześć." + ParagraphBr + " Idź.")]
+    [InlineData("Hello." + ParagraphBr + "Go.", "Cześć." + ParagraphBr + " Idź." + ParagraphBr)]
+    public void Check_WhenOnlyOneTextEndsWithAParagraphBreak_StillFindsTheParagraphStartSpace(string sourceText, string translatedText)
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
+
+        slips.Select(slip => slip.Kind).ShouldBe([TranslationSlipKind.LineBreakCount, TranslationSlipKind.ParagraphStartSpace]);
+    }
+
+    [Theory]
     [InlineData("A" + Br + "B.", "#-1:{A" + Br + "b[D]|A" + Br + "c[U]}.")]
     [InlineData(
         "Hello." + ParagraphBr + "You did well.",
@@ -373,12 +393,61 @@ public sealed class TranslationSlipCheckerChoiceTests
     [InlineData("You did well.", "#-1:{Dobrze zrobiłeś.[D] tak|Dobrze zrobiłaś.[U]}")]
     [InlineData("You did well.", "#-1:{Dobrze.[D]|#-1:{zrobiłeś.[D]|zrobiłaś.[U]}}")]
     [InlineData("You did well.", "#-1:{Dobrze.[D]|#-1:{zrobiłeś.[D]|zrobiłaś.[U]} tak.}")]
-    [InlineData("#-1:{Go.[D]|Run.[U]}", "#-1:{Idź.[D]|Biegnij[U].}")]
     public void Check_WhenABracketIsNotAtTheEndOfItsVersionOrAChoiceIsNested_ReadsTheBraceAsTyped(string sourceText, string translatedText)
     {
         IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
 
         slips.ShouldHaveSingleItem().Message.ShouldBe(LastSign + "brak znaku (na końcu jest }).");
+    }
+
+    [Theory]
+    [InlineData("#-1:{Go.[D]|Run.[U]}", "#-1:{Idź.[D]|Biegnij[U].}")]
+    [InlineData("#-1:{Go.[D ]|Run.[U]}", "#-1:{Idź.[D]|Biegnij.[U]}")]
+    [InlineData("#-1:{Go.[D]|Run.[U]}", "#-1:Idź.[D]|Biegnij.[U]}")]
+    [InlineData("#-1:{Go.[D]|Run.[U]}", "#-1:{{Idź.[D]|Biegnij.[U]}")]
+    [InlineData("#-1:{Go.[D]|Run.[U]}", "#-1:{Idź.[D]|Biegnij.[U]}}")]
+    [InlineData("#-1:{Go" + Br + "on[D]|Run" + Br + "on[U]}.", "#-1:{Idź" + Br + "tam[D]|Biegnij" + Br + "tam[U].")]
+    [InlineData("#-1:{'A" + Br + "b.'[U,D,L]|'C" + Br + "d.'[O]}", "#-1:{'A" + Br + "b.'[U, D, L]|'C" + Br + "d.'[O]}")]
+    [InlineData("#-1:{...a[D]|...b[U]} c.", "#-1:{...a[D]|...b[U] e} c.")]
+    [InlineData("#-1:{...a[D]|...b[U] e} c.", "#-1:{...a[D]|...b[U]} c.")]
+    [InlineData("#-1:{A" + Br + "b[D]|A" + Br + "c[U]} #-1:{on[D]|ona[U]}.", "#-1:{A" + Br + "b[D]|A" + Br + "c[U]} #-1:{on[D]|ona[U}.")]
+    public void Check_WhenAChoiceOfOneTextCannotBeRead_ComparesBothTextsAsTyped(string sourceText, string translatedText)
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
+
+        slips.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Check_WhenALabelHasMoreDigitsThanAnyLabelMayHave_ReadsItAsPlainText()
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(
+            "'You did well.'",
+            "#-123456789012345678901:{'Zrobiłeś[D]|'Zrobiłaś[U]} to dobrze.'");
+
+        slips.Select(slip => slip.Kind).ShouldBe([TranslationSlipKind.OpeningApostrophe]);
+    }
+
+    [Theory]
+    [InlineData("#-1:{A" + Br + "b[D]|A" + Br + "c[U]}.", "#-1:{A" + Br + "b[D]\n|A" + Br + "c[U]}.")]
+    [InlineData("A" + Br + "b.", "#-1:{A" + Br + "b[D]|A" + Br + "c[U]\r\n}.")]
+    [InlineData("...a.", "#-1:{...a[D]\n|...b[U]}.")]
+    public void Check_WhenAnEnterFollowsTheMarkOfAVersion_FindsOnlyTheEnter(string sourceText, string translatedText)
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
+
+        slips.Select(slip => slip.Kind).ShouldBe([TranslationSlipKind.RealLineBreak]);
+    }
+
+    [Theory]
+    [InlineData("A" + Br + "b.", "#-1:{A" + Br + "b[D]\u200B|A" + Br + "c[U]}.")]
+    [InlineData("#-1:{...a[D]|...b[U]}.", "#-1:{...a[D]|...b[U]\u200B}.")]
+    [InlineData("...a.", "#-1:{...a[D]|...b[U]\u200B}.")]
+    public void Check_WhenAnInvisibleCharacterFollowsTheMarkOfAVersion_FindsOnlyThatCharacter(string sourceText, string translatedText)
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
+
+        slips.Select(slip => slip.Kind).ShouldBe([TranslationSlipKind.InvisibleCharacter]);
     }
 
     [Fact]
@@ -392,28 +461,39 @@ public sealed class TranslationSlipCheckerChoiceTests
     }
 
     [Fact]
-    public void Check_AVeryLongTextOfChoicesThatLackSpaces_IsReadInOnePass()
+    public void Check_WhenThePolishIsAsLongAsATranslationMayBe_StillReadsItsVersions()
     {
-        // Reading every place again for every choice would take minutes here.
-        string translatedText = string.Concat(Enumerable.Repeat("#-1:{...a[D]|...b[U]} ", 45_000)) + ".";
-        long start = Stopwatch.GetTimestamp();
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check("Go.", LongTextWithAChoiceAtTheEnd(32_767));
 
-        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check("Go.", translatedText);
-
-        Stopwatch.GetElapsedTime(start).ShouldBeLessThan(TimeSpan.FromSeconds(10));
-        slips.Select(slip => slip.Kind).ShouldBe([TranslationSlipKind.MissingSpace]);
+        slips.ShouldBeEmpty();
     }
 
     [Fact]
-    public void Check_AChoiceWithVeryManyVersions_ReadsOnlyTheFirstOnes()
+    public void Check_WhenThePolishIsTooLongToSave_ReadsItAsTyped()
     {
-        // One form of the whole text for each version would grow with the square of the text's length.
-        string translatedText = "#-1:{" + string.Join('|', Enumerable.Repeat("Idź.", 250_000)) + "}";
-        long start = Stopwatch.GetTimestamp();
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check("Go.", LongTextWithAChoiceAtTheEnd(32_768));
 
+        slips.ShouldHaveSingleItem().Message.ShouldBe(LastSign + "brak znaku (na końcu jest }).");
+    }
+
+    [Fact]
+    public void Check_AVeryLongTextOfChoicesThatCanBeRead_AllocatesLittle()
+    {
+        // A copy of the text for every version would take over ten times the memory of the text.
+        string translatedText = string.Concat(Enumerable.Repeat("#-1:{a|b}", 110_000)) + ".";
+        TranslationSlipChecker.Check("Warm-up.", "#-1:{Rozgrzewka}.");
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
         IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check("Go.", translatedText);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
-        Stopwatch.GetElapsedTime(start).ShouldBeLessThan(TimeSpan.FromSeconds(10));
         slips.ShouldBeEmpty();
+        allocated.ShouldBeLessThan(2 * 1024 * 1024);
+    }
+
+    private static string LongTextWithAChoiceAtTheEnd(int length)
+    {
+        const string choice = "#-1:{Tak.[D]|Nie.[U]}";
+        return new string('a', length - choice.Length) + choice;
     }
 }

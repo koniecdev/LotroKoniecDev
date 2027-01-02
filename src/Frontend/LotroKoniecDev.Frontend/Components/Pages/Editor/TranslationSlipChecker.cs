@@ -152,23 +152,25 @@ internal static partial class TranslationSlipChecker
         }
 
         // Each check looks for its own first form with the slip, because two versions can have different ones.
-        if (ChoiceForms.Pairs(english, visiblePolish).Any(form => LosesOpeningApostrophe(form.English, form.Polish)))
+        List<(string English, string Polish)> forms = ChoiceForms.Pairs(english, visiblePolish);
+        if (forms.Exists(form => LosesOpeningApostrophe(form.English, form.Polish)))
         {
             slips.Add(new TranslationSlip(
                 TranslationSlipKind.OpeningApostrophe,
                 "Tekst angielski zaczyna się apostrofem ', a tłumaczenie nie."));
         }
 
-        IEnumerable<(string English, string Polish)> tails = ChoiceForms.Pairs(english, visiblePolish)
-            .Select(form => (TrimTail(form.English, englishMark), TrimTail(form.Polish, polishMark)));
-        if (tails.Any(tail => LosesClosingQuote(tail.English, tail.Polish)))
+        List<(string English, string Polish)> tails = forms
+            .ConvertAll(form => (TrimTail(form.English, englishMark), TrimTail(form.Polish, polishMark)));
+        if (tails.Exists(tail => LosesClosingQuote(tail.English, tail.Polish)))
         {
             slips.Add(new TranslationSlip(
                 TranslationSlipKind.ClosingQuote,
                 @"Tekst angielski kończy się apostrofem ', a tłumaczenie nie kończy się ani ', ani ”, ani \q."));
         }
 
-        if (tails.FirstOrDefault(tail => !HasSameFinalSign(tail.English, tail.Polish)) is (string englishTail, string polishTail))
+        // With no such form, both parts are null and the pattern does not match.
+        if (tails.Find(tail => !HasSameFinalSign(tail.English, tail.Polish)) is (string englishTail, string polishTail))
         {
             slips.Add(new TranslationSlip(
                 TranslationSlipKind.FinalSign,
@@ -657,7 +659,7 @@ internal static partial class TranslationSlipChecker
     /// </summary>
     private static IEnumerable<TranslationSlip> ParagraphSlipsOfForms(
         List<TranslationSlip> typedSlips,
-        IEnumerable<(string English, string Polish)> tails,
+        List<(string English, string Polish)> tails,
         bool reportsDoubleSpace)
     {
         List<TranslationSlip> slips = typedSlips.FindAll(slip => slip.Kind is TranslationSlipKind.ParagraphStartSpace);
@@ -805,8 +807,9 @@ internal static partial class TranslationSlipChecker
     /// </summary>
     private static TranslationSlip? MissingSpaceSlip(Regex signBeforeLetter, string signName, string english, string polish)
     {
-        (int englishCount, _, _) = MissingSpacesIn(english, signBeforeLetter);
-        (int polishCount, int typedCount, List<int> firstLetters) = MissingSpacesIn(polish, signBeforeLetter);
+        bool readsChoices = ChoiceForms.CanRead(english, polish);
+        (int englishCount, _, _) = MissingSpacesIn(english, signBeforeLetter, readsChoices);
+        (int polishCount, int typedCount, List<int> firstLetters) = MissingSpacesIn(polish, signBeforeLetter, readsChoices);
         if (polishCount <= englishCount)
         {
             return null;
@@ -825,30 +828,37 @@ internal static partial class TranslationSlipChecker
 
     /// <summary>
     /// The places as the player reads them, where a choice counts as its version with the most, then all the typed
-    /// ones, and the index of the letter at the first few typed ones.
+    /// ones, and the index of the letter at the first few typed ones. Both counts are the same when the choices are
+    /// not read.
     /// </summary>
-    private static (int Count, int TypedCount, List<int> FirstLetters) MissingSpacesIn(string text, Regex signBeforeLetter)
+    private static (int Count, int TypedCount, List<int> FirstLetters) MissingSpacesIn(
+        string text,
+        Regex signBeforeLetter,
+        bool readsChoices)
     {
         int count = 0;
         int typedCount = 0;
         List<int> firstLetters = [];
         int start = 0;
-        foreach (ValueMatch choice in ChoiceForms.ChoicesIn(text))
+        if (readsChoices)
         {
-            count += CountBetween(start, choice.Index);
-            start = choice.Index + choice.Length;
-
-            // The label stands in front of the first version and has no such place.
-            int most = 0;
-            int version = choice.Index;
-            while (version < start)
+            foreach (ValueMatch choice in ChoiceForms.ChoicesIn(text))
             {
-                int end = version + text.AsSpan(version).IndexOfAny('|', '}');
-                most = Math.Max(most, CountBetween(version, end));
-                version = end + 1;
-            }
+                count += CountBetween(start, choice.Index);
+                start = choice.Index + choice.Length;
 
-            count += most;
+                // The label stands in front of the first version and has no such place.
+                int most = 0;
+                int version = choice.Index;
+                while (version < start)
+                {
+                    int end = version + text.AsSpan(version).IndexOfAny('|', '}');
+                    most = Math.Max(most, CountBetween(version, end));
+                    version = end + 1;
+                }
+
+                count += most;
+            }
         }
 
         count += CountBetween(start, text.Length);

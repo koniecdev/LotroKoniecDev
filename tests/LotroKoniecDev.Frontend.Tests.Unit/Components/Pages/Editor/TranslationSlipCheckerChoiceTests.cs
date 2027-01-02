@@ -132,6 +132,7 @@ public sealed class TranslationSlipCheckerChoiceTests
     [InlineData("It is #-1:{good.[D]|fine.[U]|right.}", "Jest #-1:{dobrze.[D]|świetnie.}")]
     [InlineData("It is #-1:{good.[D]|fine![U]|right!}", "Jest #-1:{dobrze.[D]|świetnie!}")]
     [InlineData("It is #-1:{good.[D]|fine.[U]|right.[L]|well.}", "Jest #-1:{dobrze.[D]|świetnie.}")]
+    [InlineData("Take #-1:{one.[1]|two[2]|three}", "Weź#-1:{ jeden.[1]}")]
     public void Check_WhenTheEnglishHasAChoiceAtTheEnd_ComparesVersionWithVersion(string sourceText, string translatedText)
     {
         IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
@@ -144,6 +145,7 @@ public sealed class TranslationSlipCheckerChoiceTests
     [InlineData("You did well.", "#-1:{Dobrze zrobiłeś[D]|Dobrze zrobiłaś.[U]}", "brak znaku. Dotyczy 1. wersji wyboru.")]
     [InlineData("You did well.", "#-1:{Dobrze zrobiłeś.[D]|Dobrze zrobiłaś![U]}", "wykrzyknik (!). Dotyczy 2. wersji wyboru.")]
     [InlineData("You did well.", "#-1:{Dobrze zrobiłeś![D]|Dobrze zrobiłaś?[U]}", "wykrzyknik (!).")]
+    [InlineData("You did well.", "#-1:{Dobrze zrobiłeś![D]|Dobrze zrobiłaś?[U]|Dobra robota.}", "wykrzyknik (!). Dotyczy 1. wersji wyboru.")]
     [InlineData("'You did well.'", "'#-1:{Dobrze zrobiłeś. [D]|Dobrze zrobiłaś. [U]}'", "brak znaku (na końcu jest spacja).")]
     [InlineData("You did well.", "#-1:{a.[1]|b.[2]|c.[3]|d.[4]|e.[5]|f.[6]|g.[7]|h.[8]|i.[9]|j.[10]|k.[11]|l.[12]|m.[13]|n}", "brak znaku. Dotyczy 14. wersji wyboru.")]
     [InlineData("You did well.", "#-1:{a.|b.|c.|d.|e.|f.|g.|h.|i.|j.|k.|l.|m.|n.|o.|p}", "brak znaku. Dotyczy 16. wersji wyboru.")]
@@ -417,6 +419,28 @@ public sealed class TranslationSlipCheckerChoiceTests
 
         slips.ShouldHaveSingleItem().Message.ShouldBe(
             "Na początku akapitu jest spacja, a w angielskim nie ma: akapit 2 („Dobrze zrobiłeś.”).");
+    }
+
+    [Theory]
+    [InlineData("#-1:{Cześć." + ParagraphBr + " Dobrze zrobiłeś.[D]|Cześć. Dobrze zrobiłaś.[U]}", "Dobrze zrobiłeś.")]
+    [InlineData("#-1:{Cześć. Dobrze zrobiłeś.[D]|Cześć." + ParagraphBr + " Dobrze zrobiłaś.[U]}", "Dobrze zrobiłaś.")]
+    public void Check_WhenOnlyOneVersionHasTheBreakAndASpaceBehindIt_QuotesTheParagraphOfThatVersion(string translatedText, string quote)
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check("Hello." + ParagraphBr + "You did well.", translatedText);
+
+        slips.Where(slip => slip.Kind is TranslationSlipKind.ParagraphStartSpace).ShouldHaveSingleItem().Message.ShouldBe(
+            $"Na początku akapitu jest spacja, a w angielskim nie ma: akapit 2 („{quote}”).");
+    }
+
+    [Fact]
+    public void Check_WhenTheBreakStandsInsideAChoiceOfTheEnglishOnly_FindsTheParagraphStartSpace()
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(
+            "#-1:{Hello." + ParagraphBr + "He won.[D]|Hello." + ParagraphBr + "She won.[U]}",
+            "Cześć." + ParagraphBr + " Wygrana.");
+
+        slips.ShouldHaveSingleItem().Message.ShouldBe(
+            "Na początku akapitu jest spacja, a w angielskim nie ma: akapit 2 („Wygrana.”).");
     }
 
     [Fact]

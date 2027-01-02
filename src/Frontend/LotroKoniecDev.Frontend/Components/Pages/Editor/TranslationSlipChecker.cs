@@ -672,15 +672,15 @@ internal static partial class TranslationSlipChecker
     /// <summary>
     /// Every kind of slip comes from the first form that has it. Only the space at the start comes from the typed
     /// text: an empty version, such as the one in <c>#1:{[!n]} #1:</c>, leaves the space behind it at the start. But
-    /// a choice with a break inside gives the typed text other paragraphs, and then the forms tell this one too.
+    /// a choice with a break inside gives a typed text other paragraphs, and then the forms tell this one too.
     /// </summary>
     private static IEnumerable<TranslationSlip> ParagraphSlipsOfForms(
         (string English, string Polish) typedTail,
         List<(string English, string Polish)> tails,
         bool reportsDoubleSpace)
     {
-        int typedBreaks = ParagraphBreak().Count(typedTail.Polish);
-        bool hasTypedParagraphs = tails.TrueForAll(tail => ParagraphBreak().Count(tail.Polish) == typedBreaks);
+        (int English, int Polish) typedBreaks = ParagraphBreaksOf(typedTail);
+        bool hasTypedParagraphs = tails.TrueForAll(tail => ParagraphBreaksOf(tail) == typedBreaks);
         List<TranslationSlip> slips = hasTypedParagraphs
             ? ParagraphSlips(typedTail.English, typedTail.Polish, reportsDoubleSpace)
                 .FindAll(slip => slip.Kind is TranslationSlipKind.ParagraphStartSpace)
@@ -695,6 +695,9 @@ internal static partial class TranslationSlipChecker
 
         return slips.OrderBy(slip => slip.Kind);
     }
+
+    private static (int English, int Polish) ParagraphBreaksOf((string English, string Polish) tail) =>
+        (ParagraphBreak().Count(tail.English), ParagraphBreak().Count(tail.Polish));
 
     /// <summary>
     /// Compares two texts, or one form of each, paragraph by paragraph, when both have the same number. The start of

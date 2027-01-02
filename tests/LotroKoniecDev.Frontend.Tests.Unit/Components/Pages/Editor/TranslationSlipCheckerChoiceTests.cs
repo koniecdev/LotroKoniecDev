@@ -536,7 +536,7 @@ public sealed class TranslationSlipCheckerChoiceTests
     }
 
     [Fact]
-    public void Check_AVeryLongTextOfChoicesThatCanBeRead_AllocatesLittle()
+    public void Check_AVeryLongTextOfChoices_AllocatesLittle()
     {
         // A copy of the text for every version would take several times the memory of the text.
         string translatedText = string.Concat(Enumerable.Repeat("#-1:{a|b}", 110_000)) + ".";

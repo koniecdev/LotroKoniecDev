@@ -12,17 +12,17 @@ internal sealed class OutboxMessageConfiguration : IEntityTypeConfiguration<Outb
 
         builder.HasKey(message => message.Id);
 
-        // Id, Type, Payload and OccurredOn are get-only, so EF Core maps each one only through its own
-        // Property() call. Delete a call that looks empty and the next migration drops the column.
+        // Id, Type and OccurredOn are get-only, so EF Core maps each one only through its own Property()
+        // call. Delete a call that looks empty and the next migration drops the column.
         builder.Property(message => message.Id)
             .ValueGeneratedNever();
 
         builder.Property(message => message.Type)
             .HasMaxLength(OutboxMessage.TypeMaxLength);
 
-        // text, not jsonb: the row must keep the exact bytes that went on the wire (until erasure,
-        // ADR-0065), and jsonb reorders keys and drops whitespace and duplicates. Its validation would
-        // only catch errors System.Text.Json cannot make.
+        // text, not jsonb: an unsent row must hold the exact bytes that go on the wire, and a sent one keeps
+        // them until it is cut (ADR-0065, ADR-0093). jsonb reorders keys and drops whitespace and
+        // duplicates, and its validation would only catch errors System.Text.Json cannot make.
         builder.Property(message => message.Payload);
 
         builder.Property(message => message.OccurredOn);

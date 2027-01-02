@@ -3,7 +3,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.IdentityModel.JsonWebTokens;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Bases;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Factories;
-using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Register;
 using LotroKoniecDev.AuthSystem.Domain.Aggregates.ApplicationUsers.Entities;
 using LotroKoniecDev.SharedKernel.Authorization;
 
@@ -18,8 +17,8 @@ public sealed class TokenEndpointTests : EndpointsTestBase
     {
         // Arrange
         const string password = "TestPass1!";
-        (RegisterRequest request, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, password);
+        (TestAccount request, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, password);
 
         using FormUrlEncodedContent tokenRequest = new(new Dictionary<string, string>
         {
@@ -59,8 +58,8 @@ public sealed class TokenEndpointTests : EndpointsTestBase
         const int shortestAcceptableLifetimeSeconds = 290;
 
         const string password = "TestPass1!";
-        (RegisterRequest request, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, password);
+        (TestAccount request, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, password);
 
         using FormUrlEncodedContent tokenRequest = new(new Dictionary<string, string>
         {
@@ -91,8 +90,8 @@ public sealed class TokenEndpointTests : EndpointsTestBase
         // Arrange
         // The TMS accepts only this type (#933), so a change here would lock every user out of it.
         const string password = "TestPass1!";
-        (RegisterRequest request, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, password);
+        (TestAccount request, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, password);
 
         using FormUrlEncodedContent tokenRequest = new(new Dictionary<string, string>
         {
@@ -121,8 +120,8 @@ public sealed class TokenEndpointTests : EndpointsTestBase
     public async Task PasswordGrant_ShouldReturnBadRequest_WhenPasswordIsInvalid()
     {
         // Arrange
-        (RegisterRequest request, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy);
+        (TestAccount request, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker);
 
         using FormUrlEncodedContent tokenRequest = new(new Dictionary<string, string>
         {
@@ -171,8 +170,8 @@ public sealed class TokenEndpointTests : EndpointsTestBase
     {
         // Arrange: the login identifier is the e-mail (ADR-0022); a valid username must not authenticate
         const string password = "TestPass1!";
-        (RegisterRequest request, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, password);
+        (TestAccount request, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, password);
 
         using FormUrlEncodedContent tokenRequest = new(new Dictionary<string, string>
         {
@@ -195,8 +194,8 @@ public sealed class TokenEndpointTests : EndpointsTestBase
     {
         // Arrange
         const string password = "TestPass1!";
-        (RegisterRequest request, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, password);
+        (TestAccount request, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, password);
 
         using FormUrlEncodedContent loginRequest = new(new Dictionary<string, string>
         {
@@ -241,8 +240,8 @@ public sealed class TokenEndpointTests : EndpointsTestBase
         // Arrange
         // The website gets most of its tokens from this grant, and the TMS accepts only this type (#933).
         const string password = "TestPass1!";
-        (RegisterRequest request, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, password);
+        (TestAccount request, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, password);
 
         using FormUrlEncodedContent loginRequest = new(new Dictionary<string, string>
         {
@@ -287,8 +286,8 @@ public sealed class TokenEndpointTests : EndpointsTestBase
         // Arrange: a role change ends the session, so the website signs in again with the new roles
         // (#1488). No revoke runs here, so only the role check can refuse.
         const string password = "TestPass1!";
-        (RegisterRequest request, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, password);
+        (TestAccount request, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, password);
         string refreshToken = await GetRefreshTokenAsync(request.Email, password);
 
         await AccountStateFactory.AddToRoleAsync(Factory.Services, request.Email, AuthConstants.Roles.Admin);
@@ -309,8 +308,8 @@ public sealed class TokenEndpointTests : EndpointsTestBase
         // Arrange: every Reviewer holds two roles, and the role check compares the set the refresh token
         // carries. The second refresh uses a token the refresh path itself wrote (#1488).
         const string password = "TestPass1!";
-        (RegisterRequest request, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, password);
+        (TestAccount request, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, password);
         await AccountStateFactory.AddToRoleAsync(Factory.Services, request.Email, AuthConstants.Roles.Reviewer);
         string firstRefreshToken = await GetRefreshTokenAsync(request.Email, password);
         using HttpResponseMessage firstRefresh = await RequestRefreshGrantAsync(firstRefreshToken);
@@ -330,8 +329,8 @@ public sealed class TokenEndpointTests : EndpointsTestBase
     {
         // Arrange: the role check compares two empty sets, which must count as equal (#1488).
         const string password = "TestPass1!";
-        (RegisterRequest request, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, password);
+        (TestAccount request, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, password);
         await AccountStateFactory.RemoveFromRoleAsync(Factory.Services, request.Email, AuthConstants.Roles.Translator);
         string refreshToken = await GetRefreshTokenAsync(request.Email, password);
 
@@ -347,8 +346,8 @@ public sealed class TokenEndpointTests : EndpointsTestBase
     {
         // Arrange
         const string password = "TestPass1!";
-        (RegisterRequest request, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, password);
+        (TestAccount request, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, password);
         await AccountStateFactory.AddToRoleAsync(Factory.Services, request.Email, AuthConstants.Roles.Admin);
 
         // Act: the user signs in again
@@ -425,8 +424,8 @@ public sealed class TokenEndpointTests : EndpointsTestBase
     {
         // Arrange
         const string password = "TestPass1!";
-        (RegisterRequest request, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, password);
+        (TestAccount request, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, password);
 
         using FormUrlEncodedContent loginRequest = new(new Dictionary<string, string>
         {
@@ -475,8 +474,8 @@ public sealed class TokenEndpointTests : EndpointsTestBase
     {
         // Arrange: a lockout revokes nothing, so only the token endpoint's own check refuses the refresh
         const string password = "TestPass1!";
-        (RegisterRequest request, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, password);
+        (TestAccount request, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, password);
         string refreshToken = await GetRefreshTokenAsync(request.Email, password);
 
         await AccountStateFactory.LockOutAsync(Factory.Services, request.Email);
@@ -498,8 +497,8 @@ public sealed class TokenEndpointTests : EndpointsTestBase
         // Arrange: only the deletion date is set and no token is revoked, so the token endpoint's own check
         // has to refuse the refresh
         const string password = "TestPass1!";
-        (RegisterRequest request, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, password);
+        (TestAccount request, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, password);
         string refreshToken = await GetRefreshTokenAsync(request.Email, password);
 
         await AccountStateFactory.ScheduleDeletionAsync(Factory.Services, request.Email);
@@ -520,8 +519,8 @@ public sealed class TokenEndpointTests : EndpointsTestBase
         // Arrange: an operator deletes the row by hand, as the runbook's admin fixes do. That revokes
         // nothing, so the refresh token row is still valid.
         const string password = "TestPass1!";
-        (RegisterRequest request, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, password);
+        (TestAccount request, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, password);
         string refreshToken = await GetRefreshTokenAsync(request.Email, password);
 
         await AccountStateFactory.DeleteAsync(Factory.Services, request.Email);

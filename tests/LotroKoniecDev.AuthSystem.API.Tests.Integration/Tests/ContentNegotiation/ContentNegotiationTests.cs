@@ -3,7 +3,6 @@ using System.Text.Json.Nodes;
 using LotroKoniecDev.Hateoas.ContentNegotiation;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Bases;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Factories;
-using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Register;
 using LotroKoniecDev.Hateoas.Abstractions;
 
 namespace LotroKoniecDev.AuthSystem.API.Tests.Integration.Tests.ContentNegotiation;
@@ -237,8 +236,8 @@ public sealed class ContentNegotiationTests : EndpointsTestBase
 
     private async Task<string> RegisterConfirmedUserAndGetTokenAsync()
     {
-        (RegisterRequest registerRequest, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
-            ApiClient, Faker, AccountConfirmationEmailSpy, TestPassword);
+        (TestAccount registerRequest, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
+            ApiClient, Faker, TestPassword);
 
         return await GetAccessTokenAsync(registerRequest.Email, TestPassword);
     }

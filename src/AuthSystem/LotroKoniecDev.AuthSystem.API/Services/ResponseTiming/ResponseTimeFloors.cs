@@ -13,8 +13,8 @@ internal static class ResponseTimeFloors
     internal static readonly TimeSpan AccountLookup = TimeSpan.FromMilliseconds(500);
 
     /// <summary>
-    /// Creating an account takes about 17 database round trips, about 170 ms from the staging box
-    /// (ADR-0059 amendment, decision 10). The hash and the breach check run before the clock starts.
+    /// The sign-up form no longer looks the address up, so this wait hides nothing. It stays because the
+    /// owner asked for it on #860; only he drops it (ADR-0093).
     /// </summary>
     internal static readonly TimeSpan Registration = TimeSpan.FromSeconds(1);
 

@@ -13,6 +13,8 @@ internal static class OutboxMessageRouting
 {
     private static readonly Dictionary<string, OutboxRoute> RoutesByType = new(StringComparer.Ordinal)
     {
+        [nameof(RegistrationRequested)] =
+            Email(RabbitMqTopology.RegistrationRequestedRoutingKey) with { ErasePayloadOnceSent = true },
         [nameof(EmailConfirmationRequested)] = Email(RabbitMqTopology.EmailConfirmationRoutingKey),
         [nameof(RegistrationAttemptedOnExistingAccount)] = Email(RabbitMqTopology.RegistrationAttemptedRoutingKey),
         [nameof(PasswordResetRequested)] = Email(RabbitMqTopology.PasswordResetRoutingKey),

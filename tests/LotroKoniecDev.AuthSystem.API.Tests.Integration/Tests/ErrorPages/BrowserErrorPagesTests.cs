@@ -394,7 +394,7 @@ public sealed partial class BrowserErrorPagesTests : EndpointsTestBase
 
     private async Task<HttpResponseMessage> PostLoginAsync(HttpClient client, string? token, string? accept)
     {
-        RegisterRequest credentials = UserFactory.GenerateRandomRegisterRequest(Faker);
+        TestAccount credentials = UserFactory.GenerateRandomAccount(Faker);
         Dictionary<string, string> form = new()
         {
             ["Email"] = credentials.Email,
@@ -430,9 +430,7 @@ public sealed partial class BrowserErrorPagesTests : EndpointsTestBase
     private async Task<HttpResponseMessage> PostRegisterWithoutConsentAsync(HttpClient client, string? accept)
     {
         RegisterRequest registerRequest = new(
-            Faker.Random.AlphaNumeric(16),
             Faker.Internet.Email(),
-            "TestPass1!",
             AcceptedPrivacyPolicy: false,
             AcceptedTermsOfService: true);
 

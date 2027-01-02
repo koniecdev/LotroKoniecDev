@@ -5,7 +5,7 @@ using Shouldly;
 namespace LotroKoniecDev.Frontend.E2E.Tests.Flows;
 
 /// <summary>
-/// The onboarding loop across both origins: register, confirm through Mailpit, sign in through the
+/// The onboarding loop across both origins: register, finish through the mailed link, sign in through the
 /// frontend's OIDC challenge, sign out. Nothing has to be seeded.
 /// </summary>
 public sealed class RegisterConfirmLoginLogoutTests : E2ETestBase
@@ -15,7 +15,7 @@ public sealed class RegisterConfirmLoginLogoutTests : E2ETestBase
     }
 
     [Fact]
-    public async Task Register_then_confirm_email_then_login_then_logout()
+    public async Task Register_then_finish_from_the_mail_then_login_then_logout()
     {
         // Arrange
         TestUser user = TestUser.CreateRandom();
@@ -24,8 +24,8 @@ public sealed class RegisterConfirmLoginLogoutTests : E2ETestBase
         await AuthActions.RegisterAsync(Page, Fixture, user);
         (await ByTestId(TestIds.RegisterSuccess).IsVisibleAsync()).ShouldBeTrue();
 
-        await AuthActions.ConfirmEmailAsync(Page, Fixture, user);
-        (await ByTestId(TestIds.ConfirmEmailSuccess).IsVisibleAsync()).ShouldBeTrue();
+        await AuthActions.CompleteRegistrationAsync(Page, Fixture, user);
+        (await ByTestId(TestIds.CompleteRegistrationSuccess).IsVisibleAsync()).ShouldBeTrue();
 
         await AuthActions.LoginAsync(Page, Fixture, user);
         (await Page.GetByRole(AriaRole.Button, new() { Name = Buttons.Logout, Exact = true }).IsVisibleAsync())

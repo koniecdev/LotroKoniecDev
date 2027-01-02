@@ -2,7 +2,6 @@ using System.Net.Http.Headers;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Bases;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Factories;
 using LotroKoniecDev.AuthSystem.Contracts.Discovery;
-using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Register;
 using LotroKoniecDev.AuthSystem.Contracts.Hateoas;
 using LotroKoniecDev.Hateoas.Abstractions;
 using LotroKoniecDev.Hateoas.ContentNegotiation;
@@ -47,8 +46,8 @@ public sealed class DiscoveryHateoasTests : EndpointsTestBase
     public async Task Discovery_ShouldReturnAuthenticatedLinks_WhenAuthenticated()
     {
         // Arrange
-        (RegisterRequest registerRequest, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
-            ApiClient, Faker, AccountConfirmationEmailSpy, TestPassword);
+        (TestAccount registerRequest, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
+            ApiClient, Faker, TestPassword);
         string accessToken = await GetAccessTokenAsync(registerRequest.Email, TestPassword);
 
         using HttpRequestMessage request = new(HttpMethod.Get, new Uri("", UriKind.Relative));

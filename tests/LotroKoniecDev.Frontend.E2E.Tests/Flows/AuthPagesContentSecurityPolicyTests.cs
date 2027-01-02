@@ -8,7 +8,7 @@ namespace LotroKoniecDev.Frontend.E2E.Tests.Flows;
 /// The auth origin's strict CSP (#693): styles and scripts only from files on the origin, with no inline
 /// style or script (#833). A page that breaks it still loads, only unstyled or without its script, so only
 /// a real browser can tell (#670). The two link pages are also opened with a link that parses, so the form
-/// state is checked too.
+/// state is checked too. The form behind the sign-up mail needs a real link: <see cref="SignUpSecondSendTests"/>.
 /// </summary>
 public sealed class AuthPagesContentSecurityPolicyTests : E2ETestBase
 {
@@ -26,6 +26,9 @@ public sealed class AuthPagesContentSecurityPolicyTests : E2ETestBase
         [
             "/Account/Login",
             "/Account/Register",
+            "/Account/Register?handler=Done",
+            "/Account/CompleteRegistration",
+            "/Account/CompleteRegistration?handler=Done",
             "/Account/ForgotPassword",
             "/Account/ResendConfirmation",
             "/Account/ResetPassword",

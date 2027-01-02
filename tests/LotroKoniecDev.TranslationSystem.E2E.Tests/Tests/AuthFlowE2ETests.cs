@@ -57,7 +57,7 @@ public sealed class AuthFlowE2ETests : E2ETestBase
     {
         try
         {
-            RegisteredTranslator translator = await RegisterAndLoginTranslatorAsync();
+            RegisteredTranslator translator = await CreateAndLoginTranslatorAsync();
             translator.AccessToken.ShouldNotBeNullOrWhiteSpace();
 
             TranslationSystemApiClient client = CreateTmsClient(translator.AccessToken);

@@ -3,7 +3,6 @@ using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Bases;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Factories;
 using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Password;
-using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Register;
 using LotroKoniecDev.AuthSystem.Persistence.Outbox;
 using LotroKoniecDev.SharedKernel.StronglyTypedIds;
 
@@ -17,8 +16,8 @@ public sealed class ForgotPasswordEndpointTests : EndpointsTestBase
     public async Task ForgotPassword_ShouldReturnOk_WhenEmailExists()
     {
         // Arrange
-        (RegisterRequest request, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy);
+        (TestAccount request, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker);
 
         ForgotPasswordRequest forgotRequest = new(request.Email);
 
@@ -62,8 +61,8 @@ public sealed class ForgotPasswordEndpointTests : EndpointsTestBase
     public async Task ForgotPassword_ShouldDeliverEmail_WhenUserExists()
     {
         // Arrange
-        (RegisterRequest request, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy);
+        (TestAccount request, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker);
 
         ForgotPasswordRequest forgotRequest = new(request.Email);
 
@@ -81,8 +80,8 @@ public sealed class ForgotPasswordEndpointTests : EndpointsTestBase
     public async Task ForgotPassword_ShouldWriteAnIdOnlyOutboxRow_WhenUserExists()
     {
         // Arrange
-        (RegisterRequest request, IdentityId identityId) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy);
+        (TestAccount request, IdentityId identityId) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker);
 
         // Act
         await ApiClient.Http.PostAsJsonAsync(

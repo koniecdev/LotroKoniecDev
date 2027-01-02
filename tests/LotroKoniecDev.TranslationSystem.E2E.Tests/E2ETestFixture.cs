@@ -1,6 +1,7 @@
 using DotNet.Testcontainers.Builders;
 using DotNet.Testcontainers.Containers;
 using DotNet.Testcontainers.Networks;
+using LotroKoniecDev.SharedKernel.Authorization;
 using LotroKoniecDev.SharedKernel.StronglyTypedIds;
 using LotroKoniecDev.Tests.Shared;
 using Testcontainers.PostgreSql;
@@ -107,22 +108,35 @@ public sealed class E2ETestFixture : IAsyncLifetime
     }
 
     /// <summary>
-    /// This network has no broker and no mailpit, so the confirmation e-mail never arrives, and login needs
-    /// a confirmed address. The real e-mail journey belongs to the frontend browser suite. Returns the
-    /// account id, because registration answers 202 with no body (#860).
+    /// This network has no broker and no mailpit, so the "finish registration" mail never arrives, and only the
+    /// page behind it makes an account (ADR-0093). So this copies the seeded admin's row, password included, and
+    /// gives the copy the translator role. The real journey belongs to the frontend browser suite.
     /// </summary>
-    public async Task<IdentityId> ConfirmUserEmailAsync(string email)
+    public async Task<IdentityId> CreateTranslatorAsync(string username, string email)
     {
+        Guid userId = Guid.CreateVersion7();
         ExecResult result = await _postgres.ExecAsync(
         [
-            "psql", "-v", "ON_ERROR_STOP=1", "-U", PostgresUser, "-d", AuthDatabaseName, "-q", "-t", "-A",
-            "-c", $"UPDATE authsystem.\"Users\" SET \"EmailConfirmed\" = TRUE WHERE \"Email\" = '{email}' RETURNING \"Id\";"
+            "psql", "-v", "ON_ERROR_STOP=1", "-U", PostgresUser, "-d", AuthDatabaseName, "--single-transaction",
+            "-c", $"CREATE TEMP TABLE translator AS SELECT * FROM authsystem.\"Users\" WHERE \"Email\" = '{AdminEmail}';",
+            "-c", $"""
+                   UPDATE translator SET "Id" = '{userId}',
+                       "UserName" = '{username}', "NormalizedUserName" = upper('{username}'),
+                       "Email" = '{email}', "NormalizedEmail" = upper('{email}'),
+                       "SecurityStamp" = '{Guid.NewGuid()}', "ConcurrencyStamp" = '{Guid.NewGuid()}';
+                   """,
+            "-c", "INSERT INTO authsystem.\"Users\" SELECT * FROM translator;",
+            "-c", $"""
+                   INSERT INTO authsystem."UserRoles" ("UserId", "RoleId")
+                   SELECT translator."Id", role."Id" FROM translator, authsystem."Roles" AS role
+                   WHERE role."Name" = '{AuthConstants.Roles.Translator}';
+                   """
         ]);
 
-        if (result.ExitCode != 0 || !Guid.TryParse(result.Stdout.Trim(), out Guid userId))
+        if (result.ExitCode != 0)
         {
             throw new InvalidOperationException(
-                $"Failed to confirm user e-mail (exit code {result.ExitCode}).\nStdout:\n{result.Stdout}\nStderr:\n{result.Stderr}");
+                $"Failed to create a translator (exit code {result.ExitCode}).\nStdout:\n{result.Stdout}\nStderr:\n{result.Stderr}");
         }
 
         return IdentityId.Create(userId);
@@ -184,7 +198,7 @@ public sealed class E2ETestFixture : IAsyncLifetime
             .WithEnvironment("AdminUser__Username", AdminUsername)
             .WithEnvironment("AdminUser__Email", AdminEmail)
             .WithEnvironment("AdminUser__Password", AdminPassword)
-            // No mail is ever delivered here (see ConfirmUserEmailAsync). These values only satisfy
+            // No mail is ever delivered here (see CreateTranslatorAsync). These values only satisfy
             // EmailOptionsValidator, which needs a sender identity (M6-06).
             .WithEnvironment("Email__SenderEmail", "noreply@lotro-translator.pl")
             .WithEnvironment("Email__Sender", "lotro-translator.pl")

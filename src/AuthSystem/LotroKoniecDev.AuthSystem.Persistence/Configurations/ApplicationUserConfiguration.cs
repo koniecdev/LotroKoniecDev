@@ -47,8 +47,8 @@ internal sealed class ApplicationUserConfiguration : IEntityTypeConfiguration<Ap
 
         builder.Property(u => u.EmailChangeRevertArmedAt);
 
-        // Partial, because registration checks the reservation on every attempt and only the few rows
-        // with an armed undo can match (#684). Not unique: an expired arming leaves its value behind,
+        // Partial, because every sign-up mail checks the reservation and only the few rows with an armed
+        // undo can match (#684). Not unique: an expired arming leaves its value behind,
         // and a later account may arm the same address.
         builder.HasIndex(u => u.NormalizedEmailChangeRevertTo)
             .HasFilter($"\"{nameof(ApplicationUser.NormalizedEmailChangeRevertTo)}\" IS NOT NULL");

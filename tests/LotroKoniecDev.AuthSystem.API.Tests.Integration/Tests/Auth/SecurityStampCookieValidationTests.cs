@@ -8,7 +8,6 @@ using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Bases;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Factories;
 using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Password;
-using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Register;
 using JsonOptions = Microsoft.AspNetCore.Http.Json.JsonOptions;
 
 namespace LotroKoniecDev.AuthSystem.API.Tests.Integration.Tests.Auth;
@@ -25,7 +24,7 @@ public sealed partial class SecurityStampCookieValidationTests : AsyncLifetimeTe
         JsonSerializerOptions jsonSerializerOptions =
             appFactory.Services.GetRequiredService<IOptions<JsonOptions>>().Value.SerializerOptions;
 
-        ApiClient = new TestApiClient(appFactory.CreateClient(), jsonSerializerOptions);
+        ApiClient = new TestApiClient(appFactory.CreateClient(), jsonSerializerOptions, appFactory.Services);
 
         // Cookies are managed by hand so the test controls exactly which cookie rides each request.
         _noRedirectClient = appFactory.CreateClient(new WebApplicationFactoryClientOptions
@@ -42,8 +41,8 @@ public sealed partial class SecurityStampCookieValidationTests : AsyncLifetimeTe
         const string originalPassword = "TestPass1!";
         const string newPassword = "NewPass99!";
 
-        (RegisterRequest registerRequest, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, originalPassword);
+        (TestAccount registerRequest, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, originalPassword);
 
         List<string> authCookies = await EstablishAuthCookieAsync(registerRequest.Email, originalPassword);
 

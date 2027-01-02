@@ -323,7 +323,7 @@ internal static partial class ApiProblemCopy
             ["Auth.UserAlreadyExistsByUsername"] =
                 "Konto z tą nazwą użytkownika już istnieje.",
             ["Auth.RegistrationFailed"] =
-                "Nie udało się założyć konta. Sprawdź adres e-mail, nazwę użytkownika oraz wymagania hasła: "
+                "Nie udało się założyć konta. Sprawdź nazwę użytkownika oraz wymagania hasła: "
                 + PasswordRules,
             // Shown by the auth server's own registration page. Kept because this map covers every code.
             ["Auth.RegistrationMailboxThrottled"] =
@@ -357,6 +357,8 @@ internal static partial class ApiProblemCopy
             // the auth server's own pages (ADR-0066).
             ["Auth.PasswordFoundInBreaches"] =
                 "To hasło pojawiło się w wyciekach danych, wybierz inne.",
+            ["Auth.InvalidRegistrationToken"] =
+                "Link do dokończenia rejestracji jest nieprawidłowy lub wygasł. Zacznij rejestrację od nowa.",
             ["Auth.InvalidPasswordResetToken"] =
                 "Link do zmiany hasła jest nieprawidłowy lub wygasł. Poproś o nowy.",
             ["Auth.PasswordResetFailed"] =
@@ -388,10 +390,12 @@ internal static partial class ApiProblemCopy
 
             // ── Auth · per-slice request validation ────────────────────────────────────────────
             // Registration and password reset live on the auth server's own pages, so the Frontend cannot
-            // reach these three today. They stay because this map covers every code.
-            ["RegisterUser.Validation"] =
-                "Formularz rejestracji zawiera nieprawidłowe dane. Sprawdź adres e-mail, nazwę użytkownika "
-                + "i wymagane zgody, a hasło musi mieć " + PasswordRules,
+            // reach their codes today. They stay because this map covers every code.
+            ["RequestRegistration.Validation"] =
+                "Formularz rejestracji zawiera nieprawidłowe dane. Sprawdź adres e-mail i wymagane zgody.",
+            ["CompleteRegistration.Validation"] =
+                "Formularz rejestracji zawiera nieprawidłowe dane. Sprawdź nazwę użytkownika, a hasło musi mieć "
+                + PasswordRules,
             ["ChangePassword.Validation"] =
                 "Nowe hasło nie spełnia wymagań: " + PasswordRules,
             ["ForgotPassword.Validation"] =

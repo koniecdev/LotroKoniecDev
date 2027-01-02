@@ -33,7 +33,7 @@ public sealed class CatalogQuestToPlayersFileTests : E2ETestBase
         await using IBrowserContext translatorContext = await NewContextAsync();
         IPage translatorPage = await translatorContext.NewPageAsync();
         await AuthActions.RegisterAsync(translatorPage, Fixture, translator);
-        await AuthActions.ConfirmEmailAsync(translatorPage, Fixture, translator);
+        await AuthActions.CompleteRegistrationAsync(translatorPage, Fixture, translator);
         await AuthActions.LoginAsync(translatorPage, Fixture, translator);
         await using IBrowserContext visitorContext = await NewContextAsync();
         await WaitForPlayersFileAsync(visitorContext, _ => true);

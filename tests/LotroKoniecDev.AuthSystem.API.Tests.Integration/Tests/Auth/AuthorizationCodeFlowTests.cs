@@ -20,7 +20,6 @@ using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Bases;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Factories;
 using Microsoft.EntityFrameworkCore;
-using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Register;
 using LotroKoniecDev.AuthSystem.Domain.Aggregates.ApplicationUsers.Entities;
 using LotroKoniecDev.AuthSystem.Persistence.DbContexts;
 using LotroKoniecDev.SharedKernel.Authorization;
@@ -56,7 +55,7 @@ public sealed partial class AuthorizationCodeFlowTests : AsyncLifetimeTestBase
         JsonSerializerOptions jsonSerializerOptions =
             appFactory.Services.GetRequiredService<IOptions<JsonOptions>>().Value.SerializerOptions;
 
-        ApiClient = new TestApiClient(appFactory.CreateClient(), jsonSerializerOptions);
+        ApiClient = new TestApiClient(appFactory.CreateClient(), jsonSerializerOptions, appFactory.Services);
 
         _noRedirectClient = appFactory.CreateClient(new WebApplicationFactoryClientOptions
         {
@@ -117,8 +116,8 @@ public sealed partial class AuthorizationCodeFlowTests : AsyncLifetimeTestBase
     {
         // Arrange
         const string password = "TestPass1!";
-        (RegisterRequest registerRequest, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, password);
+        (TestAccount registerRequest, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, password);
 
         (string codeVerifier, string codeChallenge) = GeneratePkce();
         string authorizeUrl = BuildAuthorizeUrl(codeChallenge);
@@ -397,7 +396,7 @@ public sealed partial class AuthorizationCodeFlowTests : AsyncLifetimeTestBase
     {
         // Arrange: an unconfirmed user with the right password; RequireConfirmedEmail must reject it.
         const string password = "TestPass1!";
-        (RegisterRequest registerRequest, _) =
+        (TestAccount registerRequest, _) =
             await UserFactory.RegisterRandomUserUnconfirmedAsync(ApiClient, Faker, AccountConfirmationEmailSpy, password);
 
         HttpResponseMessage loginPageResponse = await _noRedirectClient.GetAsync(
@@ -1293,8 +1292,8 @@ public sealed partial class AuthorizationCodeFlowTests : AsyncLifetimeTestBase
 
     private async Task<string> RegisterUserAsync(string password)
     {
-        (RegisterRequest registerRequest, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, password);
+        (TestAccount registerRequest, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, password);
 
         return registerRequest.Email;
     }

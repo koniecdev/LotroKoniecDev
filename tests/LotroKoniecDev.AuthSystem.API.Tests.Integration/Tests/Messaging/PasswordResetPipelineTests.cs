@@ -7,7 +7,6 @@ using LotroKoniecDev.AuthSystem.API.Outbox;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Factories;
 using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Password;
-using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Register;
 using LotroKoniecDev.AuthSystem.Infrastructure.Messaging;
 using LotroKoniecDev.AuthSystem.Persistence.Outbox;
 using LotroKoniecDev.SharedKernel.StronglyTypedIds;
@@ -43,7 +42,7 @@ public sealed class PasswordResetPipelineTests : IClassFixture<BrokeredAuthSyste
 
         JsonSerializerOptions jsonSerializerOptions =
             factory.Services.GetRequiredService<IOptions<JsonOptions>>().Value.SerializerOptions;
-        _apiClient = new TestApiClient(factory.CreateClient(), jsonSerializerOptions);
+        _apiClient = new TestApiClient(factory.CreateClient(), jsonSerializerOptions, factory.Services);
     }
 
     public async Task InitializeAsync()
@@ -77,8 +76,8 @@ public sealed class PasswordResetPipelineTests : IClassFixture<BrokeredAuthSyste
     public async Task Pipeline_ShouldDeliverAResetEmailWhoseTokenWorks_WhenForgotPasswordCommits()
     {
         // Arrange: a confirmed account, so the only pipeline traffic left is the reset e-mail
-        (RegisterRequest request, IdentityId identityId) = await UserFactory.RegisterRandomUserWithRequestAsync(
-            _apiClient, _faker, _confirmationEmailSpy);
+        (TestAccount request, IdentityId identityId) = await UserFactory.RegisterRandomUserWithRequestAsync(
+            _apiClient, _faker);
 
         // Act: forgot-password is the user-facing trigger of the whole pipeline
         HttpResponseMessage forgotResponse = await _apiClient.Http.PostAsJsonAsync(
@@ -122,8 +121,8 @@ public sealed class PasswordResetPipelineTests : IClassFixture<BrokeredAuthSyste
     {
         // Arrange: a fully delivered reset request, then its exact wire message published again (the
         // relay's crash window: published but not yet marked processed, so published again later)
-        (RegisterRequest request, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
-            _apiClient, _faker, _confirmationEmailSpy);
+        (TestAccount request, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
+            _apiClient, _faker);
         HttpResponseMessage forgotResponse = await _apiClient.Http.PostAsJsonAsync(
             new Uri("auth/forgot-password", UriKind.Relative), new ForgotPasswordRequest(request.Email));
         forgotResponse.StatusCode.ShouldBe(HttpStatusCode.OK);

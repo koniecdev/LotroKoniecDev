@@ -1,0 +1,207 @@
+@page
+@model LotroKoniecDev.AuthSystem.API.Pages.Account.CompleteRegistrationModel
+@using LotroKoniecDev.AuthSystem.API.Services.Accounts
+@using LotroKoniecDev.AuthSystem.API.Services.Emails.Templates
+@using LotroKoniecDev.SharedKernel.Constants
+@{
+    Layout = null;
+}
+
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Dokończ rejestrację — lotro-translator.pl</title>
+    <link rel="stylesheet" href="/fonts.css" />
+    <link rel="stylesheet" href="/account.css" />
+    <link rel="icon" href="/favicon.ico" />
+</head>
+<body class="page-register">
+    <div class="app">
+        <div class="auth-top">
+            <partial name="_Brand" />
+            <a href="/Account/Login" class="top-link"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><path d="m10 17 5-5-5-5"/><path d="M15 12H3"/></svg><span>Zaloguj się</span></a>
+        </div>
+
+        <div class="auth-main">
+            <div class="auth-stack">
+                @if (Model.IsCompleted)
+                {
+                    <p class="auth-eyebrow">Dołącz do projektu</p>
+                    <section class="auth-panel" aria-labelledby="complete-h">
+                        <header class="auth-panel-head">
+                            <h2 id="complete-h">
+                                <span class="panel-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></span>
+                                Konto gotowe
+                            </h2>
+                            <span class="panel-aside">Gotowe</span>
+                        </header>
+                        <div class="auth-panel-body">
+                            <div class="auth-alert success" role="status" data-testid="complete-registration-success">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+                                <div>
+                                    <span class="t">Konto zostało założone — zaloguj się</span>
+                                    <span class="s">Logujesz się adresem e-mail i hasłem. Nazwa użytkownika jest widoczna dla innych.</span>
+                                </div>
+                            </div>
+                            <div class="auth-actions">
+                                <a href="/Account/Login" class="btn btn-primary btn-block">
+                                    Zaloguj się
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m13 5 7 7-7 7"/></svg>
+                                </a>
+                            </div>
+                        </div>
+                    </section>
+                }
+                else if (Model.LinkStatus is RegistrationLinkStatus.Invalid)
+                {
+                    <p class="auth-eyebrow danger">Dołącz do projektu</p>
+                    <section class="auth-panel" aria-labelledby="complete-h">
+                        <header class="auth-panel-head">
+                            <h2 id="complete-h">
+                                <span class="panel-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></span>
+                                Dokończ rejestrację
+                            </h2>
+                            <span class="panel-aside">Błąd</span>
+                        </header>
+                        <div class="auth-panel-body">
+                            <div class="auth-alert" role="alert" data-testid="complete-registration-invalid-link">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 9v4"/><path d="M12 17h.01"/><path d="M10.3 3.86 1.82 18a2 2 0 0 0 1.7 3h16.94a2 2 0 0 0 1.7-3L13.69 3.86a2 2 0 0 0-3.4 0z"/></svg>
+                                <div>
+                                    <span class="t">Link wygasł lub jest nieprawidłowy</span>
+                                    <span class="s">Link działa przez @EmailDurationText.DescribeFor(RegistrationLinkTokens.Lifetime). Podaj adres e-mail jeszcze raz, a wyślemy nowy.</span>
+                                </div>
+                            </div>
+                            <div class="auth-actions">
+                                <a href="/Account/Register" class="btn btn-primary btn-block">
+                                    Podaj adres jeszcze raz
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m13 5 7 7-7 7"/></svg>
+                                </a>
+                                <a href="/Account/Login" class="btn btn-ghost btn-block">
+                                    Powrót do logowania
+                                </a>
+                            </div>
+                        </div>
+                    </section>
+                }
+                else if (Model.LinkStatus is RegistrationLinkStatus.AddressUnavailable)
+                {
+                    @* Also after Back from the done view, so it reads as good news. Each sentence is true for a
+                       reserved address too: its account exists, under a newer address (#684). *@
+                    <p class="auth-eyebrow">Dołącz do projektu</p>
+                    <section class="auth-panel" aria-labelledby="complete-h">
+                        <header class="auth-panel-head">
+                            <h2 id="complete-h">
+                                <span class="panel-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></span>
+                                Konto już istnieje
+                            </h2>
+                            <span class="panel-aside">Gotowe</span>
+                        </header>
+                        <div class="auth-panel-body">
+                            <div class="auth-alert success" role="status" data-testid="complete-registration-account-exists">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+                                <div>
+                                    <span class="t">Konto już istnieje — zaloguj się</span>
+                                    <span class="s">Konto z tego linku jest już gotowe albo powstało wcześniej. Jeśli nie pamiętasz hasła, ustaw nowe. Jeśli adres e-mail konta był niedawno zmieniany, zaloguj się nowym adresem.</span>
+                                </div>
+                            </div>
+                            <div class="auth-actions">
+                                <a href="/Account/Login" class="btn btn-primary btn-block">
+                                    Zaloguj się
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m13 5 7 7-7 7"/></svg>
+                                </a>
+                                <a href="/Account/ForgotPassword" class="btn btn-ghost btn-block">
+                                    Nie pamiętam hasła
+                                </a>
+                            </div>
+                        </div>
+                    </section>
+                }
+                else
+                {
+                    <p class="auth-eyebrow">Dołącz do projektu</p>
+                    <section class="auth-panel" aria-labelledby="complete-h">
+                        <header class="auth-panel-head">
+                            <h2 id="complete-h">
+                                <span class="panel-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></span>
+                                Dokończ rejestrację
+                            </h2>
+                            <span class="panel-aside">Krok 2/2</span>
+                        </header>
+                        <form class="auth-panel-body" method="post" data-testid="complete-registration-form" data-submit-once data-recheck-when-restored>
+                            <input type="hidden" asp-for="Token" />
+                            @if (!string.IsNullOrEmpty(Model.ErrorMessage))
+                            {
+                                <div class="auth-alert" role="alert" data-testid="complete-registration-error">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 9v4"/><path d="M12 17h.01"/><path d="M10.3 3.86 1.82 18a2 2 0 0 0 1.7 3h16.94a2 2 0 0 0 1.7-3L13.69 3.86a2 2 0 0 0-3.4 0z"/></svg>
+                                    <div>
+                                        <span class="t">Nie udało się założyć konta</span>
+                                        <span class="s">@Model.ErrorMessage</span>
+                                    </div>
+                                </div>
+                            }
+                            <p class="auth-lead">Adres e-mail jest potwierdzony. Wybierz nazwę użytkownika i hasło, a konto będzie gotowe.</p>
+
+                            @* No name, so it is never posted: the address comes from the link. It is here for the
+                               reader and for the password manager. *@
+                            <div class="auth-field">
+                                <label for="AccountEmail">Adres e-mail</label>
+                                <div class="auth-input-wrap">
+                                    <svg class="leading" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg>
+                                    <input id="AccountEmail" type="email" class="auth-input" value="@Model.Email" autocomplete="username" readonly />
+                                </div>
+                            </div>
+
+                            <div class="auth-field">
+                                <label asp-for="Username">Nazwa użytkownika</label>
+                                <div class="auth-input-wrap">
+                                    <svg class="leading" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+                                    <input asp-for="Username" type="text" class="auth-input" placeholder="np. kasia92" autocomplete="nickname" required autofocus />
+                                </div>
+                                <span class="auth-field-help">Tylko litery i cyfry, bez spacji. Ta nazwa będzie widoczna dla innych; logować się będziesz adresem e-mail.</span>
+                            </div>
+
+                            <div class="auth-field">
+                                <label asp-for="Password">Hasło</label>
+                                <div class="auth-input-wrap">
+                                    <svg class="leading" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
+                                    <input asp-for="Password" type="password" class="auth-input" placeholder="Minimum @PasswordConstants.MinLength znaków" autocomplete="new-password" required />
+                                </div>
+                            </div>
+
+                            <div class="auth-field">
+                                <label asp-for="ConfirmPassword">Powtórz hasło</label>
+                                <div class="auth-input-wrap">
+                                    <svg class="leading" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
+                                    <input asp-for="ConfirmPassword" type="password" class="auth-input" placeholder="Wpisz hasło ponownie" autocomplete="new-password" required />
+                                </div>
+                            </div>
+
+                            <ul class="pw-rules" aria-label="Wymagania hasła">
+                                <li><span class="dot"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span>@(PasswordConstants.MinLength)–@(PasswordConstants.MaxLength) znaków</li>
+                                <li><span class="dot"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span>Mała i wielka litera</li>
+                                <li><span class="dot"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span>Cyfra</li>
+                                <li><span class="dot"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span>Znak specjalny</li>
+                            </ul>
+
+                            <div class="auth-actions">
+                                <button type="submit" class="btn btn-primary btn-block" data-testid="complete-registration-submit" data-busy-label="Zakładanie konta…">
+                                    <span class="spinner-sm" aria-hidden="true"></span>
+                                    <span class="submit-btn-label">Dokończ rejestrację</span>
+                                    <svg class="submit-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m13 5 7 7-7 7"/></svg>
+                                </button>
+                            </div>
+                        </form>
+                    </section>
+                }
+                <p class="auth-meta"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg> Połączenie szyfrowane · TLS 1.3</p>
+            </div>
+        </div>
+
+        <partial name="_Footer" />
+    </div>
+
+    <script src="/submit-once.js"></script>
+</body>
+</html>

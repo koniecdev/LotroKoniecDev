@@ -52,13 +52,13 @@ internal static class EventIds
     public const int UserLoggedOut = 2260;
     public const int SignOutFoundNoSession = 2261;
 
-    // Registration (2270-2279)
+    // Registration (2270-2279). 2273 is the sign-up form, the rest the page behind the mailed link. 2275 is
+    // retired: the dispatch logs 2775 instead (ADR-0093).
     public const int RegisterEmailFallback = 2270;
     public const int RegisterConcurrentRace = 2271;
     public const int RegisterReservedAddressRefused = 2272;
     public const int RegisterMailboxThrottled = 2273;
     public const int RegisterCompleted = 2274;
-    public const int RegisterAddressOwnerNotified = 2275;
 
     // Resend Confirmation (2280-2289)
     public const int ResendConfirmNonExistent = 2280;
@@ -179,7 +179,7 @@ internal static class EventIds
     public const int ForbiddenAccessAttempt = 2401;
 
     // Pages (2600-2699). 2610 changed meaning with ADR-0038: it now marks the outbox write. 2640 is
-    // retired: the registration handler logs 2274 or 2275 instead (#860).
+    // retired: the registration handler logs 2274 instead (#860).
     public const int EmailConfirmedViaUi = 2600;
     public const int PasswordResetRequestQueued = 2610;
     public const int LoginUserNotFound = 2620;
@@ -231,11 +231,14 @@ internal static class EventIds
     // Cancel-deletion link (2760-2769). The 2220-2239 range is full.
     public const int GdprCancelWindowOver = 2760;
 
-    // Registration-attempt notice dispatch (2770-2779, #860)
+    // Registration dispatch (2770-2779). 2770-2773 are the notice that releases before #1151 queued (#860).
     public const int RegistrationAttemptedNoticeUserGone = 2770;
     public const int RegistrationAttemptedNoticeAccountErased = 2771;
     public const int RegistrationAttemptedNoticeAddressMissing = 2772;
     public const int RegistrationAttemptedNoticeAddressMovedOn = 2773;
+    public const int RegistrationLinkSent = 2774;
+    public const int RegistrationAddressTaken = 2775;
+    public const int RegistrationAddressReserved = 2776;
 
     // Reviewer role given or taken away by the admin (2790-2799, #1488). 2780-2789 is reserved for the
     // security event trail (#695).

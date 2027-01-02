@@ -1,8 +1,8 @@
 namespace LotroKoniecDev.AuthSystem.API.Services.RateLimiting;
 
 /// <summary>
-/// New accounts per inbox: the unique address is no limit when each <c>+tag</c> or Gmail dot registers
-/// again and mails the same inbox (ADR-0057).
+/// Sign-up mails per inbox: one inbox reads every <c>+tag</c> and Gmail dot spelling of its address, so a
+/// limit per address would let a stranger flood it (ADR-0057).
 /// </summary>
 internal interface IRegistrationMailboxThrottle
 {

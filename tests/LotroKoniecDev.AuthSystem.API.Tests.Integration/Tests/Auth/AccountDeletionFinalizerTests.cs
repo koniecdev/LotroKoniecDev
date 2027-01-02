@@ -17,7 +17,6 @@ using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Bases;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Factories;
 using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Account;
-using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Register;
 using LotroKoniecDev.AuthSystem.Domain.Aggregates.ApplicationUsers.Entities;
 using LotroKoniecDev.AuthSystem.Persistence;
 using LotroKoniecDev.AuthSystem.Persistence.DbContexts;
@@ -46,7 +45,7 @@ public sealed class AccountDeletionFinalizerTests : EndpointsTestBase
     public async Task Finalizer_ShouldAnonymizeAccount_WhenGracePeriodElapsed()
     {
         // Arrange
-        (RegisterRequest registerRequest, IdentityId identityId) = await RegisterAndScheduleDeletionAsync();
+        (TestAccount registerRequest, IdentityId identityId) = await RegisterAndScheduleDeletionAsync();
         await GiveTheDataProcessingConsentAsAnOlderAccountDidAsync(identityId.Value);
         await BackdateScheduleAsync(identityId.Value, TimeSpan.FromDays(15));
 
@@ -108,7 +107,7 @@ public sealed class AccountDeletionFinalizerTests : EndpointsTestBase
     {
         // #685: following a live undo link cancels the deletion. The row is written by hand, because the
         // flows always arm first, and the guard must hold in either order.
-        (RegisterRequest registerRequest, IdentityId identityId) = await RegisterAndScheduleDeletionAsync();
+        (TestAccount registerRequest, IdentityId identityId) = await RegisterAndScheduleDeletionAsync();
         await BackdateScheduleAsync(identityId.Value, TimeSpan.FromDays(20));
         await ArmRevertTargetAsync(identityId.Value, "poprzedni@shire.me", TimeSpan.FromDays(1));
 
@@ -145,7 +144,7 @@ public sealed class AccountDeletionFinalizerTests : EndpointsTestBase
     public async Task Finalizer_ShouldNotTouchAccount_BeforeGracePeriodElapses()
     {
         // Arrange: freshly scheduled, still well inside the 14-day window
-        (RegisterRequest registerRequest, IdentityId identityId) = await RegisterAndScheduleDeletionAsync();
+        (TestAccount registerRequest, IdentityId identityId) = await RegisterAndScheduleDeletionAsync();
 
         // Act
         int finalizedCount = await RunFinalizerAsync();
@@ -178,8 +177,8 @@ public sealed class AccountDeletionFinalizerTests : EndpointsTestBase
     public async Task Finalizer_ShouldIgnoreAccounts_WithoutScheduledDeletion()
     {
         // Arrange: a healthy account, never scheduled
-        (RegisterRequest registerRequest, IdentityId identityId) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, TestPassword);
+        (TestAccount registerRequest, IdentityId identityId) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, TestPassword);
 
         // Act
         int finalizedCount = await RunFinalizerAsync();
@@ -348,7 +347,7 @@ public sealed class AccountDeletionFinalizerTests : EndpointsTestBase
         // promise a retry (#980).
 
         // Arrange
-        (RegisterRequest registerRequest, IdentityId identityId) = await RegisterAndScheduleDeletionAsync();
+        (TestAccount registerRequest, IdentityId identityId) = await RegisterAndScheduleDeletionAsync();
         await AccountDeletionEmailSpy.WaitForScheduledCaptureAsync(registerRequest.Email);
         string cancelToken = AccountDeletionEmailSpy.LastCancelTokenSentTo(registerRequest.Email)!;
         TimeProvider runClock = await EndTheCancelWindowBetweenTheCancelAndTheRunAsync(identityId.Value);
@@ -556,7 +555,7 @@ public sealed class AccountDeletionFinalizerTests : EndpointsTestBase
         // it by its real address (#937). It keeps the stamp, so the owner's cancel link still works.
 
         // Arrange
-        (RegisterRequest registerRequest, IdentityId identityId) = await RegisterAndScheduleDeletionAsync();
+        (TestAccount registerRequest, IdentityId identityId) = await RegisterAndScheduleDeletionAsync();
         await BackdateScheduleAsync(identityId.Value, TimeSpan.FromDays(15));
         string? stampBeforeErasure = (await GetUserAsync(identityId.Value)).SecurityStamp;
         FailTheNextSaveOf(identityId.Value, failure);
@@ -589,7 +588,7 @@ public sealed class AccountDeletionFinalizerTests : EndpointsTestBase
         // unsaved changes (#937).
 
         // Arrange
-        (RegisterRequest failingRequest, IdentityId failingId) = await RegisterAndScheduleDeletionAsync();
+        (TestAccount failingRequest, IdentityId failingId) = await RegisterAndScheduleDeletionAsync();
         (_, IdentityId otherId) = await RegisterAndScheduleDeletionAsync();
         await BackdateScheduleAsync(failingId.Value, TimeSpan.FromDays(20));
         await BackdateScheduleAsync(otherId.Value, TimeSpan.FromDays(15));
@@ -619,7 +618,7 @@ public sealed class AccountDeletionFinalizerTests : EndpointsTestBase
         // AccountErased must not ride along: it would erase a live translator's name in the TMS.
 
         // Arrange
-        (RegisterRequest failingRequest, IdentityId failingId) = await RegisterAndScheduleDeletionAsync();
+        (TestAccount failingRequest, IdentityId failingId) = await RegisterAndScheduleDeletionAsync();
         await BackdateScheduleAsync(failingId.Value, TimeSpan.FromDays(15));
         (_, IdentityId erasedEarlierId) = await RegisterAndScheduleDeletionAsync();
         await AnonymizeAsAnEarlierVersionDidAsync(erasedEarlierId.Value);
@@ -695,7 +694,7 @@ public sealed class AccountDeletionFinalizerTests : EndpointsTestBase
 
         // Arrange
         (_, IdentityId firstId) = await RegisterAndScheduleDeletionAsync();
-        (RegisterRequest cancellingRequest, IdentityId cancellingId) = await RegisterAndScheduleDeletionAsync();
+        (TestAccount cancellingRequest, IdentityId cancellingId) = await RegisterAndScheduleDeletionAsync();
         await AccountDeletionEmailSpy.WaitForScheduledCaptureAsync(cancellingRequest.Email);
         string cancelToken = AccountDeletionEmailSpy.LastCancelTokenSentTo(cancellingRequest.Email)!;
         await BackdateScheduleAsync(firstId.Value, TimeSpan.FromDays(20));
@@ -731,7 +730,7 @@ public sealed class AccountDeletionFinalizerTests : EndpointsTestBase
         // A lock after losing the race to the cancel would shut the owner out, with no cancel link left.
 
         // Arrange
-        (RegisterRequest registerRequest, IdentityId identityId) = await RegisterAndScheduleDeletionAsync();
+        (TestAccount registerRequest, IdentityId identityId) = await RegisterAndScheduleDeletionAsync();
         await AccountDeletionEmailSpy.WaitForScheduledCaptureAsync(registerRequest.Email);
         string cancelToken = AccountDeletionEmailSpy.LastCancelTokenSentTo(registerRequest.Email)!;
 
@@ -810,7 +809,7 @@ public sealed class AccountDeletionFinalizerTests : EndpointsTestBase
         // No run will come back to the account, and nothing is wrong that a person has to look at (#962).
 
         // Arrange
-        (RegisterRequest registerRequest, IdentityId identityId) = await RegisterAndScheduleDeletionAsync();
+        (TestAccount registerRequest, IdentityId identityId) = await RegisterAndScheduleDeletionAsync();
         await AccountDeletionEmailSpy.WaitForScheduledCaptureAsync(registerRequest.Email);
         string cancelToken = AccountDeletionEmailSpy.LastCancelTokenSentTo(registerRequest.Email)!;
         TimeProvider runClock = await EndTheCancelWindowBetweenTheCancelAndTheRunAsync(identityId.Value);
@@ -838,7 +837,7 @@ public sealed class AccountDeletionFinalizerTests : EndpointsTestBase
         // warning. The owner cancelled, so no retry is promised (#962).
 
         // Arrange
-        (RegisterRequest registerRequest, IdentityId identityId) = await RegisterAndScheduleDeletionAsync();
+        (TestAccount registerRequest, IdentityId identityId) = await RegisterAndScheduleDeletionAsync();
         await AccountDeletionEmailSpy.WaitForScheduledCaptureAsync(registerRequest.Email);
         string cancelToken = AccountDeletionEmailSpy.LastCancelTokenSentTo(registerRequest.Email)!;
         TimeProvider runClock = await EndTheCancelWindowBetweenTheCancelAndTheRunAsync(identityId.Value);
@@ -871,7 +870,7 @@ public sealed class AccountDeletionFinalizerTests : EndpointsTestBase
         // If the save did land, its cleanup never runs, so the line is a warning, not a promise (#962).
 
         // Arrange
-        (RegisterRequest registerRequest, IdentityId identityId) = await RegisterAndScheduleDeletionAsync();
+        (TestAccount registerRequest, IdentityId identityId) = await RegisterAndScheduleDeletionAsync();
         await AccountDeletionEmailSpy.WaitForScheduledCaptureAsync(registerRequest.Email);
         string cancelToken = AccountDeletionEmailSpy.LastCancelTokenSentTo(registerRequest.Email)!;
         TimeProvider runClock = await EndTheCancelWindowBetweenTheCancelAndTheRunAsync(identityId.Value);
@@ -1168,7 +1167,7 @@ public sealed class AccountDeletionFinalizerTests : EndpointsTestBase
 
         // Arrange
         (_, IdentityId firstId) = await RegisterAndScheduleDeletionAsync();
-        (RegisterRequest nextRequest, IdentityId nextId) = await RegisterAndScheduleDeletionAsync();
+        (TestAccount nextRequest, IdentityId nextId) = await RegisterAndScheduleDeletionAsync();
         await BackdateScheduleAsync(firstId.Value, TimeSpan.FromDays(20));
         await BackdateScheduleAsync(nextId.Value, TimeSpan.FromDays(15));
         using CancellationTokenSource shutdown = new();
@@ -1350,7 +1349,7 @@ public sealed class AccountDeletionFinalizerTests : EndpointsTestBase
         // The unreadable account has waited longest, so the finalizer comes to it first.
 
         // Arrange
-        (RegisterRequest unreadableRequest, IdentityId unreadableId) = await RegisterAndScheduleDeletionAsync();
+        (TestAccount unreadableRequest, IdentityId unreadableId) = await RegisterAndScheduleDeletionAsync();
         (_, IdentityId otherId) = await RegisterAndScheduleDeletionAsync();
         await BackdateScheduleAsync(unreadableId.Value, TimeSpan.FromDays(20));
         await BackdateScheduleAsync(otherId.Value, TimeSpan.FromDays(15));
@@ -1385,7 +1384,7 @@ public sealed class AccountDeletionFinalizerTests : EndpointsTestBase
         await AddSignInSessionAsync(identityId.Value);
         await AddSignInSessionAsync(identityId.Value);
         IdentityId otherId =
-            await UserFactory.RegisterRandomUserAsync(ApiClient, Faker, AccountConfirmationEmailSpy, TestPassword);
+            await UserFactory.RegisterRandomUserAsync(ApiClient, Faker, TestPassword);
         await AddSignInSessionAsync(otherId.Value);
 
         // Act
@@ -1403,7 +1402,7 @@ public sealed class AccountDeletionFinalizerTests : EndpointsTestBase
         // The owner's new session must survive the erasure that lost the race.
 
         // Arrange
-        (RegisterRequest registerRequest, IdentityId identityId) = await RegisterAndScheduleDeletionAsync();
+        (TestAccount registerRequest, IdentityId identityId) = await RegisterAndScheduleDeletionAsync();
         await AccountDeletionEmailSpy.WaitForScheduledCaptureAsync(registerRequest.Email);
         string cancelToken = AccountDeletionEmailSpy.LastCancelTokenSentTo(registerRequest.Email)!;
 
@@ -1436,7 +1435,7 @@ public sealed class AccountDeletionFinalizerTests : EndpointsTestBase
         // runs before it.
 
         // Arrange
-        (RegisterRequest registerRequest, IdentityId identityId) = await RegisterAndScheduleDeletionAsync();
+        (TestAccount registerRequest, IdentityId identityId) = await RegisterAndScheduleDeletionAsync();
         await BackdateScheduleAsync(identityId.Value, TimeSpan.FromDays(15));
         await AddSignInSessionAsync(identityId.Value);
         Factory.DbCommandFailures.FailNext(
@@ -1568,10 +1567,10 @@ public sealed class AccountDeletionFinalizerTests : EndpointsTestBase
                 .SetProperty(user => user.DataProcessingConsentDate, givenAt));
     }
 
-    private async Task<(RegisterRequest Request, IdentityId IdentityId)> RegisterAndScheduleDeletionAsync()
+    private async Task<(TestAccount Request, IdentityId IdentityId)> RegisterAndScheduleDeletionAsync()
     {
-        (RegisterRequest registerRequest, IdentityId identityId) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, TestPassword);
+        (TestAccount registerRequest, IdentityId identityId) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, TestPassword);
 
         string accessToken = await GetAccessTokenAsync(registerRequest.Email, TestPassword);
 

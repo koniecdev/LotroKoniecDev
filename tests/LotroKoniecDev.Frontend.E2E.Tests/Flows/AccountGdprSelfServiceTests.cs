@@ -28,7 +28,7 @@ public sealed class AccountGdprSelfServiceTests : E2ETestBase
         // Arrange: a fresh confirmed account, signed in through the FE.
         TestUser user = TestUser.CreateRandom();
         await AuthActions.RegisterAsync(Page, Fixture, user);
-        await AuthActions.ConfirmEmailAsync(Page, Fixture, user);
+        await AuthActions.CompleteRegistrationAsync(Page, Fixture, user);
         await AuthActions.LoginAsync(Page, Fixture, user);
 
         // "Moje konto" is the privacy policy's wording.

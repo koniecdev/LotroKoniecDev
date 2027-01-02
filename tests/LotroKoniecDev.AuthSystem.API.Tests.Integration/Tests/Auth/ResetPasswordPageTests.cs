@@ -5,7 +5,6 @@ using Microsoft.Extensions.DependencyInjection;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Bases;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Factories;
 using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Password;
-using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Register;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared;
 using LotroKoniecDev.AuthSystem.Domain.Aggregates.ApplicationUsers.Entities;
 using LotroKoniecDev.SharedKernel.Constants;
@@ -26,8 +25,8 @@ public sealed partial class ResetPasswordPageTests : EndpointsTestBase
         const string originalPassword = "TestPass1!";
         const string newPassword = "NewPass99!";
 
-        (RegisterRequest registerRequest, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, originalPassword);
+        (TestAccount registerRequest, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, originalPassword);
 
         using FormUrlEncodedContent loginRequest = new(new Dictionary<string, string>
         {
@@ -84,8 +83,8 @@ public sealed partial class ResetPasswordPageTests : EndpointsTestBase
         // #886: the POST redirects to a done view, so a reload does not send the used link again.
         // Anybody can open the done view, so its URL names no address or token.
         const string newPassword = "NewPass99!";
-        (RegisterRequest registerRequest, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, "TestPass1!");
+        (TestAccount registerRequest, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, "TestPass1!");
         string resetToken = await RequestResetTokenAsync(registerRequest.Email);
         using HttpClient browser = Factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
 
@@ -107,8 +106,8 @@ public sealed partial class ResetPasswordPageTests : EndpointsTestBase
         // The done view holds no state, so a reload gets this same answer. The browser test
         // OneTimeLinkReloadTests proves that a reload repeats this GET and not the POST.
         const string newPassword = "NewPass99!";
-        (RegisterRequest registerRequest, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, "TestPass1!");
+        (TestAccount registerRequest, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, "TestPass1!");
         string resetToken = await RequestResetTokenAsync(registerRequest.Email);
         using HttpClient browser = Factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
         HttpResponseMessage reset = await PostToResetPasswordPageAsync(browser, new Dictionary<string, string>
@@ -131,8 +130,8 @@ public sealed partial class ResetPasswordPageTests : EndpointsTestBase
     [Fact]
     public async Task ResetPasswordPage_Post_ShouldLeaveTheUsedLinkMarkerInThisBrowser()
     {
-        (RegisterRequest registerRequest, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, "TestPass1!");
+        (TestAccount registerRequest, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, "TestPass1!");
         string resetToken = await RequestResetTokenAsync(registerRequest.Email);
         using HttpClient browser = Factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
 
@@ -146,8 +145,8 @@ public sealed partial class ResetPasswordPageTests : EndpointsTestBase
     public async Task ResetPasswordPage_GetTheUsedLinkAgainInTheSameBrowser_ShouldShowThePasswordAsChanged()
     {
         // #941: Back from the done view loads the link again, and its button would call the used link dead.
-        (RegisterRequest registerRequest, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, "TestPass1!");
+        (TestAccount registerRequest, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, "TestPass1!");
         string resetToken = await RequestResetTokenAsync(registerRequest.Email);
         using HttpClient browser = Factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
         (await PostToResetPasswordPageAsync(browser, ResetForm(registerRequest.Email, resetToken, "NewPass99!")))
@@ -174,8 +173,8 @@ public sealed partial class ResetPasswordPageTests : EndpointsTestBase
     public async Task ResetPasswordPage_Get_ShouldAnswerTheSameWhetherOrNotTheAddressHasAnAccount(
         bool addressHasAnAccount, bool browserUsedTheLink)
     {
-        (RegisterRequest registerRequest, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, "TestPass1!");
+        (TestAccount registerRequest, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, "TestPass1!");
         string resetToken = await RequestResetTokenAsync(registerRequest.Email);
         using HttpClient browser = Factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
         if (browserUsedTheLink)
@@ -207,8 +206,8 @@ public sealed partial class ResetPasswordPageTests : EndpointsTestBase
     [InlineData(ResetRefusal.PasswordFoundInBreaches)]
     public async Task ResetPasswordPage_PostThatIsRefused_ShouldLeaveNoUsedLinkMarker(ResetRefusal refusal)
     {
-        (RegisterRequest registerRequest, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, "TestPass1!");
+        (TestAccount registerRequest, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, "TestPass1!");
         string resetToken = await RequestResetTokenAsync(registerRequest.Email);
         if (refusal is ResetRefusal.DeletionScheduled)
         {
@@ -244,8 +243,8 @@ public sealed partial class ResetPasswordPageTests : EndpointsTestBase
     {
         // The second send carries a password typed again, maybe a different one. "Hasło zmienione" would then
         // name the wrong password as the active one, so the POST does not read the marker (ADR-0063).
-        (RegisterRequest registerRequest, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, "TestPass1!");
+        (TestAccount registerRequest, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, "TestPass1!");
         string resetToken = await RequestResetTokenAsync(registerRequest.Email);
         using HttpClient browser = Factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
         (await PostToResetPasswordPageAsync(browser, ResetForm(registerRequest.Email, resetToken, "NewPass99!")))
@@ -267,8 +266,8 @@ public sealed partial class ResetPasswordPageTests : EndpointsTestBase
         string token, string newPassword, string confirmPassword)
     {
         // Only a done reset leaves the page. A refusal keeps the form or the dead-link panel in the answer.
-        (RegisterRequest registerRequest, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, "TestPass1!");
+        (TestAccount registerRequest, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, "TestPass1!");
         using HttpClient browser = Factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
 
         HttpResponseMessage response = await PostToResetPasswordPageAsync(browser, new Dictionary<string, string>
@@ -288,8 +287,8 @@ public sealed partial class ResetPasswordPageTests : EndpointsTestBase
     {
         // The link is good, so this refusal comes after the token check. A redirect here would say
         // "Hasło zmienione" while the old password still works.
-        (RegisterRequest registerRequest, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, "TestPass1!");
+        (TestAccount registerRequest, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, "TestPass1!");
         string resetToken = await RequestResetTokenAsync(registerRequest.Email);
         using HttpClient browser = Factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
 
@@ -313,8 +312,8 @@ public sealed partial class ResetPasswordPageTests : EndpointsTestBase
         // #1046: the page does not run the API's FluentValidation rules, so their 128-character limit does
         // not protect it. Identity's own validator has to refuse the password.
         const string originalPassword = "TestPass1!";
-        (RegisterRequest registerRequest, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, originalPassword);
+        (TestAccount registerRequest, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, originalPassword);
         string resetToken = await RequestResetTokenAsync(registerRequest.Email);
         using HttpClient browser = Factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
 
@@ -341,8 +340,8 @@ public sealed partial class ResetPasswordPageTests : EndpointsTestBase
     public async Task ResetPasswordPage_Post_ShouldNameTheBrokenRuleInPolish_WhenThePolicyRefusesThePassword(
         string newPassword, string expectedMessage)
     {
-        (RegisterRequest registerRequest, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, "TestPass1!");
+        (TestAccount registerRequest, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, "TestPass1!");
         string resetToken = await RequestResetTokenAsync(registerRequest.Email);
         using HttpClient browser = Factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
 
@@ -358,8 +357,8 @@ public sealed partial class ResetPasswordPageTests : EndpointsTestBase
     [Fact]
     public async Task ResetPasswordPage_Post_ShouldNameEveryBrokenRule_WhenThePasswordBreaksSeveral()
     {
-        (RegisterRequest registerRequest, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, "TestPass1!");
+        (TestAccount registerRequest, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, "TestPass1!");
         string resetToken = await RequestResetTokenAsync(registerRequest.Email);
         using HttpClient browser = Factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
 
@@ -383,8 +382,8 @@ public sealed partial class ResetPasswordPageTests : EndpointsTestBase
     public async Task ResetPasswordPage_Post_ShouldNameOnlyTheLength_WhenAnOverLongPasswordIsAlsoInDataBreaches()
     {
         string newPassword = PasswordOfLength(PasswordConstants.MaxLength + 1);
-        (RegisterRequest registerRequest, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, "TestPass1!");
+        (TestAccount registerRequest, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, "TestPass1!");
         string resetToken = await RequestResetTokenAsync(registerRequest.Email);
         Factory.PwnedPasswords.MarkBreached(newPassword);
         using HttpClient browser = Factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
@@ -405,8 +404,8 @@ public sealed partial class ResetPasswordPageTests : EndpointsTestBase
     public async Task ResetPasswordPage_Post_ShouldSetThePassword_WhenItIsExactlyTheMaximumLength()
     {
         string newPassword = PasswordOfLength(PasswordConstants.MaxLength);
-        (RegisterRequest registerRequest, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, "TestPass1!");
+        (TestAccount registerRequest, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, "TestPass1!");
         string resetToken = await RequestResetTokenAsync(registerRequest.Email);
         using HttpClient browser = Factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
 
@@ -430,8 +429,8 @@ public sealed partial class ResetPasswordPageTests : EndpointsTestBase
     public async Task ResetPasswordPage_Post_ShouldKeepTheFormAndSayThePasswordLeaked_WhenItAppearsInDataBreaches()
     {
         // The link is good and stays good, so the form has to stay for another password (ADR-0066).
-        (RegisterRequest registerRequest, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, "TestPass1!");
+        (TestAccount registerRequest, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, "TestPass1!");
         string resetToken = await RequestResetTokenAsync(registerRequest.Email);
         Factory.PwnedPasswords.MarkBreached("Password1!");
         using HttpClient browser = Factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
@@ -449,8 +448,8 @@ public sealed partial class ResetPasswordPageTests : EndpointsTestBase
     public async Task ResetPasswordPage_Post_ShouldNameThePolicyNotTheLeak_WhenAWeakPasswordIsAlsoInDataBreaches()
     {
         // Nearly every weak password is in a breach list too. The rule it breaks is the useful answer.
-        (RegisterRequest registerRequest, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, "TestPass1!");
+        (TestAccount registerRequest, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, "TestPass1!");
         string resetToken = await RequestResetTokenAsync(registerRequest.Email);
         Factory.PwnedPasswords.MarkBreached("abc");
         using HttpClient browser = Factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
@@ -469,8 +468,8 @@ public sealed partial class ResetPasswordPageTests : EndpointsTestBase
     [Fact]
     public async Task ResetPasswordPage_Post_ShouldAcceptAnotherPasswordOnTheSameLink_AfterABreachedOneWasRefused()
     {
-        (RegisterRequest registerRequest, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, "TestPass1!");
+        (TestAccount registerRequest, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, "TestPass1!");
         string resetToken = await RequestResetTokenAsync(registerRequest.Email);
         Factory.PwnedPasswords.MarkBreached("Password1!");
         using HttpClient browser = Factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });

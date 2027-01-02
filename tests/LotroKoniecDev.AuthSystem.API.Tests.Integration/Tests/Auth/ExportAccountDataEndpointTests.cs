@@ -4,7 +4,6 @@ using Microsoft.Extensions.DependencyInjection;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Bases;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Factories;
-using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Register;
 using LotroKoniecDev.AuthSystem.Persistence.DbContexts;
 using LotroKoniecDev.SharedKernel.StronglyTypedIds;
 
@@ -20,8 +19,8 @@ public sealed class ExportAccountDataEndpointTests : EndpointsTestBase
         // Arrange
         const string password = "TestPass1!";
 
-        (RegisterRequest registerRequest, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, password);
+        (TestAccount registerRequest, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, password);
 
         string accessToken = await GetAccessTokenAsync(registerRequest.Email, password);
 
@@ -62,8 +61,8 @@ public sealed class ExportAccountDataEndpointTests : EndpointsTestBase
         // Arrange
         const string password = "TestPass1!";
 
-        (RegisterRequest registerRequest, IdentityId identityId) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, password);
+        (TestAccount registerRequest, IdentityId identityId) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, password);
         await GiveTheDataProcessingConsentAsAnOlderAccountDidAsync(identityId.Value);
 
         string accessToken = await GetAccessTokenAsync(registerRequest.Email, password);

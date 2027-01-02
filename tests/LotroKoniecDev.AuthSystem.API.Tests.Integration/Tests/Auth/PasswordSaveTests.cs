@@ -5,7 +5,6 @@ using Npgsql;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Bases;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Factories;
 using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Password;
-using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Register;
 using LotroKoniecDev.AuthSystem.Persistence;
 using LotroKoniecDev.SharedKernel.StronglyTypedIds;
 
@@ -28,8 +27,8 @@ public sealed partial class PasswordSaveTests : EndpointsTestBase
     public async Task ChangePassword_ShouldAnswerOkAfterOneSave_WhenASecondSaveWouldFail()
     {
         // Arrange
-        (RegisterRequest user, IdentityId userId) = await UserFactory.RegisterRandomUserWithRequestAsync(
-            ApiClient, Faker, AccountConfirmationEmailSpy, CurrentPassword);
+        (TestAccount user, IdentityId userId) = await UserFactory.RegisterRandomUserWithRequestAsync(
+            ApiClient, Faker, CurrentPassword);
         string accessToken = await GetAccessTokenAsync(user.Email, CurrentPassword);
         SaveCounter saves = FailASecondSaveOf(userId.Value);
 
@@ -49,8 +48,8 @@ public sealed partial class PasswordSaveTests : EndpointsTestBase
     public async Task ResetPassword_ShouldAnswerOkAfterOneSave_WhenASecondSaveWouldFail()
     {
         // Arrange
-        (RegisterRequest user, IdentityId userId) = await UserFactory.RegisterRandomUserWithRequestAsync(
-            ApiClient, Faker, AccountConfirmationEmailSpy, CurrentPassword);
+        (TestAccount user, IdentityId userId) = await UserFactory.RegisterRandomUserWithRequestAsync(
+            ApiClient, Faker, CurrentPassword);
         string resetToken = await RequestResetTokenAsync(user.Email);
         SaveCounter saves = FailASecondSaveOf(userId.Value);
 
@@ -68,8 +67,8 @@ public sealed partial class PasswordSaveTests : EndpointsTestBase
     public async Task ResetPasswordPage_Post_ShouldShowTheSuccessPanelAfterOneSave_WhenASecondSaveWouldFail()
     {
         // Arrange
-        (RegisterRequest user, IdentityId userId) = await UserFactory.RegisterRandomUserWithRequestAsync(
-            ApiClient, Faker, AccountConfirmationEmailSpy, CurrentPassword);
+        (TestAccount user, IdentityId userId) = await UserFactory.RegisterRandomUserWithRequestAsync(
+            ApiClient, Faker, CurrentPassword);
         string resetToken = await RequestResetTokenAsync(user.Email);
         SaveCounter saves = FailASecondSaveOf(userId.Value);
 
@@ -91,8 +90,8 @@ public sealed partial class PasswordSaveTests : EndpointsTestBase
     public async Task ResetPassword_ShouldAnswerOkAfterOneSave_WhenItEndsAWrongPasswordLock()
     {
         // Arrange
-        (RegisterRequest user, IdentityId userId) = await UserFactory.RegisterRandomUserWithRequestAsync(
-            ApiClient, Faker, AccountConfirmationEmailSpy, CurrentPassword);
+        (TestAccount user, IdentityId userId) = await UserFactory.RegisterRandomUserWithRequestAsync(
+            ApiClient, Faker, CurrentPassword);
         string resetToken = await RequestResetTokenAsync(user.Email);
         await LockWithWrongPasswordsAsync(user.Email);
         SaveCounter saves = FailASecondSaveOf(userId.Value);
@@ -111,8 +110,8 @@ public sealed partial class PasswordSaveTests : EndpointsTestBase
     public async Task ResetPasswordPage_Post_ShouldShowTheSuccessPanelAfterOneSave_WhenItEndsAWrongPasswordLock()
     {
         // Arrange
-        (RegisterRequest user, IdentityId userId) = await UserFactory.RegisterRandomUserWithRequestAsync(
-            ApiClient, Faker, AccountConfirmationEmailSpy, CurrentPassword);
+        (TestAccount user, IdentityId userId) = await UserFactory.RegisterRandomUserWithRequestAsync(
+            ApiClient, Faker, CurrentPassword);
         string resetToken = await RequestResetTokenAsync(user.Email);
         await LockWithWrongPasswordsAsync(user.Email);
         SaveCounter saves = FailASecondSaveOf(userId.Value);

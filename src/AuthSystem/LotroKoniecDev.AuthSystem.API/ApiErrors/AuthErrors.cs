@@ -20,6 +20,11 @@ internal static class AuthErrors
             "Too many registration attempts for this inbox recently. Try again in a quarter of an hour.",
             TypeOfError.TooManyRequests);
 
+    public static Error InvalidRegistrationToken =>
+        new("Auth.InvalidRegistrationToken",
+            "The registration link is invalid or has expired.",
+            TypeOfError.Validation);
+
     public static Error RegistrationFailed(string details) =>
         new("Auth.RegistrationFailed",
             details,

@@ -7,7 +7,6 @@ using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Bases;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Factories;
 using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Password;
-using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Register;
 using LotroKoniecDev.AuthSystem.Persistence.DbContexts;
 using LotroKoniecDev.SharedKernel.StronglyTypedIds;
 
@@ -36,8 +35,8 @@ public sealed partial class PasswordResetAddressBudgetTests : EndpointsTestBase
     public async Task ForgotPasswordPage_ShouldStopQueueingAfterTheAddressBudget()
     {
         // Arrange
-        (RegisterRequest request, IdentityId _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy);
+        (TestAccount request, IdentityId _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker);
 
         // Act: one more than the budget, all from the same client
         HttpStatusCode[] statusCodes = new HttpStatusCode[AddressPermitLimit + 1];
@@ -58,8 +57,8 @@ public sealed partial class PasswordResetAddressBudgetTests : EndpointsTestBase
     {
         // Arrange: a visible "you already asked" message would tell a caller that somebody else had just
         // requested a reset for this address, which is the leak ADR-0038 decision 5 exists to avoid
-        (RegisterRequest request, IdentityId _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy);
+        (TestAccount request, IdentityId _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker);
 
         for (int i = 0; i < AddressPermitLimit; i++)
         {
@@ -80,10 +79,10 @@ public sealed partial class PasswordResetAddressBudgetTests : EndpointsTestBase
     public async Task ForgotPasswordPage_ShouldNotSpendTheBudgetOfAnotherAddress()
     {
         // Arrange: flooding one inbox must not lock every other user out of password reset
-        (RegisterRequest floodedUser, IdentityId _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy);
-        (RegisterRequest otherUser, IdentityId _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy);
+        (TestAccount floodedUser, IdentityId _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker);
+        (TestAccount otherUser, IdentityId _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker);
 
         for (int i = 0; i < AddressPermitLimit + 1; i++)
         {
@@ -126,8 +125,8 @@ public sealed partial class PasswordResetAddressBudgetTests : EndpointsTestBase
     {
         // Arrange: the API twin has no caller in the product, but it is public, so without its own
         // budget it is the way around the page's
-        (RegisterRequest request, IdentityId _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy);
+        (TestAccount request, IdentityId _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker);
 
         // Act
         HttpStatusCode[] statusCodes = new HttpStatusCode[AddressPermitLimit + 1];

@@ -158,7 +158,7 @@ public sealed class SignInSessionPruneServiceTests : EndpointsTestBase
     private async Task<Guid> RegisterUserAsync()
     {
         IdentityId identityId =
-            await UserFactory.RegisterRandomUserAsync(ApiClient, Faker, AccountConfirmationEmailSpy);
+            await UserFactory.RegisterRandomUserAsync(ApiClient, Faker);
         return identityId.Value;
     }
 

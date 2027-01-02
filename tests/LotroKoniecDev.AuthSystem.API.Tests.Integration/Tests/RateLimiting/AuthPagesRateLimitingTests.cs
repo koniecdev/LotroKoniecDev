@@ -18,6 +18,9 @@ public sealed class AuthPagesRateLimitingTests : EndpointsTestBase
     /// <summary>Mirrors the forgot-password-limit policy the page carries: 3 POSTs per 15 minutes.</summary>
     private const int ForgotPasswordPermitLimit = 3;
 
+    /// <summary>Mirrors the auth-endpoint-limit policy: 10 requests per minute per address.</summary>
+    private const int LinkPagePermitLimit = 10;
+
     private static readonly TimeSpan ForgotPasswordWindow = TimeSpan.FromMinutes(15);
 
     private const string ForwardedForHeader = "X-Forwarded-For";
@@ -38,7 +41,7 @@ public sealed class AuthPagesRateLimitingTests : EndpointsTestBase
     [InlineData("/Account/ResetPassword")]
     public async Task AccountPagePost_ShouldThrottleTheAttemptAfterTheBudget(string page)
     {
-        // Arrange: every one of these POSTs costs a PBKDF2 hash. No antiforgery token is sent, so each
+        // Arrange: a sign-in and a reset cost a PBKDF2 hash, a registration a mail. No antiforgery token is sent, so each
         // one ends in 400; the limiter runs before antiforgery and counts them all the same.
         // ResetPassword carries no attribute of its own, so it proves the group default really applies.
         using WebApplicationFactory<Program> limitedHost = CreateRateLimitedHost();
@@ -62,6 +65,30 @@ public sealed class AuthPagesRateLimitingTests : EndpointsTestBase
         statusCodes.Take(AuthPagePostPermitLimit)
             .ShouldAllBe(statusCode => statusCode == HttpStatusCode.BadRequest);
         statusCodes[AuthPagePostPermitLimit].ShouldBe(HttpStatusCode.TooManyRequests);
+    }
+
+    /// <summary>
+    /// A view of this page reads the accounts, so the views count as well, unlike on the other account pages.
+    /// </summary>
+    [Fact]
+    public async Task CompleteRegistrationPage_ShouldThrottleThePageViewAfterTheBudget()
+    {
+        // Arrange
+        using WebApplicationFactory<Program> limitedHost = CreateRateLimitedHost();
+        using HttpClient client = limitedHost.CreateClient();
+        HttpStatusCode[] statusCodes = new HttpStatusCode[LinkPagePermitLimit + 1];
+
+        // Act
+        for (int i = 0; i < statusCodes.Length; i++)
+        {
+            using HttpResponseMessage response = await client.GetAsync(
+                new Uri($"/Account/CompleteRegistration?token=t{i}", UriKind.Relative));
+            statusCodes[i] = response.StatusCode;
+        }
+
+        // Assert
+        statusCodes.Take(LinkPagePermitLimit).ShouldAllBe(statusCode => statusCode == HttpStatusCode.OK);
+        statusCodes[LinkPagePermitLimit].ShouldBe(HttpStatusCode.TooManyRequests);
     }
 
     [Fact]

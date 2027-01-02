@@ -26,6 +26,7 @@ public sealed class SubmitOnceButtonTests : E2ETestBase
     [InlineData("/Account/RevertEmailChange?userId=00000000-0000-0000-0000-000000000001&from=a%40b.pl&to=c%40d.pl&token=z")]
     [InlineData("/Account/CancelDeletion?email=a%40b.pl&token=z")]
     [InlineData("/Account/ResetPassword?email=a%40b.pl&token=z")]
+    [InlineData("/Account/Register")]
     public async Task First_click_disables_the_button_and_shows_the_busy_label_and_the_spinner(string path)
     {
         // Arrange
@@ -65,7 +66,7 @@ public sealed class SubmitOnceButtonTests : E2ETestBase
         // Arrange
         TestUser user = TestUser.CreateRandom();
         await AuthActions.RegisterAsync(Page, Fixture, user);
-        await AuthActions.ConfirmEmailAsync(Page, Fixture, user);
+        await AuthActions.CompleteRegistrationAsync(Page, Fixture, user);
         await Page.GotoAsync($"{Fixture.FrontendBaseUrl}/");
         await Page.GetByRole(AriaRole.Link, new() { Name = Links.Login, Exact = true }).ClickAsync();
         ILocator loginButton = Page.GetByRole(AriaRole.Button, new() { Name = Buttons.Login, Exact = true });

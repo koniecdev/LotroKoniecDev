@@ -8,7 +8,6 @@ using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Bases;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Factories;
 using LotroKoniecDev.AuthSystem.Contracts.Discovery;
 using LotroKoniecDev.AuthSystem.Contracts.Features.Admin;
-using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Register;
 using LotroKoniecDev.AuthSystem.Contracts.Hateoas;
 using LotroKoniecDev.AuthSystem.Domain.Aggregates.ApplicationUsers.Entities;
 using LotroKoniecDev.AuthSystem.Persistence.DbContexts;
@@ -48,7 +47,7 @@ public sealed class AccountAdministrationEndpointTests : EndpointsTestBase
     {
         // Arrange
         string adminToken = await AdminAccessTokenAsync();
-        (RegisterRequest translator, IdentityId translatorId) = await RegisterAsync();
+        (TestAccount translator, IdentityId translatorId) = await RegisterAsync();
 
         // Act
         AccountListResponse response = await GetAccountsAsync(adminToken);
@@ -144,12 +143,12 @@ public sealed class AccountAdministrationEndpointTests : EndpointsTestBase
         // Arrange
         string adminToken = await AdminAccessTokenAsync();
         (_, IdentityId translatorId) = await RegisterAsync();
-        (RegisterRequest reviewer, IdentityId reviewerId) = await RegisterAsync();
+        (TestAccount reviewer, IdentityId reviewerId) = await RegisterAsync();
         await AccountStateFactory.AddToRoleAsync(Factory.Services, reviewer.Email, AuthConstants.Roles.Reviewer);
-        (RegisterRequest leavingReviewer, IdentityId leavingReviewerId) = await RegisterAsync();
+        (TestAccount leavingReviewer, IdentityId leavingReviewerId) = await RegisterAsync();
         await AccountStateFactory.AddToRoleAsync(Factory.Services, leavingReviewer.Email, AuthConstants.Roles.Reviewer);
         await AccountStateFactory.ScheduleDeletionAsync(Factory.Services, leavingReviewer.Email);
-        (RegisterRequest leavingTranslator, IdentityId leavingTranslatorId) = await RegisterAsync();
+        (TestAccount leavingTranslator, IdentityId leavingTranslatorId) = await RegisterAsync();
         await AccountStateFactory.ScheduleDeletionAsync(Factory.Services, leavingTranslator.Email);
 
         // Act
@@ -238,7 +237,7 @@ public sealed class AccountAdministrationEndpointTests : EndpointsTestBase
     {
         // Arrange
         string adminToken = await AdminAccessTokenAsync();
-        (RegisterRequest translator, IdentityId translatorId) = await RegisterAsync();
+        (TestAccount translator, IdentityId translatorId) = await RegisterAsync();
         string refreshToken = await GetRefreshTokenAsync(translator.Email, Password);
         string stampBefore = await SecurityStampOfAsync(translatorId.Value);
 
@@ -259,7 +258,7 @@ public sealed class AccountAdministrationEndpointTests : EndpointsTestBase
     {
         // Arrange: the website retries a write that timed out.
         string adminToken = await AdminAccessTokenAsync();
-        (RegisterRequest translator, IdentityId translatorId) = await RegisterAsync();
+        (TestAccount translator, IdentityId translatorId) = await RegisterAsync();
         using HttpResponseMessage firstGrant = await SendAsync(HttpMethod.Put, ReviewerPath(translatorId.Value), adminToken);
         firstGrant.StatusCode.ShouldBe(HttpStatusCode.NoContent);
         string refreshTokenAfterSignIn = await GetRefreshTokenAsync(translator.Email, Password);
@@ -297,7 +296,7 @@ public sealed class AccountAdministrationEndpointTests : EndpointsTestBase
     {
         // Arrange
         string adminToken = await AdminAccessTokenAsync();
-        (RegisterRequest target, IdentityId targetId) = await RegisterAsync();
+        (TestAccount target, IdentityId targetId) = await RegisterAsync();
         await ApplyAsync(state, target.Email);
 
         // Act
@@ -359,7 +358,7 @@ public sealed class AccountAdministrationEndpointTests : EndpointsTestBase
     public async Task ChangeReviewerRole_WithoutTheAdminRole_ShouldReturn403AndChangeNothing(string method, CallerRole callerRole)
     {
         // Arrange
-        (RegisterRequest target, IdentityId targetId) = await RegisterAsync();
+        (TestAccount target, IdentityId targetId) = await RegisterAsync();
         await AccountStateFactory.AddToRoleAsync(Factory.Services, target.Email, AuthConstants.Roles.Reviewer);
         string token = await CallerAccessTokenAsync(callerRole);
 
@@ -376,7 +375,7 @@ public sealed class AccountAdministrationEndpointTests : EndpointsTestBase
     {
         // Arrange
         string adminToken = await AdminAccessTokenAsync();
-        (RegisterRequest reviewer, IdentityId reviewerId) = await RegisterAsync();
+        (TestAccount reviewer, IdentityId reviewerId) = await RegisterAsync();
         await AccountStateFactory.AddToRoleAsync(Factory.Services, reviewer.Email, AuthConstants.Roles.Reviewer);
         string refreshToken = await GetRefreshTokenAsync(reviewer.Email, Password);
 
@@ -394,7 +393,7 @@ public sealed class AccountAdministrationEndpointTests : EndpointsTestBase
     {
         // Arrange
         string adminToken = await AdminAccessTokenAsync();
-        (RegisterRequest translator, IdentityId translatorId) = await RegisterAsync();
+        (TestAccount translator, IdentityId translatorId) = await RegisterAsync();
         string refreshToken = await GetRefreshTokenAsync(translator.Email, Password);
 
         // Act
@@ -410,7 +409,7 @@ public sealed class AccountAdministrationEndpointTests : EndpointsTestBase
     {
         // Arrange: taking a right away is never refused for the account's state.
         string adminToken = await AdminAccessTokenAsync();
-        (RegisterRequest reviewer, IdentityId reviewerId) = await RegisterAsync();
+        (TestAccount reviewer, IdentityId reviewerId) = await RegisterAsync();
         await AccountStateFactory.AddToRoleAsync(Factory.Services, reviewer.Email, AuthConstants.Roles.Reviewer);
         await AccountStateFactory.ScheduleDeletionAsync(Factory.Services, reviewer.Email);
 
@@ -427,7 +426,7 @@ public sealed class AccountAdministrationEndpointTests : EndpointsTestBase
     {
         // Arrange
         string adminToken = await AdminAccessTokenAsync();
-        (RegisterRequest reviewer, IdentityId reviewerId) = await RegisterAsync();
+        (TestAccount reviewer, IdentityId reviewerId) = await RegisterAsync();
         await AccountStateFactory.AddToRoleAsync(Factory.Services, reviewer.Email, AuthConstants.Roles.Reviewer);
 
         // Act
@@ -447,19 +446,19 @@ public sealed class AccountAdministrationEndpointTests : EndpointsTestBase
     private static List<string> RelsOf(AccountListResponse response, IdentityId accountId) =>
         response.Items.Single(item => item.UserId == accountId.Value).Links.Select(link => link.Rel).ToList();
 
-    private Task<(RegisterRequest Request, IdentityId Response)> RegisterAsync() =>
-        UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, Password);
+    private Task<(TestAccount Request, IdentityId Response)> RegisterAsync() =>
+        UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, Password);
 
     private async Task<string> AdminAccessTokenAsync()
     {
-        (RegisterRequest admin, _) = await RegisterAsync();
+        (TestAccount admin, _) = await RegisterAsync();
         await AccountStateFactory.AddToRoleAsync(Factory.Services, admin.Email, AuthConstants.Roles.Admin);
         return await GetAccessTokenAsync(admin.Email, Password);
     }
 
     private async Task<string> CallerAccessTokenAsync(CallerRole callerRole)
     {
-        (RegisterRequest caller, _) = await RegisterAsync();
+        (TestAccount caller, _) = await RegisterAsync();
         if (callerRole is CallerRole.TranslatorAndReviewer)
         {
             await AccountStateFactory.AddToRoleAsync(Factory.Services, caller.Email, AuthConstants.Roles.Reviewer);

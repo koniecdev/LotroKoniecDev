@@ -13,7 +13,6 @@ using LotroKoniecDev.AuthSystem.API.BackgroundServices;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Bases;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Factories;
 using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Account;
-using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Register;
 using LotroKoniecDev.AuthSystem.Domain.Aggregates.ApplicationUsers.Entities;
 using LotroKoniecDev.AuthSystem.Persistence;
 using LotroKoniecDev.AuthSystem.Persistence.DbContexts;
@@ -46,7 +45,7 @@ public sealed partial class EmailChangeSaveFailureTests : EndpointsTestBase
         string? constraintName)
     {
         // Arrange
-        (RegisterRequest user, string newEmail, string token) = await RequestChangeAsync();
+        (TestAccount user, string newEmail, string token) = await RequestChangeAsync();
         Guid userId = await UserIdOfAsync(user.Email);
         Factory.DbCommandFailures.FailNext(IsUpdateOfUsers, () => CreatePermanentFailure(sqlState, constraintName));
 
@@ -72,7 +71,7 @@ public sealed partial class EmailChangeSaveFailureTests : EndpointsTestBase
         string? constraintName)
     {
         // Arrange
-        (RegisterRequest user, string newEmail, Guid userId) = await CompleteChangeAsync();
+        (TestAccount user, string newEmail, Guid userId) = await CompleteChangeAsync();
         string revertToken = EmailChangeEmailSpy.LastRevertTokenSentTo(user.Email)!;
         Factory.DbCommandFailures.FailNext(IsUpdateOfUsers, () => CreatePermanentFailure(sqlState, constraintName));
 
@@ -121,7 +120,7 @@ public sealed partial class EmailChangeSaveFailureTests : EndpointsTestBase
     public async Task RevertPage_Post_ShouldShowABrowserThePolishErrorPage_WhenTheSaveFailsForAnotherReason()
     {
         // Arrange
-        (RegisterRequest user, string newEmail, Guid userId) = await CompleteChangeAsync();
+        (TestAccount user, string newEmail, Guid userId) = await CompleteChangeAsync();
         string revertToken = EmailChangeEmailSpy.LastRevertTokenSentTo(user.Email)!;
         Factory.DbCommandFailures.FailNext(
             IsUpdateOfUsers, () => CreatePermanentFailure(PostgresErrorCodes.NotNullViolation, null));
@@ -203,7 +202,7 @@ public sealed partial class EmailChangeSaveFailureTests : EndpointsTestBase
     public async Task ConfirmPage_Post_ShouldMoveTheAddress_WhenATransientFailureHitsTheSave()
     {
         // Arrange
-        (RegisterRequest user, string newEmail, string token) = await RequestChangeAsync();
+        (TestAccount user, string newEmail, string token) = await RequestChangeAsync();
         Guid userId = await UserIdOfAsync(user.Email);
         Factory.DbCommandFailures.FailNext(IsUpdateOfUsers, CreateTransientFailure);
 
@@ -224,7 +223,7 @@ public sealed partial class EmailChangeSaveFailureTests : EndpointsTestBase
     public async Task RevertPage_Post_ShouldRestoreTheAddress_WhenATransientFailureHitsTheSave()
     {
         // Arrange
-        (RegisterRequest user, string newEmail, Guid userId) = await CompleteChangeAsync();
+        (TestAccount user, string newEmail, Guid userId) = await CompleteChangeAsync();
         string revertToken = EmailChangeEmailSpy.LastRevertTokenSentTo(user.Email)!;
         Factory.DbCommandFailures.FailNext(IsUpdateOfUsers, CreateTransientFailure);
 
@@ -252,8 +251,8 @@ public sealed partial class EmailChangeSaveFailureTests : EndpointsTestBase
     {
         // Arrange: the competitor is created through the group's main host, whose contexts do not carry
         // this interceptor, so it commits while our update waits
-        (RegisterRequest user, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
-            ApiClient, Faker, AccountConfirmationEmailSpy, Password);
+        (TestAccount user, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
+            ApiClient, Faker, Password);
         Guid userId = await UserIdOfAsync(user.Email);
         string newEmail = UserFactory.GenerateUniqueEmail(Faker);
 
@@ -289,7 +288,7 @@ public sealed partial class EmailChangeSaveFailureTests : EndpointsTestBase
         Spelling spelling)
     {
         // Arrange
-        (RegisterRequest user, string newEmail, Guid userId) = await CompleteChangeAsync();
+        (TestAccount user, string newEmail, Guid userId) = await CompleteChangeAsync();
 
         CompetitorCommitsFirstInterceptor interceptor = new(
             user.Email, RaceMoment.BeforeTheUpdate, () => SeedUserOnAsync(Spell(user.Email, spelling)));
@@ -327,7 +326,7 @@ public sealed partial class EmailChangeSaveFailureTests : EndpointsTestBase
     public async Task RevertPage_Post_ShouldRefuseAndKeepThePassword_WhenAnotherAccountTakesThePreviousAddressDuringIdentitysOwnCheck()
     {
         // Arrange
-        (RegisterRequest user, string newEmail, Guid userId) = await CompleteChangeAsync();
+        (TestAccount user, string newEmail, Guid userId) = await CompleteChangeAsync();
 
         CompetitorCommitsFirstInterceptor interceptor = new(
             user.Email, RaceMoment.BeforeIdentitysOwnCheck, () => SeedUserOnAsync(user.Email));
@@ -361,8 +360,8 @@ public sealed partial class EmailChangeSaveFailureTests : EndpointsTestBase
     public async Task ConfirmPage_Post_ShouldRefuseAndKeepTheOldAddress_WhenAnotherAccountTakesTheAddressDuringIdentitysOwnCheck()
     {
         // Arrange
-        (RegisterRequest user, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
-            ApiClient, Faker, AccountConfirmationEmailSpy, Password);
+        (TestAccount user, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
+            ApiClient, Faker, Password);
         Guid userId = await UserIdOfAsync(user.Email);
         string newEmail = UserFactory.GenerateUniqueEmail(Faker);
 
@@ -399,8 +398,8 @@ public sealed partial class EmailChangeSaveFailureTests : EndpointsTestBase
     public async Task ConfirmPage_Post_ShouldOfferTheFormAgainAndKeepTheOldAddress_WhenAnotherSaveOfTheAccountLandsFirst()
     {
         // Arrange
-        (RegisterRequest user, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
-            ApiClient, Faker, AccountConfirmationEmailSpy, Password);
+        (TestAccount user, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
+            ApiClient, Faker, Password);
         Guid userId = await UserIdOfAsync(user.Email);
         string newEmail = UserFactory.GenerateUniqueEmail(Faker);
 
@@ -442,8 +441,8 @@ public sealed partial class EmailChangeSaveFailureTests : EndpointsTestBase
     public async Task ConfirmPage_Post_ShouldLeaveNoUsedLinkMarker_WhenAnotherSaveOfTheAccountLandsFirst()
     {
         // Arrange
-        (RegisterRequest user, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
-            ApiClient, Faker, AccountConfirmationEmailSpy, Password);
+        (TestAccount user, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
+            ApiClient, Faker, Password);
         Guid userId = await UserIdOfAsync(user.Email);
         string newEmail = UserFactory.GenerateUniqueEmail(Faker);
 
@@ -479,8 +478,8 @@ public sealed partial class EmailChangeSaveFailureTests : EndpointsTestBase
     public async Task ConfirmPage_PostAgain_ShouldMoveTheAddress_AfterAnotherSaveOfTheAccountLandedFirst()
     {
         // Arrange: the first click loses to a failed login, which is the state the retry form offers
-        (RegisterRequest user, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
-            ApiClient, Faker, AccountConfirmationEmailSpy, Password);
+        (TestAccount user, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
+            ApiClient, Faker, Password);
         Guid userId = await UserIdOfAsync(user.Email);
         string newEmail = UserFactory.GenerateUniqueEmail(Faker);
 
@@ -516,7 +515,7 @@ public sealed partial class EmailChangeSaveFailureTests : EndpointsTestBase
     public async Task RevertPage_Post_ShouldOfferTheFormAgainAndKeepThePassword_WhenAnotherSaveOfTheAccountLandsFirst()
     {
         // Arrange
-        (RegisterRequest user, string newEmail, Guid userId) = await CompleteChangeAsync();
+        (TestAccount user, string newEmail, Guid userId) = await CompleteChangeAsync();
 
         CompetitorCommitsFirstInterceptor interceptor = new(
             user.Email, RaceMoment.BeforeTheUpdate, () => RecordAFailedLoginAsync(userId));
@@ -555,7 +554,7 @@ public sealed partial class EmailChangeSaveFailureTests : EndpointsTestBase
     public async Task RevertPage_PostAgain_ShouldRestoreTheAddress_AfterAnotherSaveOfTheAccountLandedFirst()
     {
         // Arrange: the first click loses to a failed login, which is the state the retry form offers
-        (RegisterRequest user, string newEmail, Guid userId) = await CompleteChangeAsync();
+        (TestAccount user, string newEmail, Guid userId) = await CompleteChangeAsync();
 
         CompetitorCommitsFirstInterceptor interceptor = new(
             user.Email, RaceMoment.BeforeTheUpdate, () => RecordAFailedLoginAsync(userId));
@@ -595,8 +594,8 @@ public sealed partial class EmailChangeSaveFailureTests : EndpointsTestBase
         RaceMoment moment)
     {
         // Arrange: the first submit runs inside the second one, at the chosen step
-        (RegisterRequest user, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
-            ApiClient, Faker, AccountConfirmationEmailSpy, Password);
+        (TestAccount user, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
+            ApiClient, Faker, Password);
         Guid userId = await UserIdOfAsync(user.Email);
         string newEmail = UserFactory.GenerateUniqueEmail(Faker);
 
@@ -650,7 +649,7 @@ public sealed partial class EmailChangeSaveFailureTests : EndpointsTestBase
         RaceMoment moment)
     {
         // Arrange: the first submit runs inside the second one, at the chosen step
-        (RegisterRequest user, string newEmail, Guid userId) = await CompleteChangeAsync();
+        (TestAccount user, string newEmail, Guid userId) = await CompleteChangeAsync();
 
         HttpClient? browser = null;
         string revertToken = string.Empty;
@@ -781,7 +780,7 @@ public sealed partial class EmailChangeSaveFailureTests : EndpointsTestBase
     /// </summary>
     private async Task<(Guid UserId, string NewEmail, string Token)> RequestAChangeWhoseConfirmWillFailAsync()
     {
-        (RegisterRequest user, string newEmail, string token) = await RequestChangeAsync();
+        (TestAccount user, string newEmail, string token) = await RequestChangeAsync();
         Guid userId = await UserIdOfAsync(user.Email);
         Factory.DbCommandFailures.FailNext(
             IsUpdateOfUsers, () => CreatePermanentFailure(PostgresErrorCodes.NotNullViolation, null));
@@ -789,10 +788,10 @@ public sealed partial class EmailChangeSaveFailureTests : EndpointsTestBase
         return (userId, newEmail, token);
     }
 
-    private async Task<(RegisterRequest User, string NewEmail, string Token)> RequestChangeAsync()
+    private async Task<(TestAccount User, string NewEmail, string Token)> RequestChangeAsync()
     {
-        (RegisterRequest user, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
-            ApiClient, Faker, AccountConfirmationEmailSpy, Password);
+        (TestAccount user, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
+            ApiClient, Faker, Password);
 
         string accessToken = await GetAccessTokenAsync(user.Email, Password);
         string newEmail = UserFactory.GenerateUniqueEmail(Faker);
@@ -807,9 +806,9 @@ public sealed partial class EmailChangeSaveFailureTests : EndpointsTestBase
         return (user, newEmail, EmailChangeEmailSpy.LastVerificationTokenSentTo(newEmail)!);
     }
 
-    private async Task<(RegisterRequest User, string NewEmail, Guid UserId)> CompleteChangeAsync()
+    private async Task<(TestAccount User, string NewEmail, Guid UserId)> CompleteChangeAsync()
     {
-        (RegisterRequest user, string newEmail, string token) = await RequestChangeAsync();
+        (TestAccount user, string newEmail, string token) = await RequestChangeAsync();
         Guid userId = await UserIdOfAsync(user.Email);
 
         using HttpResponseMessage response = await PostToPageAsync(

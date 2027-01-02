@@ -3,7 +3,6 @@ using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Bases;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Factories;
 using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Account;
-using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Register;
 using LotroKoniecDev.AuthSystem.Domain.Aggregates.ApplicationUsers.Entities;
 using LotroKoniecDev.AuthSystem.Persistence.DbContexts;
 using LotroKoniecDev.SharedKernel.StronglyTypedIds;
@@ -26,8 +25,8 @@ public sealed class DownloadAccountDataEndpointTests : EndpointsTestBase
     [Fact]
     public async Task DownloadAccountData_ShouldReturnTheExport_WhenThePasswordIsCorrect()
     {
-        (RegisterRequest registerRequest, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, TestPassword);
+        (TestAccount registerRequest, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, TestPassword);
 
         string accessToken = await GetAccessTokenAsync(registerRequest.Email, TestPassword);
 
@@ -47,8 +46,8 @@ public sealed class DownloadAccountDataEndpointTests : EndpointsTestBase
     [Fact]
     public async Task DownloadAccountData_ShouldRefuseAndServeNoData_WhenThePasswordIsWrong()
     {
-        (RegisterRequest registerRequest, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, TestPassword);
+        (TestAccount registerRequest, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, TestPassword);
 
         string accessToken = await GetAccessTokenAsync(registerRequest.Email, TestPassword);
 
@@ -66,8 +65,8 @@ public sealed class DownloadAccountDataEndpointTests : EndpointsTestBase
     [InlineData("   ")]
     public async Task DownloadAccountData_ShouldRefuse_WhenNoPasswordIsSent(string password)
     {
-        (RegisterRequest registerRequest, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, TestPassword);
+        (TestAccount registerRequest, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, TestPassword);
 
         string accessToken = await GetAccessTokenAsync(registerRequest.Email, TestPassword);
 
@@ -83,10 +82,10 @@ public sealed class DownloadAccountDataEndpointTests : EndpointsTestBase
     public async Task DownloadAccountData_ShouldRefuse_WhenTheCallerSendsAnotherAccountsPassword()
     {
         // The password has to belong to the account the token names, not merely be a valid password.
-        (RegisterRequest victim, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, TestPassword);
+        (TestAccount victim, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, TestPassword);
         const string otherPassword = "OtherPass1!";
-        await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, otherPassword);
+        await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, otherPassword);
 
         string accessToken = await GetAccessTokenAsync(victim.Email, TestPassword);
 
@@ -100,8 +99,8 @@ public sealed class DownloadAccountDataEndpointTests : EndpointsTestBase
     {
         // The account resource offers the download while a deletion is scheduled (ADR-0052), so the endpoint
         // serves it there; a token issued before the deletion is the only way in.
-        (RegisterRequest registerRequest, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, TestPassword);
+        (TestAccount registerRequest, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, TestPassword);
         string accessToken = await GetAccessTokenAsync(registerRequest.Email, TestPassword);
 
         using HttpRequestMessage deleteRequest = new(HttpMethod.Post, "auth/account/delete");
@@ -136,8 +135,8 @@ public sealed class DownloadAccountDataEndpointTests : EndpointsTestBase
     {
         // The point of the step-up: the export carries something the account page does not show, the phone
         // number (#690, ADR-0052).
-        (RegisterRequest registerRequest, IdentityId identityId) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, TestPassword);
+        (TestAccount registerRequest, IdentityId identityId) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, TestPassword);
 
         const string phoneNumber = "+48 600 100 200";
         await SetPhoneNumberAsync(identityId.Value, phoneNumber);

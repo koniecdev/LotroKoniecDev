@@ -1,13 +1,7 @@
-using System.Data.Common;
 using System.Net.Http.Headers;
 using System.Text.RegularExpressions;
-using Microsoft.AspNetCore.Mvc.Testing;
-using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
-using Npgsql;
-using LotroKoniecDev.AuthSystem.API.BackgroundServices;
 using LotroKoniecDev.AuthSystem.API.Outbox;
 using LotroKoniecDev.AuthSystem.API.Services.RateLimiting;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Bases;
@@ -16,7 +10,6 @@ using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Account;
 using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.EmailConfirmation;
 using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Password;
 using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Register;
-using LotroKoniecDev.AuthSystem.Domain.Aggregates.ApplicationUsers.Entities;
 using LotroKoniecDev.AuthSystem.Persistence.DbContexts;
 
 namespace LotroKoniecDev.AuthSystem.API.Tests.Integration.Tests.RateLimiting;
@@ -60,29 +53,28 @@ public sealed partial class MailboxBudgetTests : EndpointsTestBase
         // Act
         using HttpResponseMessage refused = await RegisterAsync(inbox.Tagged("2"));
 
-        // Assert: refused before the mail is queued, and the new account is rolled back with it
+        // Assert: refused before the mail is queued
         refused.StatusCode.ShouldBe(HttpStatusCode.TooManyRequests);
         (await ReadErrorCodeAsync(refused)).ShouldBe(RegistrationThrottledErrorCode);
-        (await CountOutboxRowsAsync(nameof(EmailConfirmationRequested))).ShouldBe(spellings.Length);
-        (await CountAccountsAsync(inbox.Tagged("2"))).ShouldBe(0);
+        (await CountOutboxRowsAsync(nameof(RegistrationRequested))).ShouldBe(spellings.Length);
     }
 
     /// <summary>
-    /// A taken address mails its owner a notice from the same budget (#860), so a spent budget answers the
-    /// same either way.
+    /// A taken address spends the same budget as a free one (#860), so a spent budget answers the same
+    /// either way.
     /// </summary>
     [Fact]
     public async Task Register_ShouldSpendTheSameBudget_WhetherTheAddressIsFreeOrTaken()
     {
         // Arrange
         GmailInbox inbox = GmailInbox.New();
-        using HttpResponseMessage first = await RegisterAsync(inbox.Plain);
-        first.StatusCode.ShouldBe(HttpStatusCode.Accepted);
+        await UserFactory.RegisterAsync(
+            ApiClient, UserFactory.GenerateRandomAccount(Faker, Password) with { Email = inbox.Plain });
 
-        for (int i = 1; i < AccountBudgets.RegistrationPermitLimit; i++)
+        for (int i = 0; i < AccountBudgets.RegistrationPermitLimit; i++)
         {
-            using HttpResponseMessage duplicate = await RegisterAsync(inbox.Plain);
-            duplicate.StatusCode.ShouldBe(HttpStatusCode.Accepted);
+            using HttpResponseMessage onTheTakenAddress = await RegisterAsync(inbox.Plain);
+            onTheTakenAddress.StatusCode.ShouldBe(HttpStatusCode.Accepted);
         }
 
         // Act
@@ -94,73 +86,7 @@ public sealed partial class MailboxBudgetTests : EndpointsTestBase
         free.StatusCode.ShouldBe(HttpStatusCode.TooManyRequests);
         (await ReadErrorCodeAsync(taken)).ShouldBe(RegistrationThrottledErrorCode);
         (await ReadErrorCodeAsync(free)).ShouldBe(RegistrationThrottledErrorCode);
-        (await CountOutboxRowsAsync(nameof(EmailConfirmationRequested))).ShouldBe(1);
-        (await CountOutboxRowsAsync(nameof(RegistrationAttemptedOnExistingAccount)))
-            .ShouldBe(AccountBudgets.RegistrationPermitLimit - 1);
-        (await CountAccountsAsync(inbox.Tagged("later"))).ShouldBe(0);
-    }
-
-    [Fact]
-    public async Task Register_ShouldNotSpendTheBudget_WhenTheUsernameIsTaken()
-    {
-        // Arrange: the password rules and Identity's own errors also return before the permit; a taken name
-        // is the one a caller can reach at will. A taken or reserved address spends a permit like a free
-        // one (#860)
-        GmailInbox inbox = GmailInbox.New();
-        RegisterRequest first = UserFactory.GenerateRandomRegisterRequest(Faker, Password) with { Email = inbox.Plain };
-        using HttpResponseMessage created = await ApiClient.Http.PostAsJsonAsync(RegisterEndpoint, first);
-        created.StatusCode.ShouldBe(HttpStatusCode.Accepted);
-
-        for (int i = 0; i < AccountBudgets.RegistrationPermitLimit; i++)
-        {
-            RegisterRequest sameName = first with { Email = inbox.Tagged($"name{i}") };
-            using HttpResponseMessage refused = await ApiClient.Http.PostAsJsonAsync(RegisterEndpoint, sameName);
-            refused.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
-        }
-
-        // Act
-        HttpStatusCode[] statusCodes = new HttpStatusCode[AccountBudgets.RegistrationPermitLimit - 1];
-        for (int i = 0; i < statusCodes.Length; i++)
-        {
-            using HttpResponseMessage response = await RegisterAsync(inbox.Tagged($"later{i}"));
-            statusCodes[i] = response.StatusCode;
-        }
-
-        // Assert
-        statusCodes.ShouldAllBe(statusCode => statusCode == HttpStatusCode.Accepted);
-    }
-
-    [Fact]
-    public async Task Register_ShouldTakeOnePermit_WhenATransientCommitFailureReplaysTheTransaction()
-    {
-        // Arrange: the execution strategy replays the registration after a transient commit error, and a
-        // second permit would leave an honest user one short. The host is our own, so its budgets start
-        // empty.
-        GmailInbox inbox = GmailInbox.New();
-        FailFirstRegistrationCommitInterceptor interceptor = new(inbox.Tagged("1"));
-        await using WebApplicationFactory<Program> host = Factory.WithWebHostBuilder(builder =>
-            builder.ConfigureTestServices(services =>
-            {
-                // A second relay on this database could take a row another test waits for.
-                AuthSystemApiFactory.RemoveHostedService<OutboxRelay>(services);
-                services.ConfigureDbContext<AuthDbContext>(options => options.AddInterceptors(interceptor));
-            }));
-        using HttpClient client = host.CreateClient();
-
-        using HttpResponseMessage replayed = await RegisterAsync(client, inbox.Tagged("1"));
-        replayed.StatusCode.ShouldBe(HttpStatusCode.Accepted);
-        interceptor.FailedCommits.ShouldBe(1);
-
-        // Act
-        HttpStatusCode[] statusCodes = new HttpStatusCode[AccountBudgets.RegistrationPermitLimit - 1];
-        for (int i = 0; i < statusCodes.Length; i++)
-        {
-            using HttpResponseMessage response = await RegisterAsync(client, inbox.Tagged($"after{i}"));
-            statusCodes[i] = response.StatusCode;
-        }
-
-        // Assert
-        statusCodes.ShouldAllBe(statusCode => statusCode == HttpStatusCode.Accepted);
+        (await CountOutboxRowsAsync(nameof(RegistrationRequested))).ShouldBe(AccountBudgets.RegistrationPermitLimit);
     }
 
     [Fact]
@@ -176,10 +102,7 @@ public sealed partial class MailboxBudgetTests : EndpointsTestBase
 
         Dictionary<string, string> form = new()
         {
-            ["Username"] = Faker.Random.AlphaNumeric(16),
             ["Email"] = inbox.Dotted,
-            ["Password"] = Password,
-            ["ConfirmPassword"] = Password,
             ["AcceptedPrivacyPolicy"] = "true",
             ["AcceptedTermsOfService"] = "true"
         };
@@ -191,7 +114,7 @@ public sealed partial class MailboxBudgetTests : EndpointsTestBase
         refused.StatusCode.ShouldBe(HttpStatusCode.OK);
         string html = WebUtility.HtmlDecode(await refused.Content.ReadAsStringAsync());
         html.ShouldContain("Na tę skrzynkę pocztową było ostatnio zbyt wiele prób rejestracji");
-        (await CountAccountsAsync(inbox.Dotted)).ShouldBe(0);
+        (await CountOutboxRowsAsync(nameof(RegistrationRequested))).ShouldBe(AccountBudgets.RegistrationPermitLimit);
     }
 
     [Fact]
@@ -312,8 +235,8 @@ public sealed partial class MailboxBudgetTests : EndpointsTestBase
     public async Task RequestEmailChange_ShouldCountEverySpellingOfTheNewInboxAgainstOneBudget()
     {
         // Arrange
-        (RegisterRequest requester, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
-            ApiClient, Faker, AccountConfirmationEmailSpy, Password);
+        (TestAccount requester, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
+            ApiClient, Faker, Password);
         string accessToken = await GetAccessTokenAsync(requester.Email, Password);
 
         GmailInbox inbox = GmailInbox.New();
@@ -336,22 +259,15 @@ public sealed partial class MailboxBudgetTests : EndpointsTestBase
     }
 
     private async Task<HttpResponseMessage> RegisterAsync(string email) =>
-        await RegisterAsync(ApiClient.Http, email);
+        await ApiClient.Http.PostAsJsonAsync(
+            RegisterEndpoint,
+            new RegisterRequest(email, AcceptedPrivacyPolicy: true, AcceptedTermsOfService: true));
 
-    private async Task<HttpResponseMessage> RegisterAsync(HttpClient client, string email)
-    {
-        RegisterRequest request = UserFactory.GenerateRandomRegisterRequest(Faker, Password) with { Email = email };
-        return await client.PostAsJsonAsync(RegisterEndpoint, request);
-    }
-
-    private async Task RegisterUnconfirmedAsync(string email)
-    {
-        using HttpResponseMessage created = await RegisterAsync(email);
-        created.StatusCode.ShouldBe(HttpStatusCode.Accepted);
-
-        // The confirmation mail travels the outbox, so wait for it before the next step reads the spy.
-        await AccountConfirmationEmailSpy.WaitForCaptureAsync(email);
-    }
+    private async Task RegisterUnconfirmedAsync(string email) =>
+        await UserFactory.RegisterUnconfirmedAsync(
+            ApiClient,
+            AccountConfirmationEmailSpy,
+            UserFactory.GenerateRandomAccount(Faker, Password) with { Email = email });
 
     private async Task<HttpResponseMessage> RequestEmailChangeAsync(string accessToken, string newEmail)
     {
@@ -408,54 +324,8 @@ public sealed partial class MailboxBudgetTests : EndpointsTestBase
             .CountAsync(row => row.Type == type);
     }
 
-    private async Task<int> CountAccountsAsync(string email)
-    {
-        await using AsyncServiceScope scope = Factory.Services.CreateAsyncScope();
-        AuthDbContext db = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
-
-        string normalizedEmail = email.ToUpperInvariant();
-        return await db.Users
-            .AsNoTracking()
-            .CountAsync(user => user.NormalizedEmail == normalizedEmail);
-    }
-
     [GeneratedRegex("""name="__RequestVerificationToken".*?value="([^"]+)""")]
     private static partial Regex AntiForgeryTokenRegex();
-
-    /// <summary>
-    /// Fails the first commit of one address's registration with Postgres's transient serialization error,
-    /// so the execution strategy replays it. Every other commit passes.
-    /// </summary>
-    private sealed class FailFirstRegistrationCommitInterceptor : DbTransactionInterceptor
-    {
-        private readonly string _email;
-        private int _failedCommits;
-
-        public FailFirstRegistrationCommitInterceptor(string email)
-        {
-            _email = email;
-        }
-
-        public int FailedCommits => _failedCommits;
-
-        public override ValueTask<InterceptionResult> TransactionCommittingAsync(
-            DbTransaction transaction,
-            TransactionEventData eventData,
-            InterceptionResult result,
-            CancellationToken cancellationToken = default)
-        {
-            bool isTheRegistration = eventData.Context is not null
-                && eventData.Context.ChangeTracker.Entries<ApplicationUser>()
-                    .Any(entry => string.Equals(entry.Entity.Email, _email, StringComparison.Ordinal));
-
-            if (isTheRegistration && Interlocked.CompareExchange(ref _failedCommits, 1, 0) == 0)
-            {
-                throw new PostgresException("simulated transient commit failure", "ERROR", "ERROR", "40001");
-            }
-
-            return base.TransactionCommittingAsync(transaction, eventData, result, cancellationToken);
-        }
-    }
 
     /// <summary>
     /// The budgets are singletons of the group's server and are never reset, so every test builds its own inbox.

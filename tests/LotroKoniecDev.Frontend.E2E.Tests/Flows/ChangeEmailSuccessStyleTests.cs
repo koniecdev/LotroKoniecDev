@@ -46,7 +46,7 @@ public sealed class ChangeEmailSuccessStyleTests : E2ETestBase
         // Arrange
         TestUser user = TestUser.CreateRandom();
         await AuthActions.RegisterAsync(Page, Fixture, user);
-        await AuthActions.ConfirmEmailAsync(Page, Fixture, user);
+        await AuthActions.CompleteRegistrationAsync(Page, Fixture, user);
         await AuthActions.LoginAsync(Page, Fixture, user);
 
         // Act

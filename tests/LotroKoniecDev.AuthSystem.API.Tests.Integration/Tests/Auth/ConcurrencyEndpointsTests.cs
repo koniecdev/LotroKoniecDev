@@ -1,6 +1,9 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using LotroKoniecDev.AuthSystem.API.Outbox;
+using LotroKoniecDev.AuthSystem.API.Services.RateLimiting;
+using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Bases;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Factories;
 using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.EmailConfirmation;
@@ -13,55 +16,28 @@ public sealed class ConcurrencyEndpointsTests : EndpointsTestBase
 {
     public ConcurrencyEndpointsTests(AuthSystemApiFactory appFactory) : base(appFactory) { }
 
+    /// <summary>
+    /// Ten sends of one link, which decide who gets the account, are in <c>CompleteRegistrationPageTests</c>.
+    /// </summary>
     [Fact]
-    public async Task ConcurrentRegister_ShouldNotReturn500_WhenMultipleRequestsRegisterSameEmail()
+    public async Task ConcurrentRegister_ShouldQueueOnlyTheBudgetOfTheInbox_WhenTheFormIsSentTenTimesAtOnce()
     {
         // Arrange
-        string sharedEmail = Faker.Internet.Email();
-        const string sharedPassword = "TestPass1!";
-
         const int concurrentRequests = 10;
-
-        RegisterRequest[] requests = Enumerable.Range(0, concurrentRequests)
-            .Select(i => new RegisterRequest(
-                Faker.Random.AlphaNumeric(12) + i,
-                sharedEmail,
-                sharedPassword,
-                AcceptedPrivacyPolicy: true,
-                AcceptedTermsOfService: true))
-            .ToArray();
+        RegisterRequest request = new(
+            UserFactory.GenerateUniqueEmail(Faker), AcceptedPrivacyPolicy: true, AcceptedTermsOfService: true);
 
         // Act
-        Task<HttpResponseMessage>[] tasks = requests
-            .Select(request => ApiClient.Http.PostAsJsonAsync(
-                new Uri("auth/register", UriKind.Relative), request))
-            .ToArray();
-
-        HttpResponseMessage[] responses = await Task.WhenAll(tasks);
+        HttpResponseMessage[] responses = await Task.WhenAll(Enumerable.Range(0, concurrentRequests)
+            .Select(_ => ApiClient.Http.PostAsJsonAsync(new Uri("auth/register", UriKind.Relative), request)));
 
         // Assert
-        foreach (HttpResponseMessage response in responses)
-        {
-            if (response.StatusCode != HttpStatusCode.InternalServerError)
-            {
-                continue;
-            }
-
-            ProblemDetails? problemDetails = await response.Content.ReadFromJsonAsync<ProblemDetails>();
-            ((int)response.StatusCode).ShouldBeLessThan(500,
-                $"Internal Server Error: {problemDetails?.Detail}");
-        }
-
-        // A taken address answers like a free one (#860), and every attempt spends a permit of the inbox's
-        // registration budget, so once it is spent the rest are told to wait (ADR-0057).
-        int acceptedCount = responses.Count(r => r.StatusCode == HttpStatusCode.Accepted);
-        int throttledCount = responses.Count(r => r.StatusCode == HttpStatusCode.TooManyRequests);
-        (acceptedCount + throttledCount).ShouldBe(concurrentRequests,
-            $"All responses should be either Accepted or TooManyRequests - but accepted: {acceptedCount}, throttled: {throttledCount}");
-
-        await using AsyncServiceScope scope = Factory.Services.CreateAsyncScope();
-        AuthDbContext db = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
-        (await db.Users.CountAsync(user => user.NormalizedEmail == sharedEmail.ToUpperInvariant())).ShouldBe(1);
+        responses.Count(response => response.StatusCode == HttpStatusCode.Accepted)
+            .ShouldBe(AccountBudgets.RegistrationPermitLimit);
+        responses.Count(response => response.StatusCode == HttpStatusCode.TooManyRequests)
+            .ShouldBe(concurrentRequests - AccountBudgets.RegistrationPermitLimit);
+        (await OutboxAssertions.CountOutboxRowsAsync(Factory, nameof(RegistrationRequested)))
+            .ShouldBe(AccountBudgets.RegistrationPermitLimit);
     }
 
     [Fact]
@@ -69,8 +45,8 @@ public sealed class ConcurrencyEndpointsTests : EndpointsTestBase
     {
         // Arrange
         const string password = "TestPass1!";
-        (RegisterRequest request, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, password);
+        (TestAccount request, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, password);
 
         const int concurrentRequests = 10;
 
@@ -109,8 +85,8 @@ public sealed class ConcurrencyEndpointsTests : EndpointsTestBase
     {
         // Arrange
         const string password = "TestPass1!";
-        (RegisterRequest request, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, password);
+        (TestAccount request, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, password);
 
         using FormUrlEncodedContent loginRequest = new(new Dictionary<string, string>
         {
@@ -163,7 +139,7 @@ public sealed class ConcurrencyEndpointsTests : EndpointsTestBase
     public async Task ConcurrentConfirmEmail_ShouldNotReturn500_WhenMultipleRequestsConfirmSameEmail()
     {
         // Arrange
-        (RegisterRequest registerRequest, _) =
+        (TestAccount registerRequest, _) =
             await UserFactory.RegisterRandomUserUnconfirmedAsync(ApiClient, Faker, AccountConfirmationEmailSpy);
 
         string email = registerRequest.Email;

@@ -16,6 +16,7 @@ public sealed class SpyAccountConfirmationEmailSender : IAccountConfirmationEmai
 #pragma warning restore CA1515
 {
     private readonly ConcurrentQueue<ConfirmationEmail> _confirmationEmails = new();
+    private readonly ConcurrentQueue<RegistrationLinkEmail> _registrationLinkEmails = new();
     private readonly ConcurrentQueue<string> _registrationAttemptedRecipients = new();
 
     public bool ShouldFail { get; set; }
@@ -42,6 +43,12 @@ public sealed class SpyAccountConfirmationEmailSender : IAccountConfirmationEmai
             : Task.FromResult(Result.Success());
     }
 
+    public Task<Result> SendRegistrationLinkAsync(string email, string registrationToken, CancellationToken cancellationToken)
+    {
+        _registrationLinkEmails.Enqueue(new RegistrationLinkEmail(email, registrationToken));
+        return Task.FromResult(Result.Success());
+    }
+
     public Task<Result> SendRegistrationAttemptedNoticeAsync(Guid userId, string email, CancellationToken cancellationToken)
     {
         _registrationAttemptedRecipients.Enqueue(email);
@@ -57,6 +64,9 @@ public sealed class SpyAccountConfirmationEmailSender : IAccountConfirmationEmai
     public string? LastConfirmationTokenSentTo(string recipient) =>
         ConfirmationEmailsTo(recipient).LastOrDefault()?.ConfirmationToken;
 
+    public IReadOnlyList<RegistrationLinkEmail> RegistrationLinkEmailsTo(string recipient) =>
+        _registrationLinkEmails.Where(mail => mail.Recipient == recipient).ToList();
+
     public int RegistrationAttemptedNoticeCountTo(string recipient) =>
         _registrationAttemptedRecipients.Count(address => address == recipient);
 
@@ -71,6 +81,19 @@ public sealed class SpyAccountConfirmationEmailSender : IAccountConfirmationEmai
             timeout ?? DefaultWaitLimit);
 
     /// <summary>
+    /// The "finish registration" mail to a free address. Returns the token of the newest one.
+    /// </summary>
+    public async Task<string> WaitForRegistrationLinkAsync(string recipient, TimeSpan? timeout = null)
+    {
+        await MailWait.UntilAsync(
+            () => _registrationLinkEmails.Any(mail => mail.Recipient == recipient),
+            $"A registration link to {recipient}",
+            timeout ?? DefaultWaitLimit);
+
+        return RegistrationLinkEmailsTo(recipient).Last().Token;
+    }
+
+    /// <summary>
     /// The notice to the owner of a taken address; it travels the outbox pipeline too (#860).
     /// </summary>
     public Task WaitForRegistrationAttemptedCaptureAsync(string recipient, TimeSpan? timeout = null) =>
@@ -82,9 +105,12 @@ public sealed class SpyAccountConfirmationEmailSender : IAccountConfirmationEmai
     public void Reset()
     {
         _confirmationEmails.Clear();
+        _registrationLinkEmails.Clear();
         _registrationAttemptedRecipients.Clear();
         ShouldFail = false;
     }
 
     public sealed record ConfirmationEmail(Guid UserId, string Recipient, string ConfirmationToken);
+
+    public sealed record RegistrationLinkEmail(string Recipient, string Token);
 }

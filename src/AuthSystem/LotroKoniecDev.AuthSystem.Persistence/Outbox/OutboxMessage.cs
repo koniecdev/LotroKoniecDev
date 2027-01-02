@@ -7,9 +7,11 @@ public sealed class OutboxMessage
     public const int TypeMaxLength = 500;
     public const int LastErrorMaxLength = 2000;
 
+    private const string ErasedPayload = "{}";
+
     public Guid Id { get; }
     public string Type { get; }
-    public string Payload { get; }
+    public string Payload { get; private set; }
     public DateTimeOffset OccurredOn { get; }
     public DateTimeOffset? ProcessedOn { get; private set; }
     public int Attempts { get; private set; }
@@ -43,6 +45,20 @@ public sealed class OutboxMessage
 
         Attempts++;
         LastError = error;
+    }
+
+    /// <summary>
+    /// For a message whose personal data nothing could find later. Only after the send: the relay publishes
+    /// an unsent row from this payload.
+    /// </summary>
+    public void ErasePayload()
+    {
+        if (!IsProcessed())
+        {
+            throw new InvalidOperationException("An unsent outbox message still needs its payload.");
+        }
+
+        Payload = ErasedPayload;
     }
 
     public static OutboxMessage Create(

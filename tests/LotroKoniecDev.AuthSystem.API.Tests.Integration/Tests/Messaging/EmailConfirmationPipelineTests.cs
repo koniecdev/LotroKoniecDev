@@ -81,7 +81,7 @@ public sealed class EmailConfirmationPipelineTests : IClassFixture<BrokeredAuthS
     public async Task Pipeline_ShouldDeliverExactlyOneConfirmationEmail_WhenRegistrationCommits()
     {
         // Act: registration is the only user-facing trigger of the whole pipeline
-        (RegisterRequest request, IdentityId identityId) = await UserFactory.RegisterRandomUserUnconfirmedAsync(
+        (TestAccount request, IdentityId identityId) = await UserFactory.RegisterRandomUserUnconfirmedAsync(
             _apiClient, _faker, _confirmationEmailSpy);
 
         // Assert: the e-mail went out once, to the registered address, with a usable token. The helper
@@ -104,12 +104,40 @@ public sealed class EmailConfirmationPipelineTests : IClassFixture<BrokeredAuthS
         (await GetWithinTimeoutAsync(RabbitMqTopology.EmailDeadLetterQueue, EmptyQueueGrace)).ShouldBeNull();
     }
 
+    /// <summary>
+    /// The sign-up form's message over the real wire. The relay cuts the address out of its row after the
+    /// publish, and the consumer still gets it, because it reads the broker's copy (ADR-0093).
+    /// </summary>
+    [Fact]
+    public async Task Pipeline_ShouldDeliverOneRegistrationLinkAndCutTheRow_WhenTheSignUpFormIsSent()
+    {
+        // Arrange
+        string email = UserFactory.GenerateUniqueEmail(_faker);
+
+        // Act
+        using HttpResponseMessage response = await _apiClient.Http.PostAsJsonAsync(
+            new Uri("auth/register", UriKind.Relative),
+            new RegisterRequest(email, AcceptedPrivacyPolicy: true, AcceptedTermsOfService: true));
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.Accepted);
+        (await _confirmationEmailSpy.WaitForRegistrationLinkAsync(email)).ShouldNotBeNullOrWhiteSpace();
+
+        OutboxMessage? outboxRow = await WaitForOutboxRowAsync(
+            row => row.Type == nameof(RegistrationRequested) && row.ProcessedOn != null);
+        outboxRow.ShouldNotBeNull();
+        outboxRow.Payload.ShouldBe("{}");
+        (await WaitForInboxRowsAsync(outboxRow.Id, DeliveryTimeout)).ShouldBe(1);
+        _confirmationEmailSpy.RegistrationLinkEmailsTo(email).ShouldHaveSingleItem();
+        (await GetWithinTimeoutAsync(RabbitMqTopology.EmailDeadLetterQueue, EmptyQueueGrace)).ShouldBeNull();
+    }
+
     [Fact]
     public async Task Consumer_ShouldAckWithoutSecondEmail_WhenTheSameMessageIdIsDeliveredAgain()
     {
         // Arrange: a fully delivered registration, then its exact wire message published again (the
         // relay's crash window: published but not yet marked processed, so published again later)
-        (RegisterRequest request, IdentityId identityId) = await UserFactory.RegisterRandomUserUnconfirmedAsync(
+        (TestAccount request, IdentityId identityId) = await UserFactory.RegisterRandomUserUnconfirmedAsync(
             _apiClient, _faker, _confirmationEmailSpy);
         OutboxMessage? outboxRow = await WaitForOutboxRowAsync(
             row => row.Payload.Contains(identityId.Value.ToString(), StringComparison.OrdinalIgnoreCase)
@@ -168,7 +196,7 @@ public sealed class EmailConfirmationPipelineTests : IClassFixture<BrokeredAuthS
     {
         // Arrange: a real unconfirmed user, so a processed delivery would send an e-mail: the only
         // thing broken about this message is the id the inbox would deduplicate on
-        (RegisterRequest request, IdentityId identityId) = await UserFactory.RegisterRandomUserUnconfirmedAsync(
+        (TestAccount request, IdentityId identityId) = await UserFactory.RegisterRandomUserUnconfirmedAsync(
             _apiClient, _faker, _confirmationEmailSpy);
         _confirmationEmailSpy.Reset();
         string validPayload = JsonSerializer.Serialize(new EmailConfirmationRequested(identityId.Value));
@@ -193,7 +221,7 @@ public sealed class EmailConfirmationPipelineTests : IClassFixture<BrokeredAuthS
         // Arrange: a real unconfirmed user and a perfectly readable payload: the only thing
         // broken about this delivery is the type property the registry selects processors by
         // (ADR-0038), so a redelivery could never fix it
-        (RegisterRequest request, IdentityId identityId) = await UserFactory.RegisterRandomUserUnconfirmedAsync(
+        (TestAccount request, IdentityId identityId) = await UserFactory.RegisterRandomUserUnconfirmedAsync(
             _apiClient, _faker, _confirmationEmailSpy);
         _confirmationEmailSpy.Reset();
         Guid messageId = Guid.CreateVersion7();
@@ -244,7 +272,7 @@ public sealed class EmailConfirmationPipelineTests : IClassFixture<BrokeredAuthS
 
         // Act: a registration right after the cut. Its publish may meet the dead connection; the relay's own
         // retry then delivers it.
-        (RegisterRequest secondRequest, IdentityId secondIdentityId) =
+        (TestAccount secondRequest, IdentityId secondIdentityId) =
             await UserFactory.RegisterRandomUserUnconfirmedAsync(_apiClient, _faker, _confirmationEmailSpy);
 
         // Assert: the second e-mail arrived through rebuilt connections, exactly once
@@ -270,7 +298,7 @@ public sealed class EmailConfirmationPipelineTests : IClassFixture<BrokeredAuthS
         await DeleteQueueAsync(RabbitMqTopology.EmailQueue);
         (await WaitUntilQueueHasConsumerAsync(RabbitMqTopology.EmailQueue, DeliveryTimeout)).ShouldBeTrue(
             $"the e-mail consumer did not subscribe to {RabbitMqTopology.EmailQueue} again within {DeliveryTimeout.TotalSeconds:0} s");
-        (RegisterRequest request, IdentityId _) = await UserFactory.RegisterRandomUserUnconfirmedAsync(
+        (TestAccount request, IdentityId _) = await UserFactory.RegisterRandomUserUnconfirmedAsync(
             _apiClient, _faker, _confirmationEmailSpy);
 
         // Assert: the helper waited for the mail
@@ -371,7 +399,7 @@ public sealed class EmailConfirmationPipelineTests : IClassFixture<BrokeredAuthS
             RabbitMqTopology.EmailBindingPattern);
 
         // Act: the broker refuses the message until the queue is bound again, and the relay's retry delivers it
-        (RegisterRequest request, IdentityId _) = await UserFactory.RegisterRandomUserUnconfirmedAsync(
+        (TestAccount request, IdentityId _) = await UserFactory.RegisterRandomUserUnconfirmedAsync(
             _apiClient, _faker, _confirmationEmailSpy);
 
         // Assert: the helper waited for the mail
@@ -404,7 +432,7 @@ public sealed class EmailConfirmationPipelineTests : IClassFixture<BrokeredAuthS
 
         JsonSerializerOptions jsonSerializerOptions =
             factory.Services.GetRequiredService<IOptions<JsonOptions>>().Value.SerializerOptions;
-        _apiClient = new TestApiClient(factory.CreateClient(), jsonSerializerOptions);
+        _apiClient = new TestApiClient(factory.CreateClient(), jsonSerializerOptions, factory.Services);
     }
 
     /// <summary>

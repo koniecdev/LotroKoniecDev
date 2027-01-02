@@ -8,7 +8,7 @@ namespace LotroKoniecDev.AuthSystem.API.Outbox;
 /// <summary>
 /// Wakes the relay after every commit that carries a new outbox row, so no writer has to remember a call
 /// after its save (ADR-0038 §6, #1115). Inside a transaction the wake-up waits for the commit, because the
-/// relay reads committed rows (the <c>RegisterUser</c> trap of ADR-0035).
+/// relay reads committed rows (ADR-0035).
 /// </summary>
 /// <remarks>
 /// A failed or cancelled save outside a transaction, and a failed commit, wake the relay too: the write

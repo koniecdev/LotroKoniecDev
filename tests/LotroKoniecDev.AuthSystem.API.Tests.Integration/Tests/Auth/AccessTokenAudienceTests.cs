@@ -8,7 +8,6 @@ using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Bases;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Factories;
 using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Account;
 using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Password;
-using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Register;
 using LotroKoniecDev.SharedKernel.Authorization;
 
 namespace LotroKoniecDev.AuthSystem.API.Tests.Integration.Tests.Auth;
@@ -77,7 +76,7 @@ public sealed class AccessTokenAudienceTests : EndpointsTestBase
     public async Task AccountEndpoint_ShouldRefuseWithUnauthorized_WhenAUserTokenNamesOnlyTheTranslationApi()
     {
         // Arrange: a token from a session that started before #1023
-        RegisterRequest user = await RegisterUserAsync();
+        TestAccount user = await RegisterUserAsync();
         await using WebApplicationFactory<Program> host = CreateHostThatIssuesTokensWithoutTheAuthApi();
         using HttpClient client = host.CreateClient();
         (string accessToken, _) = await SignInAsync(client, user.Email);
@@ -97,7 +96,7 @@ public sealed class AccessTokenAudienceTests : EndpointsTestBase
     {
         // Arrange: the refresh token keeps the audiences its session started with, so the refresh must
         // set them itself, or this session would never reach its account again
-        RegisterRequest user = await RegisterUserAsync();
+        TestAccount user = await RegisterUserAsync();
         await using WebApplicationFactory<Program> host = CreateHostThatIssuesTokensWithoutTheAuthApi();
         using HttpClient client = host.CreateClient();
         (_, string refreshToken) = await SignInAsync(client, user.Email);
@@ -112,10 +111,10 @@ public sealed class AccessTokenAudienceTests : EndpointsTestBase
             .ShouldBe([AuthConstants.ClientIds.Api, AuthConstants.Audiences.AuthApi], ignoreOrder: true);
     }
 
-    private async Task<RegisterRequest> RegisterUserAsync()
+    private async Task<TestAccount> RegisterUserAsync()
     {
-        (RegisterRequest user, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
-            ApiClient, Faker, AccountConfirmationEmailSpy, Password);
+        (TestAccount user, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
+            ApiClient, Faker, Password);
 
         return user;
     }

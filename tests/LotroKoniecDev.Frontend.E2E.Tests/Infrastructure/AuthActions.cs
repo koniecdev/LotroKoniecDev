@@ -8,9 +8,10 @@ namespace LotroKoniecDev.Frontend.E2E.Tests.Infrastructure;
 /// </summary>
 internal static class AuthActions
 {
-    // Part of "Potwierdź konto - <brand>", so a brand rename does not break this flow (#541).
-    private const string ConfirmationSubject = "Potwierdź konto";
-    private const string ConfirmationLinkPath = "/Account/ConfirmEmail";
+    public const string CompleteRegistrationPath = "/Account/CompleteRegistration";
+
+    // Part of "Dokończ rejestrację — <brand>", so a brand rename does not break this flow (#541).
+    private const string RegistrationLinkSubject = "Dokończ rejestrację";
     private static readonly TimeSpan MailTimeout = TimeSpan.FromSeconds(45);
     private static readonly LocatorWaitForOptions LongWait = new() { Timeout = 30_000 };
 
@@ -23,24 +24,46 @@ internal static class AuthActions
     /// <summary>The caller must be on the sign-up form.</summary>
     public static async Task SubmitRegisterFormAsync(IPage page, TestUser user)
     {
-        await page.GetByLabel(FieldLabels.Username).FillAsync(user.Username);
-        await page.GetByLabel(FieldLabels.Email).FillAsync(user.Email);
-        await page.GetByLabel(FieldLabels.Password, new() { Exact = true }).FillAsync(user.Password);
-        await page.GetByLabel(FieldLabels.ConfirmPassword).FillAsync(user.Password);
-        await page.GetByTestId(TestIds.RegisterAcceptPrivacy).CheckViaLabelAsync();
-        await page.GetByTestId(TestIds.RegisterAcceptTerms).CheckViaLabelAsync();
+        await FillRegisterFormAsync(page, user);
         await page.GetByRole(AriaRole.Button, new() { Name = Buttons.Register, Exact = true }).ClickAsync();
 
         await page.GetByTestId(TestIds.RegisterSuccess).WaitForAsync(LongWait);
     }
 
-    public static async Task ConfirmEmailAsync(IPage page, PlaywrightStackFixture fixture, TestUser user)
+    /// <summary>The caller must be on the sign-up form.</summary>
+    public static async Task FillRegisterFormAsync(IPage page, TestUser user)
     {
-        string link;
+        await page.GetByLabel(FieldLabels.Email).FillAsync(user.Email);
+        await page.GetByTestId(TestIds.RegisterAcceptPrivacy).CheckViaLabelAsync();
+        await page.GetByTestId(TestIds.RegisterAcceptTerms).CheckViaLabelAsync();
+    }
+
+    /// <summary>
+    /// Opens the mailed link and chooses the username and the password, which creates the account (ADR-0093).
+    /// </summary>
+    public static async Task CompleteRegistrationAsync(IPage page, PlaywrightStackFixture fixture, TestUser user)
+    {
+        await page.GotoAsync(await WaitForRegistrationLinkAsync(fixture, user));
+        await FillCompleteRegistrationFormAsync(page, user);
+        await page.GetByRole(AriaRole.Button, new() { Name = Buttons.CompleteRegistration, Exact = true }).ClickAsync();
+
+        await page.GetByTestId(TestIds.CompleteRegistrationSuccess).WaitForAsync(LongWait);
+    }
+
+    /// <summary>The caller must be on the page behind the mailed link.</summary>
+    public static async Task FillCompleteRegistrationFormAsync(IPage page, TestUser user)
+    {
+        await page.GetByLabel(FieldLabels.Username).FillAsync(user.Username);
+        await page.GetByLabel(FieldLabels.Password, new() { Exact = true }).FillAsync(user.Password);
+        await page.GetByLabel(FieldLabels.ConfirmPassword).FillAsync(user.Password);
+    }
+
+    public static async Task<string> WaitForRegistrationLinkAsync(PlaywrightStackFixture fixture, TestUser user)
+    {
         try
         {
-            link = await MailpitClient.WaitForLinkAsync(
-                fixture.MailpitBaseUrl, user.Email, ConfirmationSubject, ConfirmationLinkPath, MailTimeout);
+            return await MailpitClient.WaitForLinkAsync(
+                fixture.MailpitBaseUrl, user.Email, RegistrationLinkSubject, CompleteRegistrationPath, MailTimeout);
         }
         catch (TimeoutException ex)
         {
@@ -48,9 +71,6 @@ internal static class AuthActions
             // looks.
             throw new TimeoutException($"{ex.Message}\n{await fixture.GetAuthApiLogsAsync()}", ex);
         }
-
-        await page.GotoAsync(link);
-        await page.GetByTestId(TestIds.ConfirmEmailSuccess).WaitForAsync(LongWait);
     }
 
     /// <param name="rememberMe">Ticks "Zapamiętaj mnie", so the sign-in server knows the browser for 30 days.</param>

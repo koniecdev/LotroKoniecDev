@@ -7,7 +7,6 @@ using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Bases;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Factories;
 using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Account;
-using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Register;
 using LotroKoniecDev.AuthSystem.Domain.Aggregates.ApplicationUsers.Entities;
 using LotroKoniecDev.AuthSystem.Persistence.DbContexts;
 using LotroKoniecDev.AuthSystem.Persistence.Outbox;
@@ -25,8 +24,8 @@ public sealed class DeleteAccountEndpointTests : EndpointsTestBase
     public async Task DeleteAccount_ShouldReturnNoContentWithSchedulingHeaders_WhenPasswordIsCorrect()
     {
         // Arrange
-        (RegisterRequest registerRequest, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, TestPassword);
+        (TestAccount registerRequest, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, TestPassword);
 
         string accessToken = await GetAccessTokenAsync(registerRequest.Email, TestPassword);
 
@@ -56,8 +55,8 @@ public sealed class DeleteAccountEndpointTests : EndpointsTestBase
     public async Task DeleteAccount_ShouldScheduleDeletionAndLockAccount_WithoutAnonymizingData()
     {
         // Arrange
-        (RegisterRequest registerRequest, IdentityId identityId) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, TestPassword);
+        (TestAccount registerRequest, IdentityId identityId) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, TestPassword);
 
         string accessToken = await GetAccessTokenAsync(registerRequest.Email, TestPassword);
 
@@ -83,8 +82,8 @@ public sealed class DeleteAccountEndpointTests : EndpointsTestBase
     public async Task DeleteAccount_ShouldDeliverCancellationEmail_WhenScheduling()
     {
         // Arrange
-        (RegisterRequest registerRequest, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, TestPassword);
+        (TestAccount registerRequest, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, TestPassword);
 
         string accessToken = await GetAccessTokenAsync(registerRequest.Email, TestPassword);
 
@@ -103,8 +102,8 @@ public sealed class DeleteAccountEndpointTests : EndpointsTestBase
     public async Task DeleteAccount_ShouldWriteAnIdOnlyOutboxRow_WhenScheduling()
     {
         // Arrange
-        (RegisterRequest registerRequest, IdentityId identityId) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, TestPassword);
+        (TestAccount registerRequest, IdentityId identityId) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, TestPassword);
 
         string accessToken = await GetAccessTokenAsync(registerRequest.Email, TestPassword);
 
@@ -130,8 +129,8 @@ public sealed class DeleteAccountEndpointTests : EndpointsTestBase
     public async Task DeleteAccount_ShouldPreventLogin_DuringGraceWindow()
     {
         // Arrange
-        (RegisterRequest registerRequest, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, TestPassword);
+        (TestAccount registerRequest, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, TestPassword);
 
         string accessToken = await GetAccessTokenAsync(registerRequest.Email, TestPassword);
         await SendDeleteRequestAsync(accessToken, TestPassword);
@@ -150,8 +149,8 @@ public sealed class DeleteAccountEndpointTests : EndpointsTestBase
     public async Task DeleteAccount_ShouldReturnGenericLoginError_WhenPasswordIsWrongDuringGraceWindow()
     {
         // Arrange
-        (RegisterRequest registerRequest, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, TestPassword);
+        (TestAccount registerRequest, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, TestPassword);
 
         string accessToken = await GetAccessTokenAsync(registerRequest.Email, TestPassword);
         await SendDeleteRequestAsync(accessToken, TestPassword);
@@ -171,8 +170,8 @@ public sealed class DeleteAccountEndpointTests : EndpointsTestBase
     public async Task DeleteAccount_ShouldReturnUnprocessableEntity_WhenAlreadyScheduled()
     {
         // Arrange
-        (RegisterRequest registerRequest, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, TestPassword);
+        (TestAccount registerRequest, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, TestPassword);
 
         string accessToken = await GetAccessTokenAsync(registerRequest.Email, TestPassword);
         HttpResponseMessage firstResponse = await SendDeleteRequestAsync(accessToken, TestPassword);
@@ -194,8 +193,8 @@ public sealed class DeleteAccountEndpointTests : EndpointsTestBase
     public async Task DeleteAccount_ShouldReturnBadRequest_WhenPasswordIsWrong()
     {
         // Arrange
-        (RegisterRequest registerRequest, IdentityId identityId) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, TestPassword);
+        (TestAccount registerRequest, IdentityId identityId) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, TestPassword);
 
         string accessToken = await GetAccessTokenAsync(registerRequest.Email, TestPassword);
 
@@ -228,8 +227,8 @@ public sealed class DeleteAccountEndpointTests : EndpointsTestBase
     public async Task DeleteAccount_ShouldKeepScheduleAndSucceed_WhenCancellationEmailFails()
     {
         // Arrange
-        (RegisterRequest registerRequest, IdentityId identityId) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, TestPassword);
+        (TestAccount registerRequest, IdentityId identityId) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, TestPassword);
 
         string accessToken = await GetAccessTokenAsync(registerRequest.Email, TestPassword);
 
@@ -263,8 +262,8 @@ public sealed class DeleteAccountEndpointTests : EndpointsTestBase
     {
         // #685: otherwise an attacker who moved the account would hold the only cancel link. The link
         // carries the current address, because CancelAccountDeletion finds the account by it.
-        (RegisterRequest registerRequest, IdentityId identityId) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, TestPassword);
+        (TestAccount registerRequest, IdentityId identityId) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, TestPassword);
         string previousEmail = NewPreviousAddress();
         await ArmRevertTargetAsync(identityId.Value, previousEmail, TimeSpan.FromDays(13));
 
@@ -287,8 +286,8 @@ public sealed class DeleteAccountEndpointTests : EndpointsTestBase
     {
         // Past the undo window ADR-0048 already concedes the account, so the old address has no say in
         // a deletion it can no longer undo.
-        (RegisterRequest registerRequest, IdentityId identityId) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, TestPassword);
+        (TestAccount registerRequest, IdentityId identityId) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, TestPassword);
         string previousEmail = NewPreviousAddress();
         await ArmRevertTargetAsync(identityId.Value, previousEmail, TimeSpan.FromDays(15));
 

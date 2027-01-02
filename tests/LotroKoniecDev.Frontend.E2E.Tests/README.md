@@ -27,8 +27,8 @@ postgres ─ migrator ─ rabbitmq ─ auth-api ─ tms-api ─ frontend ─ mai
   inline root entrypoint.
 - The Frontend and the auth host run in `Testing`, not `Development`, so both send their real CSP
   (#693, #1683).
-- **Mailpit** receives the confirmation e-mail, so registration is real (not auto-confirmed) and so
-  is the confirm-link step. The host test reads the link through Mailpit's HTTP API.
+- **Mailpit** receives the "finish registration" e-mail, so registration is real and so is the page
+  behind the link, where the account is made. The host test reads the link through Mailpit's HTTP API.
 
 `ConnectAsync` drives a browser **inside a container**, so the host needs **no**
 `playwright install`, only the NuGet driver, restored on build.
@@ -123,15 +123,18 @@ LOOK_DIR=<scratchpad>/<n>-look-<short SHA> dotnet test tests/LotroKoniecDev.Fron
 
 Per Playwright's guidance: `GetByRole` / `GetByLabel` first (the form labels and the nav
 buttons/links), with `data-testid` **only** where there is no stable accessible name: the two
-consent checkboxes and the post-action state panels (`register-success`, `confirm-email-success`).
+consent checkboxes and the post-action state panels (`register-success`,
+`complete-registration-success`).
 See `Infrastructure/Locators.cs`.
 
 ## Flows covered
 
 One test class per flow, in `Flows/`:
 
-- `RegisterConfirmLoginLogoutTests`: register → confirm e-mail (Mailpit link) → login (FE OIDC) →
-  logout.
+- `RegisterConfirmLoginLogoutTests`: register → username and password behind the Mailpit link → login
+  (FE OIDC) → logout.
+- `SignUpSecondSendTests`: a double click, a reload and Back on both steps of the sign-up send each form
+  once and never say that the new account's name is taken (#1877).
 - `AuthPagesContentSecurityPolicyTests`: the auth pages break no rule of their own CSP.
 - `OneTimeLinkBackTests`, `OneTimeLinkReloadTests`, `OneTimeLinkDoubleClickTests`: a used one-time
   link never shows a live form again.
@@ -175,7 +178,7 @@ One test class per flow, in `Flows/`:
   loads the whole file, and no column's words spill out at 641 px, the narrowest four-column width
   (#1681).
 - `SignUpFromTheTopBarTests`: the top bar's "Zarejestruj" → the sign-up form (`prompt=create`) →
-  confirm the e-mail in a second tab → "Przejdź do logowania" → log in → back on the website, signed
+  finish from the mail in a second tab → "Przejdź do logowania" → log in → back on the website, signed
   in (#1575).
 - `SilentSignInTests`: a user who ticked "Zapamiętaj mnie" is signed in on a public page with no click,
   after the browser was closed, through a link in a tab left open, and on Back to an address with a `#`.

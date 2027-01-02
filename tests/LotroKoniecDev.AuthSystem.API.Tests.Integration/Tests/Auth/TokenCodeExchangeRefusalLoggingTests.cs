@@ -14,7 +14,6 @@ using LotroKoniecDev.AuthSystem.API.Features.Auth;
 using LotroKoniecDev.AuthSystem.API.Services.Sessions;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Bases;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Factories;
-using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Register;
 using LotroKoniecDev.SharedKernel.Authorization;
 using LotroKoniecDev.SharedKernel.StronglyTypedIds;
 using LotroKoniecDev.Tests.Shared;
@@ -68,8 +67,8 @@ public sealed partial class TokenCodeExchangeRefusalLoggingTests : EndpointsTest
         string expectedCase)
     {
         // Arrange: the real deletion flow also locks the account, so with both set the scheduled deletion wins
-        (RegisterRequest user, IdentityId userId) = await UserFactory.RegisterRandomUserWithRequestAsync(
-            ApiClient, Faker, AccountConfirmationEmailSpy, Password);
+        (TestAccount user, IdentityId userId) = await UserFactory.RegisterRandomUserWithRequestAsync(
+            ApiClient, Faker, Password);
         using CapturingLoggerFactory loggerFactory = new();
         await using WebApplicationFactory<Program> host = CreateHost(loggerFactory);
         using HttpClient client = host.CreateClient();
@@ -92,8 +91,8 @@ public sealed partial class TokenCodeExchangeRefusalLoggingTests : EndpointsTest
     public async Task AuthorizationCodeGrant_WhenTheCodeNamesNoUser_ShouldWarnWithoutAUserId()
     {
         // Arrange
-        (RegisterRequest user, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
-            ApiClient, Faker, AccountConfirmationEmailSpy, Password);
+        (TestAccount user, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
+            ApiClient, Faker, Password);
         using CapturingLoggerFactory loggerFactory = new();
         await using WebApplicationFactory<Program> host = CreateHost(loggerFactory, RemoveSubjectFromTheCode);
         using HttpClient client = host.CreateClient();
@@ -114,8 +113,8 @@ public sealed partial class TokenCodeExchangeRefusalLoggingTests : EndpointsTest
     public async Task AuthorizationCodeGrant_WhenTheCodeNamesNoUser_ShouldGiveTheSameAnswerAsEveryOtherAccountCase()
     {
         // Arrange
-        (RegisterRequest user, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
-            ApiClient, Faker, AccountConfirmationEmailSpy, Password);
+        (TestAccount user, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
+            ApiClient, Faker, Password);
         using CapturingLoggerFactory loggerFactory = new();
         await using WebApplicationFactory<Program> host = CreateHost(loggerFactory, RemoveSubjectFromTheCode);
         using HttpClient client = host.CreateClient();
@@ -141,8 +140,8 @@ public sealed partial class TokenCodeExchangeRefusalLoggingTests : EndpointsTest
         // Arrange: a password reset, signing out everywhere and a scheduled deletion all revoke through the
         // session revoker, and that revokes a code still waiting to be exchanged too; a revoke whose token
         // step failed leaves only the authorizations revoked
-        (RegisterRequest user, IdentityId userId) = await UserFactory.RegisterRandomUserWithRequestAsync(
-            ApiClient, Faker, AccountConfirmationEmailSpy, Password);
+        (TestAccount user, IdentityId userId) = await UserFactory.RegisterRandomUserWithRequestAsync(
+            ApiClient, Faker, Password);
         using CapturingLoggerFactory loggerFactory = new();
         await using WebApplicationFactory<Program> host = CreateHost(loggerFactory);
         using HttpClient client = host.CreateClient();
@@ -165,8 +164,8 @@ public sealed partial class TokenCodeExchangeRefusalLoggingTests : EndpointsTest
     public async Task AuthorizationCodeGrant_WhenTheAccountIsUnchanged_ShouldLogNothing()
     {
         // Arrange
-        (RegisterRequest user, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
-            ApiClient, Faker, AccountConfirmationEmailSpy, Password);
+        (TestAccount user, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
+            ApiClient, Faker, Password);
         using CapturingLoggerFactory loggerFactory = new();
         await using WebApplicationFactory<Program> host = CreateHost(loggerFactory);
         using HttpClient client = host.CreateClient();
@@ -185,8 +184,8 @@ public sealed partial class TokenCodeExchangeRefusalLoggingTests : EndpointsTest
     {
         // Arrange: every Reviewer holds two roles, and the role check compares the set the code carries
         // (#1488).
-        (RegisterRequest user, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
-            ApiClient, Faker, AccountConfirmationEmailSpy, Password);
+        (TestAccount user, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
+            ApiClient, Faker, Password);
         await AccountStateFactory.AddToRoleAsync(Factory.Services, user.Email, AuthConstants.Roles.Reviewer);
         using CapturingLoggerFactory loggerFactory = new();
         await using WebApplicationFactory<Program> host = CreateHost(loggerFactory);
@@ -205,8 +204,8 @@ public sealed partial class TokenCodeExchangeRefusalLoggingTests : EndpointsTest
     public async Task AuthorizationCodeGrant_WhenTheCodeVerifierIsWrong_ShouldWarnWithTheUserAndOpenIddictsReason()
     {
         // Arrange
-        (RegisterRequest user, IdentityId userId) = await UserFactory.RegisterRandomUserWithRequestAsync(
-            ApiClient, Faker, AccountConfirmationEmailSpy, Password);
+        (TestAccount user, IdentityId userId) = await UserFactory.RegisterRandomUserWithRequestAsync(
+            ApiClient, Faker, Password);
         using CapturingLoggerFactory loggerFactory = new();
         await using WebApplicationFactory<Program> host = CreateHost(loggerFactory);
         using HttpClient client = host.CreateClient();
@@ -229,8 +228,8 @@ public sealed partial class TokenCodeExchangeRefusalLoggingTests : EndpointsTest
     public async Task AuthorizationCodeGrant_WhenTheCodeIsSentASecondTime_ShouldWarnWithTheUserAndOpenIddictsReason()
     {
         // Arrange
-        (RegisterRequest user, IdentityId userId) = await UserFactory.RegisterRandomUserWithRequestAsync(
-            ApiClient, Faker, AccountConfirmationEmailSpy, Password);
+        (TestAccount user, IdentityId userId) = await UserFactory.RegisterRandomUserWithRequestAsync(
+            ApiClient, Faker, Password);
         using CapturingLoggerFactory loggerFactory = new();
         await using WebApplicationFactory<Program> host = CreateHost(loggerFactory);
         using HttpClient client = host.CreateClient();
@@ -258,8 +257,8 @@ public sealed partial class TokenCodeExchangeRefusalLoggingTests : EndpointsTest
     {
         // Arrange: OpenIddict says "no longer valid" for an expired code too, so the log line must not
         // read like a revoke
-        (RegisterRequest user, IdentityId userId) = await UserFactory.RegisterRandomUserWithRequestAsync(
-            ApiClient, Faker, AccountConfirmationEmailSpy, Password);
+        (TestAccount user, IdentityId userId) = await UserFactory.RegisterRandomUserWithRequestAsync(
+            ApiClient, Faker, Password);
         FakeTimeProvider clock = new(DateTimeOffset.UtcNow);
         using CapturingLoggerFactory loggerFactory = new();
         await using WebApplicationFactory<Program> host = CreateHost(loggerFactory, openIddictClock: clock);
@@ -284,8 +283,8 @@ public sealed partial class TokenCodeExchangeRefusalLoggingTests : EndpointsTest
     {
         // Arrange: each host seals codes with keys of its own, so this host finds the shared code row but
         // cannot read it, as after a change of the encryption key
-        (RegisterRequest user, IdentityId userId) = await UserFactory.RegisterRandomUserWithRequestAsync(
-            ApiClient, Faker, AccountConfirmationEmailSpy, Password);
+        (TestAccount user, IdentityId userId) = await UserFactory.RegisterRandomUserWithRequestAsync(
+            ApiClient, Faker, Password);
         (string code, string codeVerifier) = await ObtainAuthorizationCodeAsync(Factory, user.Email);
         using CapturingLoggerFactory loggerFactory = new();
         await using WebApplicationFactory<Program> host = CreateHost(loggerFactory);
@@ -307,8 +306,8 @@ public sealed partial class TokenCodeExchangeRefusalLoggingTests : EndpointsTest
     {
         // Arrange: OpenIddict refuses a stored token of the wrong type without using it, so the log
         // does not name the user of that row either
-        (RegisterRequest user, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
-            ApiClient, Faker, AccountConfirmationEmailSpy, Password);
+        (TestAccount user, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
+            ApiClient, Faker, Password);
         using CapturingLoggerFactory loggerFactory = new();
         await using WebApplicationFactory<Program> host = CreateHost(loggerFactory);
         using HttpClient client = host.CreateClient();
@@ -327,8 +326,8 @@ public sealed partial class TokenCodeExchangeRefusalLoggingTests : EndpointsTest
     {
         // Arrange: OpenIddict refuses a stored token of the wrong type without using it, so the log
         // does not name the user of that row either
-        (RegisterRequest user, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
-            ApiClient, Faker, AccountConfirmationEmailSpy, Password);
+        (TestAccount user, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
+            ApiClient, Faker, Password);
         using CapturingLoggerFactory loggerFactory = new();
         await using WebApplicationFactory<Program> host = CreateHost(loggerFactory);
         using HttpClient client = host.CreateClient();

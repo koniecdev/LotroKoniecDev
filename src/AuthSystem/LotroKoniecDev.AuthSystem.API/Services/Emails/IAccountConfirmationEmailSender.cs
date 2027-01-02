@@ -11,6 +11,14 @@ internal interface IAccountConfirmationEmailSender
         CancellationToken cancellationToken);
 
     /// <summary>
+    /// The sign-up form's mail to a free address. No account exists yet, so there is no user id.
+    /// </summary>
+    Task<Result> SendRegistrationLinkAsync(
+        string email,
+        string registrationToken,
+        CancellationToken cancellationToken);
+
+    /// <summary>
     /// To the owner of an address someone just tried to register with. The register form answers the same
     /// for a free and a taken address (#860), so this is how the owner learns about the attempt.
     /// </summary>

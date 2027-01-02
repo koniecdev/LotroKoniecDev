@@ -10,8 +10,8 @@ namespace LotroKoniecDev.AuthSystem.API.Services.Gdpr;
 /// immediate deletion before #460 never wrote one.
 /// </summary>
 /// <remarks>
-/// Neither half is proof alone. A live account can register with the marker address, but it can never
-/// confirm it, so it never reaches the flows that clear a password. The exception is the seeded admin,
+/// Neither half is proof alone. A live account made before #1151 can hold the marker address, but it can
+/// never confirm it, so it never reaches the flows that clear a password. The exception is the seeded admin,
 /// which has no password (ADR-0056): never give it an address on the marker domain.
 /// </remarks>
 internal static class ErasedAccounts

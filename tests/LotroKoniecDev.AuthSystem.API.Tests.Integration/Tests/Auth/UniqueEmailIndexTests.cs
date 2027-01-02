@@ -2,7 +2,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Bases;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Factories;
-using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Register;
 using LotroKoniecDev.AuthSystem.Domain.Aggregates.ApplicationUsers.Entities;
 using LotroKoniecDev.AuthSystem.Persistence.DbContexts;
 
@@ -16,8 +15,8 @@ public sealed class UniqueEmailIndexTests : EndpointsTestBase
     public async Task Users_ShouldRejectCaseVariantDuplicateEmail_AtTheDatabaseLevel()
     {
         // Arrange: first account through the normal path
-        (RegisterRequest request, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy);
+        (TestAccount request, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker);
 
         string caseVariantEmail = request.Email.ToUpperInvariant();
         caseVariantEmail.ShouldNotBe(request.Email); // raw-column uniqueness must not be what trips below

@@ -15,7 +15,7 @@ public abstract class EndpointsTestBase : AsyncLifetimeTestBase
         JsonSerializerOptions jsonSerializerOptions =
             appFactory.Services.GetRequiredService<IOptions<JsonOptions>>().Value.SerializerOptions;
 
-        ApiClient = new TestApiClient(appFactory.CreateClient(), jsonSerializerOptions);
+        ApiClient = new TestApiClient(appFactory.CreateClient(), jsonSerializerOptions, appFactory.Services);
     }
 
     protected async Task<string> GetAccessTokenAsync(string email, string password)

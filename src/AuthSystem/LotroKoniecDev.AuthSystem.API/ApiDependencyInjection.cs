@@ -87,6 +87,7 @@ internal static class ApiDependencyInjection
 
             services.AddScoped<ICommandHandler<CancelAccountDeletion.Command, Result<CancelAccountDeletion.CancelledDeletion>>, CancelAccountDeletion.Handler>();
             services.AddScoped<ICommandHandler<ChangePassword.Command, Result>, ChangePassword.Handler>();
+            services.AddScoped<ICommandHandler<CompleteRegistration.Command, Result>, CompleteRegistration.Handler>();
             services.AddScoped<ICommandHandler<ConfirmEmail.Command, Result>, ConfirmEmail.Handler>();
             services.AddScoped<ICommandHandler<ConfirmEmailChange.Command, Result>, ConfirmEmailChange.Handler>();
             services.AddScoped<ICommandHandler<DeleteAccount.Command, Result<DeleteAccount.ScheduledDeletion>>, DeleteAccount.Handler>();
@@ -95,14 +96,15 @@ internal static class ApiDependencyInjection
             services.AddScoped<ICommandHandler<ForgotPassword.Command, Result>, ForgotPassword.Handler>();
             services.AddScoped<ICommandHandler<GrantReviewerRole.Command, Result>, GrantReviewerRole.Handler>();
             services.AddScoped<IQueryHandler<ListAccounts.Query, Result<AccountListResponse>>, ListAccounts.Handler>();
-            services.AddScoped<ICommandHandler<RegisterUser.Command, Result>, RegisterUser.Handler>();
             services.AddScoped<ICommandHandler<RemoveReviewerRole.Command, Result>, RemoveReviewerRole.Handler>();
             services.AddScoped<ICommandHandler<RequestEmailChange.Command, Result>, RequestEmailChange.Handler>();
+            services.AddScoped<ICommandHandler<RequestRegistration.Command, Result>, RequestRegistration.Handler>();
             services.AddScoped<ICommandHandler<RevertEmailChange.Command, Result<RevertEmailChange.RevertedEmailChange>>, RevertEmailChange.Handler>();
             services.AddScoped<ICommandHandler<ResendEmailConfirmation.Command, Result>, ResendEmailConfirmation.Handler>();
             services.AddScoped<ICommandHandler<ResetPassword.Command, Result>, ResetPassword.Handler>();
 
             services.AddScoped<IEmailVerificationLinkFactory, EmailVerificationLinkFactory>();
+            services.AddScoped<IRegistrationLinkFactory, RegistrationLinkFactory>();
             services.AddScoped<IPasswordResetLinkFactory, PasswordResetLinkFactory>();
             services.AddScoped<ICancelDeletionLinkFactory, CancelDeletionLinkFactory>();
             services.AddScoped<EmailChangeLinkFactory>();
@@ -119,6 +121,8 @@ internal static class ApiDependencyInjection
             services.AddScoped<IPasswordResetRequestService, PasswordResetRequestService>();
             services.AddScoped<IPasswordResetService, PasswordResetService>();
             services.AddScoped<IEmailConfirmationService, EmailConfirmationService>();
+            services.AddSingleton<RegistrationLinkTokens>();
+            services.AddScoped<IRegistrationLinkService, RegistrationLinkService>();
 
             services.AddScoped<IAccountErasureService, AccountErasureService>();
             services.AddScoped<IErasedAccountReconciler, ErasedAccountReconciler>();
@@ -185,6 +189,8 @@ internal static class ApiDependencyInjection
 
             // The processor registry, one line per message type keyed by the outbox row's Type (ADR-0038),
             // written out so nothing scans assemblies. Scoped, because the consumer resolves one per message.
+            services.AddKeyedScoped<IEmailMessageProcessor, RegistrationRequestedProcessor>(
+                nameof(RegistrationRequested));
             services.AddKeyedScoped<IEmailMessageProcessor, EmailConfirmationRequestProcessor>(
                 nameof(EmailConfirmationRequested));
             services.AddKeyedScoped<IEmailMessageProcessor, RegistrationAttemptedProcessor>(

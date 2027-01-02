@@ -7,7 +7,6 @@ using LotroKoniecDev.AuthSystem.API.BackgroundServices;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Bases;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Factories;
-using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Register;
 
 namespace LotroKoniecDev.AuthSystem.API.Tests.Integration.Tests.Auth;
 
@@ -28,8 +27,8 @@ public sealed class RefreshTokenLifetimeTests : EndpointsTestBase
     public async Task PasswordGrant_ShouldStoreARefreshTokenThatExpiresNineHoursAfterItWasIssued()
     {
         // Arrange
-        (RegisterRequest user, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
-            ApiClient, Faker, AccountConfirmationEmailSpy, Password);
+        (TestAccount user, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
+            ApiClient, Faker, Password);
 
         FakeTimeProvider clock = new(WholeSecondNow());
         await using WebApplicationFactory<Program> host = CreateHostOnClock(clock);
@@ -52,8 +51,8 @@ public sealed class RefreshTokenLifetimeTests : EndpointsTestBase
     public async Task RefreshTokenGrant_ShouldStoreANewTokenThatExpiresNineHoursAfterTheRefresh()
     {
         // Arrange
-        (RegisterRequest user, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
-            ApiClient, Faker, AccountConfirmationEmailSpy, Password);
+        (TestAccount user, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
+            ApiClient, Faker, Password);
 
         FakeTimeProvider clock = new(WholeSecondNow());
         await using WebApplicationFactory<Program> host = CreateHostOnClock(clock);
@@ -82,8 +81,8 @@ public sealed class RefreshTokenLifetimeTests : EndpointsTestBase
     public async Task RefreshTokenGrant_ShouldReturnNewTokens_OneSecondBeforeTheTokenExpires()
     {
         // Arrange
-        (RegisterRequest user, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
-            ApiClient, Faker, AccountConfirmationEmailSpy, Password);
+        (TestAccount user, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
+            ApiClient, Faker, Password);
 
         FakeTimeProvider clock = new(WholeSecondNow());
         await using WebApplicationFactory<Program> host = CreateHostOnClock(clock);
@@ -103,8 +102,8 @@ public sealed class RefreshTokenLifetimeTests : EndpointsTestBase
     public async Task RefreshTokenGrant_ShouldReturnInvalidGrant_OneSecondAfterTheTokenExpires()
     {
         // Arrange
-        (RegisterRequest user, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
-            ApiClient, Faker, AccountConfirmationEmailSpy, Password);
+        (TestAccount user, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
+            ApiClient, Faker, Password);
 
         FakeTimeProvider clock = new(WholeSecondNow());
         await using WebApplicationFactory<Program> host = CreateHostOnClock(clock);

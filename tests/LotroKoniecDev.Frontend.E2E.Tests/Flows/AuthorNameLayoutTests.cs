@@ -116,7 +116,7 @@ public sealed class AuthorNameLayoutTests : E2ETestBase
         authorContext.SetDefaultTimeout(20_000);
         IPage authorPage = await authorContext.NewPageAsync();
         await AuthActions.RegisterAsync(authorPage, Fixture, author);
-        await AuthActions.ConfirmEmailAsync(authorPage, Fixture, author);
+        await AuthActions.CompleteRegistrationAsync(authorPage, Fixture, author);
         await AuthActions.LoginAsync(authorPage, Fixture, author);
 
         await OpenListAsync(authorPage);

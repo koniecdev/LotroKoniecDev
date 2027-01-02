@@ -214,8 +214,8 @@
         string? postedFormName = PostedForm.NameOf(HttpContext);
         ApiResult<CatalogEntryDetailResponse> loaded = await Loader.LoadEntryAsync(Kind, Did, CancellationToken.None);
 
-        // On a post Blazor looks for the posted form first, and a page without it is a blank 400. So a post keeps
-        // the page and shows the reason there. A note about a save keeps the page too.
+        // On a post Blazor looks for the posted form first, and without it the reader gets the bad request page.
+        // So a post keeps the page and shows the reason there. A note about a save keeps the page too.
         if (postedFormName is null
             && LastText != CatalogEntryAddress.LastTextSavedValue
             && loaded.ProblemDetails?.Status == StatusCodes.Status404NotFound)

@@ -697,7 +697,7 @@ public sealed partial class TranslationListInlineSaveTests : IClassFixture<Produ
     public async Task Post_FromASignedInSessionWithATokenThatDoesNotFit_StillGetsTheBadRequest()
     {
         // Arrange: only a caller with no session is sent to sign in; a live session with a wrong token is a
-        // broken post and keeps Blazor's own answer.
+        // broken post and gets the bad request page.
         StubTranslationSystem translationSystem = new();
         using WebApplicationFactory<Program> host = CreateHost(translationSystem);
         using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);

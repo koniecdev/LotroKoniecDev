@@ -70,8 +70,8 @@ detail a session needs when it changes the website.
   after a success, and puts `<PostedFormTarget>` in its loaded branch for its own forms the fresh
   list no longer draws, so a second click shows the list.
 - A form for a signed-in user goes on a page with `[Authorize]`. The sign-in check then runs before the
-  form's token check, so a post from an ended session goes to sign-in and back instead of a blank 400
-  (#1493).
+  form's token check, so a post from an ended session goes to sign-in and back instead of the bad
+  request page (#1493).
 - **Blazor's script leaves for the sign-in with a full page load** (ADR-0087, amendment of 2026-12-31). Its
   fetch cannot go through another site, and on an address with a `#` it would ask again without an end. So the
   login route and `SilentSignInMiddleware` answer it with the 204 of `ScriptNavigation`. A new way to the

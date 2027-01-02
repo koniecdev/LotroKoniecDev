@@ -794,7 +794,7 @@
     private static string InlineTextElementId(TranslationId id) =>
         string.Create(CultureInfo.InvariantCulture, $"inline-text-{id.Value:D}");
 
-    /// <summary>Only a name this page draws counts. Any other name still gets Blazor's 400.</summary>
+    /// <summary>Only a name this page draws counts. Any other name still gets the bad request page.</summary>
     private static TranslationId? InlineSaveIdOf(string? postedFormName) =>
         postedFormName is not null
         && postedFormName.StartsWith(InlineSaveFormNamePrefix, StringComparison.Ordinal)

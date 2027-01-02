@@ -865,7 +865,7 @@ public sealed partial class EditorSaveAndNextTests : IClassFixture<ProductionFro
             })
         });
 
-        // Assert: never Blazor's blank 400.
+        // Assert: never the bad request page.
         posted.StatusCode.ShouldBe(HttpStatusCode.OK);
         string page = WebUtility.HtmlDecode(await posted.Content.ReadAsStringAsync());
         page.ShouldContain("Tego tłumaczenia nie można edytować — odpowiadający mu tekst został usunięty z gry.");

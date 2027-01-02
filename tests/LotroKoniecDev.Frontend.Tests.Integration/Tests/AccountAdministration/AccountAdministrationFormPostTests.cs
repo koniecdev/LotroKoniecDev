@@ -19,7 +19,7 @@ namespace LotroKoniecDev.Frontend.Tests.Integration.Tests.AccountAdministration;
 /// <summary>
 /// The admin's role forms on the real Production host (#1488): a change redirects, and a post for a form
 /// the fresh list no longer draws (a reload, a double click, a stale tab) shows the list instead of
-/// Blazor's blank 400 (#1122). The auth API is a stub that keeps the role between calls.
+/// the bad request page (#1122). The auth API is a stub that keeps the role between calls.
 /// </summary>
 public sealed class AccountAdministrationFormPostTests : IClassFixture<ProductionFrontendFactory>
 {

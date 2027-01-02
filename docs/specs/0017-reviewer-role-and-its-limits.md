@@ -121,7 +121,7 @@ Reviewer works without hitting the limits meant for fresh accounts.
   link with PUT or DELETE. A successful change redirects to the same page with `changed=granted` or
   `changed=removed`, and only that GET shows the message. `PostedFormTarget` sits in the load-failure
   branch and, for the page's own forms the fresh list no longer draws, in the loaded branch too, so a
-  second click or a stale tab shows the list instead of a blank 400 (#1122).
+  second click or a stale tab shows the list instead of the bad request page (#1122).
 
 ## Acceptance criteria
 

@@ -244,6 +244,29 @@ public sealed class EmailChangeRequestProcessorTests
     }
 
     /// <summary>
+    /// The mail server is still down when the password has already changed. The warning always has to
+    /// arrive, so the message must come back.
+    /// </summary>
+    [Fact]
+    public async Task ProcessAsync_StampChangedAndWarningSendFails_AsksForARetry()
+    {
+        ApplicationUser user = CreateUser();
+        EmailChangeRequested message = RequestOf(user);
+        user.SecurityStamp = StampAfterAPasswordChange;
+        _userManager.FindByIdAsync(user.Id.ToString()).Returns(user);
+        Error smtpError = new("Email.SendFailed", "SMTP relay refused the message.");
+        _emailSender.SendChangeRequestedWarningAsync(
+                user.Id, CurrentEmail, NewEmail, null, Arg.Any<CancellationToken>())
+            .Returns(Result.Failure(smtpError));
+        EmailChangeRequestProcessor sut = CreateSut();
+
+        Result result = await sut.ProcessAsync(message, CancellationToken.None);
+
+        result.IsFailure.ShouldBeTrue();
+        result.Error.ShouldBe(smtpError);
+    }
+
+    /// <summary>
     /// The likely case of #1799: the warning arrives, the link does not, and the owner changes the password
     /// as the warning says.
     /// </summary>

@@ -24,9 +24,9 @@ public sealed class OutboxRelayTests : EndpointsTestBase
     public OutboxRelayTests(AuthSystemApiFactory appFactory) : base(appFactory) { }
 
     [Fact]
-    public async Task Relay_ShouldPublishAndMarkProcessed_WhenRegistrationCommits()
+    public async Task Relay_ShouldPublishAndMarkProcessed_WhenATransactionWithARowCommits()
     {
-        // Arrange & Act: registration is the outbox writer under test
+        // Arrange & Act: the helper commits an account and its outbox row in one transaction
         (TestAccount _, IdentityId identityId) = await UserFactory.RegisterRandomUserUnconfirmedAsync(
             ApiClient, Faker, AccountConfirmationEmailSpy);
 

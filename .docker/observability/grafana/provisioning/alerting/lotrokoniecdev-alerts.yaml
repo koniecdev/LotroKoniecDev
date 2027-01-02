@@ -336,7 +336,8 @@ groups:
         execErrState: Error
 
       # A sign-in by an account that has not confirmed its e-mail yet (#1510). It is often the only
-      # trace of a confirmation mail that never arrived. The owner chose no threshold, so every attempt
+      # trace of a confirmation mail that never arrived. Only an account made before #1151 can be in that
+      # state (ADR-0093). The owner chose no threshold, so every attempt
       # fires. One alert instance per account, so the rule's history names each of them.
       - uid: lotro-unconfirmed-sign-in
         title: LOTRO — an account that has not confirmed its e-mail tried to sign in

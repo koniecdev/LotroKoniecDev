@@ -16,7 +16,7 @@ namespace LotroKoniecDev.Frontend.E2E.Tests.Infrastructure;
 /// in-network Chromium (ADR-0009). DNS aliases make <c>https://auth-api:8443</c> mean the same to the
 /// browser and to the frontend's OIDC back-channel: the single <c>Authority</c> of ADR-0006. HTTPS is
 /// required because the OIDC correlation cookie is <c>SameSite=None</c>. Mailpit receives the real
-/// confirmation e-mail, so the confirm-link step is real.
+/// "finish registration" e-mail, so the step behind its link is real.
 /// </summary>
 public sealed class PlaywrightStackFixture : IAsyncLifetime
 {
@@ -219,7 +219,7 @@ public sealed class PlaywrightStackFixture : IAsyncLifetime
 
     private async Task StartRabbitMqAsync()
     {
-        // The confirmation e-mail travels through the broker, so Mailpit needs it.
+        // Every account e-mail travels through the broker, so Mailpit needs it.
         _rabbitMq = new ContainerBuilder(RabbitMqImage.Name)
             .WithNetwork(_network)
             .WithNetworkAliases("rabbitmq")

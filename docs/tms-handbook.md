@@ -716,7 +716,7 @@ Three applications and one database run together. In development they all run on
   "account erased" message to tms-api (ADR-0035 to ADR-0038, ADR-0065).
 
 Other supporting services in development: **mailpit** (a fake SMTP server with a web inbox at
-:8025 — catches confirmation emails) and the **Aspire dashboard** (:18888 — logs and traces).
+:8025 — catches every email) and the **Aspire dashboard** (:18888 — logs and traces).
 
 ---
 
@@ -1465,7 +1465,7 @@ dotnet run --project src/Frontend/LotroKoniecDev.Frontend                       
 | https://localhost:7017 | the web app |
 | https://localhost:5002 | tms-api (`/health`, and Scalar API docs in Development) |
 | https://localhost:5003 | auth-api (login/register pages) |
-| http://localhost:8025 | mailpit — the fake inbox (confirmation emails land here) |
+| http://localhost:8025 | mailpit — the fake inbox (every email lands here) |
 | http://localhost:15672 | RabbitMQ management UI |
 | http://localhost:18888 | Aspire dashboard — logs and traces |
 
@@ -1771,7 +1771,7 @@ theme, so you know which one to open.
 | Domain rules | 0003 (canonical game version, at most three segments), 0004 (lean `Translator`, provisioned lazily), 0030 (export and version registration stay manual), 0045 (the game version reaches clients through our API), 0089 (the version number orders the registry; a wrong number can be corrected) |
 | The `\|\|` file and the patcher | 0039 (backslash escape), 0042 (carve the line, never split), 0043 (over-long content refused at the boundaries), 0047 (`source_digest`: stale Polish never lands over changed English) |
 | Data and import | 0011 (COPY for added rows), 0014 (Neon), 0023 (forward-only, N-1 migrations), 0024 (executable N-1 proof), 0064 (translation file served from a disk copy), 0086 (a catalog entry is an aggregate with its texts), 0090 (a glossary entry writes its own history) |
-| Accounts and sign-in | 0022 (email is the login), 0031 (14-day deletion grace period), 0032 (GDPR export with a TMS part), 0046 (unconfirmed-email login answer), 0048 (e-mail change and undo), 0049 (5-minute access token), 0052 (export behind the password), 0053 (password confirmation budget), 0056 (admin seeded without a password), 0059 (time floor on anonymous answers), 0061 (introspection reads only POST), 0062 (sign-in session in the database), 0063 (one-time links), 0065 (account erasure reaches the TMS), 0066 (breached passwords refused), 0068 (account runs on the contract) |
+| Accounts and sign-in | 0022 (email is the login), 0031 (14-day deletion grace period), 0032 (GDPR export with a TMS part), 0046 (unconfirmed-email login answer), 0048 (e-mail change and undo), 0049 (5-minute access token), 0052 (export behind the password), 0053 (password confirmation budget), 0056 (admin seeded without a password), 0059 (time floor on anonymous answers), 0061 (introspection reads only POST), 0062 (sign-in session in the database), 0063 (one-time links), 0065 (account erasure reaches the TMS), 0066 (breached passwords refused), 0068 (account runs on the contract), 0093 (registration starts with the e-mail address, and no anonymous form makes an account) |
 | Abuse limits | 0054 (frontend calls metered per visitor), 0055 (mail budget per recipient), 0057 (mail budgets per inbox) |
 | Messaging | 0035 (signal-driven outbox relay), 0036 (dead-lettering with a delivery limit), 0037 (inbox de-duplication), 0038 (one pipeline for every e-mail) |
 | Frontend | 0005 (Data Protection keys on a volume), 0006 (apps on the host in dev), 0009 (browser E2E in Testcontainers), 0044 (the frontend owns the Polish error text) |
@@ -1802,6 +1802,7 @@ questions go to the owner, never invented.
 | 0012 | Update resilience on the player's machine | Agreed; its per-row source guard is built (ADR-0047) |
 | 0013 | Self-service e-mail change | Agreed; built (ADR-0048) |
 | 0024 | The glossary of agreed terms: its rules, how a term is found, the warning before a save, the first load | Implemented |
+| 0025 | Registration that starts with the e-mail address: the form, the mailed link, the page behind it, a second send | Implemented |
 
 ---
 

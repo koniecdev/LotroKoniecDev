@@ -92,7 +92,7 @@ public sealed partial class ResendConfirmationPageTests : EndpointsTestBase
         (TestAccount request, _) =
             await UserFactory.RegisterRandomUserUnconfirmedAsync(ApiClient, Faker, AccountConfirmationEmailSpy);
 
-        // Drops the sign-up mail, which the helper waited for, so only the resent mail is left to count.
+        // Drops the activation mail, which the helper waited for, so only the resent mail is left to count.
         AccountConfirmationEmailSpy.Reset();
 
         // Act
@@ -115,7 +115,7 @@ public sealed partial class ResendConfirmationPageTests : EndpointsTestBase
         (TestAccount request, _) =
             await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker);
 
-        // Drops the sign-up mail, which the helper waited for.
+        // Drops the activation mail, which the helper waited for.
         AccountConfirmationEmailSpy.Reset();
 
         // Act

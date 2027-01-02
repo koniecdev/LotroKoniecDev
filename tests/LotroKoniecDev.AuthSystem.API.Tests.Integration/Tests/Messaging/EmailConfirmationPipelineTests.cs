@@ -78,9 +78,9 @@ public sealed class EmailConfirmationPipelineTests : IClassFixture<BrokeredAuthS
     }
 
     [Fact]
-    public async Task Pipeline_ShouldDeliverExactlyOneConfirmationEmail_WhenRegistrationCommits()
+    public async Task Pipeline_ShouldDeliverExactlyOneConfirmationEmail_WhenAnActivationMailIsQueued()
     {
-        // Act: registration is the only user-facing trigger of the whole pipeline
+        // Act: the helper commits the account and its outbox row, as a release before #1151 did
         (TestAccount request, IdentityId identityId) = await UserFactory.RegisterRandomUserUnconfirmedAsync(
             _apiClient, _faker, _confirmationEmailSpy);
 
@@ -135,7 +135,7 @@ public sealed class EmailConfirmationPipelineTests : IClassFixture<BrokeredAuthS
     [Fact]
     public async Task Consumer_ShouldAckWithoutSecondEmail_WhenTheSameMessageIdIsDeliveredAgain()
     {
-        // Arrange: a fully delivered registration, then its exact wire message published again (the
+        // Arrange: a fully delivered message, then the same one published again over the wire (the
         // relay's crash window: published but not yet marked processed, so published again later)
         (TestAccount request, IdentityId identityId) = await UserFactory.RegisterRandomUserUnconfirmedAsync(
             _apiClient, _faker, _confirmationEmailSpy);
@@ -270,7 +270,7 @@ public sealed class EmailConfirmationPipelineTests : IClassFixture<BrokeredAuthS
         await UserFactory.RegisterRandomUserUnconfirmedAsync(_apiClient, _faker, _confirmationEmailSpy);
         await _factory.Broker.CloseAllConnectionsAsync();
 
-        // Act: a registration right after the cut. Its publish may meet the dead connection; the relay's own
+        // Act: a new outbox row right after the cut. Its publish may meet the dead connection; the relay's own
         // retry then delivers it.
         (TestAccount secondRequest, IdentityId secondIdentityId) =
             await UserFactory.RegisterRandomUserUnconfirmedAsync(_apiClient, _faker, _confirmationEmailSpy);
@@ -294,7 +294,7 @@ public sealed class EmailConfirmationPipelineTests : IClassFixture<BrokeredAuthS
 
         // Act: the queue is deleted, as when its arguments change on a live box. That cancels the
         // subscription, and automatic recovery does not bring it back (#1088). A publish is refused until
-        // the consumer declares the queue again, so the test waits for that before it registers.
+        // the consumer declares the queue again, so the test waits for that before it writes a row.
         await DeleteQueueAsync(RabbitMqTopology.EmailQueue);
         (await WaitUntilQueueHasConsumerAsync(RabbitMqTopology.EmailQueue, DeliveryTimeout)).ShouldBeTrue(
             $"the e-mail consumer did not subscribe to {RabbitMqTopology.EmailQueue} again within {DeliveryTimeout.TotalSeconds:0} s");

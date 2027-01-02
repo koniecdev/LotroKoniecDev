@@ -220,7 +220,7 @@ public sealed class ErasedAccountPersonalDataTests : EndpointsTestBase
     [Fact]
     public async Task Reconcile_ForALiveAccountOnTheAnonymizationDomain_ShouldTouchNothing()
     {
-        // Arrange: the registration form accepts any address, so a live account can carry the marker
+        // Arrange: an account made before #1151 could take any address, so a live one can carry the marker
         // domain. It still has its password and no deletion date, so it is not erased.
         (TestAccount registerRequest, IdentityId identityId) =
             await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, TestPassword);

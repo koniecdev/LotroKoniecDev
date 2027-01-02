@@ -84,7 +84,7 @@ public sealed class AuthorNameLayoutTests : E2ETestBase
     {
     }
 
-    /// <summary>Letters and digits only, as the sign-up form allows, from this stack's own token.</summary>
+    /// <summary>Letters and digits only, as the username rule allows, from this stack's own token.</summary>
     private TestUser LongNamedAuthor()
     {
         string token = Fixture.TranslationRows.AuthorColumnToken;

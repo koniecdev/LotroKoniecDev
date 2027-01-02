@@ -1,4 +1,5 @@
 using LotroKoniecDev.AuthSystem.API.Pages.Account;
+using LotroKoniecDev.AuthSystem.API.Services.Accounts;
 using LotroKoniecDev.AuthSystem.API.Services.ResponseTiming;
 using LotroKoniecDev.AuthSystem.API.Services.Sessions;
 using LotroKoniecDev.AuthSystem.API.Tests.Unit.Shared;
@@ -10,7 +11,6 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 
@@ -128,11 +128,39 @@ public sealed class ResetPasswordModelTests
         sut.TokenInvalid.ShouldBeFalse();
     }
 
-    private void ArrangeAccountWithAGoodLink()
+    /// <summary>
+    /// Only a real account causes this line, so writing it after the floor would show in the time of the
+    /// answer (ADR-0059).
+    /// </summary>
+    [Fact]
+    public async Task OnPostAsync_ShouldWriteItsLogLineBeforeTheFloorEnds_WhenTheDeletionIsScheduled()
+    {
+        // Arrange
+        ArrangeAccountWithAGoodLink(deletionScheduledAt: _clock.GetUtcNow());
+        ResetPasswordModel sut = CreatePostingSut();
+
+        // Act
+        Task<IActionResult> posting = sut.OnPostAsync();
+        bool answeredBeforeTheFloor = posting.IsCompleted;
+        int[] loggedBeforeTheFloor = _logger.Entries.Select(entry => entry.EventId).ToArray();
+        _clock.Advance(ResponseTimeFloors.AccountLookup);
+        await posting.WaitAsync(CompletionTimeout);
+
+        // Assert
+        answeredBeforeTheFloor.ShouldBeFalse();
+        loggedBeforeTheFloor.ShouldBe([EventIds.ResetPasswordDeletionScheduled]);
+    }
+
+    private void ArrangeAccountWithAGoodLink(DateTimeOffset? deletionScheduledAt = null)
     {
         ((IUserEmailStore<ApplicationUser>)_store)
             .FindByEmailAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns(new ApplicationUser { Id = Guid.NewGuid(), Email = Email });
+            .Returns(new ApplicationUser
+            {
+                Id = Guid.NewGuid(),
+                Email = Email,
+                DeletionScheduledAt = deletionScheduledAt
+            });
         _tokenProvider
             .ValidateAsync(
                 Arg.Any<string>(),
@@ -164,24 +192,13 @@ public sealed class ResetPasswordModelTests
         string newPassword = NewPassword,
         params IPasswordValidator<ApplicationUser>[] passwordValidators)
     {
-        UserManager<ApplicationUser> userManager = new(
-            _store,
-            Microsoft.Extensions.Options.Options.Create(new IdentityOptions()),
-            new PasswordHasher<ApplicationUser>(),
-            [],
-            passwordValidators,
-            new UpperInvariantLookupNormalizer(),
-            new IdentityErrorDescriber(),
-            services: null!,
-            NullLogger<UserManager<ApplicationUser>>.Instance);
-        userManager.RegisterTokenProvider(TokenOptions.DefaultProvider, _tokenProvider);
-
-        return new ResetPasswordModel(
-            userManager,
+        PasswordResetService passwordResetService = new(
+            TestUserManager.Create(_store, _tokenProvider, passwordValidators),
             Substitute.For<IUserSessionRevoker>(),
             new ResponseTimeFloor(_clock),
-            _clock,
-            _logger)
+            _clock);
+
+        return new ResetPasswordModel(passwordResetService, _logger)
         {
             PageContext = new PageContext { HttpContext = new DefaultHttpContext() },
             Email = Email,

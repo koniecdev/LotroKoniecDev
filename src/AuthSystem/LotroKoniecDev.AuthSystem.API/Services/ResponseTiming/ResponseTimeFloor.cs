@@ -31,11 +31,4 @@ internal sealed class ResponseTimeFloor : IResponseTimeFloor
 
         return result;
     }
-
-    public async Task HoldAsync(TimeSpan floor, Func<Task> work) =>
-        await HoldAsync(floor, async () =>
-        {
-            await work();
-            return true;
-        });
 }

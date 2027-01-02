@@ -116,6 +116,10 @@ internal static class ApiDependencyInjection
             services.AddScoped<IAccountDeletionEmailSender, AccountDeletionEmailSender>();
             services.AddScoped<IEmailChangeEmailSender, EmailChangeEmailSender>();
 
+            services.AddScoped<IPasswordResetRequestService, PasswordResetRequestService>();
+            services.AddScoped<IPasswordResetService, PasswordResetService>();
+            services.AddScoped<IEmailConfirmationService, EmailConfirmationService>();
+
             services.AddScoped<IAccountErasureService, AccountErasureService>();
             services.AddScoped<IErasedAccountReconciler, ErasedAccountReconciler>();
             services.AddScoped<IAccountDeletionSchedule, AccountDeletionSchedule>();

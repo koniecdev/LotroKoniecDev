@@ -53,7 +53,8 @@ time the victim reads their mail.
 1. **Request** (`POST auth/account/change-email`, authorized, 3/hour per IP). Password verified,
    new address checked free, a scheduled deletion refuses the whole thing (ADR-0031's lockout must
    stay reachable). Nothing on the user row changes, so the handler saves the outbox row itself —
-   `ForgotPassword` is the shape to copy, not `DeleteAccount`. One `EmailChangeRequested` row,
+   `ForgotPassword` is the shape to copy, not `DeleteAccount` (since #862 that handler saves nothing
+   itself: copy `RequestEmailChange`). One `EmailChangeRequested` row,
    carrying **both** the current and the target address. Its processor sends **two** e-mails: the
    verification link to the new address, and a warning to the old one naming the target, so the
    owner learns of an attack while the link is still unclicked.

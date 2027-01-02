@@ -44,7 +44,8 @@ paid API, and we do not use it.
 
 A password is set in four places: registration, password change, password reset, and the admin seed
 (Development and Testing only, ADR-0056). The reset has two front ends, the auth server's Razor page
-and the API endpoint; the page calls `UserManager.ResetPasswordAsync` directly, not the handler.
+and the API endpoint. Both reset through `PasswordResetService` (#862), and only the endpoint runs the
+FluentValidation rules first.
 
 ## Decision
 
@@ -196,8 +197,8 @@ Tests replace the checker in the container instead.
 - `IPwnedPasswordChecker`, `PwnedPasswordVerdict`, `PwnedPasswordChecker` and
   `PwnedPasswordsDependencyInjection` live in `AuthSystem.Infrastructure/PwnedPasswords/`.
   `BreachedPasswordValidator` lives in `AuthSystem.API/Services/Accounts/`, because it needs
-  `ApplicationUser`, and `IdentityResult.IsBreachedPassword` maps its error in the handlers and the
-  reset page.
+  `ApplicationUser`, and `IdentityResult.IsBreachedPassword` maps its error in the registration and
+  password-change handlers and in `PasswordResetService`.
 - Tests: `PwnedPasswordCheckerTests` (what is sent, padding lines, unreadable answers, errors, timeout,
   the cache), `PwnedPasswordsDependencyInjectionTests` (the registered client, its time limit, its
   handler and its silent logging) and `BreachedPasswordValidatorTests` (unit); `RangeApiRequestTests`

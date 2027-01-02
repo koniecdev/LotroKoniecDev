@@ -1,10 +1,8 @@
+using System.Diagnostics;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
-using LotroKoniecDev.AuthSystem.API.Extensions;
-using LotroKoniecDev.AuthSystem.API.Services.ResponseTiming;
-using LotroKoniecDev.AuthSystem.API.Services.Sessions;
-using LotroKoniecDev.AuthSystem.Domain.Aggregates.ApplicationUsers.Entities;
+using LotroKoniecDev.AuthSystem.API.Services.Accounts;
 using LotroKoniecDev.AuthSystem.Persistence.Identity;
 using LotroKoniecDev.SharedKernel.Constants;
 
@@ -22,29 +20,14 @@ internal sealed partial class ResetPasswordModel : PageModel
     /// </summary>
     private const string GeneralRefusalMessage = "Spróbuj jeszcze raz. Jeśli błąd się powtórzy, napisz do nas.";
 
-    /// <summary>
-    /// Lets every path verify exactly one hash.
-    /// </summary>
-    private static readonly string DummyPasswordHash =
-        new PasswordHasher<ApplicationUser>().HashPassword(new ApplicationUser(), "DummyP@ssw0rd!");
-
-    private readonly UserManager<ApplicationUser> _userManager;
-    private readonly IUserSessionRevoker _sessionRevoker;
-    private readonly IResponseTimeFloor _responseTimeFloor;
-    private readonly TimeProvider _timeProvider;
+    private readonly IPasswordResetService _passwordResetService;
     private readonly ILogger<ResetPasswordModel> _logger;
 
     public ResetPasswordModel(
-        UserManager<ApplicationUser> userManager,
-        IUserSessionRevoker sessionRevoker,
-        IResponseTimeFloor responseTimeFloor,
-        TimeProvider timeProvider,
+        IPasswordResetService passwordResetService,
         ILogger<ResetPasswordModel> logger)
     {
-        _userManager = userManager;
-        _sessionRevoker = sessionRevoker;
-        _responseTimeFloor = responseTimeFloor;
-        _timeProvider = timeProvider;
+        _passwordResetService = passwordResetService;
         _logger = logger;
     }
 
@@ -100,90 +83,65 @@ internal sealed partial class ResetPasswordModel : PageModel
             return Page();
         }
 
-        // The branches differ in cost: a wrong token fails at a cheap check, and a scheduled deletion
-        // returns before it (ADR-0059).
-        await _responseTimeFloor.HoldAsync(ResponseTimeFloors.AccountLookup, ResetAsync);
-
-        if (!IsCompleted)
-        {
-            return Page();
-        }
-
-        // The POST never reads this cookie: a second send carries a password typed again, maybe a
-        // different one, and "Twoje nowe hasło jest aktywne" would be false (ADR-0063).
-        UsedLinkCookie.PasswordReset.Remember(HttpContext, Token);
-        return RedirectToPage("/Account/ResetPassword", "Done");
+        return await _passwordResetService.ResetAsync(Email, Token, NewPassword, Answer);
     }
 
-    private async Task ResetAsync()
+    private IActionResult Answer(PasswordResetOutcome outcome)
     {
-        ApplicationUser? user = await _userManager.FindByEmailAsync(Email);
-
-        // The dummy hash runs on every path: the second layer under the floor (ADR-0059 §5).
-        _ = _userManager.PasswordHasher.VerifyHashedPassword(
-            new ApplicationUser(), DummyPasswordHash, "DummyP@ssw0rd!");
-
-        if (user is null)
+        switch (outcome)
         {
-            TokenInvalid = true;
-            ErrorMessage = InvalidLinkMessage;
-            return;
-        }
+            case { Status: PasswordResetStatus.Completed, UserId: { } userId }:
+                LogPasswordResetCompleted(_logger, userId);
 
-        // During a scheduled deletion only the cancel link brings the account back. The general message
-        // hides the account's state.
-        if (user.DeletionScheduledAt is not null)
-        {
-            LogPasswordResetBlockedDeletionScheduled(_logger, user.Id);
-            TokenInvalid = true;
-            ErrorMessage = InvalidLinkMessage;
-            return;
-        }
+                // The POST never reads this cookie: a second send carries a password typed again, maybe a
+                // different one, and "Twoje nowe hasło jest aktywne" would be false (ADR-0063).
+                UsedLinkCookie.PasswordReset.Remember(HttpContext, Token);
+                return RedirectToPage("/Account/ResetPassword", "Done");
 
-        // Only in memory. ResetPasswordAsync saves it in its one save (#874), and a refused reset saves nothing.
-        user.EndWrongPasswordLock(
-            _timeProvider.GetUtcNow(), _userManager.Options.Lockout.DefaultLockoutTimeSpan);
+            case { Status: PasswordResetStatus.InvalidLink }:
+                return DeadLink();
 
-        IdentityResult result = await _userManager.ResetPasswordAsync(user, Token, NewPassword);
-
-        if (!result.Succeeded)
-        {
-            if (result.Errors.Any(e => e.Code is "InvalidToken"))
-            {
-                TokenInvalid = true;
-                ErrorMessage = InvalidLinkMessage;
-                return;
-            }
+            // The general message hides the account's state.
+            case { Status: PasswordResetStatus.DeletionScheduled, UserId: { } userId }:
+                LogPasswordResetBlockedDeletionScheduled(_logger, userId);
+                return DeadLink();
 
             // The link is still good, so the form stays and takes another password (ADR-0066).
-            if (result.IsBreachedPassword)
-            {
+            case { Status: PasswordResetStatus.BreachedPassword }:
                 ErrorMessage = BreachedPasswordMessage;
-                return;
-            }
+                return Page();
 
-            // The user never sees Identity's text, so a code the page cannot name is kept in the log.
-            string[] unnamedCodes = result.Errors
-                .Select(error => error.Code)
-                .Where(code => PolishFor(code) is null)
-                .ToArray();
-            if (unnamedCodes.Length > 0)
-            {
-                LogPasswordResetFailed(_logger, user.Id, string.Join(", ", unnamedCodes));
-            }
+            case { Status: PasswordResetStatus.Refused, UserId: { } userId, Errors: { } errors }:
+                return Refused(userId, errors);
 
-            ErrorMessage = string.Join(
-                " ",
-                result.Errors.Select(error => PolishFor(error.Code) ?? GeneralRefusalMessage).Distinct());
-            return;
+            default:
+                throw new UnreachableException($"A password reset has no answer for '{outcome.Status}'.");
+        }
+    }
+
+    private PageResult DeadLink()
+    {
+        TokenInvalid = true;
+        ErrorMessage = InvalidLinkMessage;
+        return Page();
+    }
+
+    private PageResult Refused(Guid userId, IReadOnlyList<IdentityError> errors)
+    {
+        // The user never sees Identity's text, so a code the page cannot name is kept in the log.
+        string[] unnamedCodes = errors
+            .Select(error => error.Code)
+            .Where(code => PolishFor(code) is null)
+            .ToArray();
+        if (unnamedCodes.Length > 0)
+        {
+            LogPasswordResetFailed(_logger, userId, string.Join(", ", unnamedCodes));
         }
 
-        // ResetPasswordAsync gave the account a new security stamp in its one save (#874).
-        await _sessionRevoker.RevokeAllAsync(user.Id.ToString());
-
-        LogPasswordResetCompleted(_logger, user.Id);
-
-        IsCompleted = true;
+        ErrorMessage = string.Join(
+            " ",
+            errors.Select(error => PolishFor(error.Code) ?? GeneralRefusalMessage).Distinct());
+        return Page();
     }
 
     /// <summary>

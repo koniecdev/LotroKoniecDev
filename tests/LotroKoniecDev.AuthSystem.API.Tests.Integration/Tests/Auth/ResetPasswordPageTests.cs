@@ -310,8 +310,8 @@ public sealed partial class ResetPasswordPageTests : EndpointsTestBase
     [Fact]
     public async Task ResetPasswordPage_Post_ShouldRefuseThePassword_WhenItIsLongerThanTheMaximum()
     {
-        // #1046: the page calls Identity directly, so the API's 128-character rule does not protect it.
-        // It has to refuse a 500-character password itself.
+        // #1046: the page does not run the API's FluentValidation rules, so their 128-character limit does
+        // not protect it. Identity's own validator has to refuse the password.
         const string originalPassword = "TestPass1!";
         (RegisterRequest registerRequest, _) =
             await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, originalPassword);

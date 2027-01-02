@@ -123,8 +123,9 @@ request, whatever her account budget says.
 Every mail budget takes a `MailboxKey`, so every budget goes through the one fold that type owns. The key
 also applies Identity's default fold itself (`Normalize()`, then upper case), so an address passed as typed
 by mistake still lands in the right budget. Its text form is masked, like every logged address. The
-ForgotPassword page and endpoint both call the same `IPasswordResetRequestThrottle.TryAcquire(user)`,
-so the confirmed and unconfirmed rule lives in one class, `PasswordResetRequestThrottle`. The
+ForgotPassword page and endpoint share `PasswordResetRequestService` (#862), the one caller of
+`IPasswordResetRequestThrottle.TryAcquire(user)`, and the confirmed and unconfirmed rule lives in one
+class, `PasswordResetRequestThrottle`. The
 per-inbox budgets are instances of `PerMailboxFixedWindowThrottle`, which replaces
 `PerRecipientFixedWindowThrottle`. `PerAccountFixedWindowThrottle` stays for the password-confirmation
 brake (ADR-0053) and for the confirmed half of the reset budget.
@@ -213,8 +214,9 @@ then block the owner's registration for good, because nothing removes them.
   `PasswordResetRequestThrottle.cs`, `IRegistrationMailboxThrottle.cs`, `AccountBudgets.cs`
   (`RegistrationPermitLimit`); registered in `ApiDependencyInjection.cs`.
 - `Features/Auth/RegisterUser.cs` (`EventIds.RegisterMailboxThrottled`, 2273),
-  `Features/Auth/ForgotPassword.cs`, `Pages/Account/ForgotPassword.cshtml.cs`,
-  `Features/Auth/ResendEmailConfirmation.cs`, `Features/Auth/RequestEmailChange.cs`.
+  `Features/Auth/ForgotPassword.cs`, `Pages/Account/ForgotPassword.cshtml.cs` (both through
+  `Services/Accounts/PasswordResetRequestService.cs` since #862), `Features/Auth/ResendEmailConfirmation.cs`,
+  `Features/Auth/RequestEmailChange.cs`.
 - `ApiErrors/AuthErrors.RegistrationMailboxThrottled`; its Polish sentence in
   `Pages/Account/Register.cshtml.cs`.
 - Tests: `MailboxKeyTests`, `PerMailboxFixedWindowThrottleTests`, `PasswordResetRequestThrottleTests`

@@ -1,6 +1,7 @@
 # ADR-0059: An Answer That Hides Whether an Address Has an Account Waits for a Time Floor
 
-**Status:** Accepted (amended 2026-10-15, #860: registration joins, see "Amendment" below)
+**Status:** Accepted (amended 2026-10-15, #860: registration joins; amended 2027-01-02, #862: a page
+and its endpoint share one service; see the amendments below)
 **Date:** 2026-09-24
 **Decision-makers:** Solo maintainer (ticket #840)
 **Related:** AuthSystem.API (`Services/ResponseTiming/`, `Pages/Account/{Login,ForgotPassword,ResetPassword,ConfirmEmail}`,
@@ -232,6 +233,9 @@ Not now. Three pages duplicate their handler's logic, and the duplication is how
 page drifted from its API twin. Moving them onto the handlers would leave one wait per member, but
 each page has its own messages and error mapping, so it is a behaviour-preserving refactor of its own.
 
+> **Done in another shape 2027-01-02 (#862):** the page and the handler of each flow call one service.
+> See the second amendment below.
+
 ## Implementation Notes
 
 - New: `Services/ResponseTiming/IResponseTimeFloor.cs` (`HoldAsync`), `ResponseTimeFloor.cs`,
@@ -242,7 +246,8 @@ each page has its own messages and error mapping, so it is a behaviour-preservin
   `Pages/Account/ConfirmEmail.cshtml.cs` (also decision 7), and the handlers in
   `Features/Auth/ForgotPassword.cs`, `ResendEmailConfirmation.cs`, `ResetPassword.cs`,
   `ConfirmEmail.cs`, `CancelAccountDeletion.cs` (the resend and cancel pages call their handler and
-  inherit the floor).
+  inherit the floor). Since #862 the forgot, reset and confirm ones are members through their shared
+  service (the second amendment).
 - Tests: `ResponseTimeFloorTests` (unit, on `FakeTimeProvider`); `ResponseTimeFloorEndpointTests`
   (integration: every branch in decision 1 takes at least its floor; the branches of one member are
   sent together, so a member costs one floor); `AccountLookupHashParityTests` (decision 5, for the
@@ -362,6 +367,31 @@ for the username and keep no trace at all. Closing it needs a UX change
 (e-mail-first registration, or a sign-in page that stops naming an unconfirmed account), so it is the
 owner's call and is tracked in #1151.
 
+## Amendment 2027-01-02 (#862): one service per flow holds the floor
+
+Alternative F compared only one way out of the duplication: the pages call their handlers. That changes
+what people see. The reset handler checks the password rules before the link, so a weak password on a
+dead link would show a password rule instead of the dead-link panel, and the handler's one error text
+cannot name the broken rules to the page. The owner chose another shape: one internal service per flow,
+and no answer, wait, hash count or log line changes.
+
+### 15. The service is the member, and it runs the caller's answer inside the floor
+
+`PasswordResetRequestService`, `PasswordResetService` and `EmailConfirmationService` in
+`Services/Accounts/` each hold the address lookup, the dummy hash, the floor and the Identity call of
+their flow. The page and the API handler keep their own checks before the call, their own messages and
+their own log lines. They hand the service a function that turns the outcome into their answer, and the
+service runs it inside `HoldAsync`.
+
+The function runs inside because the page and the handler log different lines on the same branch, and
+some lines exist only for a real account: a queued or throttled reset request, and a reset blocked by a
+scheduled deletion. A line written after the floor would add its time to the answer of a real account
+only (decision 2). Confirm-email's lines need a good token and would reveal nothing. It has the same
+shape only so that there is one shape to know.
+
+`POST auth/confirm-email` now checks the token of an already confirmed account too, as the page does. The
+check runs in memory and the answer stays "invalid token".
+
 ## References
 
 - Ticket #840 and the owner's answers on it (the time floor, applied to every member now).
@@ -371,3 +401,4 @@ owner's call and is tracked in #1151.
   ADR-0055 / ADR-0057 (the per-inbox mail budgets).
 - #860: registration and the e-mail change form name a taken address (the amendment above).
 - #1151: the two-step probe left after #860.
+- #862 and the owner's answer on it (one service per flow, the second amendment above).

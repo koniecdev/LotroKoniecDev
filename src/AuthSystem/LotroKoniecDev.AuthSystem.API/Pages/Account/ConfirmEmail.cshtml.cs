@@ -1,8 +1,8 @@
-using Microsoft.AspNetCore.Identity;
+using System.Diagnostics;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.AspNetCore.RateLimiting;
-using LotroKoniecDev.AuthSystem.API.Services.ResponseTiming;
-using LotroKoniecDev.AuthSystem.Domain.Aggregates.ApplicationUsers.Entities;
+using LotroKoniecDev.AuthSystem.API.Services.Accounts;
 
 namespace LotroKoniecDev.AuthSystem.API.Pages.Account;
 
@@ -23,14 +23,7 @@ internal sealed partial class ConfirmEmailModel : PageModel
     private const string ConfirmationFailedMessage =
         "Otwórz link z wiadomości jeszcze raz. Jeśli błąd się powtórzy, napisz do nas.";
 
-    /// <summary>
-    /// Lets every path verify exactly one hash.
-    /// </summary>
-    private static readonly string DummyPasswordHash =
-        new PasswordHasher<ApplicationUser>().HashPassword(new ApplicationUser(), "DummyP@ssw0rd!");
-
-    private readonly UserManager<ApplicationUser> _userManager;
-    private readonly IResponseTimeFloor _responseTimeFloor;
+    private readonly IEmailConfirmationService _emailConfirmationService;
     private readonly ILogger<ConfirmEmailModel> _logger;
 
     public string Email { get; set; } = string.Empty;
@@ -49,16 +42,14 @@ internal sealed partial class ConfirmEmailModel : PageModel
     public string? ErrorMessage { get; set; }
 
     public ConfirmEmailModel(
-        UserManager<ApplicationUser> userManager,
-        IResponseTimeFloor responseTimeFloor,
+        IEmailConfirmationService emailConfirmationService,
         ILogger<ConfirmEmailModel> logger)
     {
-        _userManager = userManager;
-        _responseTimeFloor = responseTimeFloor;
+        _emailConfirmationService = emailConfirmationService;
         _logger = logger;
     }
 
-    public async Task OnGet(string? email = null, string? token = null)
+    public async Task<IActionResult> OnGet(string? email = null, string? token = null)
     {
         Email = email ?? string.Empty;
         Token = token ?? string.Empty;
@@ -66,70 +57,40 @@ internal sealed partial class ConfirmEmailModel : PageModel
         if (string.IsNullOrWhiteSpace(Email) || string.IsNullOrWhiteSpace(Token))
         {
             ErrorMessage = "Link potwierdzający jest nieprawidłowy.";
-            return;
+            return Page();
         }
 
-        // The branches differ in cost: a wrong token fails at a cheap check, and a confirmed address
-        // checks only the token (ADR-0059).
-        await _responseTimeFloor.HoldAsync(ResponseTimeFloors.AccountLookup, ConfirmAsync);
+        return await _emailConfirmationService.ConfirmAsync(Email, Token, Answer);
     }
 
-    private async Task ConfirmAsync()
+    private PageResult Answer(EmailConfirmationOutcome outcome)
     {
-        ApplicationUser? user = await _userManager.FindByEmailAsync(Email);
-
-        // The dummy hash runs on every path: the second layer under the floor (ADR-0059 §5).
-        _ = _userManager.PasswordHasher.VerifyHashedPassword(
-            new ApplicationUser(), DummyPasswordHash, "DummyP@ssw0rd!");
-
-        if (user is null)
+        switch (outcome)
         {
-            ErrorMessage = InvalidOrExpiredLinkMessage;
-            return;
-        }
-
-        if (user.EmailConfirmed)
-        {
-            // The success page names the account, so it needs the mailed token too (ADR-0059 §7).
-            // Confirming does not change the stamp, so the owner's second click still gets here.
-            bool tokenValid = await _userManager.VerifyUserTokenAsync(
-                user,
-                _userManager.Options.Tokens.EmailConfirmationTokenProvider,
-                UserManager<ApplicationUser>.ConfirmEmailTokenPurpose,
-                Token);
-
-            if (tokenValid)
-            {
+            case { Status: EmailConfirmationStatus.Confirmed, UserId: { } userId }:
+                LogEmailConfirmedViaUi(_logger, userId);
                 IsCompleted = true;
-            }
-            else
-            {
+                return Page();
+
+            // The success page names the account, so it needs the mailed token too (ADR-0059 §7).
+            case { Status: EmailConfirmationStatus.AlreadyConfirmed }:
+                IsCompleted = true;
+                return Page();
+
+            case { Status: EmailConfirmationStatus.InvalidLink }:
                 ErrorMessage = InvalidOrExpiredLinkMessage;
-            }
+                return Page();
 
-            return;
+            // Identity's text is English, so the page never prints it; the log keeps the codes (#1076).
+            case { Status: EmailConfirmationStatus.Refused, UserId: { } userId, Errors: { } errors }:
+                LogEmailConfirmationFailedViaUi(_logger, userId, string.Join(", ", errors.Select(error => error.Code)));
+                LinkWasGood = true;
+                ErrorMessage = ConfirmationFailedMessage;
+                return Page();
+
+            default:
+                throw new UnreachableException($"An e-mail confirmation has no answer for '{outcome.Status}'.");
         }
-
-        IdentityResult result = await _userManager.ConfirmEmailAsync(user, Token);
-
-        if (result.Succeeded)
-        {
-            LogEmailConfirmedViaUi(_logger, user.Id);
-
-            IsCompleted = true;
-            return;
-        }
-
-        if (result.Errors.Any(e => e.Code is "InvalidToken"))
-        {
-            ErrorMessage = InvalidOrExpiredLinkMessage;
-            return;
-        }
-
-        // Identity's text is English, so the page never prints it; the log keeps the codes (#1076).
-        LogEmailConfirmationFailedViaUi(_logger, user.Id, string.Join(", ", result.Errors.Select(e => e.Code)));
-        LinkWasGood = true;
-        ErrorMessage = ConfirmationFailedMessage;
     }
 
     [LoggerMessage(EventId = EventIds.EmailConfirmationFailed, Level = LogLevel.Warning, Message = "Email confirmation failed via UI for user {UserId}. Error codes: {ErrorCodes}")]

@@ -1,10 +1,10 @@
 using LotroKoniecDev.AuthSystem.API.Pages.Account;
+using LotroKoniecDev.AuthSystem.API.Services.Accounts;
 using LotroKoniecDev.AuthSystem.API.Services.ResponseTiming;
 using LotroKoniecDev.AuthSystem.API.Tests.Unit.Shared;
 using LotroKoniecDev.AuthSystem.Domain.Aggregates.ApplicationUsers.Entities;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 
@@ -118,6 +118,48 @@ public sealed class ConfirmEmailModelTests
         sut.ErrorMessage.ShouldBe(InvalidLinkMessage);
     }
 
+    /// <summary>
+    /// A mail program can cut the link, and such a link has no address or no token to check.
+    /// </summary>
+    [Theory]
+    [InlineData(null, "mailed-token")]
+    [InlineData("   ", "mailed-token")]
+    [InlineData(Email, null)]
+    [InlineData(Email, "   ")]
+    public async Task OnGet_ShouldSayTheLinkIsNotValid_WhenTheAddressOrTheTokenIsMissing(string? email, string? token)
+    {
+        // Arrange
+        ConfirmEmailModel sut = CreateSut();
+
+        // Act
+        Task getting = sut.OnGet(email, token);
+        _clock.Advance(ResponseTimeFloors.AccountLookup);
+        await getting.WaitAsync(CompletionTimeout);
+
+        // Assert
+        sut.ErrorMessage.ShouldBe("Link potwierdzający jest nieprawidłowy.");
+    }
+
+    [Fact]
+    public async Task OnGet_ShouldWriteItsLogLineBeforeTheFloorEnds_WhenIdentityRefusesAGoodLink()
+    {
+        // Arrange
+        ArrangeUnconfirmedAccount(linkVerifies: true);
+        ArrangeSaveRefusal("ConcurrencyFailure");
+        ConfirmEmailModel sut = CreateSut();
+
+        // Act
+        Task getting = sut.OnGet(Email, "mailed-token");
+        bool answeredBeforeTheFloor = getting.IsCompleted;
+        int[] loggedBeforeTheFloor = _logger.Entries.Select(entry => entry.EventId).ToArray();
+        _clock.Advance(ResponseTimeFloors.AccountLookup);
+        await getting.WaitAsync(CompletionTimeout);
+
+        // Assert
+        answeredBeforeTheFloor.ShouldBeFalse();
+        loggedBeforeTheFloor.ShouldBe([EventIds.EmailConfirmationFailed]);
+    }
+
     private void ArrangeUnconfirmedAccount(bool linkVerifies)
     {
         _store
@@ -150,18 +192,9 @@ public sealed class ConfirmEmailModelTests
 
     private ConfirmEmailModel CreateSut()
     {
-        UserManager<ApplicationUser> userManager = new(
-            _store,
-            Microsoft.Extensions.Options.Options.Create(new IdentityOptions()),
-            new PasswordHasher<ApplicationUser>(),
-            [],
-            [],
-            new UpperInvariantLookupNormalizer(),
-            new IdentityErrorDescriber(),
-            services: null!,
-            NullLogger<UserManager<ApplicationUser>>.Instance);
-        userManager.RegisterTokenProvider(TokenOptions.DefaultProvider, _tokenProvider);
+        EmailConfirmationService emailConfirmationService = new(
+            TestUserManager.Create(_store, _tokenProvider), new ResponseTimeFloor(_clock));
 
-        return new ConfirmEmailModel(userManager, new ResponseTimeFloor(_clock), _logger);
+        return new ConfirmEmailModel(emailConfirmationService, _logger);
     }
 }

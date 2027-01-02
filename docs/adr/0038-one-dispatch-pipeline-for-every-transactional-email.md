@@ -282,6 +282,8 @@ Recorded here, implemented by MSG-02..05 — this ADR changes no code.
   the dummy verify on every branch (decision 5) and stop minting tokens; the
   `DeletionScheduledAt` guard moves into the processor (decision 2), which also fixes the SSR
   page having skipped it.
+  > **Since 2027-01-02 (#862):** the handler and the page share `PasswordResetRequestService`, which
+  > writes the outbox row and runs the dummy verify.
 - **MSG-04 (#582):** `AccountDeletionScheduled(Guid)` + `AccountDeletionCancelled(Guid)` +
   processors + routing keys; `DeleteAccount` swaps send+unwind for an atomic outbox write with
   the stamp rotation folded into the same save (decision 2); `CancelAccountDeletion` swaps its

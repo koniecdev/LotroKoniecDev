@@ -123,6 +123,21 @@ public sealed class CompanionFileParserCategoryTests
     }
 
     [Fact]
+    public async Task ParseAsync_WithDeedWhoseCodeIsZero_ShouldKeepItLikeAnyOtherNumber()
+    {
+        // Arrange
+        CompanionCategoryList[] lists = [await ReadCategoryListAsync(DeedList)];
+
+        // Act: only the list of the items calls 0 "no category".
+        CompanionParseResult result = await ParseAsync(
+            $"<deeds><deed id=\"{Did}\" name=\"A\" rawName=\"key:1:2\" category=\"0\"/></deeds>", new DeedRecordMap(), lists);
+
+        // Assert
+        CategoriesOf(result).ShouldBe(["0"]);
+        result.Warnings.ShouldBe([new CompanionParseWarning("CatalogImport.CategoryWithoutName", NoNameMessage, 1, Did)]);
+    }
+
+    [Fact]
     public async Task ParseAsync_WithTwoCodesThatShareAKey_ShouldNameBoth()
     {
         // Arrange

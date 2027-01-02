@@ -9,7 +9,6 @@ using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Bases;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Factories;
 using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Account;
 using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Password;
-using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Register;
 using LotroKoniecDev.AuthSystem.Domain.Aggregates.ApplicationUsers.Entities;
 using LotroKoniecDev.AuthSystem.Persistence.DbContexts;
 using LotroKoniecDev.AuthSystem.Persistence.Outbox;
@@ -30,7 +29,7 @@ public sealed class EmailChangeEndpointTests : EndpointsTestBase
     [Fact]
     public async Task RequestEmailChange_ShouldReturnOkAndCommitOneOutboxRow_WhenTheRequestIsValid()
     {
-        RegisterRequest registerRequest = await RegisterAsync();
+        TestAccount registerRequest = await RegisterAsync();
         string accessToken = await GetAccessTokenAsync(registerRequest.Email, Password);
         string newEmail = UserFactory.GenerateUniqueEmail(Faker);
 
@@ -53,7 +52,7 @@ public sealed class EmailChangeEndpointTests : EndpointsTestBase
     [Fact]
     public async Task RequestEmailChange_ShouldSendTheLinkToTheNewAddressAndWarnTheOldOne()
     {
-        RegisterRequest registerRequest = await RegisterAsync();
+        TestAccount registerRequest = await RegisterAsync();
         string accessToken = await GetAccessTokenAsync(registerRequest.Email, Password);
         string newEmail = UserFactory.GenerateUniqueEmail(Faker);
 
@@ -72,7 +71,7 @@ public sealed class EmailChangeEndpointTests : EndpointsTestBase
     [Fact]
     public async Task RequestEmailChange_ShouldSendOnlyTheWarning_WhenThePasswordIsChangedBeforeTheMailLeaves()
     {
-        RegisterRequest registerRequest = await RegisterAsync();
+        TestAccount registerRequest = await RegisterAsync();
         string accessToken = await GetAccessTokenAsync(registerRequest.Email, Password);
         string newEmail = UserFactory.GenerateUniqueEmail(Faker);
         Guid messageId = await RequestChangeThatWaitsAsync(accessToken, newEmail);
@@ -89,7 +88,7 @@ public sealed class EmailChangeEndpointTests : EndpointsTestBase
     [Fact]
     public async Task RequestEmailChange_ShouldSendOnlyTheWarning_WhenThePasswordIsResetBeforeTheMailLeaves()
     {
-        RegisterRequest registerRequest = await RegisterAsync();
+        TestAccount registerRequest = await RegisterAsync();
         string accessToken = await GetAccessTokenAsync(registerRequest.Email, Password);
         string newEmail = UserFactory.GenerateUniqueEmail(Faker);
         Guid messageId = await RequestChangeThatWaitsAsync(accessToken, newEmail);
@@ -110,7 +109,7 @@ public sealed class EmailChangeEndpointTests : EndpointsTestBase
     [Fact]
     public async Task RequestEmailChange_ShouldStoreADigestOfTheSecurityStampAndNothingElseNew()
     {
-        RegisterRequest registerRequest = await RegisterAsync();
+        TestAccount registerRequest = await RegisterAsync();
         string accessToken = await GetAccessTokenAsync(registerRequest.Email, Password);
 
         await RequestChangeAsync(accessToken, UserFactory.GenerateUniqueEmail(Faker), Password);
@@ -134,7 +133,7 @@ public sealed class EmailChangeEndpointTests : EndpointsTestBase
     [Fact]
     public async Task RequestEmailChange_ShouldSendTheLink_WhenThePasswordCheckRenewsAnOldHash()
     {
-        RegisterRequest registerRequest = await RegisterAsync();
+        TestAccount registerRequest = await RegisterAsync();
         string accessToken = await GetAccessTokenAsync(registerRequest.Email, Password);
         string newEmail = UserFactory.GenerateUniqueEmail(Faker);
         await StorePasswordInAnOldFormatAsync(registerRequest.Email);
@@ -154,7 +153,7 @@ public sealed class EmailChangeEndpointTests : EndpointsTestBase
     [Fact]
     public async Task RequestEmailChange_ShouldLeaveTheAccountOnTheOldAddress_UntilTheLinkIsUsed()
     {
-        RegisterRequest registerRequest = await RegisterAsync();
+        TestAccount registerRequest = await RegisterAsync();
         string accessToken = await GetAccessTokenAsync(registerRequest.Email, Password);
         string newEmail = UserFactory.GenerateUniqueEmail(Faker);
 
@@ -172,7 +171,7 @@ public sealed class EmailChangeEndpointTests : EndpointsTestBase
     [Fact]
     public async Task RequestEmailChange_ShouldReturnProblemAndEnqueueNothing_WhenThePasswordIsWrong()
     {
-        RegisterRequest registerRequest = await RegisterAsync();
+        TestAccount registerRequest = await RegisterAsync();
         string accessToken = await GetAccessTokenAsync(registerRequest.Email, Password);
 
         HttpResponseMessage response = await RequestChangeAsync(
@@ -190,8 +189,8 @@ public sealed class EmailChangeEndpointTests : EndpointsTestBase
     [Fact]
     public async Task RequestEmailChange_ShouldAnswerAsForAFreeAddressAndNotifyTheOwner_WhenTheAddressBelongsToAnotherAccount()
     {
-        RegisterRequest registerRequest = await RegisterAsync();
-        RegisterRequest otherUser = await RegisterAsync();
+        TestAccount registerRequest = await RegisterAsync();
+        TestAccount otherUser = await RegisterAsync();
         string accessToken = await GetAccessTokenAsync(registerRequest.Email, Password);
         string freeEmail = UserFactory.GenerateUniqueEmail(Faker);
 
@@ -215,7 +214,7 @@ public sealed class EmailChangeEndpointTests : EndpointsTestBase
     [Fact]
     public async Task RequestEmailChange_ShouldReturnProblem_WhenTheAddressIsTheCallersOwn()
     {
-        RegisterRequest registerRequest = await RegisterAsync();
+        TestAccount registerRequest = await RegisterAsync();
         string accessToken = await GetAccessTokenAsync(registerRequest.Email, Password);
 
         HttpResponseMessage response = await RequestChangeAsync(
@@ -244,7 +243,7 @@ public sealed class EmailChangeEndpointTests : EndpointsTestBase
     [InlineData("spaces in@address.pl")]
     public async Task RequestEmailChange_ShouldReturnValidationProblem_WhenTheAddressIsMalformed(string newEmail)
     {
-        RegisterRequest registerRequest = await RegisterAsync();
+        TestAccount registerRequest = await RegisterAsync();
         string accessToken = await GetAccessTokenAsync(registerRequest.Email, Password);
 
         HttpResponseMessage response = await RequestChangeAsync(accessToken, newEmail, Password);
@@ -253,10 +252,10 @@ public sealed class EmailChangeEndpointTests : EndpointsTestBase
         (await CountOutboxRowsAsync(nameof(EmailChangeRequested))).ShouldBe(0);
     }
 
-    private async Task<RegisterRequest> RegisterAsync()
+    private async Task<TestAccount> RegisterAsync()
     {
-        (RegisterRequest request, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
-            ApiClient, Faker, AccountConfirmationEmailSpy, Password);
+        (TestAccount request, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
+            ApiClient, Faker, Password);
         return request;
     }
 

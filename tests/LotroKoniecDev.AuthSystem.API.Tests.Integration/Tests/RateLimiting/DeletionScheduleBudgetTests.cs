@@ -7,7 +7,6 @@ using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Bases;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Factories;
 using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Account;
 using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Password;
-using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Register;
 using LotroKoniecDev.AuthSystem.Domain.Aggregates.ApplicationUsers.Entities;
 using LotroKoniecDev.AuthSystem.Persistence.DbContexts;
 using LotroKoniecDev.SharedKernel.StronglyTypedIds;
@@ -36,8 +35,8 @@ public sealed class DeletionScheduleBudgetTests : EndpointsTestBase
     public async Task DeleteAccount_ShouldScheduleAgainAfterACancel_AndRefuseTheScheduleAfterTheBudget()
     {
         // Arrange
-        (RegisterRequest registerRequest, IdentityId identityId) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, Password);
+        (TestAccount registerRequest, IdentityId identityId) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, Password);
         string accessToken = await GetAccessTokenAsync(registerRequest.Email, Password);
 
         // Act: schedule and cancel as many times as the budget allows, the way a person who changes
@@ -66,8 +65,8 @@ public sealed class DeletionScheduleBudgetTests : EndpointsTestBase
     public async Task DeleteAccount_ShouldNotSpendTheScheduleBudget_WhenThePasswordIsWrong()
     {
         // Arrange
-        (RegisterRequest registerRequest, IdentityId identityId) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, Password);
+        (TestAccount registerRequest, IdentityId identityId) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, Password);
         string accessToken = await GetAccessTokenAsync(registerRequest.Email, Password);
 
         HttpStatusCode[] typos = new HttpStatusCode[PermitLimit + 1];
@@ -93,8 +92,8 @@ public sealed class DeletionScheduleBudgetTests : EndpointsTestBase
     {
         // Arrange: one permit goes on the first schedule. An access token already issued keeps working
         // after it, so the same caller can ask again while the deletion is pending.
-        (RegisterRequest registerRequest, IdentityId identityId) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, Password);
+        (TestAccount registerRequest, IdentityId identityId) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, Password);
         string accessToken = await GetAccessTokenAsync(registerRequest.Email, Password);
 
         (await ScheduleAsync(registerRequest.Email, accessToken, Password)).ShouldBe(HttpStatusCode.NoContent);

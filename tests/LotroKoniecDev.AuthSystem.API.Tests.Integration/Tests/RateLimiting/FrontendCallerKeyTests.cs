@@ -6,7 +6,6 @@ using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Bases;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Factories;
 using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Account;
-using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Register;
 using LotroKoniecDev.Hateoas.Abstractions;
 
 namespace LotroKoniecDev.AuthSystem.API.Tests.Integration.Tests.RateLimiting;
@@ -62,10 +61,10 @@ public sealed class FrontendCallerKeyTests : EndpointsTestBase
     {
         // Arrange: both users reach the auth API through the same frontend container. One of them
         // spends a whole bucket on a login and account page views, the way #819 describes.
-        (RegisterRequest heavyUser, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, Password);
-        (RegisterRequest bystander, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, Password);
+        (TestAccount heavyUser, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, Password);
+        (TestAccount bystander, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, Password);
         using WebApplicationFactory<Program> limitedHost = CreateRateLimitedHost();
         using HttpClient client = limitedHost.CreateClient();
         Caller heavyVisitor = Caller.ThroughTheFrontend("203.0.113.10");
@@ -95,8 +94,8 @@ public sealed class FrontendCallerKeyTests : EndpointsTestBase
     public async Task ProvenVisitorCalls_ShouldNotSpendTheFrontendContainersOwnBucket()
     {
         // Arrange: a visitor spends a whole bucket through the frontend
-        (RegisterRequest user, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, Password);
+        (TestAccount user, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, Password);
         using WebApplicationFactory<Program> limitedHost = CreateRateLimitedHost();
         using HttpClient client = limitedHost.CreateClient();
         Caller visitor = Caller.ThroughTheFrontend("203.0.113.20");

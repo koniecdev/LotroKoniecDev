@@ -336,7 +336,8 @@ groups:
         execErrState: Error
 
       # A sign-in by an account that has not confirmed its e-mail yet (#1510). It is often the only
-      # trace of a confirmation mail that never arrived. The owner chose no threshold, so every attempt
+      # trace of a confirmation mail that never arrived. Only an account made before #1151 can be in that
+      # state (ADR-0093). The owner chose no threshold, so every attempt
       # fires. One alert instance per account, so the rule's history names each of them.
       - uid: lotro-unconfirmed-sign-in
         title: LOTRO — an account that has not confirmed its e-mail tried to sign in
@@ -357,8 +358,9 @@ groups:
             last attempt, which does not mean the confirmation mail arrived. It does not fire for a person
             who never tries to sign in, one who only asks for a new link on the resend page, a wrong
             password, or an account locked after 5 wrong passwords (for 5 minutes even the right
-            password is logged as a lockout). Anyone can fire it with an unconfirmed account of
-            their own.
+            password is logged as a lockout). Only an account made before #1151 can fire it: since then
+            an account is made behind the mailed link and starts confirmed, so a person whose sign-up
+            mail is lost has no account and never shows here.
         data:
           - refId: A
             relativeTimeRange: { from: 3600, to: 0 }

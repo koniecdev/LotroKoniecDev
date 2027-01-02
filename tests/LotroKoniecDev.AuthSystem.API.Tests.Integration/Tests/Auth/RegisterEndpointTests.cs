@@ -1,442 +1,346 @@
+using System.Data.Common;
 using System.Text.Json.Nodes;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
+using LotroKoniecDev.AuthSystem.API.BackgroundServices;
 using LotroKoniecDev.AuthSystem.API.Outbox;
+using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Bases;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Factories;
 using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Register;
-using LotroKoniecDev.AuthSystem.Domain.Aggregates.ApplicationUsers.Entities;
+using LotroKoniecDev.AuthSystem.Persistence;
 using LotroKoniecDev.AuthSystem.Persistence.DbContexts;
-using LotroKoniecDev.SharedKernel.StronglyTypedIds;
+using LotroKoniecDev.AuthSystem.Persistence.Outbox;
 
 namespace LotroKoniecDev.AuthSystem.API.Tests.Integration.Tests.Auth;
 
+/// <summary>
+/// The sign-up form's API twin (ADR-0093). It queues one message for every address, so the answer, and the
+/// commands behind it, are the same whatever the address is.
+/// </summary>
 public sealed class RegisterEndpointTests : EndpointsTestBase
 {
+    private static readonly Uri RegisterEndpoint = new("auth/register", UriKind.Relative);
+
     public RegisterEndpointTests(AuthSystemApiFactory appFactory) : base(appFactory) { }
 
     [Fact]
-    public async Task Register_ShouldReturnAcceptedWithNoBodyAndSendTheConfirmation_WhenValidDataIsProvided()
+    public async Task Register_ShouldAcceptAndMailTheLinkButCreateNoAccount_WhenTheAddressIsFree()
     {
         // Arrange
-        RegisterRequest request = UserFactory.GenerateRandomRegisterRequest(Faker);
+        RegisterRequest request = NewRequest();
 
         // Act
-        HttpResponseMessage response = await ApiClient.Http.PostAsJsonAsync(
-            new Uri("auth/register", UriKind.Relative), request);
+        using HttpResponseMessage response = await ApiClient.Http.PostAsJsonAsync(RegisterEndpoint, request);
 
         // Assert
         response.StatusCode.ShouldBe(HttpStatusCode.Accepted);
         (await response.Content.ReadAsStringAsync()).ShouldBeEmpty();
-        await AccountConfirmationEmailSpy.WaitForCaptureAsync(request.Email);
-        AccountConfirmationEmailSpy.ConfirmationEmailsTo(request.Email).ShouldHaveSingleItem();
+
+        await AccountConfirmationEmailSpy.WaitForRegistrationLinkAsync(request.Email);
+        AccountConfirmationEmailSpy.RegistrationLinkEmailsTo(request.Email).ShouldHaveSingleItem();
+        AccountConfirmationEmailSpy.RegistrationAttemptedNoticeCountTo(request.Email).ShouldBe(0);
+        (await AccountExistsOnAsync(request.Email)).ShouldBeFalse();
     }
 
-    [Fact]
-    public async Task Register_ShouldAnswerAsForAFreeAddressAndNotifyTheOwner_WhenEmailAlreadyExists()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Register_ShouldAnswerAsForAFreeAddressAndNotifyTheOwner_WhenTheAddressHasAnAccount(
+        bool inOtherLetterCase)
     {
         // Arrange
-        (RegisterRequest existingRequest, IdentityId existingId) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy);
-
-        RegisterRequest freeRequest = UserFactory.GenerateRandomRegisterRequest(Faker);
-        RegisterRequest duplicateRequest = UserFactory.GenerateRandomRegisterRequest(Faker) with
-        {
-            Email = existingRequest.Email
-        };
+        (TestAccount existing, _) = await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker);
+        string typedEmail = inOtherLetterCase ? existing.Email.ToUpperInvariant() : existing.Email;
 
         // Act
-        using HttpResponseMessage takenResponse = await ApiClient.Http.PostAsJsonAsync(
-            new Uri("auth/register", UriKind.Relative), duplicateRequest);
-        using HttpResponseMessage freeResponse = await ApiClient.Http.PostAsJsonAsync(
-            new Uri("auth/register", UriKind.Relative), freeRequest);
+        using HttpResponseMessage takenResponse =
+            await ApiClient.Http.PostAsJsonAsync(RegisterEndpoint, NewRequest(typedEmail));
+        using HttpResponseMessage freeResponse =
+            await ApiClient.Http.PostAsJsonAsync(RegisterEndpoint, NewRequest());
 
         // Assert
+        takenResponse.StatusCode.ShouldBe(HttpStatusCode.Accepted);
         takenResponse.StatusCode.ShouldBe(freeResponse.StatusCode);
         (await takenResponse.Content.ReadAsStringAsync()).ShouldBe(await freeResponse.Content.ReadAsStringAsync());
         takenResponse.Content.Headers.ContentType.ShouldBe(freeResponse.Content.Headers.ContentType);
 
-        await AccountConfirmationEmailSpy.WaitForRegistrationAttemptedCaptureAsync(existingRequest.Email);
-        await AccountConfirmationEmailSpy.WaitForCaptureAsync(freeRequest.Email);
-        AccountConfirmationEmailSpy.RegistrationAttemptedNoticeCountTo(existingRequest.Email).ShouldBe(1);
-        AccountConfirmationEmailSpy.RegistrationAttemptedNoticeCountTo(freeRequest.Email).ShouldBe(0);
-
-        await using AsyncServiceScope scope = Factory.Services.CreateAsyncScope();
-        AuthDbContext db = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
-        (await db.Users.AnyAsync(user => user.UserName == duplicateRequest.Username)).ShouldBeFalse();
-        (await db.Users.SingleAsync(user => user.NormalizedEmail == existingRequest.Email.ToUpperInvariant()))
-            .Id.ShouldBe(existingId.Value);
+        await AccountConfirmationEmailSpy.WaitForRegistrationAttemptedCaptureAsync(existing.Email);
+        AccountConfirmationEmailSpy.RegistrationAttemptedNoticeCountTo(existing.Email).ShouldBe(1);
+        AccountConfirmationEmailSpy.RegistrationLinkEmailsTo(typedEmail).ShouldBeEmpty();
     }
 
+    /// <summary>
+    /// A reserved address (#684) has no account to tell, so it gets no mail, and the caller cannot see that.
+    /// </summary>
     [Fact]
-    public async Task Register_ShouldQueueNoSecondConfirmation_WhenTheAddressIsAlreadyRegistered()
-    {
-        // Arrange: one address registers once (ADR-0055), and the account stays unconfirmed, the state a
-        // flood would keep registering against. The per-inbox budget is in MailboxBudgetTests.
-        (RegisterRequest existingRequest, _) =
-            await UserFactory.RegisterRandomUserUnconfirmedAsync(ApiClient, Faker, AccountConfirmationEmailSpy);
-        int rowsAfterFirst = await CountConfirmationRowsAsync();
-
-        string[] repeats = [existingRequest.Email, existingRequest.Email.ToUpperInvariant()];
-
-        // Act
-        foreach (string email in repeats)
-        {
-            RegisterRequest duplicateRequest = UserFactory.GenerateRandomRegisterRequest(Faker) with { Email = email };
-            using HttpResponseMessage response = await ApiClient.Http.PostAsJsonAsync(
-                new Uri("auth/register", UriKind.Relative), duplicateRequest);
-            response.StatusCode.ShouldBe(HttpStatusCode.Accepted);
-        }
-
-        // Assert
-        rowsAfterFirst.ShouldBe(1);
-        (await CountConfirmationRowsAsync()).ShouldBe(rowsAfterFirst);
-    }
-
-    [Fact]
-    public async Task Register_ShouldNotifyTheOwnerAndCreateNoAccount_WhenEmailDiffersOnlyByCase()
+    public async Task Register_ShouldAnswerAsForAFreeAddressAndMailNobody_WhenTheAddressIsReserved()
     {
         // Arrange
-        (RegisterRequest existingRequest, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy);
-
-        string caseVariantEmail = existingRequest.Email.ToUpperInvariant();
-        caseVariantEmail.ShouldNotBe(existingRequest.Email);
-
-        RegisterRequest duplicateRequest = UserFactory.GenerateRandomRegisterRequest(Faker) with
-        {
-            Email = caseVariantEmail
-        };
+        string reservedEmail = await ReserveAnAddressAsync();
 
         // Act
-        HttpResponseMessage response = await ApiClient.Http.PostAsJsonAsync(
-            new Uri("auth/register", UriKind.Relative), duplicateRequest);
+        using HttpResponseMessage response =
+            await ApiClient.Http.PostAsJsonAsync(RegisterEndpoint, NewRequest(reservedEmail));
 
         // Assert
         response.StatusCode.ShouldBe(HttpStatusCode.Accepted);
-        await AccountConfirmationEmailSpy.WaitForRegistrationAttemptedCaptureAsync(existingRequest.Email);
-        AccountConfirmationEmailSpy.RegistrationAttemptedNoticeCountTo(caseVariantEmail).ShouldBe(0);
+        (await response.Content.ReadAsStringAsync()).ShouldBeEmpty();
 
-        await using AsyncServiceScope scope = Factory.Services.CreateAsyncScope();
-        AuthDbContext db = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
-        (await db.Users.AnyAsync(user => user.UserName == duplicateRequest.Username)).ShouldBeFalse();
+        OutboxMessage? sent = await OutboxAssertions.WaitForOutboxRowAsync(
+            Factory, row => row.Type == nameof(RegistrationRequested) && row.IsProcessed());
+        sent.ShouldNotBeNull();
+        (await OutboxAssertions.WaitForInboxRowsAsync(Factory, sent.Id)).ShouldBe(1);
+        AccountConfirmationEmailSpy.RegistrationLinkEmailsTo(reservedEmail).ShouldBeEmpty();
+        AccountConfirmationEmailSpy.RegistrationAttemptedNoticeCountTo(reservedEmail).ShouldBe(0);
     }
 
     /// <summary>
-    /// The username is checked before the address, so a known taken username tells nothing about the
-    /// address it is paired with: both answer "username taken" (#860).
+    /// The heart of ADR-0093: what the request never reads, no answer and no time can give away. No relay on
+    /// this host, because the mail worker does read the accounts.
     /// </summary>
-    [Fact]
-    public async Task Register_ShouldAnswerUsernameTakenWhetherOrNotTheAddressIsTaken_WhenUsernameAlreadyExists()
-    {
-        // Arrange
-        (RegisterRequest existingRequest, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy);
-        (RegisterRequest otherAccount, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy);
-
-        RegisterRequest withFreeAddress = UserFactory.GenerateRandomRegisterRequest(Faker) with
-        {
-            Username = existingRequest.Username
-        };
-        RegisterRequest withTakenAddress = withFreeAddress with { Email = otherAccount.Email };
-
-        // Act
-        using HttpResponseMessage freeAddressResponse = await ApiClient.Http.PostAsJsonAsync(
-            new Uri("auth/register", UriKind.Relative), withFreeAddress);
-        using HttpResponseMessage takenAddressResponse = await ApiClient.Http.PostAsJsonAsync(
-            new Uri("auth/register", UriKind.Relative), withTakenAddress);
-
-        // Assert
-        freeAddressResponse.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
-        takenAddressResponse.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
-        (await freeAddressResponse.Content.ReadAsStringAsync()).ShouldContain("Auth.UserAlreadyExistsByUsername");
-        (await takenAddressResponse.Content.ReadAsStringAsync()).ShouldContain("Auth.UserAlreadyExistsByUsername");
-        (await CountNoticeRowsAsync()).ShouldBe(0);
-    }
-
-    /// <summary>
-    /// The breach check runs before the address is looked up, so a leaked password gets the same refusal
-    /// for a taken address as for a free one (#860).
-    /// </summary>
-    [Fact]
-    public async Task Register_ShouldRefuseTheLeakedPassword_WhenTheAddressAlreadyHasAnAccount()
-    {
-        // Arrange
-        (RegisterRequest existingRequest, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy);
-        RegisterRequest request = UserFactory.GenerateRandomRegisterRequest(Faker) with
-        {
-            Email = existingRequest.Email
-        };
-        Factory.PwnedPasswords.MarkBreached(request.Password);
-
-        // Act
-        HttpResponseMessage response = await ApiClient.Http.PostAsJsonAsync(
-            new Uri("auth/register", UriKind.Relative), request);
-
-        // Assert
-        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
-        using JsonDocument json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-        json.RootElement.GetProperty("errorCode").GetString().ShouldBe("Auth.PasswordFoundInBreaches");
-        (await CountNoticeRowsAsync()).ShouldBe(0);
-    }
-
-    [Fact]
-    public async Task Register_ShouldReturnUnprocessableEntity_WhenUsernameAlreadyExists()
-    {
-        // Arrange
-        (RegisterRequest existingRequest, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy);
-
-        RegisterRequest duplicateRequest = new(
-            existingRequest.Username,
-            Faker.Internet.Email(),
-            "TestPass1!",
-            AcceptedPrivacyPolicy: true,
-            AcceptedTermsOfService: true);
-
-        // Act
-        HttpResponseMessage response = await ApiClient.Http.PostAsJsonAsync(
-            new Uri("auth/register", UriKind.Relative), duplicateRequest);
-
-        // Assert
-        response.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
-    }
-
-    [Fact]
-    public async Task Register_ShouldReturnUnprocessableEntity_WhenUsernameDiffersOnlyByCase()
-    {
-        // Arrange: Identity normalization makes the handle uniqueness case-insensitive (ADR-0022)
-        (RegisterRequest existingRequest, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy);
-
-        string caseVariantUsername = existingRequest.Username.ToUpperInvariant();
-        caseVariantUsername.ShouldNotBe(existingRequest.Username);
-
-        RegisterRequest duplicateRequest = new(
-            caseVariantUsername,
-            Faker.Internet.Email(),
-            "TestPass1!",
-            AcceptedPrivacyPolicy: true,
-            AcceptedTermsOfService: true);
-
-        // Act
-        HttpResponseMessage response = await ApiClient.Http.PostAsJsonAsync(
-            new Uri("auth/register", UriKind.Relative), duplicateRequest);
-
-        // Assert
-        response.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
-        string content = await response.Content.ReadAsStringAsync();
-        content.ShouldContain("Auth.UserAlreadyExistsByUsername");
-    }
-
     [Theory]
-    [InlineData("kasia 92")]
-    [InlineData("kasia.92")]
-    [InlineData("kasia_92")]
-    [InlineData("kasia@92")]
-    [InlineData("kaśka92")]
-    [InlineData("kasia-92")]
-    [InlineData("kasia92\n")] // .NET's $ matches before a trailing \n, so the pattern needs \A and \z to reject this
-    [InlineData(" kasia92")]
-    public async Task Register_ShouldReturnBadRequestWithCharsetMessage_WhenUsernameHasIllegalCharacters(
-        string username)
+    [InlineData(AddressState.Free)]
+    [InlineData(AddressState.Taken)]
+    [InlineData(AddressState.Reserved)]
+    public async Task Register_ShouldNeverTouchTheAccountsAndQueueOneMessage_WhateverTheAddressIs(AddressState state)
     {
         // Arrange
-        RegisterRequest request = new(
-            username,
-            Faker.Internet.Email(),
-            "TestPass1!",
-            AcceptedPrivacyPolicy: true,
-            AcceptedTermsOfService: true);
+        string email = state switch
+        {
+            AddressState.Free => UserFactory.GenerateUniqueEmail(Faker),
+            AddressState.Taken => (await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker)).Account.Email,
+            AddressState.Reserved => await ReserveAnAddressAsync(),
+            _ => throw new ArgumentOutOfRangeException(nameof(state), state, null)
+        };
+
+        CommandRecorder recorder = new();
+        await using WebApplicationFactory<Program> host = Factory.WithWebHostBuilder(builder =>
+            builder.ConfigureTestServices(services =>
+            {
+                AuthSystemApiFactory.RemoveHostedService<OutboxRelay>(services);
+                services.ConfigureDbContext<AuthDbContext>(options => options.AddInterceptors(recorder));
+            }));
+        using HttpClient client = host.CreateClient();
+        recorder.Clear();
 
         // Act
-        HttpResponseMessage response = await ApiClient.Http.PostAsJsonAsync(
-            new Uri("auth/register", UriKind.Relative), request);
-
-        // Assert: the explicit validator message, never Identity's raw English error surfacing late
-        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
-        string content = await response.Content.ReadAsStringAsync();
-        content.ShouldContain("Username may contain only letters and digits, without spaces.");
-        content.ShouldContain("RegisterUser.Validation");
-        content.ShouldNotContain("Auth.RegistrationFailed");
-    }
-
-    [Theory]
-    [InlineData("kasia92")]
-    [InlineData("KASIA92")]
-    public async Task Register_ShouldReturnAccepted_WhenUsernameIsAlphanumeric(string username)
-    {
-        // Arrange
-        RegisterRequest request = new(
-            username,
-            Faker.Internet.Email(),
-            "TestPass1!",
-            AcceptedPrivacyPolicy: true,
-            AcceptedTermsOfService: true);
-
-        // Act
-        HttpResponseMessage response = await ApiClient.Http.PostAsJsonAsync(
-            new Uri("auth/register", UriKind.Relative), request);
+        using HttpResponseMessage response = await client.PostAsJsonAsync(RegisterEndpoint, NewRequest(email));
 
         // Assert
-        await response.EnsureSuccessWithDetailsAsync();
         response.StatusCode.ShouldBe(HttpStatusCode.Accepted);
-    }
-
-    [Fact]
-    public async Task Register_ShouldReturnBadRequest_WhenPrivacyPolicyNotAccepted()
-    {
-        // Arrange
-        RegisterRequest request = new(
-            Faker.Random.AlphaNumeric(16),
-            Faker.Internet.Email(),
-            "TestPass1!",
-            AcceptedPrivacyPolicy: false,
-            AcceptedTermsOfService: true);
-
-        // Act
-        HttpResponseMessage response = await ApiClient.Http.PostAsJsonAsync(
-            new Uri("auth/register", UriKind.Relative), request);
-
-        // Assert
-        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
-    }
-
-    [Fact]
-    public async Task Register_ShouldReturnBadRequest_WhenTermsOfServiceNotAccepted()
-    {
-        // Arrange
-        RegisterRequest request = new(
-            Faker.Random.AlphaNumeric(16),
-            Faker.Internet.Email(),
-            "TestPass1!",
-            AcceptedPrivacyPolicy: true,
-            AcceptedTermsOfService: false);
-
-        // Act
-        HttpResponseMessage response = await ApiClient.Http.PostAsJsonAsync(
-            new Uri("auth/register", UriKind.Relative), request);
-
-        // Assert
-        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
-        string content = await response.Content.ReadAsStringAsync();
-        content.ShouldContain("You must accept the terms of service to register.");
+        string command = recorder.Commands.ShouldHaveSingleItem();
+        command.ShouldContain($"INSERT INTO {DatabaseSchemas.Auth}.\"OutboxMessages\"");
+        (await OutboxAssertions.CountOutboxRowsAsync(Factory, nameof(RegistrationRequested))).ShouldBe(1);
     }
 
     /// <summary>
-    /// The account runs on the contract, so registration neither asks for a data-processing consent nor
-    /// stores one, whatever an older client still sends for it (#1073).
+    /// Sent rows stay for ever (ADR-0037 §6) and an erasure finds them by an account id, which this message
+    /// does not have.
     /// </summary>
     [Theory]
-    [InlineData(null)]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task Register_ShouldStoreNoDataProcessingConsent_WhenTheClientSendsAnyValueOrNone(
-        bool? acceptedDataProcessingConsent)
+    [InlineData(AddressState.Free)]
+    [InlineData(AddressState.Taken)]
+    [InlineData(AddressState.Reserved)]
+    public async Task Register_ShouldLeaveNoTypedAddressInTheOutbox_OnceTheMessageIsSent(AddressState state)
     {
         // Arrange
-        RegisterRequest request = UserFactory.GenerateRandomRegisterRequest(Faker);
+        string email = state switch
+        {
+            AddressState.Free => UserFactory.GenerateUniqueEmail(Faker),
+            AddressState.Taken => (await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker)).Account.Email,
+            AddressState.Reserved => await ReserveAnAddressAsync(),
+            _ => throw new ArgumentOutOfRangeException(nameof(state), state, null)
+        };
+
+        // Act
+        using HttpResponseMessage response = await ApiClient.Http.PostAsJsonAsync(RegisterEndpoint, NewRequest(email));
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.Accepted);
+        OutboxMessage? sent = await OutboxAssertions.WaitForOutboxRowAsync(
+            Factory, row => row.Type == nameof(RegistrationRequested) && row.IsProcessed());
+        sent.ShouldNotBeNull();
+        sent.Payload.ShouldBe("{}");
+    }
+
+    /// <summary>
+    /// A client written before #1151 still sends a username and a password. Both are ignored: the person gets
+    /// the new mail, and a bad password refuses nothing.
+    /// </summary>
+    [Fact]
+    public async Task Register_ShouldIgnoreAUsernameAndAPassword_WhenAnOlderClientStillSendsThem()
+    {
+        // Arrange
+        RegisterRequest request = NewRequest();
         JsonObject body = JsonSerializer.SerializeToNode(request, ApiClient.JsonOptions)!.AsObject();
-        if (acceptedDataProcessingConsent is { } sentValue)
-        {
-            body["acceptedDataProcessingConsent"] = sentValue;
-        }
+        body["username"] = "kasia 92";
+        body["password"] = "weak";
 
         // Act
-        HttpResponseMessage response = await ApiClient.Http.PostAsJsonAsync(
-            new Uri("auth/register", UriKind.Relative), body);
+        using HttpResponseMessage response = await ApiClient.Http.PostAsJsonAsync(RegisterEndpoint, body);
 
         // Assert
-        await response.EnsureSuccessWithDetailsAsync();
         response.StatusCode.ShouldBe(HttpStatusCode.Accepted);
-
-        await using AsyncServiceScope scope = Factory.Services.CreateAsyncScope();
-        AuthDbContext db = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
-        ApplicationUser user = await db.Users
-            .AsNoTracking()
-            .SingleAsync(candidate => candidate.UserName == request.Username);
-        user.DataProcessingConsentGiven.ShouldBeFalse();
-        user.DataProcessingConsentDate.ShouldBeNull();
+        await AccountConfirmationEmailSpy.WaitForRegistrationLinkAsync(request.Email);
     }
 
-    [Fact]
-    public async Task Register_ShouldReturnBadRequest_WhenPasswordIsTooWeak()
+    [Theory]
+    [InlineData("")]
+    [InlineData("not-an-address")]
+    [InlineData("kasia@example.com\n")]
+    public async Task Register_ShouldReturnBadRequestAndQueueNothing_WhenTheAddressIsNotValid(string email)
     {
-        // Arrange
-        RegisterRequest request = UserFactory.GenerateRandomRegisterRequest(Faker, password: "weak");
-
         // Act
-        HttpResponseMessage response = await ApiClient.Http.PostAsJsonAsync(
-            new Uri("auth/register", UriKind.Relative), request);
-
-        // Assert
-        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
-    }
-
-    /// <summary>
-    /// The notice is committed before the answer is sent, so a count right after the answer is final.
-    /// </summary>
-    private async Task<int> CountNoticeRowsAsync()
-    {
-        await using AsyncServiceScope scope = Factory.Services.CreateAsyncScope();
-        AuthDbContext db = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
-
-        return await db.OutboxMessages
-            .AsNoTracking()
-            .CountAsync(row => row.Type == nameof(RegistrationAttemptedOnExistingAccount));
-    }
-
-    private async Task<int> CountConfirmationRowsAsync()
-    {
-        await using AsyncServiceScope scope = Factory.Services.CreateAsyncScope();
-        AuthDbContext db = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
-
-        return await db.OutboxMessages
-            .AsNoTracking()
-            .CountAsync(row => row.Type == nameof(EmailConfirmationRequested));
-    }
-
-    [Fact]
-    public async Task Register_ShouldRefuseThePasswordAndCreateNoAccount_WhenItAppearsInDataBreaches()
-    {
-        // Arrange
-        RegisterRequest request = UserFactory.GenerateRandomRegisterRequest(Faker);
-        Factory.PwnedPasswords.MarkBreached(request.Password);
-
-        // Act
-        HttpResponseMessage response = await ApiClient.Http.PostAsJsonAsync(
-            new Uri("auth/register", UriKind.Relative), request);
+        using HttpResponseMessage response = await ApiClient.Http.PostAsJsonAsync(RegisterEndpoint, NewRequest(email));
 
         // Assert
         response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         using JsonDocument json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-        json.RootElement.GetProperty("errorCode").GetString().ShouldBe("Auth.PasswordFoundInBreaches");
+        json.RootElement.GetProperty("errorCode").GetString().ShouldBe("RequestRegistration.Validation");
+        (await OutboxAssertions.CountOutboxRowsAsync(Factory, nameof(RegistrationRequested))).ShouldBe(0);
+    }
 
+    [Fact]
+    public async Task Register_ShouldReturnBadRequestAndQueueNothing_WhenTheBodyHasNoAddress()
+    {
+        // Act
+        using HttpResponseMessage response = await ApiClient.Http.PostAsJsonAsync(
+            RegisterEndpoint, new { acceptedPrivacyPolicy = true, acceptedTermsOfService = true });
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        using JsonDocument json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        json.RootElement.GetProperty("errorCode").GetString().ShouldBe("RequestRegistration.Validation");
+        (await OutboxAssertions.CountOutboxRowsAsync(Factory, nameof(RegistrationRequested))).ShouldBe(0);
+    }
+
+    [Theory]
+    [InlineData(250, HttpStatusCode.Accepted, 1)]
+    [InlineData(251, HttpStatusCode.BadRequest, 0)]
+    public async Task Register_ShouldRefuseTheAddress_OnlyWhenItIsOverTheLengthLimit(
+        int length,
+        HttpStatusCode expectedStatusCode,
+        int expectedMessages)
+    {
+        // Arrange
+        string email = UserFactory.GenerateUniqueEmail(Faker).PadLeft(length, 'a');
+
+        // Act
+        using HttpResponseMessage response = await ApiClient.Http.PostAsJsonAsync(RegisterEndpoint, NewRequest(email));
+
+        // Assert
+        response.StatusCode.ShouldBe(expectedStatusCode);
+        (await OutboxAssertions.CountOutboxRowsAsync(Factory, nameof(RegistrationRequested))).ShouldBe(expectedMessages);
+    }
+
+    [Theory]
+    [InlineData(false, true, "You must accept the privacy policy to register.")]
+    [InlineData(true, false, "You must accept the terms of service to register.")]
+    public async Task Register_ShouldReturnBadRequestAndQueueNothing_WhenADocumentIsNotAccepted(
+        bool acceptedPrivacyPolicy,
+        bool acceptedTermsOfService,
+        string expectedMessage)
+    {
+        // Arrange
+        RegisterRequest request = NewRequest() with
+        {
+            AcceptedPrivacyPolicy = acceptedPrivacyPolicy,
+            AcceptedTermsOfService = acceptedTermsOfService
+        };
+
+        // Act
+        using HttpResponseMessage response = await ApiClient.Http.PostAsJsonAsync(RegisterEndpoint, request);
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await response.Content.ReadAsStringAsync()).ShouldContain(expectedMessage);
+        (await OutboxAssertions.CountOutboxRowsAsync(Factory, nameof(RegistrationRequested))).ShouldBe(0);
+    }
+
+    public enum AddressState
+    {
+        Free,
+        Taken,
+        Reserved
+    }
+
+    private RegisterRequest NewRequest(string? email = null) => new(
+        email ?? UserFactory.GenerateUniqueEmail(Faker),
+        AcceptedPrivacyPolicy: true,
+        AcceptedTermsOfService: true);
+
+    private async Task<string> ReserveAnAddressAsync()
+    {
+        (TestAccount holder, _) = await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker);
+        string reservedEmail = UserFactory.GenerateUniqueEmail(Faker);
+        await AccountStateFactory.ReserveAddressAsync(Factory.Services, holder.Email, reservedEmail);
+        return reservedEmail;
+    }
+
+    private async Task<bool> AccountExistsOnAsync(string email)
+    {
         await using AsyncServiceScope scope = Factory.Services.CreateAsyncScope();
         AuthDbContext db = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
-        (await db.Users.AnyAsync(user => user.UserName == request.Username)).ShouldBeFalse();
+        return await db.Users.AsNoTracking().AnyAsync(user => user.NormalizedEmail == email.ToUpperInvariant());
     }
 
     /// <summary>
-    /// ADR-0066: a breach service that is down lets the password through instead of taking registration
-    /// down. The password here is one the service would refuse.
+    /// Every command EF Core runs as a reader, which covers each query and each save of this app.
     /// </summary>
-    [Fact]
-    public async Task Register_ShouldCreateTheAccount_WhenThePwnedPasswordsServiceIsDown()
+    private sealed class CommandRecorder : DbCommandInterceptor
     {
-        // Arrange
-        RegisterRequest request = UserFactory.GenerateRandomRegisterRequest(Faker);
-        Factory.PwnedPasswords.MarkBreached(request.Password);
-        Factory.PwnedPasswords.TakeDown();
+        private readonly Lock _lock = new();
+        private readonly List<string> _commands = [];
 
-        // Act
-        HttpResponseMessage response = await ApiClient.Http.PostAsJsonAsync(
-            new Uri("auth/register", UriKind.Relative), request);
+        public IReadOnlyList<string> Commands
+        {
+            get
+            {
+                lock (_lock)
+                {
+                    return [.. _commands];
+                }
+            }
+        }
 
-        // Assert
-        await response.EnsureSuccessWithDetailsAsync();
-        response.StatusCode.ShouldBe(HttpStatusCode.Accepted);
+        public void Clear()
+        {
+            lock (_lock)
+            {
+                _commands.Clear();
+            }
+        }
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command,
+            CommandEventData eventData,
+            InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default)
+        {
+            Record(command);
+            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+        }
+
+        public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
+            DbCommand command,
+            CommandEventData eventData,
+            InterceptionResult<int> result,
+            CancellationToken cancellationToken = default)
+        {
+            Record(command);
+            return base.NonQueryExecutingAsync(command, eventData, result, cancellationToken);
+        }
+
+        private void Record(DbCommand command)
+        {
+            lock (_lock)
+            {
+                _commands.Add(command.CommandText);
+            }
+        }
     }
 }

@@ -6,7 +6,6 @@ using LotroKoniecDev.AuthSystem.API.BackgroundServices;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Bases;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Factories;
-using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Register;
 using LotroKoniecDev.SharedKernel.Authorization;
 using LotroKoniecDev.SharedKernel.StronglyTypedIds;
 
@@ -22,8 +21,8 @@ public sealed class UserInfoEndpointTests : EndpointsTestBase
     public async Task UserInfo_ShouldReturnTheUsersClaims_WhenTheTokenBelongsToAUser()
     {
         // Arrange
-        (RegisterRequest request, IdentityId userId) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, Password);
+        (TestAccount request, IdentityId userId) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, Password);
         string accessToken = await GetAccessTokenAsync(request.Email, Password);
 
         // Act
@@ -79,8 +78,8 @@ public sealed class UserInfoEndpointTests : EndpointsTestBase
     public async Task UserInfo_ShouldRefuseWithInvalidToken_WhenTheUserNoLongerExists()
     {
         // Arrange
-        (RegisterRequest request, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, Password);
+        (TestAccount request, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, Password);
         string accessToken = await GetAccessTokenAsync(request.Email, Password);
 
         await AccountStateFactory.DeleteAsync(Factory.Services, request.Email);

@@ -1,7 +1,6 @@
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Bases;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Factories;
 using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Password;
-using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Register;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared;
 using OpenIddict.Abstractions;
 
@@ -18,8 +17,8 @@ public sealed class ResetPasswordEndpointTests : EndpointsTestBase
         const string originalPassword = "TestPass1!";
         const string newPassword = "NewPass99!";
 
-        (RegisterRequest registerRequest, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, originalPassword);
+        (TestAccount registerRequest, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, originalPassword);
 
         await ApiClient.Http.PostAsJsonAsync(
             new Uri("auth/forgot-password", UriKind.Relative),
@@ -45,8 +44,8 @@ public sealed class ResetPasswordEndpointTests : EndpointsTestBase
         const string originalPassword = "TestPass1!";
         const string newPassword = "NewPass99!";
 
-        (RegisterRequest registerRequest, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, originalPassword);
+        (TestAccount registerRequest, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, originalPassword);
 
         await ApiClient.Http.PostAsJsonAsync(
             new Uri("auth/forgot-password", UriKind.Relative),
@@ -86,8 +85,8 @@ public sealed class ResetPasswordEndpointTests : EndpointsTestBase
         const string originalPassword = "TestPass1!";
         const string newPassword = "NewPass99!";
 
-        (RegisterRequest registerRequest, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, originalPassword);
+        (TestAccount registerRequest, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, originalPassword);
 
         await ApiClient.Http.PostAsJsonAsync(
             new Uri("auth/forgot-password", UriKind.Relative),
@@ -122,8 +121,8 @@ public sealed class ResetPasswordEndpointTests : EndpointsTestBase
         const string originalPassword = "TestPass1!";
         const string newPassword = "NewPass99!";
 
-        (RegisterRequest registerRequest, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, originalPassword);
+        (TestAccount registerRequest, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, originalPassword);
 
         using FormUrlEncodedContent loginRequest = new(new Dictionary<string, string>
         {
@@ -175,8 +174,8 @@ public sealed class ResetPasswordEndpointTests : EndpointsTestBase
     public async Task ResetPassword_ShouldReturnBadRequest_WhenTokenIsInvalid()
     {
         // Arrange
-        (RegisterRequest registerRequest, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy);
+        (TestAccount registerRequest, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker);
 
         ResetPasswordRequest resetRequest = new(
             registerRequest.Email,
@@ -212,8 +211,8 @@ public sealed class ResetPasswordEndpointTests : EndpointsTestBase
     public async Task ResetPassword_ShouldReturnBadRequest_WhenNewPasswordIsTooWeak()
     {
         // Arrange
-        (RegisterRequest registerRequest, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy);
+        (TestAccount registerRequest, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker);
 
         await ApiClient.Http.PostAsJsonAsync(
             new Uri("auth/forgot-password", UriKind.Relative),
@@ -239,8 +238,8 @@ public sealed class ResetPasswordEndpointTests : EndpointsTestBase
         // Arrange
         const string originalPassword = "TestPass1!";
 
-        (RegisterRequest registerRequest, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, originalPassword);
+        (TestAccount registerRequest, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, originalPassword);
 
         await ApiClient.Http.PostAsJsonAsync(
             new Uri("auth/forgot-password", UriKind.Relative),
@@ -269,8 +268,8 @@ public sealed class ResetPasswordEndpointTests : EndpointsTestBase
         // Arrange
         const string breachedPassword = "Password1!";
 
-        (RegisterRequest registerRequest, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy);
+        (TestAccount registerRequest, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker);
 
         await ApiClient.Http.PostAsJsonAsync(
             new Uri("auth/forgot-password", UriKind.Relative),

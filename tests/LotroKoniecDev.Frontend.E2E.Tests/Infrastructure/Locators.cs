@@ -9,7 +9,8 @@ internal static class TestIds
     public const string RegisterAcceptPrivacy = "register-accept-privacy";
     public const string RegisterAcceptTerms = "register-accept-terms";
     public const string RegisterSuccess = "register-success";
-    public const string ConfirmEmailSuccess = "confirm-email-success";
+    public const string CompleteRegistrationSuccess = "complete-registration-success";
+    public const string CompleteRegistrationAccountExists = "complete-registration-account-exists";
 }
 
 /// <summary>Accessible names of the form fields (the <c>&lt;label&gt;</c> text), for <c>GetByLabel</c>.</summary>
@@ -26,6 +27,7 @@ internal static class FieldLabels
 internal static class Buttons
 {
     public const string Register = "Załóż konto";
+    public const string CompleteRegistration = "Dokończ rejestrację";
     public const string Login = "Zaloguj się";
     public const string Logout = "Wyloguj";
 }

@@ -4,7 +4,6 @@ using Microsoft.Extensions.DependencyInjection;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Bases;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Factories;
-using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Register;
 
 namespace LotroKoniecDev.AuthSystem.API.Tests.Integration.Tests.Auth;
 
@@ -23,7 +22,7 @@ public sealed partial class LoginPageTests : EndpointsTestBase
     public async Task LoginPage_ShouldNameTheUnconfirmedAccount_WhenThePasswordIsCorrect()
     {
         // Arrange
-        (RegisterRequest request, _) =
+        (TestAccount request, _) =
             await UserFactory.RegisterRandomUserUnconfirmedAsync(ApiClient, Faker, AccountConfirmationEmailSpy);
 
         // Act
@@ -45,14 +44,14 @@ public sealed partial class LoginPageTests : EndpointsTestBase
     }
 
     /// <summary>
-    /// A caller without the password is not offered the resend link either. The footer always has a plain
-    /// <c>/Account/ResendConfirmation</c>; only the link with an address says anything about an account.
+    /// A caller without the password is not offered the resend link either: it would say that the address has
+    /// an account.
     /// </summary>
     [Fact]
     public async Task LoginPage_ShouldNotOfferTheResendLink_WhenTheUnconfirmedAccountsPasswordIsWrong()
     {
         // Arrange
-        (RegisterRequest request, _) =
+        (TestAccount request, _) =
             await UserFactory.RegisterRandomUserUnconfirmedAsync(ApiClient, Faker, AccountConfirmationEmailSpy);
 
         // Act
@@ -65,15 +64,15 @@ public sealed partial class LoginPageTests : EndpointsTestBase
         // Assert
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
         string html = await response.Content.ReadAsStringAsync();
-        html.ShouldNotContain("/Account/ResendConfirmation?email=");
+        html.ShouldNotContain("/Account/ResendConfirmation");
     }
 
     [Fact]
     public async Task LoginPage_ShouldRejectLogin_WhenIdentifierIsUsernameInsteadOfEmail()
     {
         // Arrange: a confirmed account; the login identifier is the e-mail (ADR-0022)
-        (RegisterRequest request, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy);
+        (TestAccount request, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker);
 
         // Act: the valid username with the valid password must behave like any wrong credential
         HttpResponseMessage response = await PostToLoginPageAsync(new Dictionary<string, string>
@@ -96,15 +95,15 @@ public sealed partial class LoginPageTests : EndpointsTestBase
     public async Task LoginPage_ShouldReturnIdenticalMessage_ForEveryFailureReachableWithoutThePassword()
     {
         // Arrange: a confirmed account (wrong-password + lockout branches) and an unconfirmed one
-        (RegisterRequest confirmed, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy);
-        (RegisterRequest unconfirmed, _) =
+        (TestAccount confirmed, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker);
+        (TestAccount unconfirmed, _) =
             await UserFactory.RegisterRandomUserUnconfirmedAsync(ApiClient, Faker, AccountConfirmationEmailSpy);
-        (RegisterRequest lockedOut, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy);
+        (TestAccount lockedOut, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker);
         await AccountStateFactory.LockOutAsync(Factory.Services, lockedOut.Email);
-        (RegisterRequest passwordless, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy);
+        (TestAccount passwordless, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker);
         await AccountStateFactory.RemovePasswordAsync(Factory.Services, passwordless.Email);
 
         // Act: one probe per credential-failure branch a caller can reach without the password
@@ -179,8 +178,8 @@ public sealed partial class LoginPageTests : EndpointsTestBase
     public async Task LoginPage_ShouldVerifyOnlyTheDummyHash_WhenTheDeletionScheduledLoginBudgetIsSpent()
     {
         // Arrange
-        (RegisterRequest user, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy);
+        (TestAccount user, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker);
         await AccountStateFactory.ScheduleDeletionAsync(Factory.Services, user.Email);
         await AccountStateFactory.SpendDeletionScheduledLoginBudgetAsync(Factory.Services, user.Email);
         SpyPasswordHasher passwordHasher = Factory.Services.GetRequiredService<SpyPasswordHasher>();
@@ -211,8 +210,8 @@ public sealed partial class LoginPageTests : EndpointsTestBase
     public async Task LoginPage_ShouldRedirectToTheFrontend_WhenReturnUrlIsNotLocal(string returnUrl)
     {
         // Arrange: a confirmed account, so the login itself succeeds and reaches the redirect
-        (RegisterRequest request, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy);
+        (TestAccount request, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker);
 
         // Act
         HttpResponseMessage response = await PostToLoginPageAsync(
@@ -237,8 +236,8 @@ public sealed partial class LoginPageTests : EndpointsTestBase
     public async Task LoginPage_ShouldStillSignIn_WhenThePasswordAppearsInDataBreachesAfterItWasSet()
     {
         // Arrange
-        (RegisterRequest request, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy);
+        (TestAccount request, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker);
         Factory.PwnedPasswords.MarkBreached(request.Password);
 
         // Act
@@ -262,8 +261,8 @@ public sealed partial class LoginPageTests : EndpointsTestBase
     public async Task LoginPage_ShouldRedirectToTheFrontend_WhenThereIsNoReturnUrl()
     {
         // Arrange: a confirmed account, mirroring a user who just reset their password
-        (RegisterRequest request, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy);
+        (TestAccount request, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker);
 
         // Act
         HttpResponseMessage response = await PostToLoginPageAsync(new Dictionary<string, string>
@@ -283,8 +282,8 @@ public sealed partial class LoginPageTests : EndpointsTestBase
     {
         // Arrange: the interrupted authorization the login flow is expected to resume
         const string continuation = "/connect/authorize?client_id=lotrokoniecdev-test&response_type=code";
-        (RegisterRequest request, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy);
+        (TestAccount request, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker);
 
         // Act
         HttpResponseMessage response = await PostToLoginPageAsync(
@@ -358,6 +357,24 @@ public sealed partial class LoginPageTests : EndpointsTestBase
     }
 
     /// <summary>
+    /// A new person signs in from the sign-up page, so the register link carries the target on.
+    /// </summary>
+    [Fact]
+    public async Task LoginPage_ShouldKeepTheContinuationOnTheRegisterLink_WhenReturnUrlIsLocal()
+    {
+        // Arrange
+        const string continuation = "/connect/authorize?client_id=lotrokoniecdev-test&response_type=code";
+
+        // Act
+        HttpResponseMessage response = await GetLoginPageAsync(continuation);
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        string html = await response.Content.ReadAsStringAsync();
+        html.ShouldContain($"href=\"/Account/Register?returnUrl={Uri.EscapeDataString(continuation)}\"");
+    }
+
+    /// <summary>
     /// Only the hidden field carries the continuation (#681). The POST goes to the bare page path, so a
     /// regression that drops the field cannot hide behind the query string.
     /// </summary>
@@ -366,8 +383,8 @@ public sealed partial class LoginPageTests : EndpointsTestBase
     {
         // Arrange
         const string continuation = "/connect/authorize?client_id=lotrokoniecdev-test&response_type=code";
-        (RegisterRequest request, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy);
+        (TestAccount request, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker);
 
         using HttpClient browser = Factory.CreateClient(
             new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
@@ -402,8 +419,8 @@ public sealed partial class LoginPageTests : EndpointsTestBase
     {
         // Arrange
         const string continuation = "/connect/authorize?client_id=lotrokoniecdev-test&response_type=code";
-        (RegisterRequest request, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy);
+        (TestAccount request, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker);
 
         using HttpClient browser = Factory.CreateClient(
             new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
@@ -441,8 +458,8 @@ public sealed partial class LoginPageTests : EndpointsTestBase
             };
         }
 
-        (RegisterRequest user, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy);
+        (TestAccount user, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker);
         string password = user.Password;
 
         switch (failure)

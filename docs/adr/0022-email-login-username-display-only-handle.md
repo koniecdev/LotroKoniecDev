@@ -65,6 +65,10 @@ style as `EmailConstants`). One source of truth —
    last-resort Identity invariant; it also guards the seeder path (a mis-configured
    `AdminUser:Username` fails loudly at startup, by design).
 
+> **Amended by ADR-0093 (2027-01-02, #1151).** The name is chosen on the page behind the mailed link, so
+> layer 1 is `CompleteRegistration.CommandValidator` and layer 2 is the `CompleteRegistration` page. The
+> sign-up form and `POST auth/register` take no name.
+
 ### 3. Login is e-mail + password on every path
 
 The hosted page binds `Email` and resolves `FindByEmailAsync`, with **every existing hardening

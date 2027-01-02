@@ -6,7 +6,6 @@ using LotroKoniecDev.AuthSystem.API.Outbox;
 using LotroKoniecDev.AuthSystem.API.Services.Emails;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Bases;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Factories;
-using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Register;
 using LotroKoniecDev.AuthSystem.Persistence;
 using LotroKoniecDev.AuthSystem.Persistence.DbContexts;
 using LotroKoniecDev.SharedKernel.Monads;
@@ -29,7 +28,7 @@ public sealed class InboxDeduplicationTests : EndpointsTestBase
     public async Task ProcessOnce_ShouldRecordTheMessageId_WhenProcessingSucceeds()
     {
         // Arrange
-        (RegisterRequest request, IdentityId identityId) = await UserFactory.RegisterRandomUserUnconfirmedAsync(
+        (TestAccount request, IdentityId identityId) = await UserFactory.RegisterRandomUserUnconfirmedAsync(
             ApiClient, Faker, AccountConfirmationEmailSpy);
         Guid messageId = Guid.CreateVersion7();
         int sendsBefore = AccountConfirmationEmailSpy.ConfirmationEmailsTo(request.Email).Count;
@@ -47,7 +46,7 @@ public sealed class InboxDeduplicationTests : EndpointsTestBase
     public async Task ProcessOnce_ShouldAckWithoutSecondEmail_WhenMessageIdAlreadyRecorded()
     {
         // Arrange
-        (RegisterRequest request, IdentityId identityId) = await UserFactory.RegisterRandomUserUnconfirmedAsync(
+        (TestAccount request, IdentityId identityId) = await UserFactory.RegisterRandomUserUnconfirmedAsync(
             ApiClient, Faker, AccountConfirmationEmailSpy);
         Guid messageId = Guid.CreateVersion7();
         await ProcessOnceAsync(identityId.Value, messageId);
@@ -66,7 +65,7 @@ public sealed class InboxDeduplicationTests : EndpointsTestBase
     public async Task ProcessOnce_ShouldLeaveNoRecord_WhenProcessingFails()
     {
         // Arrange
-        (RegisterRequest _, IdentityId identityId) = await UserFactory.RegisterRandomUserUnconfirmedAsync(
+        (TestAccount _, IdentityId identityId) = await UserFactory.RegisterRandomUserUnconfirmedAsync(
             ApiClient, Faker, AccountConfirmationEmailSpy);
         Guid messageId = Guid.CreateVersion7();
         AccountConfirmationEmailSpy.ShouldFail = true;
@@ -95,7 +94,7 @@ public sealed class InboxDeduplicationTests : EndpointsTestBase
     public async Task ProcessOnce_ShouldAck_WhenAConcurrentDeliveryRecordsTheMessageFirst()
     {
         // Arrange
-        (RegisterRequest _, IdentityId identityId) = await UserFactory.RegisterRandomUserUnconfirmedAsync(
+        (TestAccount _, IdentityId identityId) = await UserFactory.RegisterRandomUserUnconfirmedAsync(
             ApiClient, Faker, AccountConfirmationEmailSpy);
         Guid messageId = Guid.CreateVersion7();
         Factory.DbCommandFailures.FailNext(
@@ -122,7 +121,7 @@ public sealed class InboxDeduplicationTests : EndpointsTestBase
         string? constraintName)
     {
         // Arrange
-        (RegisterRequest _, IdentityId identityId) = await UserFactory.RegisterRandomUserUnconfirmedAsync(
+        (TestAccount _, IdentityId identityId) = await UserFactory.RegisterRandomUserUnconfirmedAsync(
             ApiClient, Faker, AccountConfirmationEmailSpy);
         Guid messageId = Guid.CreateVersion7();
         Factory.DbCommandFailures.FailNext(

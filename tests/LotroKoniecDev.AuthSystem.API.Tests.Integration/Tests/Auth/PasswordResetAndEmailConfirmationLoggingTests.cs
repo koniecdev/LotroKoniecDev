@@ -11,7 +11,6 @@ using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Bases;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Factories;
 using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.EmailConfirmation;
 using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Password;
-using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Register;
 using LotroKoniecDev.AuthSystem.Domain.Aggregates.ApplicationUsers.Entities;
 using LotroKoniecDev.SharedKernel.StronglyTypedIds;
 using LotroKoniecDev.Tests.Shared;
@@ -566,14 +565,14 @@ public sealed partial class PasswordResetAndEmailConfirmationLoggingTests : Endp
 
     private async Task<Account> RegisterConfirmedAsync()
     {
-        (RegisterRequest request, IdentityId identityId) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy);
+        (TestAccount request, IdentityId identityId) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker);
         return new Account(request.Email, identityId.Value);
     }
 
     private async Task<Account> RegisterUnconfirmedAsync()
     {
-        (RegisterRequest request, IdentityId identityId) =
+        (TestAccount request, IdentityId identityId) =
             await UserFactory.RegisterRandomUserUnconfirmedAsync(ApiClient, Faker, AccountConfirmationEmailSpy);
         return new Account(request.Email, identityId.Value);
     }

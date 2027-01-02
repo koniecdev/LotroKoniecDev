@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using LotroKoniecDev.AuthSystem.API.Services.Accounts;
 using LotroKoniecDev.AuthSystem.API.Services.Emails.Templates;
 using LotroKoniecDev.AuthSystem.Infrastructure.Emails;
 using LotroKoniecDev.SharedKernel.Monads;
@@ -11,6 +12,7 @@ internal sealed class AccountConfirmationEmailSender : IAccountConfirmationEmail
 {
     private readonly IEmailService _emailService;
     private readonly IEmailVerificationLinkFactory _emailVerificationLinkFactory;
+    private readonly IRegistrationLinkFactory _registrationLinkFactory;
     private readonly IEmailTemplateRenderer _templateRenderer;
     private readonly TimeSpan _linkLifespan;
     private readonly ILogger<AccountConfirmationEmailSender> _logger;
@@ -53,6 +55,38 @@ internal sealed class AccountConfirmationEmailSender : IAccountConfirmationEmail
         return sendResult;
     }
 
+    public async Task<Result> SendRegistrationLinkAsync(
+        string email,
+        string registrationToken,
+        CancellationToken cancellationToken)
+    {
+        EmailTemplateModel template = new()
+        {
+            Preheader = "Wybierz nazwę użytkownika i hasło, aby założyć konto.",
+            Heading = "Dokończ rejestrację",
+            Paragraphs =
+            [
+                $"Ten adres e-mail został podany przy rejestracji na {EmailBranding.Name}.",
+                $"Kliknij przycisk i wybierz nazwę użytkownika oraz hasło, a konto będzie gotowe. Link wygasa po {EmailDurationText.Describe(RegistrationLinkTokens.Lifetime)} od wysłania tej wiadomości."
+            ],
+            CallToAction = new EmailCallToAction("Dokończ rejestrację", _registrationLinkFactory.Create(registrationToken)),
+            SecurityNote =
+                "Jeśli to nie Ty — zignoruj tę wiadomość. Konto nie istnieje i nie powstanie, dopóki ktoś nie dokończy rejestracji z tego linku."
+        };
+
+        using IDisposable? scope = _logger.BeginScope(new Dictionary<string, object?>
+        {
+            ["EmailOperation"] = "RegistrationLink"
+        });
+
+        return await _emailService
+            .SendAsync(
+                receiverEmail: email,
+                subject: $"Dokończ rejestrację — {EmailBranding.Name}",
+                body: _templateRenderer.Render(template),
+                cancellationToken: cancellationToken);
+    }
+
     public async Task<Result> SendRegistrationAttemptedNoticeAsync(
         Guid userId,
         string email,
@@ -88,12 +122,14 @@ internal sealed class AccountConfirmationEmailSender : IAccountConfirmationEmail
     public AccountConfirmationEmailSender(
         IEmailService emailService,
         IEmailVerificationLinkFactory emailVerificationLinkFactory,
+        IRegistrationLinkFactory registrationLinkFactory,
         IEmailTemplateRenderer templateRenderer,
         IOptions<DataProtectionTokenProviderOptions> tokenProviderOptions,
         ILogger<AccountConfirmationEmailSender> logger)
     {
         _emailService = emailService;
         _emailVerificationLinkFactory = emailVerificationLinkFactory;
+        _registrationLinkFactory = registrationLinkFactory;
         _templateRenderer = templateRenderer;
         _linkLifespan = tokenProviderOptions.Value.TokenLifespan;
         _logger = logger;

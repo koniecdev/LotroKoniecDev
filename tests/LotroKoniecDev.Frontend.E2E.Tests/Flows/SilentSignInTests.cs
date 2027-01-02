@@ -235,7 +235,7 @@ public sealed partial class SilentSignInTests : E2ETestBase
     {
         TestUser user = TestUser.CreateRandom();
         await AuthActions.RegisterAsync(Page, Fixture, user);
-        await AuthActions.ConfirmEmailAsync(Page, Fixture, user);
+        await AuthActions.CompleteRegistrationAsync(Page, Fixture, user);
         await AuthActions.LoginAsync(Page, Fixture, user, rememberMe);
     }
 

@@ -2,7 +2,6 @@ using System.Net.Http.Headers;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Bases;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Factories;
 using LotroKoniecDev.AuthSystem.Contracts.Discovery;
-using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Register;
 using LotroKoniecDev.AuthSystem.Contracts.Hateoas;
 using LotroKoniecDev.Hateoas.Abstractions;
 using LotroKoniecDev.Hateoas.ContentNegotiation;
@@ -43,12 +42,33 @@ public sealed class DiscoveryHateoasTests : EndpointsTestBase
         response.Links.ShouldNotContain(l => l.Rel == Rels.ExportAccountData);
     }
 
+    /// <summary>
+    /// A client knows only the rel, so the address behind it is the contract (ADR-0041).
+    /// </summary>
+    [Fact]
+    public async Task Discovery_ShouldPointTheRegisterLinkAtTheSignUpForm_WhenNotAuthenticated()
+    {
+        // Arrange
+        using HttpRequestMessage request = new(HttpMethod.Get, new Uri("", UriKind.Relative));
+        request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue(MediaTypes.HateoasJson));
+
+        // Act
+        using HttpResponseMessage httpResponse = await ApiClient.Http.SendAsync(request);
+        string stringResponse = await httpResponse.EnsureSuccessWithDetailsAsync();
+        DiscoveryResponse response = JsonSerializer.Deserialize<DiscoveryResponse>(
+            stringResponse, ApiClient.JsonOptions)!;
+
+        // Assert
+        LinkDto register = response.Links.Where(link => link.Rel == Rels.Register).ShouldHaveSingleItem();
+        new Uri(register.Href).AbsolutePath.ShouldBe("/auth/register");
+    }
+
     [Fact]
     public async Task Discovery_ShouldReturnAuthenticatedLinks_WhenAuthenticated()
     {
         // Arrange
-        (RegisterRequest registerRequest, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
-            ApiClient, Faker, AccountConfirmationEmailSpy, TestPassword);
+        (TestAccount registerRequest, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
+            ApiClient, Faker, TestPassword);
         string accessToken = await GetAccessTokenAsync(registerRequest.Email, TestPassword);
 
         using HttpRequestMessage request = new(HttpMethod.Get, new Uri("", UriKind.Relative));

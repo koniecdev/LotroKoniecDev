@@ -1,7 +1,6 @@
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Bases;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Factories;
 using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.EmailConfirmation;
-using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Register;
 
 namespace LotroKoniecDev.AuthSystem.API.Tests.Integration.Tests.Auth;
 
@@ -13,7 +12,7 @@ public sealed class ConfirmEmailEndpointTests : EndpointsTestBase
     public async Task ConfirmEmail_ShouldReturnOk_WhenTokenIsValid()
     {
         // Arrange
-        (RegisterRequest registerRequest, _) =
+        (TestAccount registerRequest, _) =
             await UserFactory.RegisterRandomUserUnconfirmedAsync(ApiClient, Faker, AccountConfirmationEmailSpy);
 
         ConfirmEmailRequest confirmRequest = new(
@@ -33,7 +32,7 @@ public sealed class ConfirmEmailEndpointTests : EndpointsTestBase
         // Arrange
         const string password = "TestPass1!";
 
-        (RegisterRequest registerRequest, _) =
+        (TestAccount registerRequest, _) =
             await UserFactory.RegisterRandomUserUnconfirmedAsync(ApiClient, Faker, AccountConfirmationEmailSpy, password);
 
         ConfirmEmailRequest confirmRequest = new(
@@ -68,7 +67,7 @@ public sealed class ConfirmEmailEndpointTests : EndpointsTestBase
         // Arrange
         const string password = "TestPass1!";
 
-        (RegisterRequest registerRequest, _) =
+        (TestAccount registerRequest, _) =
             await UserFactory.RegisterRandomUserUnconfirmedAsync(ApiClient, Faker, AccountConfirmationEmailSpy, password);
 
         // Act: try to login without confirming email
@@ -92,7 +91,7 @@ public sealed class ConfirmEmailEndpointTests : EndpointsTestBase
     public async Task ConfirmEmail_ShouldReturnBadRequest_WhenTokenIsInvalid()
     {
         // Arrange
-        (RegisterRequest registerRequest, _) =
+        (TestAccount registerRequest, _) =
             await UserFactory.RegisterRandomUserUnconfirmedAsync(ApiClient, Faker, AccountConfirmationEmailSpy);
 
         ConfirmEmailRequest confirmRequest = new(registerRequest.Email, "invalid-token");
@@ -123,8 +122,8 @@ public sealed class ConfirmEmailEndpointTests : EndpointsTestBase
     public async Task ConfirmEmail_ShouldReturnBadRequest_WhenEmailAlreadyConfirmed()
     {
         // Arrange
-        (RegisterRequest registerRequest, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy);
+        (TestAccount registerRequest, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker);
 
         ConfirmEmailRequest confirmRequest = new(registerRequest.Email, "any-token");
 
@@ -140,7 +139,7 @@ public sealed class ConfirmEmailEndpointTests : EndpointsTestBase
     public async Task ConfirmEmail_ShouldReturnBadRequest_WhenTokenIsUsedTwice()
     {
         // Arrange
-        (RegisterRequest registerRequest, _) =
+        (TestAccount registerRequest, _) =
             await UserFactory.RegisterRandomUserUnconfirmedAsync(ApiClient, Faker, AccountConfirmationEmailSpy);
 
         string email = registerRequest.Email;
@@ -200,22 +199,5 @@ public sealed class ConfirmEmailEndpointTests : EndpointsTestBase
 
         // Assert
         response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
-    }
-
-    [Fact]
-    public async Task Register_ShouldSendConfirmationEmail_WhenUserIsCreated()
-    {
-        // Arrange
-        RegisterRequest request = UserFactory.GenerateRandomRegisterRequest(Faker);
-
-        // Act
-        HttpResponseMessage response = await ApiClient.Http.PostAsJsonAsync(
-            new Uri("auth/register", UriKind.Relative), request);
-
-        // Assert
-        response.StatusCode.ShouldBe(HttpStatusCode.Accepted);
-        await AccountConfirmationEmailSpy.WaitForCaptureAsync(request.Email);
-        AccountConfirmationEmailSpy.ConfirmationEmailsTo(request.Email).ShouldHaveSingleItem()
-            .ConfirmationToken.ShouldNotBeNullOrEmpty();
     }
 }

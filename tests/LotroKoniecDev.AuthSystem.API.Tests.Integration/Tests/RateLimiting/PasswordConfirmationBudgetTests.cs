@@ -12,7 +12,6 @@ using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Bases;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Factories;
 using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Account;
 using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Password;
-using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Register;
 using LotroKoniecDev.AuthSystem.Domain.Aggregates.ApplicationUsers.Entities;
 using LotroKoniecDev.AuthSystem.Persistence.DbContexts;
 using LotroKoniecDev.SharedKernel.StronglyTypedIds;
@@ -50,8 +49,8 @@ public sealed class PasswordConfirmationBudgetTests : EndpointsTestBase
     public async Task DeleteAccount_ShouldRefuseEvenTheRightPassword_OnceTheBudgetIsSpent()
     {
         // Arrange
-        (RegisterRequest registerRequest, IdentityId identityId) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, Password);
+        (TestAccount registerRequest, IdentityId identityId) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, Password);
         string accessToken = await GetAccessTokenAsync(registerRequest.Email, Password);
 
         // Act: spend the whole budget on wrong guesses, then send the right password
@@ -81,8 +80,8 @@ public sealed class PasswordConfirmationBudgetTests : EndpointsTestBase
     {
         // Arrange: four endpoints ask for the current password, and a guesser picks whichever is open.
         // One budget across all four is what makes it a brake on guessing rather than on one form.
-        (RegisterRequest registerRequest, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, Password);
+        (TestAccount registerRequest, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, Password);
         string accessToken = await GetAccessTokenAsync(registerRequest.Email, Password);
 
         // Act: spread the budget over the four endpoints: 3 + 3 + 2 + 2 = 10 wrong guesses
@@ -117,10 +116,10 @@ public sealed class PasswordConfirmationBudgetTests : EndpointsTestBase
     public async Task PasswordConfirmation_ShouldKeepOneAccountBudgetOutOfAnother_WhateverTheAddress()
     {
         // Arrange: both users' requests arrive from one client, as every user behind the frontend does
-        (RegisterRequest attacked, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, Password);
-        (RegisterRequest bystander, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, Password);
+        (TestAccount attacked, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, Password);
+        (TestAccount bystander, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, Password);
         string attackedToken = await GetAccessTokenAsync(attacked.Email, Password);
         string bystanderToken = await GetAccessTokenAsync(bystander.Email, Password);
 
@@ -144,10 +143,10 @@ public sealed class PasswordConfirmationBudgetTests : EndpointsTestBase
         // Arrange: the limiter is on for this host, and every request here carries the same address, as
         // behind the frontend. One user spends the auth-endpoint-limit bucket on account page views;
         // another user's password change must not pay for it (ADR-0053).
-        (RegisterRequest heavyUser, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, Password);
-        (RegisterRequest bystander, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, Password);
+        (TestAccount heavyUser, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, Password);
+        (TestAccount bystander, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, Password);
 
         using WebApplicationFactory<Program> limitedHost = CreateRateLimitedHost();
         using HttpClient limitedClient = limitedHost.CreateClient();

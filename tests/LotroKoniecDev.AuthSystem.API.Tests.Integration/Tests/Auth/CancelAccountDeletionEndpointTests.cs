@@ -14,7 +14,6 @@ using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Bases;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Factories;
 using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Account;
 using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Password;
-using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Register;
 using LotroKoniecDev.AuthSystem.Domain.Aggregates.ApplicationUsers.Entities;
 using LotroKoniecDev.AuthSystem.Persistence.DbContexts;
 using LotroKoniecDev.AuthSystem.Persistence.Identity;
@@ -31,7 +30,7 @@ public sealed class CancelAccountDeletionEndpointTests : EndpointsTestBase
     public async Task CancelDeletion_ShouldClearScheduleAndLockout_WhenTokenIsValid()
     {
         // Arrange
-        (RegisterRequest registerRequest, IdentityId identityId) = await RegisterAndScheduleDeletionAsync();
+        (TestAccount registerRequest, IdentityId identityId) = await RegisterAndScheduleDeletionAsync();
         string cancelToken = AccountDeletionEmailSpy.LastCancelTokenSentTo(registerRequest.Email)!;
 
         // Act
@@ -49,7 +48,7 @@ public sealed class CancelAccountDeletionEndpointTests : EndpointsTestBase
     public async Task CancelDeletion_ShouldInvalidateOldPassword_AndForcePasswordReset()
     {
         // Arrange
-        (RegisterRequest registerRequest, IdentityId identityId) = await RegisterAndScheduleDeletionAsync();
+        (TestAccount registerRequest, IdentityId identityId) = await RegisterAndScheduleDeletionAsync();
         string cancelToken = AccountDeletionEmailSpy.LastCancelTokenSentTo(registerRequest.Email)!;
 
         // Act
@@ -69,7 +68,7 @@ public sealed class CancelAccountDeletionEndpointTests : EndpointsTestBase
     public async Task CancelDeletion_ShouldReturnResetToken_ThatCompletesTheRecoveryFlow()
     {
         // Arrange
-        (RegisterRequest registerRequest, _) = await RegisterAndScheduleDeletionAsync();
+        (TestAccount registerRequest, _) = await RegisterAndScheduleDeletionAsync();
         string cancelToken = AccountDeletionEmailSpy.LastCancelTokenSentTo(registerRequest.Email)!;
 
         // Act: cancel, then walk the forced reset flow end to end
@@ -96,7 +95,7 @@ public sealed class CancelAccountDeletionEndpointTests : EndpointsTestBase
     public async Task CancelDeletion_ShouldDeliverConfirmationEmail()
     {
         // Arrange
-        (RegisterRequest registerRequest, _) = await RegisterAndScheduleDeletionAsync();
+        (TestAccount registerRequest, _) = await RegisterAndScheduleDeletionAsync();
         string cancelToken = AccountDeletionEmailSpy.LastCancelTokenSentTo(registerRequest.Email)!;
 
         // Act: the courtesy notice arrives through the pipeline, so the capture has to be
@@ -113,7 +112,7 @@ public sealed class CancelAccountDeletionEndpointTests : EndpointsTestBase
     public async Task CancelDeletion_ShouldReturnBadRequest_WhenTokenIsGarbage()
     {
         // Arrange
-        (RegisterRequest registerRequest, IdentityId identityId) = await RegisterAndScheduleDeletionAsync();
+        (TestAccount registerRequest, IdentityId identityId) = await RegisterAndScheduleDeletionAsync();
 
         // Act
         HttpResponseMessage response = await SendCancelRequestAsync(registerRequest.Email, "not-a-real-token");
@@ -144,8 +143,8 @@ public sealed class CancelAccountDeletionEndpointTests : EndpointsTestBase
     public async Task CancelDeletion_ShouldReturnBadRequest_WhenDeletionIsNotScheduled()
     {
         // Arrange: registered user without a scheduled deletion
-        (RegisterRequest registerRequest, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, TestPassword);
+        (TestAccount registerRequest, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, TestPassword);
 
         // Act
         HttpResponseMessage response = await SendCancelRequestAsync(registerRequest.Email, "some-token");
@@ -160,7 +159,7 @@ public sealed class CancelAccountDeletionEndpointTests : EndpointsTestBase
     public async Task CancelDeletion_ShouldRejectTokenReplay_AfterSuccessfulCancellation()
     {
         // Arrange
-        (RegisterRequest registerRequest, IdentityId identityId) = await RegisterAndScheduleDeletionAsync();
+        (TestAccount registerRequest, IdentityId identityId) = await RegisterAndScheduleDeletionAsync();
         string cancelToken = AccountDeletionEmailSpy.LastCancelTokenSentTo(registerRequest.Email)!;
 
         HttpResponseMessage firstResponse = await SendCancelRequestAsync(registerRequest.Email, cancelToken);
@@ -181,7 +180,7 @@ public sealed class CancelAccountDeletionEndpointTests : EndpointsTestBase
     {
         // Arrange: the token was created after the schedule, as after a mail-queue outage, so on its own
         // it is still valid. The window it belongs to ended five minutes ago (#947).
-        (RegisterRequest registerRequest, IdentityId identityId) = await RegisterAndScheduleDeletionAsync();
+        (TestAccount registerRequest, IdentityId identityId) = await RegisterAndScheduleDeletionAsync();
         string cancelToken = AccountDeletionEmailSpy.LastCancelTokenSentTo(registerRequest.Email)!;
         await AccountStateFactory.BackdateDeletionScheduleAsync(
             Factory.Services, registerRequest.Email, GracePeriod() + TimeSpan.FromMinutes(5));
@@ -204,7 +203,7 @@ public sealed class CancelAccountDeletionEndpointTests : EndpointsTestBase
     {
         // Arrange: only the window is over, which is time passing, not an attack, so no warning (#977). The
         // token is made on the capturing host, so no shared key ring is needed.
-        (RegisterRequest registerRequest, IdentityId identityId) = await RegisterAndScheduleDeletionAsync();
+        (TestAccount registerRequest, IdentityId identityId) = await RegisterAndScheduleDeletionAsync();
         using CapturingLoggerFactory loggerFactory = new();
         await using WebApplicationFactory<Program> host = CreateHost(loggerFactory);
         using HttpClient client = host.CreateClient();
@@ -230,7 +229,7 @@ public sealed class CancelAccountDeletionEndpointTests : EndpointsTestBase
     public async Task CancelDeletion_ShouldClearSchedule_WhenALateLinkArrivesBeforeTheCancelWindowEnds()
     {
         // Arrange: the same late e-mail, an hour before the window ends
-        (RegisterRequest registerRequest, IdentityId identityId) = await RegisterAndScheduleDeletionAsync();
+        (TestAccount registerRequest, IdentityId identityId) = await RegisterAndScheduleDeletionAsync();
         string cancelToken = AccountDeletionEmailSpy.LastCancelTokenSentTo(registerRequest.Email)!;
         await AccountStateFactory.BackdateDeletionScheduleAsync(
             Factory.Services, registerRequest.Email, GracePeriod() - TimeSpan.FromHours(1));
@@ -247,10 +246,10 @@ public sealed class CancelAccountDeletionEndpointTests : EndpointsTestBase
 
     public CancelAccountDeletionEndpointTests(AuthSystemApiFactory appFactory) : base(appFactory) { }
 
-    private async Task<(RegisterRequest Request, IdentityId IdentityId)> RegisterAndScheduleDeletionAsync()
+    private async Task<(TestAccount Request, IdentityId IdentityId)> RegisterAndScheduleDeletionAsync()
     {
-        (RegisterRequest registerRequest, IdentityId identityId) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, TestPassword);
+        (TestAccount registerRequest, IdentityId identityId) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, TestPassword);
 
         string accessToken = await GetAccessTokenAsync(registerRequest.Email, TestPassword);
 

@@ -5,9 +5,7 @@ POST {{baseUrl}}/auth/register
 Content-Type: application/json
 
 {
-  "username": "testuser",
   "email": "testuser@example.com",
-  "password": "Test@12345",
   "acceptedPrivacyPolicy": true,
   "acceptedTermsOfService": true
 }

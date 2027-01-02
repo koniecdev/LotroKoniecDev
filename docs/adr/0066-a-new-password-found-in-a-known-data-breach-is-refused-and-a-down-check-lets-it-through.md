@@ -149,6 +149,8 @@ danych, wybierz inne." A refused reset keeps the form, because the link is still
 - **Registration holds its database transaction during the call.** The validator runs inside
   `CreateAsync`, after the address and username lookups. At worst that is 3 seconds with one pooled
   connection and no row locks. Registration is rate limited.
+  *(No longer true: since ADR-0059 §9 the handler runs the validators before its transaction, and since
+  ADR-0093, #1151, only on the page behind the mailed link.)*
 - **A refused new password on the password change spends a confirmation permit.** The current password
   was checked first, and ADR-0053 §2 spends a permit on every attempt, a correct password included. A
   person who picks ten breached passwords in a quarter of an hour waits fifteen minutes.

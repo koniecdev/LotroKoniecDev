@@ -74,7 +74,7 @@ public sealed partial class LostSignInTests : E2ETestBase
     {
         TestUser user = TestUser.CreateRandom();
         await AuthActions.RegisterAsync(Page, Fixture, user);
-        await AuthActions.ConfirmEmailAsync(Page, Fixture, user);
+        await AuthActions.CompleteRegistrationAsync(Page, Fixture, user);
         return user;
     }
 

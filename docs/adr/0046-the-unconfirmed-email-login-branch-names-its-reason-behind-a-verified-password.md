@@ -60,6 +60,11 @@ about an address can be learned without already holding its password. This is wh
 it is the property that matters, and the old "every branch is byte-identical" assertion was a proxy
 for it that also forbade branch 2.
 
+> **Amended by ADR-0093 (2027-01-02, #1151).** The premise did not hold: the password proved nothing when
+> the caller chose it at registration, so this branch showed whether an address had been free. A new
+> account now starts confirmed, so only an account made before that ADR reaches branch 5, until #1418
+> deletes those.
+
 ### 2. The residual leak, stated plainly
 
 A caller holding a correct password for an **unconfirmed** account now learns that the password is

@@ -1,9 +1,14 @@
 using System.Text.RegularExpressions;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+using LotroKoniecDev.AuthSystem.API.BackgroundServices;
 using LotroKoniecDev.AuthSystem.API.Outbox;
+using LotroKoniecDev.AuthSystem.API.Settings;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Bases;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Factories;
-using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Register;
 
 namespace LotroKoniecDev.AuthSystem.API.Tests.Integration.Tests.Auth;
 
@@ -23,29 +28,26 @@ public sealed partial class RegisterPageTests : EndpointsTestBase
 
         string html = await response.Content.ReadAsStringAsync();
         html.ShouldContain("Załóż konto");
-        html.ShouldContain("Nazwa użytkownika");
         html.ShouldContain("Adres e-mail");
+
+        // Both are chosen on the page behind the mailed link (ADR-0093).
+        html.ShouldNotContain("name=\"Username\"");
+        html.ShouldNotContain("type=\"password\"");
     }
 
     [Fact]
-    public async Task RegisterPage_ShouldCreateUserAndShowSuccess_WhenDataIsValid()
+    public async Task RegisterPage_ShouldMailTheLinkAndRedirectToTheDoneView_WhenDataIsValid()
     {
         // Arrange
-        RegisterRequest request = UserFactory.GenerateRandomRegisterRequest(Faker);
+        string email = UserFactory.GenerateUniqueEmail(Faker);
 
         // Act
-        HttpResponseMessage response = await PostToRegisterPageAsync(BuildForm(request, request.Password));
+        using HttpResponseMessage response = await PostToRegisterPageAsync(BuildForm(email));
 
         // Assert
-        response.StatusCode.ShouldBe(HttpStatusCode.OK);
-
-        string html = await response.Content.ReadAsStringAsync();
-        html.ShouldContain("Sprawdź skrzynkę e-mail");
-        html.ShouldContain(
-            "dostaniesz wiadomość, co zrobić dalej. Nic nie przyszło po kilku minutach? Sprawdź folder Spam, a w Gmailu także pozostałe zakładki skrzynki.",
-            Case.Sensitive);
-        await AccountConfirmationEmailSpy.WaitForCaptureAsync(request.Email);
-        AccountConfirmationEmailSpy.ConfirmationEmailsTo(request.Email).ShouldHaveSingleItem();
+        response.StatusCode.ShouldBe(HttpStatusCode.Redirect);
+        response.Headers.Location.ShouldBe(new Uri("/Account/Register?handler=Done", UriKind.Relative));
+        await AccountConfirmationEmailSpy.WaitForRegistrationLinkAsync(email);
     }
 
     /// <summary>
@@ -53,105 +55,173 @@ public sealed partial class RegisterPageTests : EndpointsTestBase
     /// page never tells anyone which addresses have accounts.
     /// </summary>
     [Fact]
-    public async Task RegisterPage_ShouldShowTheSameSuccessAndNotifyTheOwner_WhenTheAddressAlreadyHasAnAccount()
+    public async Task RegisterPage_ShouldRedirectToTheSameDoneViewAndNotifyTheOwner_WhenTheAddressAlreadyHasAnAccount()
     {
         // Arrange
-        (RegisterRequest existing, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy);
-
-        // Drops the confirmation mail of the account above, which the helper waited for.
-        AccountConfirmationEmailSpy.Reset();
-        RegisterRequest request = UserFactory.GenerateRandomRegisterRequest(Faker) with { Email = existing.Email };
+        (TestAccount existing, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker);
 
         // Act
-        HttpResponseMessage response = await PostToRegisterPageAsync(BuildForm(request, request.Password));
+        using HttpResponseMessage response = await PostToRegisterPageAsync(BuildForm(existing.Email));
 
         // Assert
-        response.StatusCode.ShouldBe(HttpStatusCode.OK);
-
-        string html = await response.Content.ReadAsStringAsync();
-        html.ShouldContain("Sprawdź skrzynkę e-mail");
-        html.ShouldContain("data-testid=\"register-success\"");
-        html.ShouldNotContain("już istnieje");
+        response.StatusCode.ShouldBe(HttpStatusCode.Redirect);
+        response.Headers.Location.ShouldBe(new Uri("/Account/Register?handler=Done", UriKind.Relative));
         await AccountConfirmationEmailSpy.WaitForRegistrationAttemptedCaptureAsync(existing.Email);
-        AccountConfirmationEmailSpy.ConfirmationEmailsTo(existing.Email).ShouldBeEmpty();
+        AccountConfirmationEmailSpy.RegistrationLinkEmailsTo(existing.Email).ShouldBeEmpty();
     }
 
+    /// <summary>
+    /// A reload of this view sends nothing (#1877), and anybody can open it, so it names no address.
+    /// </summary>
     [Fact]
-    public async Task RegisterPage_ShouldShowError_WhenPasswordsDoNotMatch()
+    public async Task RegisterPage_ShouldSayWhatComesNextAndHoldNoForm_WhenTheDoneViewIsOpened()
     {
-        // Arrange
-        RegisterRequest request = UserFactory.GenerateRandomRegisterRequest(Faker);
-
         // Act
-        HttpResponseMessage response = await PostToRegisterPageAsync(
-            BuildForm(request, request.Password + "X"));
+        using HttpResponseMessage response = await ApiClient.Http.GetAsync(
+            new Uri("/Account/Register?handler=Done", UriKind.Relative));
 
         // Assert
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
 
         string html = await response.Content.ReadAsStringAsync();
-        html.ShouldContain("Hasła nie są identyczne");
-        // The request writes the row of its mail in its own transaction, so no row means no mail will
-        // come. The spy check right after it can only catch a mail sent inside the request.
-        (await OutboxAssertions.CountOutboxRowsAsync(Factory, nameof(EmailConfirmationRequested))).ShouldBe(0);
-        AccountConfirmationEmailSpy.ConfirmationEmailsTo(request.Email).ShouldBeEmpty();
+        html.ShouldContain("data-testid=\"register-success\"");
+        html.ShouldContain("Sprawdź skrzynkę e-mail");
+        html.ShouldContain("działa przez 24 godziny");
+        html.ShouldContain(
+            "przyjdzie wiadomość, co zrobić dalej. Nic nie przyszło po kilku minutach? Sprawdź folder Spam, a w Gmailu także pozostałe zakładki skrzynki.",
+            Case.Sensitive);
+        html.ShouldContain("href=\"/Account/Register\"");
+        html.ShouldNotContain("<form");
+    }
+
+    /// <summary>
+    /// Anybody can put a return address into this view's own address, so it is checked here again.
+    /// </summary>
+    [Fact]
+    public async Task RegisterPage_ShouldDropAForeignReturnAddress_WhenTheDoneViewIsOpenedWithOne()
+    {
+        // Act
+        string html = await ApiClient.Http.GetStringAsync(new Uri(
+            $"/Account/Register?handler=Done&returnUrl={Uri.EscapeDataString("https://evil.example/")}",
+            UriKind.Relative));
+
+        // Assert
+        html.ShouldContain("href=\"/Account/Login\"");
+        html.ShouldNotContain("evil.example");
+    }
+
+    /// <summary>
+    /// A person whose mail did not come types the address again, and the sign-in behind it must still resume.
+    /// </summary>
+    [Fact]
+    public async Task RegisterPage_ShouldKeepTheContinuationOnTheSendAgainLink_WhenTheDoneViewIsOpenedWithOne()
+    {
+        // Arrange
+        string continuation = Uri.EscapeDataString("/connect/authorize?client_id=lotrokoniecdev-test&response_type=code");
+
+        // Act
+        string html = await ApiClient.Http.GetStringAsync(
+            new Uri($"/Account/Register?handler=Done&returnUrl={continuation}", UriKind.Relative));
+
+        // Assert
+        html.ShouldContain($"href=\"/Account/Register?returnUrl={continuation}\"");
+    }
+
+    /// <summary>
+    /// A form opened before the deploy of #1151 and sent after it. Its weak password refuses nothing.
+    /// </summary>
+    [Fact]
+    public async Task RegisterPage_ShouldMailTheLink_WhenTheOldFormPostsAUsernameAndAPasswordToo()
+    {
+        // Arrange
+        string email = UserFactory.GenerateUniqueEmail(Faker);
+        Dictionary<string, string> oldForm = BuildForm(email);
+        oldForm["Username"] = "kasia 92";
+        oldForm["Password"] = "weak";
+        oldForm["ConfirmPassword"] = "other";
+
+        // Act
+        using HttpResponseMessage response = await PostToRegisterPageAsync(oldForm);
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.Redirect);
+        await AccountConfirmationEmailSpy.WaitForRegistrationLinkAsync(email);
     }
 
     [Fact]
-    public async Task RegisterPage_ShouldSayThePasswordLeakedAndCreateNoAccount_WhenItAppearsInDataBreaches()
+    public async Task RegisterPage_ShouldMailTheTrimmedAddress_WhenItIsTypedWithSpacesAround()
     {
         // Arrange
-        RegisterRequest request = UserFactory.GenerateRandomRegisterRequest(Faker);
-        Factory.PwnedPasswords.MarkBreached(request.Password);
+        string email = UserFactory.GenerateUniqueEmail(Faker);
 
         // Act
-        HttpResponseMessage response = await PostToRegisterPageAsync(BuildForm(request, request.Password));
+        using HttpResponseMessage response = await PostToRegisterPageAsync(BuildForm($" {email} "));
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.Redirect);
+        await AccountConfirmationEmailSpy.WaitForRegistrationLinkAsync(email);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task RegisterPage_ShouldAskForTheAddress_WhenItIsEmpty(string email)
+    {
+        // Act
+        using HttpResponseMessage response = await PostToRegisterPageAsync(BuildForm(email));
 
         // Assert
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await response.Content.ReadAsStringAsync()).ShouldContain("Podaj adres e-mail.");
+        (await OutboxAssertions.CountOutboxRowsAsync(Factory, nameof(RegistrationRequested))).ShouldBe(0);
+    }
 
-        string html = await response.Content.ReadAsStringAsync();
-        html.ShouldContain("To hasło pojawiło się w wyciekach danych, wybierz inne.");
-        html.ShouldNotContain("Sprawdź skrzynkę e-mail");
+    [Fact]
+    public async Task RegisterPage_ShouldSayToCheckTheAddress_WhenItIsNotAnAddress()
+    {
+        // Act
+        using HttpResponseMessage response = await PostToRegisterPageAsync(BuildForm("kasia-bez-malpy"));
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await response.Content.ReadAsStringAsync())
+            .ShouldContain("Sprawdź, czy adres e-mail jest poprawny, i spróbuj ponownie.");
+        (await OutboxAssertions.CountOutboxRowsAsync(Factory, nameof(RegistrationRequested))).ShouldBe(0);
     }
 
     [Fact]
     public async Task RegisterPage_ShouldShowError_WhenPrivacyPolicyNotAccepted()
     {
-        // Arrange
-        RegisterRequest request = UserFactory.GenerateRandomRegisterRequest(Faker);
-
         // Act
-        HttpResponseMessage response = await PostToRegisterPageAsync(
-            BuildForm(request, request.Password, acceptedPrivacyPolicy: false));
+        using HttpResponseMessage response = await PostToRegisterPageAsync(
+            BuildForm(UserFactory.GenerateUniqueEmail(Faker), acceptedPrivacyPolicy: false));
 
         // Assert
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
 
         string html = await response.Content.ReadAsStringAsync();
         html.ShouldContain("Musisz zaakceptować politykę prywatności");
-        (await OutboxAssertions.CountOutboxRowsAsync(Factory, nameof(EmailConfirmationRequested))).ShouldBe(0);
-        AccountConfirmationEmailSpy.ConfirmationEmailsTo(request.Email).ShouldBeEmpty();
+
+        // The request writes the row of its mail itself, so no row means no mail will come.
+        (await OutboxAssertions.CountOutboxRowsAsync(Factory, nameof(RegistrationRequested))).ShouldBe(0);
     }
 
     [Fact]
     public async Task RegisterPage_ShouldShowError_WhenTermsOfServiceNotAccepted()
     {
-        // Arrange
-        RegisterRequest request = UserFactory.GenerateRandomRegisterRequest(Faker);
-
         // Act
-        HttpResponseMessage response = await PostToRegisterPageAsync(
-            BuildForm(request, request.Password, acceptedTermsOfService: false));
+        using HttpResponseMessage response = await PostToRegisterPageAsync(
+            BuildForm(UserFactory.GenerateUniqueEmail(Faker), acceptedTermsOfService: false));
 
         // Assert
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
 
         string html = await response.Content.ReadAsStringAsync();
         html.ShouldContain("Musisz zaakceptować regulamin serwisu");
-        (await OutboxAssertions.CountOutboxRowsAsync(Factory, nameof(EmailConfirmationRequested))).ShouldBe(0);
-        AccountConfirmationEmailSpy.ConfirmationEmailsTo(request.Email).ShouldBeEmpty();
+
+        // The request writes the row of its mail itself, so no row means no mail will come.
+        (await OutboxAssertions.CountOutboxRowsAsync(Factory, nameof(RegistrationRequested))).ShouldBe(0);
     }
 
     [Fact]
@@ -175,16 +245,6 @@ public sealed partial class RegisterPageTests : EndpointsTestBase
     }
 
     [Fact]
-    public async Task RegisterPage_ShouldListTheLengthRuleTheApiApplies_WhenAccessed()
-    {
-        // The handler refuses a password over 128 characters, so the rule list must say so too (#1046).
-        HttpResponseMessage response = await ApiClient.Http.GetAsync(new Uri("/Account/Register", UriKind.Relative));
-
-        response.StatusCode.ShouldBe(HttpStatusCode.OK);
-        (await response.Content.ReadAsStringAsync()).ShouldContain("8–128 znaków");
-    }
-
-    [Fact]
     public async Task RegisterPage_ShouldRenderTermsConsentWithLink_WhenAccessed()
     {
         // Act
@@ -198,33 +258,28 @@ public sealed partial class RegisterPageTests : EndpointsTestBase
         html.ShouldContain("register-accept-terms");
         // The terms URL comes from the web client's first post-logout redirect URI (https://localhost:5001
         // here). Without it the checkbox would point at terms nobody can open.
-        html.ShouldContain("""<a href="https://localhost:5001/regulamin" target="_blank" rel="noopener">regulamin serwisu</a>""");
+        html.ShouldContain("""<a href="https://localhost:5001/regulamin" target="_blank" rel="noopener">regulamin serwisu</a>, w tym licencję""");
     }
 
-    [Theory]
-    [InlineData("kasia 92")]
-    [InlineData("kasia.92")]
-    [InlineData("kasia_92")]
-    [InlineData("kasia@92")]
-    [InlineData("kaśka92")]
-    public async Task RegisterPage_ShouldShowCharsetError_WhenUsernameHasIllegalCharacters(string username)
+    /// <summary>
+    /// With no website address there is nothing to link to, but the person still has to read what the
+    /// checkbox accepts.
+    /// </summary>
+    [Fact]
+    public async Task RegisterPage_ShouldNameTheTermsWithoutALink_WhenTheWebsiteAddressIsNotConfigured()
     {
-        // Arrange
-        RegisterRequest request = UserFactory.GenerateRandomRegisterRequest(Faker);
-        Dictionary<string, string> form = BuildForm(request, request.Password);
-        form["Username"] = username;
+        // Arrange: blanked only after the start, because the start writes the address to the shared database
+        await using WebApplicationFactory<Program> host = Factory.WithWebHostBuilder(builder =>
+            builder.ConfigureTestServices(AuthSystemApiFactory.RemoveHostedService<OutboxRelay>));
+        using HttpClient client = host.CreateClient();
+        host.Services.GetRequiredService<IOptions<OpenIddictSettings>>().Value.WebClient.PostLogoutRedirectUris[0] =
+            string.Empty;
 
         // Act
-        HttpResponseMessage response = await PostToRegisterPageAsync(form);
+        string html = await client.GetStringAsync(new Uri("/Account/Register", UriKind.Relative));
 
-        // Assert: the explicit Polish charset rule, never the misleading password hint
-        response.StatusCode.ShouldBe(HttpStatusCode.OK);
-
-        string html = await response.Content.ReadAsStringAsync();
-        html.ShouldContain("Nazwa użytkownika może zawierać tylko litery i cyfry, bez spacji.");
-        html.ShouldNotContain("hasło spełnia wymagania");
-        (await OutboxAssertions.CountOutboxRowsAsync(Factory, nameof(EmailConfirmationRequested))).ShouldBe(0);
-        AccountConfirmationEmailSpy.ConfirmationEmailsTo(request.Email).ShouldBeEmpty();
+        // Assert
+        html.ShouldContain("regulamin serwisu, w tym licencję na wkład tłumaczeniowy.");
     }
 
     /// <summary>
@@ -265,15 +320,14 @@ public sealed partial class RegisterPageTests : EndpointsTestBase
     }
 
     /// <summary>
-    /// The success screen's "log in" button resumes the interrupted authorization. Only the hidden field
-    /// carries that target (#681), so the form goes to the bare page path.
+    /// The done view's "log in" button resumes the interrupted authorization. Only the hidden field carries
+    /// that target to the POST (#681), so the form goes to the bare page path.
     /// </summary>
     [Fact]
     public async Task RegisterPage_ShouldKeepTheContinuationOnTheLoginLink_WhenOnlyTheRenderedFormCarriesIt()
     {
         // Arrange
         const string continuation = "/connect/authorize?client_id=lotrokoniecdev-test&response_type=code";
-        RegisterRequest request = UserFactory.GenerateRandomRegisterRequest(Faker);
 
         HttpResponseMessage pageResponse = await GetRegisterPageAsync(continuation);
         pageResponse.StatusCode.ShouldBe(HttpStatusCode.OK);
@@ -282,29 +336,25 @@ public sealed partial class RegisterPageTests : EndpointsTestBase
         Match hiddenField = HiddenReturnUrlRegex().Match(renderedPage);
         hiddenField.Success.ShouldBeTrue("The register form must carry the return target in a hidden field.");
 
-        Dictionary<string, string> formFields = BuildForm(request, request.Password);
+        Dictionary<string, string> formFields = BuildForm(UserFactory.GenerateUniqueEmail(Faker));
         formFields["returnUrl"] = WebUtility.HtmlDecode(hiddenField.Groups[1].Value);
 
         // Act
-        HttpResponseMessage response = await PostRegisterFormAsync(pageResponse, renderedPage, formFields);
+        using HttpResponseMessage redirect = await PostRegisterFormAsync(pageResponse, renderedPage, formFields);
+        string html = await ApiClient.Http.GetStringAsync(redirect.Headers.Location);
 
         // Assert
-        response.StatusCode.ShouldBe(HttpStatusCode.OK);
-        string html = await response.Content.ReadAsStringAsync();
+        redirect.StatusCode.ShouldBe(HttpStatusCode.Redirect);
         html.ShouldContain("Sprawdź skrzynkę e-mail");
         html.ShouldContain($"/Account/Login?returnUrl={Uri.EscapeDataString(continuation)}");
     }
 
     private static Dictionary<string, string> BuildForm(
-        RegisterRequest request,
-        string confirmPassword,
+        string email,
         bool acceptedPrivacyPolicy = true,
         bool acceptedTermsOfService = true) => new()
         {
-            ["Username"] = request.Username,
-            ["Email"] = request.Email,
-            ["Password"] = request.Password,
-            ["ConfirmPassword"] = confirmPassword,
+            ["Email"] = email,
             ["AcceptedPrivacyPolicy"] = acceptedPrivacyPolicy ? "true" : "false",
             ["AcceptedTermsOfService"] = acceptedTermsOfService ? "true" : "false"
         };
@@ -315,26 +365,7 @@ public sealed partial class RegisterPageTests : EndpointsTestBase
             new Uri("/Account/Register", UriKind.Relative));
         pageResponse.StatusCode.ShouldBe(HttpStatusCode.OK);
 
-        string html = await pageResponse.Content.ReadAsStringAsync();
-        string? antiForgeryToken = ExtractAntiForgeryToken(html);
-        if (antiForgeryToken is not null)
-        {
-            formFields["__RequestVerificationToken"] = antiForgeryToken;
-        }
-
-        using FormUrlEncodedContent content = new(formFields);
-        using HttpRequestMessage request = new(HttpMethod.Post, "/Account/Register");
-        request.Content = content;
-
-        if (pageResponse.Headers.TryGetValues("Set-Cookie", out IEnumerable<string>? cookies))
-        {
-            foreach (string cookie in cookies)
-            {
-                request.Headers.Add("Cookie", cookie.Split(';')[0]);
-            }
-        }
-
-        return await ApiClient.Http.SendAsync(request);
+        return await PostRegisterFormAsync(pageResponse, await pageResponse.Content.ReadAsStringAsync(), formFields);
     }
 
     private async Task<HttpResponseMessage> GetRegisterPageAsync(string returnUrl) =>
@@ -342,8 +373,8 @@ public sealed partial class RegisterPageTests : EndpointsTestBase
             $"/Account/Register?returnUrl={Uri.EscapeDataString(returnUrl)}", UriKind.Relative));
 
     /// <summary>
-    /// Posts to the bare page path, as a test does when the hidden field alone has to carry the target; a
-    /// browser would repeat the query string.
+    /// Posts to the bare page path, so the hidden field alone has to carry the target; a browser would
+    /// repeat the query string. It follows no redirect.
     /// </summary>
     private async Task<HttpResponseMessage> PostRegisterFormAsync(
         HttpResponseMessage pageResponse,
@@ -367,7 +398,12 @@ public sealed partial class RegisterPageTests : EndpointsTestBase
             }
         }
 
-        return await ApiClient.Http.SendAsync(request);
+        using HttpClient client = Factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            AllowAutoRedirect = false,
+            HandleCookies = false
+        });
+        return await client.SendAsync(request);
     }
 
     private static string? ExtractAntiForgeryToken(string html)

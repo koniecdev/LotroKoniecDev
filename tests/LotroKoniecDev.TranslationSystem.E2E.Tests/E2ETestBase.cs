@@ -1,7 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Bogus;
-using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Register;
 using LotroKoniecDev.SharedKernel.StronglyTypedIds;
 using LotroKoniecDev.TranslationSystem.E2E.Tests.Clients;
 using LotroKoniecDev.TranslationSystem.E2E.Tests.Clients.Responses;
@@ -13,8 +12,6 @@ public abstract class E2ETestBase : IAsyncLifetime
 {
     protected static readonly JsonSerializerOptions JsonOptions =
         new(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } };
-
-    private const string TranslatorPassword = "TranslatorPass123!";
 
     private readonly List<IDisposable> _disposables = [];
 
@@ -49,24 +46,13 @@ public abstract class E2ETestBase : IAsyncLifetime
         return token.AccessToken;
     }
 
-    /// <summary>
-    /// Confirms the e-mail through the database, because no confirmation e-mail can arrive here.
-    /// </summary>
-    protected async Task<RegisteredTranslator> RegisterAndLoginTranslatorAsync()
+    protected async Task<RegisteredTranslator> CreateAndLoginTranslatorAsync()
     {
         string username = $"translator{Faker.Random.AlphaNumeric(10)}";
         string email = $"{username}@lotro-translator.pl";
 
-        RegisterRequest request = new(
-            username,
-            email,
-            TranslatorPassword,
-            AcceptedPrivacyPolicy: true,
-            AcceptedTermsOfService: true);
-
-        await AuthApi.RegisterAsync(request);
-        IdentityId identityId = await Fixture.ConfirmUserEmailAsync(email);
-        TokenResponse token = await AuthApi.LoginAsync(email, TranslatorPassword);
+        IdentityId identityId = await Fixture.CreateTranslatorAsync(username, email);
+        TokenResponse token = await AuthApi.LoginAsync(email, E2ETestFixture.AdminPassword);
         return new RegisteredTranslator(identityId, username, email, token.AccessToken);
     }
 

@@ -8,6 +8,10 @@
   through a service in `AuthSystem.API/Services/Accounts/`. So `ForgotPassword` no longer saves its own
   outbox row, and the page no longer inlines its logic. The lines below that say so describe the code of
   2026-08-20.
+- **Changed since (2027-01-02, #1151):** `RegisterUser` is gone. An anonymous request creates no account
+  any more (ADR-0093), so a stranger can no longer take a freed address with one request. The
+  reservation stays: the mail worker and the page behind the sign-up link both ask for it. The lines
+  below that name `RegisterUser` describe the code of their day.
 - **Related:** **ADR-0048** (the guard decision: undo from the old mailbox, with a token no stamp
   rotation can kill), spec 0009 (Moje konto GDPR self-service — this is its explicit "e-mail
   change" out-of-scope item), ADR-0031 (two-phase deletion — the same threat, answered first),

@@ -156,6 +156,10 @@ address can never confirm it, and only a confirmed account reaches those two flo
 date is not part of the rule: the immediate deletion before two-phase deletion (#460) never wrote
 one. `ErasedAccounts.Includes` is the same check for an account in memory, ordinal like the SQL `LIKE`.
 
+> **Amended by ADR-0093 (2027-01-02, #1151).** `RegistrationRequested` names no account, so this run could
+> never find it. The relay cuts that row itself when it marks it sent. And an account on the
+> anonymization domain can no longer be made: the mailed link that makes one never arrives there.
+
 ### 6. A late e-mail change notice is not sent to an erased account
 
 `EmailChangeCompletedProcessor` acknowledges without sending when the account is erased. Its message

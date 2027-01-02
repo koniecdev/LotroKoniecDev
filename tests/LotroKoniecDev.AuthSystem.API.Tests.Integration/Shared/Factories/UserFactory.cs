@@ -1,6 +1,17 @@
 using Bogus;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
+using Microsoft.Extensions.DependencyInjection;
+using LotroKoniecDev.AuthSystem.API.Features.Auth;
+using LotroKoniecDev.AuthSystem.API.Outbox;
+using LotroKoniecDev.AuthSystem.API.Services.Accounts;
 using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.EmailConfirmation;
-using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Register;
+using LotroKoniecDev.AuthSystem.Domain.Aggregates.ApplicationUsers.Entities;
+using LotroKoniecDev.AuthSystem.Persistence.DbContexts;
+using LotroKoniecDev.SharedKernel.Authorization;
+using LotroKoniecDev.SharedKernel.Messaging;
+using LotroKoniecDev.SharedKernel.Monads;
 using LotroKoniecDev.SharedKernel.StronglyTypedIds;
 
 namespace LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Factories;
@@ -9,14 +20,12 @@ internal static class UserFactory
 {
     private const string DefaultPassword = "TestPass1!";
 
-    public static RegisterRequest GenerateRandomRegisterRequest(Faker faker, string? password = null) => new(
+    public static TestAccount GenerateRandomAccount(Faker faker, string? password = null) => new(
         // Faker.Internet.UserName() produces dots and underscores, which ADR-0022 forbids: letters and
         // digits only.
         faker.Random.AlphaNumeric(16),
         GenerateUniqueEmail(faker),
-        password ?? DefaultPassword,
-        AcceptedPrivacyPolicy: true,
-        AcceptedTermsOfService: true);
+        password ?? DefaultPassword);
 
     /// <summary>
     /// Mail budgets key on the inbox and outlive the database reset (ADR-0057), and a late mail can reach the
@@ -28,54 +37,102 @@ internal static class UserFactory
     public static async Task<IdentityId> RegisterRandomUserAsync(
         TestApiClient apiClient,
         Faker faker,
-        SpyAccountConfirmationEmailSender accountConfirmationEmailSpy,
         string? password = null)
     {
-        (_, IdentityId identityId) = await RegisterRandomUserWithRequestAsync(
-            apiClient, faker, accountConfirmationEmailSpy, password);
+        (_, IdentityId identityId) = await RegisterRandomUserWithRequestAsync(apiClient, faker, password);
         return identityId;
     }
 
-    public static async Task<(RegisterRequest Request, IdentityId Response)> RegisterRandomUserWithRequestAsync(
+    /// <summary>
+    /// A confirmed account, as the page behind the mailed link makes it. The way to that page has its own
+    /// tests, so this one starts at the link and sends no mail.
+    /// </summary>
+    public static async Task<(TestAccount Account, IdentityId IdentityId)> RegisterRandomUserWithRequestAsync(
         TestApiClient apiClient,
         Faker faker,
-        SpyAccountConfirmationEmailSender accountConfirmationEmailSpy,
         string? password = null)
     {
-        RegisterRequest request = GenerateRandomRegisterRequest(faker, password);
-
-        HttpResponseMessage httpResponseMessage = await apiClient.Http.PostAsJsonAsync(
-            new Uri("auth/register", UriKind.Relative),
-            request);
-
-        await httpResponseMessage.EnsureSuccessWithDetailsAsync();
-        httpResponseMessage.StatusCode.ShouldBe(HttpStatusCode.Accepted);
-
-        IdentityId identityId = await WaitForNewAccountIdAsync(accountConfirmationEmailSpy, request);
-
-        await ConfirmEmailAsync(apiClient, accountConfirmationEmailSpy, request.Email);
-
-        return (request, identityId);
+        TestAccount account = GenerateRandomAccount(faker, password);
+        IdentityId identityId = await RegisterAsync(apiClient, account);
+        return (account, identityId);
     }
 
-    public static async Task<(RegisterRequest Request, IdentityId Response)> RegisterRandomUserUnconfirmedAsync(
+    /// <inheritdoc cref="RegisterRandomUserWithRequestAsync"/>
+    public static async Task<IdentityId> RegisterAsync(TestApiClient apiClient, TestAccount account)
+    {
+        await using AsyncServiceScope scope = apiClient.Services.CreateAsyncScope();
+        RegistrationLinkTokens tokens = scope.ServiceProvider.GetRequiredService<RegistrationLinkTokens>();
+        ICommandHandler<CompleteRegistration.Command, Result> handler =
+            scope.ServiceProvider.GetRequiredService<ICommandHandler<CompleteRegistration.Command, Result>>();
+        UserManager<ApplicationUser> userManager =
+            scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+
+        string token = tokens.Create(account.Email, DateTimeOffset.UtcNow);
+        Result result = await handler.Handle(
+            new CompleteRegistration.Command(token, account.Username, account.Password),
+            CancellationToken.None);
+        if (result.IsFailure)
+        {
+            throw new InvalidOperationException(
+                $"Could not create the test account '{account.Email}': {result.Error.Code} {result.Error.Message}");
+        }
+
+        ApplicationUser user = await userManager.FindByEmailAsync(account.Email)
+                               ?? throw new InvalidOperationException($"Test account '{account.Email}' was not found.");
+        return IdentityId.Create(user.Id);
+    }
+
+    public static async Task<(TestAccount Account, IdentityId IdentityId)> RegisterRandomUserUnconfirmedAsync(
         TestApiClient apiClient,
         Faker faker,
         SpyAccountConfirmationEmailSender accountConfirmationEmailSpy,
         string? password = null)
     {
-        RegisterRequest request = GenerateRandomRegisterRequest(faker, password);
+        TestAccount account = GenerateRandomAccount(faker, password);
+        IdentityId identityId = await RegisterUnconfirmedAsync(apiClient, accountConfirmationEmailSpy, account);
+        return (account, identityId);
+    }
 
-        HttpResponseMessage httpResponseMessage = await apiClient.Http.PostAsJsonAsync(
-            new Uri("auth/register", UriKind.Relative),
-            request);
+    /// <summary>
+    /// An account as releases before #1151 left it: not confirmed, with its activation mail in the outbox.
+    /// Nothing in the app makes one any more, so this writes both by hand, in one transaction as they did.
+    /// </summary>
+    public static async Task<IdentityId> RegisterUnconfirmedAsync(
+        TestApiClient apiClient,
+        SpyAccountConfirmationEmailSender accountConfirmationEmailSpy,
+        TestAccount account)
+    {
+        await using AsyncServiceScope scope = apiClient.Services.CreateAsyncScope();
+        AuthDbContext db = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
+        UserManager<ApplicationUser> userManager =
+            scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        OutboxWriter outboxWriter = scope.ServiceProvider.GetRequiredService<OutboxWriter>();
 
-        await httpResponseMessage.EnsureSuccessWithDetailsAsync();
-        httpResponseMessage.StatusCode.ShouldBe(HttpStatusCode.Accepted);
+        ApplicationUser user = new()
+        {
+            UserName = account.Username,
+            Email = account.Email,
+            PrivacyPolicyAccepted = true,
+            PrivacyPolicyAcceptedDate = DateTimeOffset.UtcNow,
+            TermsOfServiceAccepted = true,
+            TermsOfServiceAcceptedDate = DateTimeOffset.UtcNow
+        };
 
-        IdentityId identityId = await WaitForNewAccountIdAsync(accountConfirmationEmailSpy, request);
+        IExecutionStrategy executionStrategy = db.Database.CreateExecutionStrategy();
+        await executionStrategy.ExecuteAsync(async () =>
+        {
+            await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync();
 
-        return (request, identityId);
+            EnsureSucceeded(await userManager.CreateAsync(user, account.Password), account);
+            EnsureSucceeded(await userManager.AddToRoleAsync(user, AuthConstants.Roles.Translator), account);
+            outboxWriter.Enqueue(new EmailConfirmationRequested(user.Id));
+            await db.SaveChangesAsync();
+            await transaction.CommitAsync();
+        });
+
+        await accountConfirmationEmailSpy.WaitForCaptureAsync(account.Email);
+
+        return IdentityId.Create(user.Id);
     }
 
     public static async Task ConfirmEmailAsync(
@@ -97,19 +154,13 @@ internal static class UserFactory
         confirmResponse.StatusCode.ShouldBe(HttpStatusCode.OK);
     }
 
-    /// <summary>
-    /// Registration answers 202 with no body (#860), so the new account's id comes from the confirmation mail,
-    /// which travels the outbox.
-    /// </summary>
-    private static async Task<IdentityId> WaitForNewAccountIdAsync(
-        SpyAccountConfirmationEmailSender accountConfirmationEmailSpy,
-        RegisterRequest request)
+    private static void EnsureSucceeded(IdentityResult result, TestAccount account)
     {
-        await accountConfirmationEmailSpy.WaitForCaptureAsync(request.Email);
-
-        Guid userId = accountConfirmationEmailSpy.ConfirmationEmailsTo(request.Email).Last().UserId;
-        userId.ShouldNotBe(Guid.Empty);
-
-        return IdentityId.Create(userId);
+        if (!result.Succeeded)
+        {
+            throw new InvalidOperationException(
+                $"Could not create the test account '{account.Email}': "
+                + string.Join(", ", result.Errors.Select(error => error.Description)));
+        }
     }
 }

@@ -10,7 +10,6 @@ using LotroKoniecDev.AuthSystem.API.Services.Sessions;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Bases;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Factories;
-using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Register;
 using LotroKoniecDev.SharedKernel.Authorization;
 using LotroKoniecDev.SharedKernel.StronglyTypedIds;
 using LotroKoniecDev.Tests.Shared;
@@ -65,8 +64,8 @@ public sealed class TokenRefreshRefusalLoggingTests : EndpointsTestBase
         string expectedCase)
     {
         // Arrange: the real deletion flow also locks the account, so with both set the scheduled deletion wins
-        (RegisterRequest user, IdentityId userId) = await UserFactory.RegisterRandomUserWithRequestAsync(
-            ApiClient, Faker, AccountConfirmationEmailSpy, Password);
+        (TestAccount user, IdentityId userId) = await UserFactory.RegisterRandomUserWithRequestAsync(
+            ApiClient, Faker, Password);
         using CapturingLoggerFactory loggerFactory = new();
         await using WebApplicationFactory<Program> host = CreateHost(loggerFactory);
         using HttpClient client = host.CreateClient();
@@ -89,8 +88,8 @@ public sealed class TokenRefreshRefusalLoggingTests : EndpointsTestBase
     public async Task RefreshTokenGrant_WhenTheTokenCarriesNoSecurityStamp_ShouldLogThatTheStampIsNotCurrentAsInformation()
     {
         // Arrange: a token from before #848 carries no stamp, and the stamp check refuses it as well
-        (RegisterRequest user, IdentityId userId) = await UserFactory.RegisterRandomUserWithRequestAsync(
-            ApiClient, Faker, AccountConfirmationEmailSpy, Password);
+        (TestAccount user, IdentityId userId) = await UserFactory.RegisterRandomUserWithRequestAsync(
+            ApiClient, Faker, Password);
         using CapturingLoggerFactory loggerFactory = new();
         await using WebApplicationFactory<Program> host = CreateHost(
             loggerFactory,
@@ -121,8 +120,8 @@ public sealed class TokenRefreshRefusalLoggingTests : EndpointsTestBase
     {
         // Arrange: OpenIddict never signs in a principal without a subject, so the subject is taken out of
         // the refresh token only, after OpenIddict has built that token's principal
-        (RegisterRequest user, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
-            ApiClient, Faker, AccountConfirmationEmailSpy, Password);
+        (TestAccount user, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
+            ApiClient, Faker, Password);
         using CapturingLoggerFactory loggerFactory = new();
         await using WebApplicationFactory<Program> host = CreateHost(
             loggerFactory,
@@ -152,8 +151,8 @@ public sealed class TokenRefreshRefusalLoggingTests : EndpointsTestBase
     public async Task RefreshTokenGrant_WhenTheAccountIsUnchanged_ShouldLogNothing()
     {
         // Arrange
-        (RegisterRequest user, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
-            ApiClient, Faker, AccountConfirmationEmailSpy, Password);
+        (TestAccount user, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
+            ApiClient, Faker, Password);
         using CapturingLoggerFactory loggerFactory = new();
         await using WebApplicationFactory<Program> host = CreateHost(loggerFactory);
         using HttpClient client = host.CreateClient();
@@ -176,8 +175,8 @@ public sealed class TokenRefreshRefusalLoggingTests : EndpointsTestBase
     {
         // Arrange: signing out everywhere, a password change and a scheduled deletion all revoke through
         // the session revoker; a revoke whose token step failed leaves only the authorizations revoked
-        (RegisterRequest user, IdentityId userId) = await UserFactory.RegisterRandomUserWithRequestAsync(
-            ApiClient, Faker, AccountConfirmationEmailSpy, Password);
+        (TestAccount user, IdentityId userId) = await UserFactory.RegisterRandomUserWithRequestAsync(
+            ApiClient, Faker, Password);
         using CapturingLoggerFactory loggerFactory = new();
         await using WebApplicationFactory<Program> host = CreateHost(loggerFactory);
         using HttpClient client = host.CreateClient();
@@ -204,8 +203,8 @@ public sealed class TokenRefreshRefusalLoggingTests : EndpointsTestBase
         string expectedDescription)
     {
         // Arrange: the log line is for the server only, so the client still gets OpenIddict's answer
-        (RegisterRequest user, IdentityId userId) = await UserFactory.RegisterRandomUserWithRequestAsync(
-            ApiClient, Faker, AccountConfirmationEmailSpy, Password);
+        (TestAccount user, IdentityId userId) = await UserFactory.RegisterRandomUserWithRequestAsync(
+            ApiClient, Faker, Password);
         using CapturingLoggerFactory loggerFactory = new();
         await using WebApplicationFactory<Program> host = CreateHost(loggerFactory);
         using HttpClient client = host.CreateClient();
@@ -228,8 +227,8 @@ public sealed class TokenRefreshRefusalLoggingTests : EndpointsTestBase
     {
         // Arrange: OpenIddict says "no longer valid" for an expired token too, so the log line must not
         // read like a revoke
-        (RegisterRequest user, IdentityId userId) = await UserFactory.RegisterRandomUserWithRequestAsync(
-            ApiClient, Faker, AccountConfirmationEmailSpy, Password);
+        (TestAccount user, IdentityId userId) = await UserFactory.RegisterRandomUserWithRequestAsync(
+            ApiClient, Faker, Password);
         FakeTimeProvider clock = new(DateTimeOffset.UtcNow);
         using CapturingLoggerFactory loggerFactory = new();
         await using WebApplicationFactory<Program> host = CreateHost(loggerFactory, openIddictClock: clock);
@@ -253,8 +252,8 @@ public sealed class TokenRefreshRefusalLoggingTests : EndpointsTestBase
     public async Task RefreshTokenGrant_WhenAUsedTokenIsSentAgainAfterTheReuseWindow_ShouldWarnWithTheUserAndOpenIddictsReason()
     {
         // Arrange: OpenIddict accepts a used refresh token again for a short window, then refuses it
-        (RegisterRequest user, IdentityId userId) = await UserFactory.RegisterRandomUserWithRequestAsync(
-            ApiClient, Faker, AccountConfirmationEmailSpy, Password);
+        (TestAccount user, IdentityId userId) = await UserFactory.RegisterRandomUserWithRequestAsync(
+            ApiClient, Faker, Password);
         FakeTimeProvider clock = new(DateTimeOffset.UtcNow);
         using CapturingLoggerFactory loggerFactory = new();
         await using WebApplicationFactory<Program> host = CreateHost(loggerFactory, openIddictClock: clock);
@@ -304,8 +303,8 @@ public sealed class TokenRefreshRefusalLoggingTests : EndpointsTestBase
     {
         // Arrange: each host seals tokens with keys of its own, so this host finds the shared token row but
         // cannot read it, as after a change of the encryption key
-        (RegisterRequest user, IdentityId userId) = await UserFactory.RegisterRandomUserWithRequestAsync(
-            ApiClient, Faker, AccountConfirmationEmailSpy, Password);
+        (TestAccount user, IdentityId userId) = await UserFactory.RegisterRandomUserWithRequestAsync(
+            ApiClient, Faker, Password);
         string refreshToken = await GetRefreshTokenAsync(user.Email, Password);
         using CapturingLoggerFactory loggerFactory = new();
         await using WebApplicationFactory<Program> host = CreateHost(loggerFactory);
@@ -327,8 +326,8 @@ public sealed class TokenRefreshRefusalLoggingTests : EndpointsTestBase
     {
         // Arrange: OpenIddict refuses to let another client revoke the token, and still answers 200 (RFC
         // 7009), so the token row shows the refusal. That is not a refused sign-in step.
-        (RegisterRequest user, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
-            ApiClient, Faker, AccountConfirmationEmailSpy, Password);
+        (TestAccount user, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
+            ApiClient, Faker, Password);
         using CapturingLoggerFactory loggerFactory = new();
         await using WebApplicationFactory<Program> host = CreateHost(loggerFactory);
         using HttpClient client = host.CreateClient();

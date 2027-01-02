@@ -240,7 +240,7 @@ public class AuthSystemApiFactory : WebApplicationFactory<Program>, IAsyncLifeti
             services.AddSingleton<OpenIddictPruneService>();
 
             // The publisher is a spy, because this suite has no broker. It also plays the removed consumer,
-            // so a registration still ends in a captured confirmation mail.
+            // so an outbox row still ends in a captured mail.
             ServiceDescriptor? existingMessagePublisher = services
                 .FirstOrDefault(d => d.ServiceType == typeof(IMessagePublisher));
             if (existingMessagePublisher is not null)

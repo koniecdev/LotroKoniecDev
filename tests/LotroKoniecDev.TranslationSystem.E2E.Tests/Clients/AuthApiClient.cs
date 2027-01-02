@@ -1,6 +1,5 @@
 using System.Net.Http.Json;
 using System.Text.Json;
-using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Register;
 using LotroKoniecDev.TranslationSystem.E2E.Tests.Clients.Responses;
 using LotroKoniecDev.TranslationSystem.E2E.Tests.Extensions;
 
@@ -21,15 +20,6 @@ public sealed class AuthApiClient : IDisposable
         _client = new HttpClient { BaseAddress = new Uri(baseUrl) };
         _jsonOptions = jsonOptions;
     }
-
-    public async Task RegisterAsync(RegisterRequest request)
-    {
-        HttpResponseMessage response = await _client.PostAsJsonAsync("auth/register", request, _jsonOptions);
-        await response.EnsureSuccessWithDetailsAsync();
-    }
-
-    public async Task<HttpResponseMessage> RegisterRawAsync(RegisterRequest request) =>
-        await _client.PostAsJsonAsync("auth/register", request, _jsonOptions);
 
     public async Task<TokenResponse> LoginAsync(string email, string password)
     {

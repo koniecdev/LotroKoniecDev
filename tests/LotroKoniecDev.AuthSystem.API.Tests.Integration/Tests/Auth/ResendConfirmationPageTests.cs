@@ -1,7 +1,6 @@
 using System.Text.RegularExpressions;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Bases;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Factories;
-using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Register;
 using LotroKoniecDev.SharedKernel.Constants;
 
 namespace LotroKoniecDev.AuthSystem.API.Tests.Integration.Tests.Auth;
@@ -54,8 +53,11 @@ public sealed partial class ResendConfirmationPageTests : EndpointsTestBase
     }
 
     [Fact]
-    public async Task LoginPage_ShouldOfferLinkToResendConfirmation()
+    public async Task LoginPage_ShouldSendAReaderWithoutTheMailToTheForm_NotToTheResendPage()
     {
+        // A person who signs up now has no account until the link is used, so the resend page could send them
+        // nothing (ADR-0093). An old, not activated account gets its link after a right password.
+
         // Act
         HttpResponseMessage response = await ApiClient.Http.GetAsync(
             new Uri("/Account/Login", UriKind.Relative));
@@ -64,7 +66,8 @@ public sealed partial class ResendConfirmationPageTests : EndpointsTestBase
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
 
         string html = await response.Content.ReadAsStringAsync();
-        html.ShouldContain("/Account/ResendConfirmation");
+        html.ShouldContain("nie przyszedł link do rejestracji? <a href=\"/Account/Register\">Zarejestruj się →</a>");
+        html.ShouldNotContain("/Account/ResendConfirmation");
     }
 
     [Fact]
@@ -86,10 +89,10 @@ public sealed partial class ResendConfirmationPageTests : EndpointsTestBase
     public async Task ResendConfirmationPage_ShouldSendConfirmationEmail_WhenAccountIsUnconfirmed()
     {
         // Arrange
-        (RegisterRequest request, _) =
+        (TestAccount request, _) =
             await UserFactory.RegisterRandomUserUnconfirmedAsync(ApiClient, Faker, AccountConfirmationEmailSpy);
 
-        // Drops the sign-up mail, which the helper waited for, so only the resent mail is left to count.
+        // Drops the activation mail, which the helper waited for, so only the resent mail is left to count.
         AccountConfirmationEmailSpy.Reset();
 
         // Act
@@ -109,11 +112,8 @@ public sealed partial class ResendConfirmationPageTests : EndpointsTestBase
     public async Task ResendConfirmationPage_ShouldNotSendEmail_WhenAccountIsAlreadyConfirmed()
     {
         // Arrange
-        (RegisterRequest request, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy);
-
-        // Drops the sign-up mail, which the helper waited for.
-        AccountConfirmationEmailSpy.Reset();
+        (TestAccount request, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker);
 
         // Act
         HttpResponseMessage response = await PostToResendConfirmationPageAsync(request.Email);
@@ -163,10 +163,10 @@ public sealed partial class ResendConfirmationPageTests : EndpointsTestBase
     public async Task ResendConfirmationPage_ShouldRenderIdenticalConfirmation_ForUnknownConfirmedAndUnconfirmed()
     {
         // Arrange: one account per confirmation state, plus a never-registered address
-        (RegisterRequest unconfirmed, _) =
+        (TestAccount unconfirmed, _) =
             await UserFactory.RegisterRandomUserUnconfirmedAsync(ApiClient, Faker, AccountConfirmationEmailSpy);
-        (RegisterRequest confirmed, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy);
+        (TestAccount confirmed, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker);
         string unknownEmail = UserFactory.GenerateUniqueEmail(Faker);
 
         // Act: the neutral confirmation each input produces

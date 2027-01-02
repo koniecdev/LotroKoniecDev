@@ -12,7 +12,6 @@ using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Bases;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Factories;
 using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Account;
 using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Password;
-using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Register;
 using LotroKoniecDev.AuthSystem.Domain.Aggregates.ApplicationUsers.Entities;
 using LotroKoniecDev.AuthSystem.Persistence.Identity;
 using OpenIddict.Abstractions;
@@ -38,8 +37,8 @@ public sealed partial class SecurityStampTokenValidationTests : EndpointsTestBas
     public async Task RefreshTokenGrant_ShouldFail_WhenSecurityStampChangedAfterSignIn()
     {
         // Arrange
-        (RegisterRequest user, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
-            ApiClient, Faker, AccountConfirmationEmailSpy, CurrentPassword);
+        (TestAccount user, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
+            ApiClient, Faker, CurrentPassword);
         (_, string refreshToken, _) = await SignInAsync(ApiClient.Http, user.Email, OfflineScopes);
 
         await AccountStateFactory.ChangeSecurityStampAsync(Factory.Services, user.Email);
@@ -62,8 +61,8 @@ public sealed partial class SecurityStampTokenValidationTests : EndpointsTestBas
     {
         // Arrange: every refresh hands out a new refresh token. If that one lost the stamp, the second
         // refresh would fail and every user would be signed out about ten minutes after signing in.
-        (RegisterRequest user, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
-            ApiClient, Faker, AccountConfirmationEmailSpy, CurrentPassword);
+        (TestAccount user, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
+            ApiClient, Faker, CurrentPassword);
         (_, string firstRefreshToken, _) = await SignInAsync(ApiClient.Http, user.Email, OfflineScopes);
 
         using HttpResponseMessage firstRefresh = await RequestRefreshGrantAsync(ApiClient.Http, firstRefreshToken);
@@ -81,8 +80,8 @@ public sealed partial class SecurityStampTokenValidationTests : EndpointsTestBas
     public async Task RefreshTokenGrant_ShouldFail_AfterACancelledDeletionWhoseRevocationDidNotRun()
     {
         // Arrange
-        (RegisterRequest user, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
-            ApiClient, Faker, AccountConfirmationEmailSpy, CurrentPassword);
+        (TestAccount user, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
+            ApiClient, Faker, CurrentPassword);
 
         await using WebApplicationFactory<Program> host = CreateHostThatNeverRevokes();
         using HttpClient client = host.CreateClient();
@@ -118,8 +117,8 @@ public sealed partial class SecurityStampTokenValidationTests : EndpointsTestBas
     public async Task RefreshTokenGrant_ShouldFail_AfterAPasswordChangeWhoseRevocationDidNotRun()
     {
         // Arrange
-        (RegisterRequest user, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
-            ApiClient, Faker, AccountConfirmationEmailSpy, CurrentPassword);
+        (TestAccount user, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
+            ApiClient, Faker, CurrentPassword);
 
         await using WebApplicationFactory<Program> host = CreateHostThatNeverRevokes();
         using HttpClient client = host.CreateClient();
@@ -149,8 +148,8 @@ public sealed partial class SecurityStampTokenValidationTests : EndpointsTestBas
     public async Task RefreshTokenGrant_ShouldFail_AfterAPasswordResetWhoseRevocationDidNotRun()
     {
         // Arrange
-        (RegisterRequest user, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
-            ApiClient, Faker, AccountConfirmationEmailSpy, CurrentPassword);
+        (TestAccount user, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
+            ApiClient, Faker, CurrentPassword);
 
         await using WebApplicationFactory<Program> host = CreateHostThatNeverRevokes();
         using HttpClient client = host.CreateClient();
@@ -178,8 +177,8 @@ public sealed partial class SecurityStampTokenValidationTests : EndpointsTestBas
     public async Task RefreshTokenGrant_ShouldFail_AfterAPasswordResetOnThePageWhoseRevocationDidNotRun()
     {
         // Arrange
-        (RegisterRequest user, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
-            ApiClient, Faker, AccountConfirmationEmailSpy, CurrentPassword);
+        (TestAccount user, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
+            ApiClient, Faker, CurrentPassword);
 
         await using WebApplicationFactory<Program> host = CreateHostThatNeverRevokes();
         using HttpClient client = host.CreateClient();
@@ -212,8 +211,8 @@ public sealed partial class SecurityStampTokenValidationTests : EndpointsTestBas
     {
         // Arrange: a token issued before #848 has no stamp. Letting it through would leave a way around
         // the check, so this host strips the stamp at sign-in to make such a token.
-        (RegisterRequest user, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
-            ApiClient, Faker, AccountConfirmationEmailSpy, CurrentPassword);
+        (TestAccount user, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
+            ApiClient, Faker, CurrentPassword);
 
         await using WebApplicationFactory<Program> host = CreateHostThatIssuesTokensWithoutAStamp();
         using HttpClient client = host.CreateClient();
@@ -238,8 +237,8 @@ public sealed partial class SecurityStampTokenValidationTests : EndpointsTestBas
     {
         // Arrange: access tokens are not encrypted and the stamp is server-side state, so neither the
         // sign-in nor the refresh may put it into a token the client can read.
-        (RegisterRequest user, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
-            ApiClient, Faker, AccountConfirmationEmailSpy, CurrentPassword);
+        (TestAccount user, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
+            ApiClient, Faker, CurrentPassword);
         string securityStamp = await ReadSecurityStampAsync(user.Email);
 
         // Act

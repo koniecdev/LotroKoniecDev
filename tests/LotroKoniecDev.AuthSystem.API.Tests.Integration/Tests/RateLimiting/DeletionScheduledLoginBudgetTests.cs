@@ -6,7 +6,6 @@ using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Bases;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Factories;
 using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Account;
-using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Register;
 
 namespace LotroKoniecDev.AuthSystem.API.Tests.Integration.Tests.RateLimiting;
 
@@ -101,8 +100,8 @@ public sealed partial class DeletionScheduledLoginBudgetTests : EndpointsTestBas
     public async Task LoginPage_ShouldNotSpendTheBudget_WhileNoDeletionIsScheduled()
     {
         // Arrange: more successful logins than the budget holds, before the deletion is scheduled
-        (RegisterRequest registerRequest, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, Password);
+        (TestAccount registerRequest, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, Password);
 
         HttpStatusCode[] logins = new HttpStatusCode[PermitLimit + 1];
         for (int i = 0; i < logins.Length; i++)
@@ -127,8 +126,8 @@ public sealed partial class DeletionScheduledLoginBudgetTests : EndpointsTestBas
         // Arrange: the owner schedules the deletion and keeps the access token they already hold, which works
         // until it expires. The export is served during the grace period (ADR-0052), and a stranger on the
         // login page must not use up its budget.
-        (RegisterRequest registerRequest, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, Password);
+        (TestAccount registerRequest, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, Password);
         string accessToken = await GetAccessTokenAsync(registerRequest.Email, Password);
 
         using HttpResponseMessage scheduled =
@@ -155,8 +154,8 @@ public sealed partial class DeletionScheduledLoginBudgetTests : EndpointsTestBas
 
     private async Task<string> RegisterWithScheduledDeletionAsync()
     {
-        (RegisterRequest registerRequest, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, Password);
+        (TestAccount registerRequest, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, Password);
         await AccountStateFactory.ScheduleDeletionAsync(Factory.Services, registerRequest.Email);
         return registerRequest.Email;
     }

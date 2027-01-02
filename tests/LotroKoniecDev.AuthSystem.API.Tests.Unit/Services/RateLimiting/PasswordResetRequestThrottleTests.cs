@@ -37,7 +37,7 @@ public sealed class PasswordResetRequestThrottleTests
     [Fact]
     public void TryAcquire_ShouldShareOneBudget_BetweenUnconfirmedAccountsAtSpellingsOfOneInbox()
     {
-        // Arrange: each spelling a stranger registers must not bring a fresh budget
+        // Arrange: each account at another spelling of one inbox must not bring a fresh budget
         using PasswordResetRequestThrottle throttle = new(PermitLimit, AccountBudgets.Window);
         ApplicationUser[] siblings =
         [

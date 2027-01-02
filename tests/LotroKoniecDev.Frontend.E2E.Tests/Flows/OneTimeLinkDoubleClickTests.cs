@@ -130,7 +130,7 @@ public sealed class OneTimeLinkDoubleClickTests : E2ETestBase
         // Arrange
         TestUser user = TestUser.CreateRandom();
         await AuthActions.RegisterAsync(Page, Fixture, user);
-        await AuthActions.ConfirmEmailAsync(Page, Fixture, user);
+        await AuthActions.CompleteRegistrationAsync(Page, Fixture, user);
         await Page.GotoAsync($"{Fixture.AuthBaseUrl}/Account/ForgotPassword");
         await Page.GetByLabel(FieldLabels.Email).FillAsync(user.Email);
         await Page.GetByRole(AriaRole.Button, new() { Name = "Wyślij link", Exact = true }).ClickAsync();
@@ -161,7 +161,7 @@ public sealed class OneTimeLinkDoubleClickTests : E2ETestBase
     {
         TestUser user = TestUser.CreateRandom();
         await AuthActions.RegisterAsync(Page, Fixture, user);
-        await AuthActions.ConfirmEmailAsync(Page, Fixture, user);
+        await AuthActions.CompleteRegistrationAsync(Page, Fixture, user);
         await AuthActions.LoginAsync(Page, Fixture, user);
         return user;
     }

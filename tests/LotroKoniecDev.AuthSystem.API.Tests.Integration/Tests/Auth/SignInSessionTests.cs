@@ -26,7 +26,6 @@ using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Bases;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Factories;
 using LotroKoniecDev.AuthSystem.Contracts.Features.Auth;
 using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Password;
-using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Register;
 using LotroKoniecDev.AuthSystem.Domain.Aggregates.ApplicationUsers.Entities;
 using LotroKoniecDev.AuthSystem.Persistence;
 using LotroKoniecDev.AuthSystem.Persistence.DbContexts;
@@ -559,8 +558,8 @@ public sealed partial class SignInSessionTests : EndpointsTestBase
     public async Task SignInToTheWebsite_ShouldPutTheNameTheEmailAndTheRoleInTheIdToken()
     {
         // Arrange
-        (RegisterRequest user, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
-            ApiClient, Faker, AccountConfirmationEmailSpy, Password);
+        (TestAccount user, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
+            ApiClient, Faker, Password);
         string authCookie = await SignInAsync(user.Email, rememberMe: true);
 
         // Act
@@ -642,8 +641,8 @@ public sealed partial class SignInSessionTests : EndpointsTestBase
 
     private async Task<(string Email, Guid UserId)> RegisterUserAsync()
     {
-        (RegisterRequest registerRequest, IdentityId identityId) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, Password);
+        (TestAccount registerRequest, IdentityId identityId) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, Password);
 
         return (registerRequest.Email, identityId.Value);
     }

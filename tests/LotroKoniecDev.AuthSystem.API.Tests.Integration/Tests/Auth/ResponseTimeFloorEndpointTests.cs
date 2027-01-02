@@ -15,8 +15,7 @@ namespace LotroKoniecDev.AuthSystem.API.Tests.Integration.Tests.Auth;
 /// <summary>
 /// Every answer that hides whether an address has an account leaves no sooner than its floor, on every
 /// branch reachable without the password or the mailed token (ADR-0059). The rest of the suite runs with a
-/// floor that never waits. Each test sends its branches at once, so it costs one floor; they are arranged
-/// one after another, because the registration helpers share one mail spy.
+/// floor that never waits. Each test sends its branches at once, so it costs one floor.
 /// </summary>
 public sealed partial class ResponseTimeFloorEndpointTests : EndpointsTestBase
 {
@@ -29,14 +28,14 @@ public sealed partial class ResponseTimeFloorEndpointTests : EndpointsTestBase
     {
         // Arrange
         WebApplicationFactory<Program> host = await Factory.GetResponseTimeFloorHostAsync();
-        (RegisterRequest wrongPassword, _) = await RegisterConfirmedAsync();
-        (RegisterRequest lockedOut, _) = await RegisterConfirmedAsync();
+        (TestAccount wrongPassword, _) = await RegisterConfirmedAsync();
+        (TestAccount lockedOut, _) = await RegisterConfirmedAsync();
         await AccountStateFactory.LockOutAsync(Factory.Services, lockedOut.Email);
-        (RegisterRequest passwordless, _) = await RegisterConfirmedAsync();
+        (TestAccount passwordless, _) = await RegisterConfirmedAsync();
         await AccountStateFactory.RemovePasswordAsync(Factory.Services, passwordless.Email);
-        (RegisterRequest deletionScheduled, _) = await RegisterConfirmedAsync();
+        (TestAccount deletionScheduled, _) = await RegisterConfirmedAsync();
         await AccountStateFactory.ScheduleDeletionAsync(Factory.Services, deletionScheduled.Email);
-        (RegisterRequest budgetSpent, _) = await RegisterConfirmedAsync();
+        (TestAccount budgetSpent, _) = await RegisterConfirmedAsync();
         await AccountStateFactory.ScheduleDeletionAsync(Factory.Services, budgetSpent.Email);
         await AccountStateFactory.SpendDeletionScheduledLoginBudgetAsync(host.Services, budgetSpent.Email);
 
@@ -63,8 +62,8 @@ public sealed partial class ResponseTimeFloorEndpointTests : EndpointsTestBase
     {
         // Arrange
         WebApplicationFactory<Program> host = await Factory.GetResponseTimeFloorHostAsync();
-        (RegisterRequest account, _) = await RegisterConfirmedAsync();
-        (RegisterRequest budgetSpent, _) = await RegisterConfirmedAsync();
+        (TestAccount account, _) = await RegisterConfirmedAsync();
+        (TestAccount budgetSpent, _) = await RegisterConfirmedAsync();
         await AccountStateFactory.SpendPasswordResetBudgetAsync(host.Services, budgetSpent.Email);
 
         // Act
@@ -86,8 +85,8 @@ public sealed partial class ResponseTimeFloorEndpointTests : EndpointsTestBase
     {
         // Arrange
         WebApplicationFactory<Program> host = await Factory.GetResponseTimeFloorHostAsync();
-        (RegisterRequest account, _) = await RegisterConfirmedAsync();
-        (RegisterRequest budgetSpent, _) = await RegisterConfirmedAsync();
+        (TestAccount account, _) = await RegisterConfirmedAsync();
+        (TestAccount budgetSpent, _) = await RegisterConfirmedAsync();
         await AccountStateFactory.SpendPasswordResetBudgetAsync(host.Services, budgetSpent.Email);
 
         // Act
@@ -109,8 +108,8 @@ public sealed partial class ResponseTimeFloorEndpointTests : EndpointsTestBase
     {
         // Arrange
         WebApplicationFactory<Program> host = await Factory.GetResponseTimeFloorHostAsync();
-        (RegisterRequest account, _) = await RegisterConfirmedAsync();
-        (RegisterRequest deletionScheduled, _) = await RegisterConfirmedAsync();
+        (TestAccount account, _) = await RegisterConfirmedAsync();
+        (TestAccount deletionScheduled, _) = await RegisterConfirmedAsync();
         await AccountStateFactory.ScheduleDeletionAsync(Factory.Services, deletionScheduled.Email);
 
         // Act
@@ -131,8 +130,8 @@ public sealed partial class ResponseTimeFloorEndpointTests : EndpointsTestBase
     {
         // Arrange
         WebApplicationFactory<Program> host = await Factory.GetResponseTimeFloorHostAsync();
-        (RegisterRequest account, _) = await RegisterConfirmedAsync();
-        (RegisterRequest deletionScheduled, _) = await RegisterConfirmedAsync();
+        (TestAccount account, _) = await RegisterConfirmedAsync();
+        (TestAccount deletionScheduled, _) = await RegisterConfirmedAsync();
         await AccountStateFactory.ScheduleDeletionAsync(Factory.Services, deletionScheduled.Email);
 
         // Act
@@ -153,8 +152,8 @@ public sealed partial class ResponseTimeFloorEndpointTests : EndpointsTestBase
     {
         // Arrange
         WebApplicationFactory<Program> host = await Factory.GetResponseTimeFloorHostAsync();
-        (RegisterRequest unconfirmed, _) = await RegisterUnconfirmedAsync();
-        (RegisterRequest confirmed, _) = await RegisterConfirmedAsync();
+        (TestAccount unconfirmed, _) = await RegisterUnconfirmedAsync();
+        (TestAccount confirmed, _) = await RegisterConfirmedAsync();
 
         // Act
         IReadOnlyList<BranchAnswer> answers = await CollectAsync(new()
@@ -174,8 +173,8 @@ public sealed partial class ResponseTimeFloorEndpointTests : EndpointsTestBase
     {
         // Arrange
         WebApplicationFactory<Program> host = await Factory.GetResponseTimeFloorHostAsync();
-        (RegisterRequest unconfirmed, _) = await RegisterUnconfirmedAsync();
-        (RegisterRequest confirmed, _) = await RegisterConfirmedAsync();
+        (TestAccount unconfirmed, _) = await RegisterUnconfirmedAsync();
+        (TestAccount confirmed, _) = await RegisterConfirmedAsync();
 
         // Act
         IReadOnlyList<BranchAnswer> answers = await CollectAsync(new()
@@ -198,8 +197,8 @@ public sealed partial class ResponseTimeFloorEndpointTests : EndpointsTestBase
     {
         // Arrange
         WebApplicationFactory<Program> host = await Factory.GetResponseTimeFloorHostAsync();
-        (RegisterRequest account, _) = await RegisterConfirmedAsync();
-        (RegisterRequest deletionScheduled, _) = await RegisterConfirmedAsync();
+        (TestAccount account, _) = await RegisterConfirmedAsync();
+        (TestAccount deletionScheduled, _) = await RegisterConfirmedAsync();
         await AccountStateFactory.ScheduleDeletionAsync(Factory.Services, deletionScheduled.Email);
 
         // Act
@@ -227,9 +226,9 @@ public sealed partial class ResponseTimeFloorEndpointTests : EndpointsTestBase
     {
         // Arrange
         WebApplicationFactory<Program> host = await Factory.GetResponseTimeFloorHostAsync();
-        (RegisterRequest unconfirmed, _) = await RegisterUnconfirmedAsync();
-        (RegisterRequest confirmed, _) = await RegisterConfirmedAsync();
-        (RegisterRequest budgetSpent, _) = await RegisterUnconfirmedAsync();
+        (TestAccount unconfirmed, _) = await RegisterUnconfirmedAsync();
+        (TestAccount confirmed, _) = await RegisterConfirmedAsync();
+        (TestAccount budgetSpent, _) = await RegisterUnconfirmedAsync();
         await AccountStateFactory.SpendConfirmationResendBudgetAsync(host.Services, budgetSpent.Email);
 
         // Act
@@ -251,23 +250,23 @@ public sealed partial class ResponseTimeFloorEndpointTests : EndpointsTestBase
     }
 
     /// <summary>
-    /// A free address creates an account and a taken one writes only a notice, so the timing would tell
-    /// them apart without the floor (#860). A spent budget answers 429 on both, and waits as well.
+    /// The request does the same work for every address (ADR-0093), so this wait hides nothing. It is the
+    /// owner's choice on #860, and a spent budget, which answers 429, waits as well.
     /// </summary>
     [Fact]
     public async Task RegisterEndpoint_ShouldWaitForTheRegistrationFloor_OnEveryBranch()
     {
         // Arrange
         WebApplicationFactory<Program> host = await Factory.GetResponseTimeFloorHostAsync();
-        (RegisterRequest taken, _) = await RegisterConfirmedAsync();
-        (RegisterRequest owner, _) = await RegisterConfirmedAsync();
+        (TestAccount taken, _) = await RegisterConfirmedAsync();
+        (TestAccount owner, _) = await RegisterConfirmedAsync();
         string reserved = UnknownAddress();
         await AccountStateFactory.ReserveAddressAsync(Factory.Services, owner.Email, reserved);
-        (RegisterRequest takenBudgetSpent, _) = await RegisterConfirmedAsync();
+        (TestAccount takenBudgetSpent, _) = await RegisterConfirmedAsync();
         AccountStateFactory.SpendRegistrationBudget(host.Services, takenBudgetSpent.Email);
         string freeBudgetSpent = UnknownAddress();
         AccountStateFactory.SpendRegistrationBudget(host.Services, freeBudgetSpent);
-        (RegisterRequest secondOwner, _) = await RegisterConfirmedAsync();
+        (TestAccount secondOwner, _) = await RegisterConfirmedAsync();
         string reservedBudgetSpent = UnknownAddress();
         await AccountStateFactory.ReserveAddressAsync(Factory.Services, secondOwner.Email, reservedBudgetSpent);
         AccountStateFactory.SpendRegistrationBudget(host.Services, reservedBudgetSpent);
@@ -298,8 +297,8 @@ public sealed partial class ResponseTimeFloorEndpointTests : EndpointsTestBase
     {
         // Arrange
         WebApplicationFactory<Program> host = await Factory.GetResponseTimeFloorHostAsync();
-        (RegisterRequest taken, _) = await RegisterConfirmedAsync();
-        (RegisterRequest owner, _) = await RegisterConfirmedAsync();
+        (TestAccount taken, _) = await RegisterConfirmedAsync();
+        (TestAccount owner, _) = await RegisterConfirmedAsync();
         string reserved = UnknownAddress();
         await AccountStateFactory.ReserveAddressAsync(Factory.Services, owner.Email, reserved);
 
@@ -313,7 +312,7 @@ public sealed partial class ResponseTimeFloorEndpointTests : EndpointsTestBase
 
         // Assert
         answers.ShouldAllBe(answer => answer.Elapsed >= ResponseTimeFloors.Registration);
-        answers.ShouldAllBe(answer => answer.Status == HttpStatusCode.OK);
+        answers.ShouldAllBe(answer => answer.Status == HttpStatusCode.Redirect);
     }
 
     private static async Task<IReadOnlyList<BranchAnswer>> CollectAsync(Dictionary<string, Task<Answer>> pending)
@@ -397,25 +396,22 @@ public sealed partial class ResponseTimeFloorEndpointTests : EndpointsTestBase
     private static async Task<Answer> PostRegisterPageAsync(WebApplicationFactory<Program> host, RegisterRequest request) =>
         await PostPageAsync(host, "/Account/Register", new Dictionary<string, string>
         {
-            ["Username"] = request.Username,
             ["Email"] = request.Email,
-            ["Password"] = request.Password,
-            ["ConfirmPassword"] = request.Password,
             ["AcceptedPrivacyPolicy"] = "true",
             ["AcceptedTermsOfService"] = "true"
         });
 
     private static ResetPasswordRequest ResetRequest(string email) => new(email, WrongToken, "NewPass99!");
 
-    private RegisterRequest NewRegistration(string email) =>
-        UserFactory.GenerateRandomRegisterRequest(Faker) with { Email = email };
+    private static RegisterRequest NewRegistration(string email) =>
+        new(email, AcceptedPrivacyPolicy: true, AcceptedTermsOfService: true);
 
     private string UnknownAddress() => "nobody-" + Faker.Random.AlphaNumeric(8) + "@example.com";
 
-    private async Task<(RegisterRequest Request, IdentityId Id)> RegisterConfirmedAsync() =>
-        await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy);
+    private async Task<(TestAccount Request, IdentityId Id)> RegisterConfirmedAsync() =>
+        await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker);
 
-    private async Task<(RegisterRequest Request, IdentityId Id)> RegisterUnconfirmedAsync() =>
+    private async Task<(TestAccount Request, IdentityId Id)> RegisterUnconfirmedAsync() =>
         await UserFactory.RegisterRandomUserUnconfirmedAsync(ApiClient, Faker, AccountConfirmationEmailSpy);
 
     private static string? ExtractAntiForgeryToken(string html)

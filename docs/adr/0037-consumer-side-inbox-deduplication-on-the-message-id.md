@@ -97,6 +97,9 @@ later the replay happens.
 > cuts each sent row of an erased account down to `{"IdentityUserId": …}`. The replay guarantee
 > above is unchanged, because it reads `InboxMessages`, never the outbox payload.
 
+> **Amended by ADR-0093 (2027-01-02, #1151).** A sent `RegistrationRequested` row keeps no payload at all:
+> it holds an address and no account id, so no erasure could find it.
+
 ## Failure-ordering analysis: why "the database died on vacation" sends zero e-mails
 
 The nightmare scenario — Postgres down for hours, nobody watching, the user's mailbox filling

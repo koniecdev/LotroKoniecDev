@@ -5,7 +5,6 @@ using LotroKoniecDev.Hateoas.ContentNegotiation;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Bases;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Factories;
 using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Account;
-using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Register;
 using LotroKoniecDev.AuthSystem.Contracts.Hateoas;
 using LotroKoniecDev.AuthSystem.Domain.Aggregates.ApplicationUsers.Entities;
 using LotroKoniecDev.AuthSystem.Persistence.DbContexts;
@@ -30,8 +29,8 @@ public sealed class AccountAggregateHateoasTests : EndpointsTestBase
     public async Task ExportAccountData_ShouldReturnBaseLinksOnly_WhenEmailIsConfirmed()
     {
         // Arrange - confirmed users see self, change-password, change-email, delete-account only
-        (RegisterRequest registerRequest, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
-            ApiClient, Faker, AccountConfirmationEmailSpy, TestPassword);
+        (TestAccount registerRequest, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
+            ApiClient, Faker, TestPassword);
         string accessToken = await GetAccessTokenAsync(registerRequest.Email, TestPassword);
 
         // Act
@@ -55,8 +54,8 @@ public sealed class AccountAggregateHateoasTests : EndpointsTestBase
         // Arrange - register and confirm, because the password grant refuses an unconfirmed account
         // (RequireConfirmedEmail), then set EmailConfirmed back to false in the DB. The JWT stays valid,
         // so the handler sees EmailConfirmed=false and must advertise the resend transition.
-        (RegisterRequest registerRequest, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
-            ApiClient, Faker, AccountConfirmationEmailSpy, TestPassword);
+        (TestAccount registerRequest, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
+            ApiClient, Faker, TestPassword);
         string accessToken = await GetAccessTokenAsync(registerRequest.Email, TestPassword);
 
         await SetEmailConfirmedAsync(registerRequest.Username, confirmed: false);
@@ -79,8 +78,8 @@ public sealed class AccountAggregateHateoasTests : EndpointsTestBase
     {
         // Arrange - schedule the deletion; the JWT stays valid, so the aggregate is still readable and must
         // offer cancel-deletion as its only transition.
-        (RegisterRequest registerRequest, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
-            ApiClient, Faker, AccountConfirmationEmailSpy, TestPassword);
+        (TestAccount registerRequest, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
+            ApiClient, Faker, TestPassword);
         string accessToken = await GetAccessTokenAsync(registerRequest.Email, TestPassword);
 
         using HttpRequestMessage deleteRequest = new(HttpMethod.Post, "auth/account/delete");
@@ -109,8 +108,8 @@ public sealed class AccountAggregateHateoasTests : EndpointsTestBase
     public async Task ExportAccountData_SelfLink_ShouldPointAtDataExportEndpoint()
     {
         // Arrange
-        (RegisterRequest registerRequest, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
-            ApiClient, Faker, AccountConfirmationEmailSpy, TestPassword);
+        (TestAccount registerRequest, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
+            ApiClient, Faker, TestPassword);
         string accessToken = await GetAccessTokenAsync(registerRequest.Email, TestPassword);
 
         // Act
@@ -126,8 +125,8 @@ public sealed class AccountAggregateHateoasTests : EndpointsTestBase
     public async Task ExportAccountData_AllLinks_ShouldHaveAbsoluteHrefs()
     {
         // Arrange - a relative href forces clients to guess the base address.
-        (RegisterRequest registerRequest, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
-            ApiClient, Faker, AccountConfirmationEmailSpy, TestPassword);
+        (TestAccount registerRequest, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
+            ApiClient, Faker, TestPassword);
         string accessToken = await GetAccessTokenAsync(registerRequest.Email, TestPassword);
 
         // Act
@@ -149,8 +148,8 @@ public sealed class AccountAggregateHateoasTests : EndpointsTestBase
     {
         // Arrange - plain JSON deserializes into the same contract with empty Links; the 'links' key itself
         // is dropped from the wire (HateoasJsonTypeInfoModifiers).
-        (RegisterRequest registerRequest, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
-            ApiClient, Faker, AccountConfirmationEmailSpy, TestPassword);
+        (TestAccount registerRequest, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
+            ApiClient, Faker, TestPassword);
         string accessToken = await GetAccessTokenAsync(registerRequest.Email, TestPassword);
 
         using HttpRequestMessage request = new(HttpMethod.Get, new Uri(DataExportPath, UriKind.Relative));

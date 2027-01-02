@@ -2,7 +2,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Bases;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Factories;
-using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Register;
 using LotroKoniecDev.AuthSystem.Domain.Aggregates.ApplicationUsers.Entities;
 using LotroKoniecDev.AuthSystem.Persistence.DbContexts;
 
@@ -16,8 +15,8 @@ public sealed class UniqueEmailIndexTests : EndpointsTestBase
     public async Task Users_ShouldRejectCaseVariantDuplicateEmail_AtTheDatabaseLevel()
     {
         // Arrange: first account through the normal path
-        (RegisterRequest request, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy);
+        (TestAccount request, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker);
 
         string caseVariantEmail = request.Email.ToUpperInvariant();
         caseVariantEmail.ShouldNotBe(request.Email); // raw-column uniqueness must not be what trips below
@@ -25,7 +24,7 @@ public sealed class UniqueEmailIndexTests : EndpointsTestBase
         await using AsyncServiceScope scope = Factory.Services.CreateAsyncScope();
         AuthDbContext dbContext = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
 
-        // A direct insert skips every app check, the race RegisterUser describes. Only the unique index on
+        // A direct insert skips every app check, as a lost race does. Only the unique index on
         // NormalizedEmail keeps this pair from locking both accounts out of login (ADR-0022).
         string username = "dup" + Faker.Random.AlphaNumeric(12);
         ApplicationUser duplicate = new()

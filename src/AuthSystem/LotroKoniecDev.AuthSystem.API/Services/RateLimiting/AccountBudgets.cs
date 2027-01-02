@@ -1,7 +1,7 @@
 namespace LotroKoniecDev.AuthSystem.API.Services.RateLimiting;
 
 /// <summary>
-/// In one place so the registration and the tests read the same numbers.
+/// In one place so the service registrations and the tests read the same numbers.
 /// </summary>
 internal static class AccountBudgets
 {
@@ -27,7 +27,7 @@ internal static class AccountBudgets
     /// <summary>E-mail change links per inbox of the new address, whichever accounts ask for them (#793, #835).</summary>
     internal const int EmailChangeRecipientPermitLimit = 3;
 
-    /// <summary>New accounts, and so confirmation mails, per inbox (#835).</summary>
+    /// <summary>Mails the sign-up form sends per inbox, whatever the address is (#835, ADR-0093).</summary>
     internal const int RegistrationPermitLimit = 3;
 
     /// <summary>

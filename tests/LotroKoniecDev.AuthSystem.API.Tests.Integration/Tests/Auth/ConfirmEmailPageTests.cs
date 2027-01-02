@@ -3,7 +3,6 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Bases;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Factories;
-using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Register;
 using LotroKoniecDev.AuthSystem.Domain.Aggregates.ApplicationUsers.Entities;
 
 namespace LotroKoniecDev.AuthSystem.API.Tests.Integration.Tests.Auth;
@@ -24,8 +23,8 @@ public sealed class ConfirmEmailPageTests : EndpointsTestBase
     public async Task ConfirmEmailPage_ShouldSayTheLinkIsInvalid_WhenTheAccountIsConfirmedAndTheTokenIsWrong()
     {
         // Arrange
-        (RegisterRequest confirmed, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy);
+        (TestAccount confirmed, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker);
 
         // Act
         HttpResponseMessage response = await GetConfirmEmailPageAsync(confirmed.Email, "not-the-mailed-token");
@@ -44,9 +43,10 @@ public sealed class ConfirmEmailPageTests : EndpointsTestBase
     [Fact]
     public async Task ConfirmEmailPage_ShouldShowSuccess_WhenTheOwnerOpensTheMailedLinkASecondTime()
     {
-        // Arrange: registration confirms the account with the mailed token
-        (RegisterRequest confirmed, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy);
+        // Arrange
+        (TestAccount confirmed, _) =
+            await UserFactory.RegisterRandomUserUnconfirmedAsync(ApiClient, Faker, AccountConfirmationEmailSpy);
+        await UserFactory.ConfirmEmailAsync(ApiClient, AccountConfirmationEmailSpy, confirmed.Email);
         string mailedToken = AccountConfirmationEmailSpy.LastConfirmationTokenSentTo(confirmed.Email)!;
 
         // Act
@@ -68,7 +68,7 @@ public sealed class ConfirmEmailPageTests : EndpointsTestBase
     public async Task ConfirmEmailPage_ShouldSayInPolishThatTheConfirmationFailed_WhenIdentityRefusesAGoodLink()
     {
         // Arrange
-        (RegisterRequest unconfirmed, _) =
+        (TestAccount unconfirmed, _) =
             await UserFactory.RegisterRandomUserUnconfirmedAsync(ApiClient, Faker, AccountConfirmationEmailSpy);
         string mailedToken = AccountConfirmationEmailSpy.LastConfirmationTokenSentTo(unconfirmed.Email)!;
         await StoreANameTheRulesRefuseAsync(unconfirmed.Email);

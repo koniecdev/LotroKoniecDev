@@ -5,7 +5,6 @@ using LotroKoniecDev.AuthSystem.API.Outbox;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Bases;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Factories;
-using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Register;
 using LotroKoniecDev.AuthSystem.Infrastructure.Messaging;
 using LotroKoniecDev.AuthSystem.Persistence.DbContexts;
 using LotroKoniecDev.AuthSystem.Persistence.Outbox;
@@ -25,10 +24,10 @@ public sealed class OutboxRelayTests : EndpointsTestBase
     public OutboxRelayTests(AuthSystemApiFactory appFactory) : base(appFactory) { }
 
     [Fact]
-    public async Task Relay_ShouldPublishAndMarkProcessed_WhenRegistrationCommits()
+    public async Task Relay_ShouldPublishAndMarkProcessed_WhenATransactionWithARowCommits()
     {
-        // Arrange & Act: registration is the outbox writer under test
-        (RegisterRequest _, IdentityId identityId) = await UserFactory.RegisterRandomUserUnconfirmedAsync(
+        // Arrange & Act: the helper commits an account and its outbox row in one transaction
+        (TestAccount _, IdentityId identityId) = await UserFactory.RegisterRandomUserUnconfirmedAsync(
             ApiClient, Faker, AccountConfirmationEmailSpy);
 
         // Assert
@@ -78,31 +77,53 @@ public sealed class OutboxRelayTests : EndpointsTestBase
         MessagePublisherSpy.Published.ShouldContain(published => published.MessageId == messageId);
     }
 
+    /// <summary>
+    /// The address in this message has no account id next to it, so no erasure could find it later. It goes
+    /// in the save that marks the row sent, and the broker still gets the whole message (ADR-0093).
+    /// </summary>
     [Fact]
-    public async Task Registration_ShouldCommitNoOutboxRow_WhenRegistrationFails()
+    public async Task Relay_ShouldCutThePayloadOnlyOnceItIsSent_WhenTheMessageIsARegistration()
     {
-        // Arrange: a taken username makes the second registration fail inside the same transaction
-        // that would have written its outbox row. A taken address is no failure (#860): it answers like
-        // a free one and queues a notice to the owner.
-        (RegisterRequest existingRequest, _) = await UserFactory.RegisterRandomUserUnconfirmedAsync(
-            ApiClient, Faker, AccountConfirmationEmailSpy);
-
-        RegisterRequest duplicateRequest = UserFactory.GenerateRandomRegisterRequest(Faker) with
-        {
-            Username = existingRequest.Username
-        };
+        // Arrange
+        string payload = JsonSerializer.Serialize(
+            new RegistrationRequested(UserFactory.GenerateUniqueEmail(Faker), DateTimeOffset.UtcNow));
+        MessagePublisherSpy.FailWith = new InvalidOperationException("broker down");
 
         // Act
-        HttpResponseMessage response = await ApiClient.Http.PostAsJsonAsync(
-            new Uri("auth/register", UriKind.Relative), duplicateRequest);
+        Guid messageId = await InsertOutboxRowAsync(nameof(RegistrationRequested), payload);
+        OutboxMessage? refused = await WaitForOutboxRowAsync(row => row.Id == messageId && row.Attempts > 0);
 
-        // Assert: the failure rolled back atomically: only the first registration's row exists,
-        // so the pipeline can never send a confirmation e-mail for an account that was not created
-        response.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+        MessagePublisherSpy.FailWith = null;
+        NotifyRelay();
+        OutboxMessage? sent = await WaitForOutboxRowAsync(row => row.Id == messageId && row.ProcessedOn != null);
 
-        await using AsyncServiceScope scope = Factory.Services.CreateAsyncScope();
-        AuthDbContext db = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
-        (await db.OutboxMessages.AsNoTracking().CountAsync()).ShouldBe(1);
+        // Assert
+        refused.ShouldNotBeNull();
+        refused.Payload.ShouldBe(payload);
+        sent.ShouldNotBeNull();
+        sent.Payload.ShouldBe("{}");
+        MessagePublisherSpy.Published.ShouldHaveSingleItem().Payload.ShouldBe(payload);
+    }
+
+    /// <summary>
+    /// Nothing writes this message since #1151. A row that the release before it left in the outbox must
+    /// still reach the owner of the address (ADR-0093 §8).
+    /// </summary>
+    [Fact]
+    public async Task Relay_ShouldStillMailTheNotice_WhenAnOlderReleaseQueuedIt()
+    {
+        // Arrange
+        (TestAccount owner, IdentityId ownerId) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker);
+
+        // Act
+        await InsertOutboxRowAsync(
+            nameof(RegistrationAttemptedOnExistingAccount),
+            JsonSerializer.Serialize(new RegistrationAttemptedOnExistingAccount(ownerId.Value, owner.Email)));
+
+        // Assert
+        await AccountConfirmationEmailSpy.WaitForRegistrationAttemptedCaptureAsync(owner.Email);
+        AccountConfirmationEmailSpy.RegistrationAttemptedNoticeCountTo(owner.Email).ShouldBe(1);
     }
 
     [Fact]
@@ -114,7 +135,7 @@ public sealed class OutboxRelayTests : EndpointsTestBase
         await InsertOlderAccountErasedRowsAsync(count: 101);
 
         // Act
-        (RegisterRequest _, IdentityId identityId) = await UserFactory.RegisterRandomUserUnconfirmedAsync(
+        (TestAccount _, IdentityId identityId) = await UserFactory.RegisterRandomUserUnconfirmedAsync(
             ApiClient, Faker, AccountConfirmationEmailSpy);
 
         // Assert
@@ -189,14 +210,14 @@ public sealed class OutboxRelayTests : EndpointsTestBase
         await db.SaveChangesAsync();
     }
 
-    private async Task<Guid> InsertOutboxRowAsync(string type)
+    private async Task<Guid> InsertOutboxRowAsync(string type, string? payload = null)
     {
         await using AsyncServiceScope scope = Factory.Services.CreateAsyncScope();
         AuthDbContext db = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
 
         OutboxMessage message = OutboxMessage.Create(
             type: type,
-            payload: $$"""{"UserId":"{{Guid.CreateVersion7()}}"}""",
+            payload: payload ?? $$"""{"UserId":"{{Guid.CreateVersion7()}}"}""",
             occurredOn: DateTimeOffset.UtcNow);
 
         db.OutboxMessages.Add(message);

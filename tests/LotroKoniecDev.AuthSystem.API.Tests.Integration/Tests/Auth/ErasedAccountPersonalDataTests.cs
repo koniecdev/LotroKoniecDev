@@ -10,7 +10,6 @@ using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Bases;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Factories;
 using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Account;
-using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Register;
 using LotroKoniecDev.AuthSystem.Domain.Aggregates.ApplicationUsers.Entities;
 using LotroKoniecDev.AuthSystem.Persistence;
 using LotroKoniecDev.AuthSystem.Persistence.DbContexts;
@@ -40,7 +39,7 @@ public sealed class ErasedAccountPersonalDataTests : EndpointsTestBase
     {
         // Arrange: the account moved from its first address to a second one, and both e-mail change
         // messages went out.
-        (RegisterRequest registerRequest, IdentityId identityId) = await RegisterAndScheduleDeletionAsync();
+        (TestAccount registerRequest, IdentityId identityId) = await RegisterAndScheduleDeletionAsync();
         string newEmail = $"nowy.{Guid.NewGuid():N}@shire.me";
         await EnqueueAsync(new EmailChangeRequested(
             identityId.Value, registerRequest.Email, newEmail, SecurityStampDigest.Of(SomeStamp)));
@@ -95,7 +94,7 @@ public sealed class ErasedAccountPersonalDataTests : EndpointsTestBase
     public async Task Finalizer_ShouldCutTheSentMessagesOfTheErasedAccountDownToItsId()
     {
         // Arrange
-        (RegisterRequest registerRequest, IdentityId identityId) = await RegisterAndScheduleDeletionAsync();
+        (TestAccount registerRequest, IdentityId identityId) = await RegisterAndScheduleDeletionAsync();
         await EnqueueAsync(new EmailChangeRequested(
             identityId.Value, registerRequest.Email, "nowy@shire.me", SecurityStampDigest.Of(SomeStamp)));
         await EnqueueAsync(new EmailChangeCompleted(identityId.Value, registerRequest.Email, "nowy@shire.me"));
@@ -120,8 +119,8 @@ public sealed class ErasedAccountPersonalDataTests : EndpointsTestBase
     public async Task Finalizer_ShouldLeaveTheMessagesOfAnAccountThatStillExistsAsTheyWere()
     {
         // Arrange: another account changed its address, and one account is erased in the same run.
-        (RegisterRequest liveRequest, IdentityId liveId) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, TestPassword);
+        (TestAccount liveRequest, IdentityId liveId) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, TestPassword);
         await EnqueueAsync(new EmailChangeCompleted(liveId.Value, liveRequest.Email, "zywy@shire.me"));
         (_, IdentityId erasedId) = await RegisterAndScheduleDeletionAsync();
         await MarkEverySentAsync();
@@ -140,7 +139,7 @@ public sealed class ErasedAccountPersonalDataTests : EndpointsTestBase
     {
         // Arrange: the broker is down, so the relay has not sent the message when the account is
         // erased. A cut payload would reach the consumer as poison, so the run must wait for the relay.
-        (RegisterRequest registerRequest, IdentityId identityId) = await RegisterAndScheduleDeletionAsync();
+        (TestAccount registerRequest, IdentityId identityId) = await RegisterAndScheduleDeletionAsync();
         await MarkEverySentAsync();
         MessagePublisherSpy.FailWith = new InvalidOperationException("broker down");
         await EnqueueAsync(new EmailChangeCompleted(identityId.Value, registerRequest.Email, "nowy@shire.me"));
@@ -164,8 +163,8 @@ public sealed class ErasedAccountPersonalDataTests : EndpointsTestBase
     {
         // Arrange: an account an earlier version erased, whose sent messages still hold both addresses,
         // and no account due in this run.
-        (RegisterRequest registerRequest, IdentityId identityId) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, TestPassword);
+        (TestAccount registerRequest, IdentityId identityId) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, TestPassword);
         await EnqueueAsync(new EmailChangeRequested(
             identityId.Value, registerRequest.Email, "stary@shire.me", SecurityStampDigest.Of(SomeStamp)));
         await MarkEverySentAsync();
@@ -186,7 +185,7 @@ public sealed class ErasedAccountPersonalDataTests : EndpointsTestBase
     {
         // Arrange: an earlier version erased the account and never wrote an AccountErased.
         (_, IdentityId identityId) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, TestPassword);
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, TestPassword);
         await AnonymizeByHandAsync(identityId.Value);
 
         // Act
@@ -204,8 +203,8 @@ public sealed class ErasedAccountPersonalDataTests : EndpointsTestBase
     public async Task Reconcile_ForAnAccountDeletedAtOnceBeforeTwoPhaseDeletion_ShouldCleanItAndTellTheTranslationSystem()
     {
         // Before #460 a deletion anonymized the account at once and wrote no deletion date.
-        (RegisterRequest registerRequest, IdentityId identityId) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, TestPassword);
+        (TestAccount registerRequest, IdentityId identityId) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, TestPassword);
         await EnqueueAsync(new EmailChangeCompleted(identityId.Value, registerRequest.Email, "nowy@shire.me"));
         await MarkEverySentAsync();
         await AnonymizeByHandAsync(identityId.Value, deletionScheduledAt: null);
@@ -221,10 +220,10 @@ public sealed class ErasedAccountPersonalDataTests : EndpointsTestBase
     [Fact]
     public async Task Reconcile_ForALiveAccountOnTheAnonymizationDomain_ShouldTouchNothing()
     {
-        // Arrange: the registration form accepts any address, so a live account can carry the marker
+        // Arrange: an account made before #1151 could take any address, so a live one can carry the marker
         // domain. It still has its password and no deletion date, so it is not erased.
-        (RegisterRequest registerRequest, IdentityId identityId) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, TestPassword);
+        (TestAccount registerRequest, IdentityId identityId) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, TestPassword);
         await EnqueueAsync(new EmailChangeCompleted(identityId.Value, registerRequest.Email, "nowy@shire.me"));
         await MarkEverySentAsync();
         await SetEmailAsync(
@@ -244,8 +243,8 @@ public sealed class ErasedAccountPersonalDataTests : EndpointsTestBase
     public async Task Reconcile_WithARowThatIsNotJson_ShouldStillCutTheOthers()
     {
         // Arrange: one row the scrub cannot read must not stop it for every account.
-        (RegisterRequest registerRequest, IdentityId identityId) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, TestPassword);
+        (TestAccount registerRequest, IdentityId identityId) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, TestPassword);
         await EnqueueAsync(new EmailChangeRequested(
             identityId.Value, registerRequest.Email, "nowy@shire.me", SecurityStampDigest.Of(SomeStamp)));
         await AddRawMessageAsync(nameof(EmailChangeRequested), "this is not json");
@@ -270,8 +269,8 @@ public sealed class ErasedAccountPersonalDataTests : EndpointsTestBase
     public async Task Reconcile_RunTwice_ShouldChangeNothingTheSecondTime()
     {
         // Arrange
-        (RegisterRequest registerRequest, IdentityId identityId) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, TestPassword);
+        (TestAccount registerRequest, IdentityId identityId) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, TestPassword);
         await EnqueueAsync(new EmailChangeCompleted(identityId.Value, registerRequest.Email, "nowy@shire.me"));
         await MarkEverySentAsync();
         await AnonymizeByHandAsync(identityId.Value);
@@ -454,10 +453,10 @@ public sealed class ErasedAccountPersonalDataTests : EndpointsTestBase
         await db.SaveChangesAsync();
     }
 
-    private async Task<(RegisterRequest Request, IdentityId IdentityId)> RegisterAndScheduleDeletionAsync()
+    private async Task<(TestAccount Request, IdentityId IdentityId)> RegisterAndScheduleDeletionAsync()
     {
-        (RegisterRequest registerRequest, IdentityId identityId) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, TestPassword);
+        (TestAccount registerRequest, IdentityId identityId) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, TestPassword);
 
         string accessToken = await GetAccessTokenAsync(registerRequest.Email, TestPassword);
 

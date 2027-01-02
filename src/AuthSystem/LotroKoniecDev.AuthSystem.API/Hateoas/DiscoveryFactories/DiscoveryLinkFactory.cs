@@ -41,7 +41,7 @@ internal sealed class DiscoveryLinkFactory : IDiscoveryLinkFactory
         else
         {
             links.AddIfPresent(await _linkFactory.CreateAsync(
-                endpoint: nameof(RegisterUser),
+                endpoint: nameof(RequestRegistration),
                 rel: Rels.Register,
                 method: HttpMethods.Post));
 

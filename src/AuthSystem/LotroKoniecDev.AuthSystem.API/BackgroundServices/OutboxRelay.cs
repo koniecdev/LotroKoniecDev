@@ -165,6 +165,13 @@ internal sealed partial class OutboxRelay : BackgroundService
                 await _messagePublisher.PublishAsync(
                     route.Exchange, route.RoutingKey, message.Type, message.Payload, message.Id, stoppingToken);
                 message.MarkAsProcessed(_timeProvider.GetUtcNow());
+
+                // In the same save as the mark, so a crash leaves either a full unsent row or a cut sent one.
+                if (route.ErasePayloadOnceSent)
+                {
+                    message.ErasePayload();
+                }
+
                 outcome = PublishOutcome.Published;
             }
             catch (Exception ex) when (ex is not OperationCanceledException)

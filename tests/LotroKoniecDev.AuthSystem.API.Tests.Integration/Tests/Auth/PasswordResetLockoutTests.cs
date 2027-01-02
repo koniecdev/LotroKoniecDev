@@ -8,7 +8,6 @@ using LotroKoniecDev.AuthSystem.API.Features.Auth;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Bases;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Factories;
 using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Password;
-using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Register;
 using LotroKoniecDev.AuthSystem.Domain.Aggregates.ApplicationUsers.Entities;
 using LotroKoniecDev.AuthSystem.Persistence.DbContexts;
 using LotroKoniecDev.SharedKernel.Messaging;
@@ -230,8 +229,8 @@ public sealed partial class PasswordResetLockoutTests : EndpointsTestBase
 
     private async Task<(string Email, Guid UserId)> RegisterAsync()
     {
-        (RegisterRequest request, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
-            ApiClient, Faker, AccountConfirmationEmailSpy, CurrentPassword);
+        (TestAccount request, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
+            ApiClient, Faker, CurrentPassword);
 
         return (request.Email, (await GetUserAsync(request.Email)).Id);
     }

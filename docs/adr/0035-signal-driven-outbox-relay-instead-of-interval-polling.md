@@ -92,6 +92,8 @@ retries; nothing in this design promises ordering across failures.
   affordable poll interval.
 - The orphan tail is bounded (6 h) and, for the only current message type, user-recoverable via
   the outbox-independent resend path.
+  *(Since ADR-0093, #1151, only for an account made before it. A new person has no account until the
+  mailed link is used, so their way out is the form again, and that save wakes the relay.)*
 - No new infrastructure: one semaphore, one hosted service, both already in-process.
 
 ### Negative / Accepted Trade-offs

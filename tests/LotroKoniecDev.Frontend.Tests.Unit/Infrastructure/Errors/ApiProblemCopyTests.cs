@@ -558,7 +558,7 @@ public sealed class ApiProblemCopyTests
     [InlineData("ChangePassword.Validation", "Password must contain at least one special character.")]
     [InlineData("ChangePassword.Validation", "Password must not exceed 128 characters.")]
     [InlineData("ResetPassword.Validation", "Password must contain at least one special character.")]
-    [InlineData("RegisterUser.Validation", "Password must contain at least one special character.")]
+    [InlineData("CompleteRegistration.Validation", "Password must contain at least one special character.")]
     [InlineData("Auth.PasswordChangeFailed", "Passwords must have at least one non alphanumeric character.")]
     [InlineData("Auth.PasswordResetFailed", "Passwords must have at least one digit ('0'-'9').")]
     [InlineData("Auth.RegistrationFailed", "Passwords must have at least one uppercase ('A'-'Z').")]

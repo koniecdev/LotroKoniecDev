@@ -716,7 +716,7 @@ Three applications and one database run together. In development they all run on
   "account erased" message to tms-api (ADR-0035 to ADR-0038, ADR-0065).
 
 Other supporting services in development: **mailpit** (a fake SMTP server with a web inbox at
-:8025 — catches confirmation emails) and the **Aspire dashboard** (:18888 — logs and traces).
+:8025 — catches every email) and the **Aspire dashboard** (:18888 — logs and traces).
 
 ---
 
@@ -1252,20 +1252,22 @@ The trade-off (we own security updates and key management) is accepted; Part 12,
 
 ### 7.3 Accounts (ADR-0022 and GDPR)
 
-- **Email is the login**; it must be confirmed before the first sign-in and is unique at the
+- **Email is the login**; the account is made only behind a link mailed to it, so it is confirmed from
+  the start, and it is unique at the
   database level (case-insensitive). A user can change it from "Moje konto": the change waits for
   a link sent to the new address, and the old address gets a 14-day link to undo it, unless the undo
   link of an earlier change still works (ADR-0048).
 - **Username is a display-only name**: unique, ASCII letters and digits only, enforced from one
-  shared constant in three layers (validator, register page, Identity options). Emails contain
+  shared constant in three layers (validator, the page behind the mailed link, Identity options). Emails contain
   `@` and usernames cannot, so the two never collide.
 - **Passwords**: 8–128 characters with complexity, and never one found in a known data breach
   (checked against Have I Been Pwned when a password is set; a check that cannot run lets the
   password through — ADR-0066).
-- **Registration** requires accepting the privacy policy and the terms of service, and asks for
-  no data-processing consent, because the account runs on the contract (ADR-0068). Its answer never
-  reveals whether the address already has an account: a taken address gets a notice by e-mail
-  instead of a new account.
+- **Registration** starts with the address only (ADR-0093). The form requires accepting the privacy
+  policy and the terms of service, and asks for no data-processing consent, because the account runs on
+  the contract (ADR-0068). It never looks the address up, so it cannot reveal whether there is an account:
+  a free address gets a link by e-mail, where the person picks a username and a password, and a taken one
+  gets a notice.
 - **E-mails** go through an outbox in the same database transaction as the change, and a relay
   sends them through RabbitMQ after the commit (ADR-0035, ADR-0038). In dev they land in mailpit.
 - **Export and deletion**: users can export their data and delete their account. Deletion is
@@ -1419,7 +1421,7 @@ The full rules are in `CLAUDE.md` → "Testing philosophy" and `tests/CLAUDE.md`
 | Unit — architecture | `Architecture.Tests.Unit` | pure; the structural house rules checked over the production assemblies (NetArchTest, reflection, the operations of every EF migration) |
 | Integration | `TranslationSystem.API.Tests.Integration`, `AuthSystem.API.Tests.Integration`, `Frontend.Tests.Integration`, `Infrastructure.Tests.Integration` | the real app in-process (`WebApplicationFactory`). The two API suites run against a **real PostgreSQL in Docker** (Testcontainers), with auth faked by self-signed test tokens; the Frontend suite boots the Frontend host alone, with no database (#915). The patcher's Infrastructure suite tests its cross-platform adapters on temp files and stub HTTP handlers, with no Docker (ADR-0033) |
 | End-to-end — TMS | `TranslationSystem.E2E.Tests` | the real container images on a private Docker network; **real tokens** issued by the real auth-api and validated by tms-api via live JWKS |
-| End-to-end — browser | `Frontend.E2E.Tests` | full stack + a headless Chromium via Playwright, all inside Testcontainers (ADR-0009): register → confirm email via mailpit → login → logout |
+| End-to-end — browser | `Frontend.E2E.Tests` | full stack + a headless Chromium via Playwright, all inside Testcontainers (ADR-0009): register → username and password behind the mailpit link → login → logout |
 | End-to-end — patcher | `Tests.E2E`, `Tests.Infrastructure` (the Windows adapters) | Windows only; `Tests.E2E`, and one test of `Tests.Infrastructure`, also need a real DAT file and skip without one (`SkippableFact`). Off Windows, `dotnet test` compiles both but runs neither (#816) |
 
 Also notable:
@@ -1463,7 +1465,7 @@ dotnet run --project src/Frontend/LotroKoniecDev.Frontend                       
 | https://localhost:7017 | the web app |
 | https://localhost:5002 | tms-api (`/health`, and Scalar API docs in Development) |
 | https://localhost:5003 | auth-api (login/register pages) |
-| http://localhost:8025 | mailpit — the fake inbox (confirmation emails land here) |
+| http://localhost:8025 | mailpit — the fake inbox (every email lands here) |
 | http://localhost:15672 | RabbitMQ management UI |
 | http://localhost:18888 | Aspire dashboard — logs and traces |
 
@@ -1472,8 +1474,8 @@ neither a fast inner loop (no hot reload, image rebuilds) nor production parity,
 containerized OIDC client breaks the "one Authority URL for browser and back-channel" rule that
 `localhost` satisfies naturally. The parity job belongs to the next stack.
 
-First login: register an account on the frontend (it becomes a **Translator**; confirm the email
-in mailpit), or configure `AdminUser:Email`/`AdminUser:Password` for auth-api (in
+First login: register an account on the frontend (it becomes a **Translator**; open the link
+from mailpit and pick a username and a password), or configure `AdminUser:Email`/`AdminUser:Password` for auth-api (in
 `appsettings.Local.json`; only Development and Testing read the password — ADR-0056) and the
 seeder creates an **Admin** at startup.
 
@@ -1769,7 +1771,7 @@ theme, so you know which one to open.
 | Domain rules | 0003 (canonical game version, at most three segments), 0004 (lean `Translator`, provisioned lazily), 0030 (export and version registration stay manual), 0045 (the game version reaches clients through our API), 0089 (the version number orders the registry; a wrong number can be corrected) |
 | The `\|\|` file and the patcher | 0039 (backslash escape), 0042 (carve the line, never split), 0043 (over-long content refused at the boundaries), 0047 (`source_digest`: stale Polish never lands over changed English) |
 | Data and import | 0011 (COPY for added rows), 0014 (Neon), 0023 (forward-only, N-1 migrations), 0024 (executable N-1 proof), 0064 (translation file served from a disk copy), 0086 (a catalog entry is an aggregate with its texts), 0090 (a glossary entry writes its own history) |
-| Accounts and sign-in | 0022 (email is the login), 0031 (14-day deletion grace period), 0032 (GDPR export with a TMS part), 0046 (unconfirmed-email login answer), 0048 (e-mail change and undo), 0049 (5-minute access token), 0052 (export behind the password), 0053 (password confirmation budget), 0056 (admin seeded without a password), 0059 (time floor on anonymous answers), 0061 (introspection reads only POST), 0062 (sign-in session in the database), 0063 (one-time links), 0065 (account erasure reaches the TMS), 0066 (breached passwords refused), 0068 (account runs on the contract) |
+| Accounts and sign-in | 0022 (email is the login), 0031 (14-day deletion grace period), 0032 (GDPR export with a TMS part), 0046 (unconfirmed-email login answer), 0048 (e-mail change and undo), 0049 (5-minute access token), 0052 (export behind the password), 0053 (password confirmation budget), 0056 (admin seeded without a password), 0059 (time floor on anonymous answers), 0061 (introspection reads only POST), 0062 (sign-in session in the database), 0063 (one-time links), 0065 (account erasure reaches the TMS), 0066 (breached passwords refused), 0068 (account runs on the contract), 0093 (registration starts with the e-mail address, and no anonymous form makes an account) |
 | Abuse limits | 0054 (frontend calls metered per visitor), 0055 (mail budget per recipient), 0057 (mail budgets per inbox) |
 | Messaging | 0035 (signal-driven outbox relay), 0036 (dead-lettering with a delivery limit), 0037 (inbox de-duplication), 0038 (one pipeline for every e-mail) |
 | Frontend | 0005 (Data Protection keys on a volume), 0006 (apps on the host in dev), 0009 (browser E2E in Testcontainers), 0044 (the frontend owns the Polish error text) |
@@ -1800,6 +1802,7 @@ questions go to the owner, never invented.
 | 0012 | Update resilience on the player's machine | Agreed; its per-row source guard is built (ADR-0047) |
 | 0013 | Self-service e-mail change | Agreed; built (ADR-0048) |
 | 0024 | The glossary of agreed terms: its rules, how a term is found, the warning before a save, the first load | Implemented |
+| 0025 | Registration that starts with the e-mail address: the form, the mailed link, the page behind it, a second send | Implemented |
 
 ---
 

@@ -124,6 +124,10 @@ after the same threat was found reaching the undo from a direction the token cou
    `EmailChangeRevertArmedAt` and `NormalizedEmailChangeRevertTo`, and the address is refused for
    the revert token's own lifespan. It is one indexed lookup, it excludes the account that armed
    it, and it expires with the link, so no address is blocked for good.
+
+   *(Since ADR-0093, #1151, an anonymous request creates no account, so this attack needs the inbox of
+   the freed address. The reservation stays: whoever reads that inbox could still take the address, and
+   the mail worker and the page behind the sign-up link both ask for it.)*
    **Where the rule runs (amended 2026-11-14, #905).** `EmailChangeRevertReservationValidator`, an
    Identity user validator, runs the lookup on every create and update through `UserManager`, so a
    new path that saves an account through `UserManager` cannot forget it. `RegisterUser`,

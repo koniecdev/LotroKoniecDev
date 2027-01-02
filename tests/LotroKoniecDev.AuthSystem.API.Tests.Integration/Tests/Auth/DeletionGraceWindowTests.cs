@@ -15,7 +15,6 @@ using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Bases;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Factories;
 using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Account;
 using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Password;
-using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Register;
 using LotroKoniecDev.AuthSystem.Domain.Aggregates.ApplicationUsers.Entities;
 using LotroKoniecDev.AuthSystem.Persistence.DbContexts;
 using LotroKoniecDev.AuthSystem.Persistence.Outbox;
@@ -44,8 +43,8 @@ public sealed partial class DeletionGraceWindowTests : AsyncLifetimeTestBase
     public async Task LoginPage_ShouldShowScheduledDeletionMessage_WhenPasswordIsCorrect()
     {
         // Arrange
-        (RegisterRequest registerRequest, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, TestPassword);
+        (TestAccount registerRequest, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, TestPassword);
         DateTimeOffset finalizesAt = await ScheduleDeletionAsync(registerRequest.Email);
 
         // Act
@@ -66,7 +65,7 @@ public sealed partial class DeletionGraceWindowTests : AsyncLifetimeTestBase
     {
         // Arrange: #916: after its date the account waits up to a day for the daily run (ADR-0031, #780),
         // and its cancel link is already dead
-        (RegisterRequest registerRequest, _) = await RegisterAndScheduleDeletionAsync();
+        (TestAccount registerRequest, _) = await RegisterAndScheduleDeletionAsync();
         TimeSpan gracePeriod = Factory.Services.GetRequiredService<IOptions<GdprSettings>>().Value.DeletionGracePeriod;
         await AccountStateFactory.BackdateDeletionScheduleAsync(
             Factory.Services, registerRequest.Email, gracePeriod + TimeSpan.FromMinutes(5));
@@ -85,7 +84,7 @@ public sealed partial class DeletionGraceWindowTests : AsyncLifetimeTestBase
     public async Task LoginPage_ShouldShowGenericError_WhenPasswordIsWrongDuringGraceWindow()
     {
         // Arrange
-        (RegisterRequest registerRequest, _) = await RegisterAndScheduleDeletionAsync();
+        (TestAccount registerRequest, _) = await RegisterAndScheduleDeletionAsync();
 
         // Act
         HttpResponseMessage response = await PostLoginFormAsync(registerRequest.Email, WrongPassword);
@@ -102,7 +101,7 @@ public sealed partial class DeletionGraceWindowTests : AsyncLifetimeTestBase
     {
         // Arrange: when the limit is reached, Identity's AccessFailedAsync replaces LockoutEnd with its own
         // short lockout, so a counted guess would end the grace period lock early (#861)
-        (RegisterRequest registerRequest, _) = await RegisterAndScheduleDeletionAsync();
+        (TestAccount registerRequest, _) = await RegisterAndScheduleDeletionAsync();
         int lockoutLimit = MaxFailedAccessAttempts();
 
         // Act
@@ -122,7 +121,7 @@ public sealed partial class DeletionGraceWindowTests : AsyncLifetimeTestBase
     public async Task ForgotPassword_ShouldPretendSuccessWithoutSendingEmail_DuringGraceWindow()
     {
         // Arrange
-        (RegisterRequest registerRequest, _) = await RegisterAndScheduleDeletionAsync();
+        (TestAccount registerRequest, _) = await RegisterAndScheduleDeletionAsync();
 
         // Act
         HttpResponseMessage response = await ApiClient.Http.PostAsJsonAsync(
@@ -143,8 +142,8 @@ public sealed partial class DeletionGraceWindowTests : AsyncLifetimeTestBase
     public async Task ResetPassword_ShouldRejectPreIssuedToken_DuringGraceWindow()
     {
         // Arrange: obtain a reset token before scheduling the deletion
-        (RegisterRequest registerRequest, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, TestPassword);
+        (TestAccount registerRequest, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, TestPassword);
 
         HttpResponseMessage forgotResponse = await ApiClient.Http.PostAsJsonAsync(
             new Uri("auth/forgot-password", UriKind.Relative),
@@ -173,7 +172,7 @@ public sealed partial class DeletionGraceWindowTests : AsyncLifetimeTestBase
     public async Task ResetPassword_ShouldRefuseAGoodTokenAndKeepTheDeletionLock_DuringGraceWindow()
     {
         // Arrange
-        (RegisterRequest registerRequest, _) = await RegisterAndScheduleDeletionAsync();
+        (TestAccount registerRequest, _) = await RegisterAndScheduleDeletionAsync();
         ApplicationUser scheduled = await GetUserAsync(registerRequest.Email);
         string resetToken = await CreateResetTokenAsync(registerRequest.Email);
 
@@ -194,7 +193,7 @@ public sealed partial class DeletionGraceWindowTests : AsyncLifetimeTestBase
     public async Task ResetPasswordPage_Post_ShouldRefuseAGoodTokenAndKeepTheDeletionLock_DuringGraceWindow()
     {
         // Arrange
-        (RegisterRequest registerRequest, _) = await RegisterAndScheduleDeletionAsync();
+        (TestAccount registerRequest, _) = await RegisterAndScheduleDeletionAsync();
         ApplicationUser scheduled = await GetUserAsync(registerRequest.Email);
         string resetToken = await CreateResetTokenAsync(registerRequest.Email);
 
@@ -215,8 +214,8 @@ public sealed partial class DeletionGraceWindowTests : AsyncLifetimeTestBase
     {
         // Arrange: the ADR-0031 threat: the attacker holds a pre-schedule access token and the password,
         // and tries to rotate the stamp the mailed cancel token is bound to
-        (RegisterRequest registerRequest, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, TestPassword);
+        (TestAccount registerRequest, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, TestPassword);
         string preScheduleAccessToken = await GetAccessTokenAsync(registerRequest.Email);
         await ScheduleDeletionAsync(registerRequest.Email);
         string cancelToken = AccountDeletionEmailSpy.LastCancelTokenSentTo(registerRequest.Email)!;
@@ -247,8 +246,8 @@ public sealed partial class DeletionGraceWindowTests : AsyncLifetimeTestBase
     {
         // Arrange: a refresh token issued before scheduling; revocation on schedule is best-effort, so
         // the refresh-grant gate is the guarantee
-        (RegisterRequest registerRequest, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, TestPassword);
+        (TestAccount registerRequest, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, TestPassword);
 
         HttpResponseMessage loginResponse =
             await PostPasswordGrantAsync(registerRequest.Email, TestPassword, $"{ApiScope} offline_access");
@@ -282,8 +281,8 @@ public sealed partial class DeletionGraceWindowTests : AsyncLifetimeTestBase
     public async Task DeleteAccount_ShouldRevokeRefreshTokensIssuedBeforeTheSchedule()
     {
         // Arrange: the refresh gate refuses this token on its own, so only the row shows the revoke ran
-        (RegisterRequest registerRequest, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, TestPassword);
+        (TestAccount registerRequest, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, TestPassword);
 
         using FormUrlEncodedContent passwordGrant = new(new Dictionary<string, string>
         {
@@ -316,7 +315,7 @@ public sealed partial class DeletionGraceWindowTests : AsyncLifetimeTestBase
     public async Task PasswordGrant_ShouldKeepTheGracePeriodLock_WhenTheLockoutLimitOfWrongPasswordsArrives()
     {
         // Arrange
-        (RegisterRequest registerRequest, _) = await RegisterAndScheduleDeletionAsync();
+        (TestAccount registerRequest, _) = await RegisterAndScheduleDeletionAsync();
         int lockoutLimit = MaxFailedAccessAttempts();
 
         // Act
@@ -336,7 +335,7 @@ public sealed partial class DeletionGraceWindowTests : AsyncLifetimeTestBase
     public async Task CancelDeletionPage_ShouldRenderConfirmationForm_OnGet()
     {
         // Arrange
-        (RegisterRequest registerRequest, string cancelToken) = await RegisterAndScheduleDeletionAsync();
+        (TestAccount registerRequest, string cancelToken) = await RegisterAndScheduleDeletionAsync();
 
         // Act: a GET (e.g. a mail scanner prefetch) must not cancel anything
         HttpResponseMessage response = await _noRedirectClient.GetAsync(new Uri(
@@ -357,7 +356,7 @@ public sealed partial class DeletionGraceWindowTests : AsyncLifetimeTestBase
     public async Task CancelDeletionPage_ShouldCancelAndRedirectToPasswordReset_OnPost()
     {
         // Arrange
-        (RegisterRequest registerRequest, string cancelToken) = await RegisterAndScheduleDeletionAsync();
+        (TestAccount registerRequest, string cancelToken) = await RegisterAndScheduleDeletionAsync();
 
         string pageUrl =
             $"/Account/CancelDeletion?email={Uri.EscapeDataString(registerRequest.Email)}&token={Uri.EscapeDataString(cancelToken)}";
@@ -404,7 +403,7 @@ public sealed partial class DeletionGraceWindowTests : AsyncLifetimeTestBase
     {
         // #941: Back from the password form loads the used cancel link again, and its button would call
         // the link dead.
-        (RegisterRequest registerRequest, string cancelToken) = await RegisterAndScheduleDeletionAsync();
+        (TestAccount registerRequest, string cancelToken) = await RegisterAndScheduleDeletionAsync();
         HttpResponseMessage cancelled = await PostCancelDeletionPageAsync(_noRedirectClient, registerRequest.Email, cancelToken);
         cancelled.StatusCode.ShouldBe(HttpStatusCode.Redirect);
 
@@ -420,7 +419,7 @@ public sealed partial class DeletionGraceWindowTests : AsyncLifetimeTestBase
     {
         // A form brought back from the browser cache can send the used link once more. The second answer
         // is the first one, and the cancel does not run twice.
-        (RegisterRequest registerRequest, string cancelToken) = await RegisterAndScheduleDeletionAsync();
+        (TestAccount registerRequest, string cancelToken) = await RegisterAndScheduleDeletionAsync();
         HttpResponseMessage cancelled = await PostCancelDeletionPageAsync(_noRedirectClient, registerRequest.Email, cancelToken);
         cancelled.StatusCode.ShouldBe(HttpStatusCode.Redirect);
 
@@ -437,7 +436,7 @@ public sealed partial class DeletionGraceWindowTests : AsyncLifetimeTestBase
     {
         // The password form carries a live reset token. Only the browser that used the cancel link may be
         // sent there again.
-        (RegisterRequest registerRequest, string cancelToken) = await RegisterAndScheduleDeletionAsync();
+        (TestAccount registerRequest, string cancelToken) = await RegisterAndScheduleDeletionAsync();
         (await PostCancelDeletionPageAsync(_noRedirectClient, registerRequest.Email, cancelToken))
             .StatusCode.ShouldBe(HttpStatusCode.Redirect);
         using HttpClient otherBrowser = Factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
@@ -453,7 +452,7 @@ public sealed partial class DeletionGraceWindowTests : AsyncLifetimeTestBase
     public async Task CancelDeletionPage_PostThatIsRefused_ShouldLeaveNoNextStepCookie()
     {
         // Only a done cancel may leave the cookie. After a refusal the deletion is still scheduled.
-        (RegisterRequest registerRequest, _) = await RegisterAndScheduleDeletionAsync();
+        (TestAccount registerRequest, _) = await RegisterAndScheduleDeletionAsync();
 
         HttpResponseMessage response = await PostCancelDeletionPageAsync(_noRedirectClient, registerRequest.Email, "not-a-real-token");
 
@@ -467,7 +466,7 @@ public sealed partial class DeletionGraceWindowTests : AsyncLifetimeTestBase
     {
         // #947: a late e-mail carries a token that is still valid on its own, but the window it belongs
         // to is over. The page answers as it does for any bad link, and the deletion stays.
-        (RegisterRequest registerRequest, string cancelToken) = await RegisterAndScheduleDeletionAsync();
+        (TestAccount registerRequest, string cancelToken) = await RegisterAndScheduleDeletionAsync();
         TimeSpan gracePeriod = Factory.Services.GetRequiredService<IOptions<GdprSettings>>().Value.DeletionGracePeriod;
         await AccountStateFactory.BackdateDeletionScheduleAsync(
             Factory.Services, registerRequest.Email, gracePeriod + TimeSpan.FromMinutes(5));
@@ -485,7 +484,7 @@ public sealed partial class DeletionGraceWindowTests : AsyncLifetimeTestBase
         JsonSerializerOptions jsonSerializerOptions =
             appFactory.Services.GetRequiredService<IOptions<JsonOptions>>().Value.SerializerOptions;
 
-        ApiClient = new TestApiClient(appFactory.CreateClient(), jsonSerializerOptions);
+        ApiClient = new TestApiClient(appFactory.CreateClient(), jsonSerializerOptions, appFactory.Services);
 
         _noRedirectClient = appFactory.CreateClient(new WebApplicationFactoryClientOptions
         {
@@ -521,10 +520,10 @@ public sealed partial class DeletionGraceWindowTests : AsyncLifetimeTestBase
         return await client.SendAsync(postRequest);
     }
 
-    private async Task<(RegisterRequest Request, string CancelToken)> RegisterAndScheduleDeletionAsync()
+    private async Task<(TestAccount Request, string CancelToken)> RegisterAndScheduleDeletionAsync()
     {
-        (RegisterRequest registerRequest, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, TestPassword);
+        (TestAccount registerRequest, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, TestPassword);
 
         await ScheduleDeletionAsync(registerRequest.Email);
 

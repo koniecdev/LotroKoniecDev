@@ -9,7 +9,6 @@ using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Factories;
 using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Account;
 using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Password;
-using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Register;
 using LotroKoniecDev.AuthSystem.Infrastructure.Messaging;
 using LotroKoniecDev.AuthSystem.Persistence.Outbox;
 using LotroKoniecDev.SharedKernel.StronglyTypedIds;
@@ -48,7 +47,7 @@ public sealed class AccountDeletionPipelineTests : IClassFixture<BrokeredAuthSys
 
         JsonSerializerOptions jsonSerializerOptions =
             factory.Services.GetRequiredService<IOptions<JsonOptions>>().Value.SerializerOptions;
-        _apiClient = new TestApiClient(factory.CreateClient(), jsonSerializerOptions);
+        _apiClient = new TestApiClient(factory.CreateClient(), jsonSerializerOptions, factory.Services);
     }
 
     public async Task InitializeAsync()
@@ -82,8 +81,8 @@ public sealed class AccountDeletionPipelineTests : IClassFixture<BrokeredAuthSys
     public async Task Pipeline_ShouldDeliverAScheduledEmailWhoseCancelLinkWorks_WhenDeleteAccountCommits()
     {
         // Arrange: a confirmed account, so the only pipeline traffic left is the deletion e-mail
-        (RegisterRequest request, IdentityId identityId) = await UserFactory.RegisterRandomUserWithRequestAsync(
-            _apiClient, _faker, _confirmationEmailSpy, TestPassword);
+        (TestAccount request, IdentityId identityId) = await UserFactory.RegisterRandomUserWithRequestAsync(
+            _apiClient, _faker, TestPassword);
         string accessToken = await GetAccessTokenAsync(request.Email);
 
         // Act: deleting the account is the user-facing trigger of the whole pipeline
@@ -130,8 +129,8 @@ public sealed class AccountDeletionPipelineTests : IClassFixture<BrokeredAuthSys
     public async Task Pipeline_ShouldDeliverACancelledEmailAndTheResponseTokenMustCompleteRecovery_WhenCancelCommits()
     {
         // Arrange: a scheduled deletion whose cancel link already arrived through the broker
-        (RegisterRequest request, IdentityId identityId) = await UserFactory.RegisterRandomUserWithRequestAsync(
-            _apiClient, _faker, _confirmationEmailSpy, TestPassword);
+        (TestAccount request, IdentityId identityId) = await UserFactory.RegisterRandomUserWithRequestAsync(
+            _apiClient, _faker, TestPassword);
         string accessToken = await GetAccessTokenAsync(request.Email);
         (await SendDeleteRequestAsync(accessToken)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
         await _deletionEmailSpy.WaitForScheduledCaptureAsync(request.Email, DeliveryTimeout);
@@ -181,8 +180,8 @@ public sealed class AccountDeletionPipelineTests : IClassFixture<BrokeredAuthSys
     {
         // Arrange: a user who is not deletion-scheduled: the deterministic construction of "the
         // cancellation raced the scheduled message and won" (the drift guard's reason to exist)
-        (RegisterRequest request, IdentityId identityId) = await UserFactory.RegisterRandomUserWithRequestAsync(
-            _apiClient, _faker, _confirmationEmailSpy, TestPassword);
+        (TestAccount request, IdentityId identityId) = await UserFactory.RegisterRandomUserWithRequestAsync(
+            _apiClient, _faker, TestPassword);
 
         // Act: the exact wire shape a stale scheduled message would have
         Guid messageId = Guid.CreateVersion7();
@@ -206,8 +205,8 @@ public sealed class AccountDeletionPipelineTests : IClassFixture<BrokeredAuthSys
     {
         // Arrange: a user who does have a deletion scheduled. A "your account was kept" notice delivered
         // after a deletion was scheduled again would say the opposite of the truth.
-        (RegisterRequest request, IdentityId identityId) = await UserFactory.RegisterRandomUserWithRequestAsync(
-            _apiClient, _faker, _confirmationEmailSpy, TestPassword);
+        (TestAccount request, IdentityId identityId) = await UserFactory.RegisterRandomUserWithRequestAsync(
+            _apiClient, _faker, TestPassword);
         string accessToken = await GetAccessTokenAsync(request.Email);
         (await SendDeleteRequestAsync(accessToken)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
         await _deletionEmailSpy.WaitForScheduledCaptureAsync(request.Email, DeliveryTimeout);

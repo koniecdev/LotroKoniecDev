@@ -20,6 +20,11 @@ public static class RabbitMqTopology
     /// </summary>
     public const string EmailBindingPattern = "email.#";
 
+    /// <summary>
+    /// The sign-up form. The consumer picks the mail: the link, the notice to the address's owner or none.
+    /// </summary>
+    public const string RegistrationRequestedRoutingKey = "email.registration-requested";
+
     public const string EmailConfirmationRoutingKey = "email.confirmation";
 
     /// <summary>
@@ -52,8 +57,8 @@ public static class RabbitMqTopology
 
     /// <summary>
     /// Nothing consumes it: a person replays parked messages from the management UI. A message expires
-    /// 7 days after it parks, because an e-mail change message holds two addresses an account erasure
-    /// cannot reach. That expiry is a broker policy in <c>scripts/hetzner/deploy.sh</c> whose pattern
+    /// 7 days after it parks, because a registration and an e-mail change message hold addresses an account
+    /// erasure cannot reach. That expiry is a broker policy in <c>scripts/hetzner/deploy.sh</c> whose pattern
     /// matches this name, so renaming the queue means changing the policy too (ADR-0036 §6).
     /// </summary>
     public const string EmailDeadLetterQueue = "emails.send.dlq";

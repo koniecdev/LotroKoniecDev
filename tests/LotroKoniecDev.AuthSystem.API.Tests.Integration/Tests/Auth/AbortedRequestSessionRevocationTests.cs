@@ -11,7 +11,6 @@ using LotroKoniecDev.AuthSystem.API.Services.Sessions;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Bases;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Factories;
 using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Password;
-using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Register;
 using LotroKoniecDev.AuthSystem.Domain.Aggregates.ApplicationUsers.Entities;
 using LotroKoniecDev.AuthSystem.Persistence.Identity;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared;
@@ -41,8 +40,8 @@ public sealed partial class AbortedRequestSessionRevocationTests : EndpointsTest
     public async Task ChangePassword_ShouldRevokeExistingRefreshTokens_WhenTheRequestIsAbortedAfterTheSave()
     {
         // Arrange
-        (RegisterRequest user, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
-            ApiClient, Faker, AccountConfirmationEmailSpy, CurrentPassword);
+        (TestAccount user, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
+            ApiClient, Faker, CurrentPassword);
 
         RevocationWatch watch = new();
         await using WebApplicationFactory<Program> host = CreateHostThatAbortsBeforeRevoking(watch);
@@ -71,8 +70,8 @@ public sealed partial class AbortedRequestSessionRevocationTests : EndpointsTest
     public async Task ResetPasswordPage_ShouldRevokeExistingRefreshTokens_WhenTheRequestIsAbortedAfterTheSave()
     {
         // Arrange
-        (RegisterRequest user, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
-            ApiClient, Faker, AccountConfirmationEmailSpy, CurrentPassword);
+        (TestAccount user, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
+            ApiClient, Faker, CurrentPassword);
 
         RevocationWatch watch = new();
         await using WebApplicationFactory<Program> host = CreateHostThatAbortsBeforeRevoking(watch);
@@ -113,8 +112,8 @@ public sealed partial class AbortedRequestSessionRevocationTests : EndpointsTest
     public async Task ConfirmEmailChangePage_ShouldRevokeExistingRefreshTokens_WhenTheRequestIsAbortedAfterTheSave()
     {
         // Arrange
-        (RegisterRequest user, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
-            ApiClient, Faker, AccountConfirmationEmailSpy, CurrentPassword);
+        (TestAccount user, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
+            ApiClient, Faker, CurrentPassword);
         string newEmail = UserFactory.GenerateUniqueEmail(Faker);
 
         RevocationWatch watch = new();

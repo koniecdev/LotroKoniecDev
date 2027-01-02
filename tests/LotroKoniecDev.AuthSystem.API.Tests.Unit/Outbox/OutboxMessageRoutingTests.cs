@@ -7,6 +7,19 @@ namespace LotroKoniecDev.AuthSystem.API.Tests.Unit.Outbox;
 public sealed class OutboxMessageRoutingTests
 {
     [Fact]
+    public void TryGetRoute_RegistrationRequested_MapsToItsOwnRoutingKeyAndErasesThePayloadOnceSent()
+    {
+        bool found = OutboxMessageRouting.TryGetRoute(
+            nameof(RegistrationRequested), out OutboxRoute? route);
+
+        found.ShouldBeTrue();
+        route.ShouldBe(new OutboxRoute(
+            RabbitMqTopology.EmailsExchange,
+            RabbitMqTopology.RegistrationRequestedRoutingKey,
+            ErasePayloadOnceSent: true));
+    }
+
+    [Fact]
     public void TryGetRoute_EmailConfirmationRequested_MapsToTheEmailsExchangeAndConfirmationRoutingKey()
     {
         bool found = OutboxMessageRouting.TryGetRoute(
@@ -86,18 +99,23 @@ public sealed class OutboxMessageRoutingTests
     }
 
     [Fact]
-    public void EveryRoutedContract_NamesItsAccountIdentityUserId()
+    public void EveryRoutedContract_NamesItsAccountIdentityUserIdOrLosesItsPayloadOnceSent()
     {
         // The erasure reconciler finds an erased account's messages by this key (ADR-0065). A contract
-        // that named its account another way would keep its personal data after the erasure.
+        // that named its account another way, or had none, would keep its personal data for ever, unless
+        // the relay cuts it after the send (ADR-0093).
         Type[] contracts = typeof(OutboxWriter).Assembly.GetTypes()
             .Concat(typeof(AccountErased).Assembly.GetTypes())
             .Where(type => OutboxMessageRouting.TryGetRoute(type.Name, out _))
             .ToArray();
 
-        contracts.Length.ShouldBe(8);
-        contracts.ShouldAllBe(type => type.GetProperty("IdentityUserId") != null
-                                      && type.GetProperty("IdentityUserId")!.PropertyType == typeof(Guid));
+        contracts.Length.ShouldBe(9);
+        Type[] withoutAnAccountId = contracts
+            .Where(type => type.GetProperty("IdentityUserId")?.PropertyType != typeof(Guid))
+            .ToArray();
+
+        withoutAnAccountId.ShouldBe([typeof(RegistrationRequested)]);
+        contracts.Where(ErasesItsPayload).ShouldBe(withoutAnAccountId);
     }
 
     [Fact]
@@ -107,6 +125,7 @@ public sealed class OutboxMessageRoutingTests
         // exchange with nothing bound to it, which drops the message without a word.
         string[] routingKeys =
         [
+            RabbitMqTopology.RegistrationRequestedRoutingKey,
             RabbitMqTopology.EmailConfirmationRoutingKey,
             RabbitMqTopology.RegistrationAttemptedRoutingKey,
             RabbitMqTopology.PasswordResetRoutingKey,
@@ -123,6 +142,8 @@ public sealed class OutboxMessageRoutingTests
 
     [Theory]
     [InlineData("")]
+    [InlineData("registrationrequested")]
+    [InlineData("email.registration-requested")]
     [InlineData("emailconfirmationrequested")]
     [InlineData("email.confirmation")]
     [InlineData("passwordresetrequested")]
@@ -145,4 +166,7 @@ public sealed class OutboxMessageRoutingTests
         found.ShouldBeFalse();
         route.ShouldBeNull();
     }
+
+    private static bool ErasesItsPayload(Type contract) =>
+        OutboxMessageRouting.TryGetRoute(contract.Name, out OutboxRoute? route) && route.ErasePayloadOnceSent;
 }

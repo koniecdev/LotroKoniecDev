@@ -1,7 +1,8 @@
 # ADR-0059: An Answer That Hides Whether an Address Has an Account Waits for a Time Floor
 
 **Status:** Accepted (amended 2026-10-15, #860: registration joins; amended 2027-01-02, #862: a page
-and its endpoint share one service; see the amendments below)
+and its endpoint share one service; see the amendments below; decisions 8 to 11 and 14 are replaced by
+ADR-0093, #1151)
 **Date:** 2026-09-24
 **Decision-makers:** Solo maintainer (ticket #840)
 **Related:** AuthSystem.API (`Services/ResponseTiming/`, `Pages/Account/{Login,ForgotPassword,ResetPassword,ConfirmEmail}`,
@@ -270,6 +271,11 @@ because the username is a public handle.
 
 ### 8. Registration answers the same for a free, a taken and a reserved address
 
+> **Replaced by ADR-0093 (2027-01-02, #1151), with decisions 9, 10 and 11.** The form creates no account
+> and never looks the address up, so it has no branches to hold level, no dummy hash and no order of
+> checks. What still holds: 202 with no body, one permit for every address, and the wait of one second,
+> which hides nothing now and stays by the owner's decision on #860.
+
 `POST auth/register` answers `202 Accepted` with no body, and the register page shows one "check your
 inbox" panel. A new account's id was the one thing in the old `201` body a taken address could not
 copy, so it is gone. Nobody read it: the frontend never calls this endpoint, and the tests now take the
@@ -360,6 +366,8 @@ every branch. Only the owner of the address learns which branch ran, from the ma
 
 ### 14. Known gap: a two-step probe through registration (#1151)
 
+> **Closed by ADR-0093 (2027-01-02).** The owner chose e-mail-first registration.
+
 A free address gets a real account, with the username and password the caller typed. The caller can
 then ask about that account: sign in with the password (an unconfirmed account answers "not activated
 yet", ADR-0046), or register again with the same username (it is now taken). Each probe costs two
@@ -402,5 +410,5 @@ check runs in memory and the answer stays "invalid token".
 - ADR-0046 (the password-proven login branches), ADR-0054 (the per-address page limits),
   ADR-0055 / ADR-0057 (the per-inbox mail budgets).
 - #860: registration and the e-mail change form name a taken address (the amendment above).
-- #1151: the two-step probe left after #860.
+- #1151: the two-step probe left after #860, closed by ADR-0093.
 - #862 and the owner's answer on it (one service per flow, the second amendment above).

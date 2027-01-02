@@ -3,7 +3,6 @@ using LotroKoniecDev.AuthSystem.API.Services.RateLimiting;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Bases;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Factories;
 using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.EmailConfirmation;
-using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Register;
 
 namespace LotroKoniecDev.AuthSystem.API.Tests.Integration.Tests.RateLimiting;
 
@@ -30,7 +29,7 @@ public sealed partial class EmailConfirmationResendBudgetTests : EndpointsTestBa
     public async Task ResendConfirmationPage_ShouldStopSendingAfterTheBudget()
     {
         // Arrange
-        (RegisterRequest request, _) =
+        (TestAccount request, _) =
             await UserFactory.RegisterRandomUserUnconfirmedAsync(ApiClient, Faker, AccountConfirmationEmailSpy);
         AccountConfirmationEmailSpy.Reset();
 
@@ -54,7 +53,7 @@ public sealed partial class EmailConfirmationResendBudgetTests : EndpointsTestBa
     {
         // Arrange: the endpoint has no caller in the product, but it is public, so a budget of its own would
         // simply double the page's
-        (RegisterRequest request, _) =
+        (TestAccount request, _) =
             await UserFactory.RegisterRandomUserUnconfirmedAsync(ApiClient, Faker, AccountConfirmationEmailSpy);
         AccountConfirmationEmailSpy.Reset();
 
@@ -80,7 +79,7 @@ public sealed partial class EmailConfirmationResendBudgetTests : EndpointsTestBa
     {
         // Arrange: Identity finds the account whatever the letter case, so a key on the typed text would hand
         // every spelling a budget of its own
-        (RegisterRequest request, _) =
+        (TestAccount request, _) =
             await UserFactory.RegisterRandomUserUnconfirmedAsync(ApiClient, Faker, AccountConfirmationEmailSpy);
         AccountConfirmationEmailSpy.Reset();
 
@@ -110,9 +109,9 @@ public sealed partial class EmailConfirmationResendBudgetTests : EndpointsTestBa
     public async Task ResendConfirmationPage_ShouldNotSpendTheBudgetOfAnotherInbox()
     {
         // Arrange: flooding one inbox must not lock every other new user out of the resend
-        (RegisterRequest floodedUser, _) =
+        (TestAccount floodedUser, _) =
             await UserFactory.RegisterRandomUserUnconfirmedAsync(ApiClient, Faker, AccountConfirmationEmailSpy);
-        (RegisterRequest otherUser, _) =
+        (TestAccount otherUser, _) =
             await UserFactory.RegisterRandomUserUnconfirmedAsync(ApiClient, Faker, AccountConfirmationEmailSpy);
 
         for (int i = 0; i < PermitLimit + 1; i++)
@@ -136,7 +135,7 @@ public sealed partial class EmailConfirmationResendBudgetTests : EndpointsTestBa
     {
         // Arrange: the budget counts sends, so requests for an address with no account must spend nothing.
         // Otherwise a stranger could empty the budget before the owner has even registered.
-        RegisterRequest request = UserFactory.GenerateRandomRegisterRequest(Faker);
+        TestAccount request = UserFactory.GenerateRandomAccount(Faker);
 
         for (int i = 0; i < PermitLimit + 1; i++)
         {
@@ -146,10 +145,7 @@ public sealed partial class EmailConfirmationResendBudgetTests : EndpointsTestBa
 
         AccountConfirmationEmailSpy.ConfirmationEmailsTo(request.Email).ShouldBeEmpty();
 
-        using HttpResponseMessage registered = await ApiClient.Http.PostAsJsonAsync(
-            new Uri("auth/register", UriKind.Relative), request);
-        registered.StatusCode.ShouldBe(HttpStatusCode.Accepted);
-        await AccountConfirmationEmailSpy.WaitForCaptureAsync(request.Email);
+        await UserFactory.RegisterUnconfirmedAsync(ApiClient, AccountConfirmationEmailSpy, request);
         AccountConfirmationEmailSpy.Reset();
 
         // Act

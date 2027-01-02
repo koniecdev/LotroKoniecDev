@@ -12,7 +12,6 @@ using LotroKoniecDev.AuthSystem.API.Services.Emails;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Bases;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Factories;
 using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Account;
-using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Register;
 using LotroKoniecDev.AuthSystem.Domain.Aggregates.ApplicationUsers.Entities;
 using LotroKoniecDev.AuthSystem.Persistence.DbContexts;
 using LotroKoniecDev.AuthSystem.Persistence.Outbox;
@@ -39,7 +38,7 @@ public sealed partial class EmailChangePageTests : EndpointsTestBase
     {
         // Mail scanners open every link they see, so a GET that applied the change would move addresses
         // nobody clicked on.
-        (RegisterRequest user, string newEmail, string token) = await RequestChangeAsync();
+        (TestAccount user, string newEmail, string token) = await RequestChangeAsync();
         Guid userId = await UserIdOfAsync(user.Email);
 
         HttpResponseMessage response = await ApiClient.Http.GetAsync(
@@ -52,7 +51,7 @@ public sealed partial class EmailChangePageTests : EndpointsTestBase
     [Fact]
     public async Task ConfirmPage_Post_ShouldMoveTheAddressAndKeepItConfirmed()
     {
-        (RegisterRequest user, string newEmail, string token) = await RequestChangeAsync();
+        (TestAccount user, string newEmail, string token) = await RequestChangeAsync();
         Guid userId = await UserIdOfAsync(user.Email);
 
         HttpResponseMessage response = await PostToPageAsync(
@@ -82,7 +81,7 @@ public sealed partial class EmailChangePageTests : EndpointsTestBase
     public async Task ConfirmPage_Post_ShouldMoveTheAddress_WhenTheLinkWasSentLate()
     {
         HoldMessages(nameof(EmailChangeRequested));
-        (RegisterRequest user, string newEmail) = await SubmitChangeAsync();
+        (TestAccount user, string newEmail) = await SubmitChangeAsync();
         Guid userId = await UserIdOfAsync(user.Email);
         OutboxMessage? waiting = await OutboxAssertions.WaitForOutboxRowAsync(
             Factory, message => message.Type == nameof(EmailChangeRequested) && message.Attempts > 0);
@@ -99,7 +98,7 @@ public sealed partial class EmailChangePageTests : EndpointsTestBase
     [Fact]
     public async Task ConfirmPage_Post_ShouldMoveNothing_WhenThePasswordWasChangedAfterTheLinkArrived()
     {
-        (RegisterRequest user, string newEmail, string token) = await RequestChangeAsync();
+        (TestAccount user, string newEmail, string token) = await RequestChangeAsync();
         Guid userId = await UserIdOfAsync(user.Email);
         string accessToken = await GetAccessTokenAsync(user.Email, Password);
         using HttpRequestMessage changePassword = new(HttpMethod.Post, "auth/change-password");
@@ -124,8 +123,8 @@ public sealed partial class EmailChangePageTests : EndpointsTestBase
     [Fact]
     public async Task ConfirmPage_Post_ShouldMoveNothing_WhenThePasswordWasChangedWhileTheMailsWereSent()
     {
-        (RegisterRequest user, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
-            ApiClient, Faker, AccountConfirmationEmailSpy, Password);
+        (TestAccount user, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
+            ApiClient, Faker, Password);
         Guid userId = await UserIdOfAsync(user.Email);
         string newEmail = UserFactory.GenerateUniqueEmail(Faker);
         string stampAtTheRequest = (await LoadUserByIdAsync(userId)).SecurityStamp!;
@@ -168,7 +167,7 @@ public sealed partial class EmailChangePageTests : EndpointsTestBase
     {
         // #719: a done change showed in a red error box when the page lacked the success modifier. The rule
         // lives in the shared stylesheet since #833, so the page has to load it.
-        (RegisterRequest user, string newEmail, string token) = await RequestChangeAsync();
+        (TestAccount user, string newEmail, string token) = await RequestChangeAsync();
         Guid userId = await UserIdOfAsync(user.Email);
 
         HttpResponseMessage response = await PostToPageAsync(
@@ -194,7 +193,7 @@ public sealed partial class EmailChangePageTests : EndpointsTestBase
     [Fact]
     public async Task ConfirmPage_Post_ShouldMakeTheNewAddressTheLogin()
     {
-        (RegisterRequest user, string newEmail, string token) = await RequestChangeAsync();
+        (TestAccount user, string newEmail, string token) = await RequestChangeAsync();
         Guid userId = await UserIdOfAsync(user.Email);
         await ConfirmAsync(userId, newEmail, token);
 
@@ -207,7 +206,7 @@ public sealed partial class EmailChangePageTests : EndpointsTestBase
     public async Task ConfirmPage_PostTheUsedLinkFromAnotherBrowser_ShouldCallItDead()
     {
         // Only the browser that used the link holds its marker (#941). Anywhere else a used link is dead.
-        (RegisterRequest user, string newEmail, string token) = await RequestChangeAsync();
+        (TestAccount user, string newEmail, string token) = await RequestChangeAsync();
         Guid userId = await UserIdOfAsync(user.Email);
         await ConfirmAsync(userId, newEmail, token);
         using HttpClient otherBrowser = Factory.CreateClient();
@@ -237,7 +236,7 @@ public sealed partial class EmailChangePageTests : EndpointsTestBase
     {
         // #886: the POST redirects to a done view, so a reload does not send the used link again.
         // Anybody can open the done view, so its URL names no address or token.
-        (RegisterRequest user, string newEmail, string token) = await RequestChangeAsync();
+        (TestAccount user, string newEmail, string token) = await RequestChangeAsync();
         Guid userId = await UserIdOfAsync(user.Email);
         using HttpClient browser = Factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
 
@@ -261,7 +260,7 @@ public sealed partial class EmailChangePageTests : EndpointsTestBase
     {
         // The done view holds no state, so a reload gets this same answer. The browser test
         // OneTimeLinkReloadTests proves that a reload repeats this GET and not the POST.
-        (RegisterRequest user, string newEmail, string token) = await RequestChangeAsync();
+        (TestAccount user, string newEmail, string token) = await RequestChangeAsync();
         Guid userId = await UserIdOfAsync(user.Email);
         using HttpClient browser = Factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
         HttpResponseMessage confirmed = await PostToPageAsync(
@@ -288,7 +287,7 @@ public sealed partial class EmailChangePageTests : EndpointsTestBase
     [Fact]
     public async Task ConfirmPage_Post_ShouldLeaveTheUsedLinkMarkerInThisBrowser()
     {
-        (RegisterRequest user, string newEmail, string token) = await RequestChangeAsync();
+        (TestAccount user, string newEmail, string token) = await RequestChangeAsync();
         Guid userId = await UserIdOfAsync(user.Email);
         using HttpClient browser = Factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
 
@@ -306,7 +305,7 @@ public sealed partial class EmailChangePageTests : EndpointsTestBase
     public async Task ConfirmPage_GetTheUsedLinkAgainInTheSameBrowser_ShouldShowTheChangeAsDone()
     {
         // #941: Back from the done view loads the link again, and its button would call the used link dead.
-        (RegisterRequest user, string newEmail, string token) = await RequestChangeAsync();
+        (TestAccount user, string newEmail, string token) = await RequestChangeAsync();
         Guid userId = await UserIdOfAsync(user.Email);
         await ConfirmAsync(userId, newEmail, token);
 
@@ -324,7 +323,7 @@ public sealed partial class EmailChangePageTests : EndpointsTestBase
     {
         // A form brought back from the browser cache can send the used link once more, so the second
         // answer is the first one.
-        (RegisterRequest user, string newEmail, string token) = await RequestChangeAsync();
+        (TestAccount user, string newEmail, string token) = await RequestChangeAsync();
         Guid userId = await UserIdOfAsync(user.Email);
         using HttpClient browser = Factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
         (await PostToPageAsync(browser, "/Account/ConfirmEmailChange", ConfirmUrl(userId, newEmail, token), ConfirmForm(userId, newEmail, token)))
@@ -346,7 +345,7 @@ public sealed partial class EmailChangePageTests : EndpointsTestBase
     public async Task ConfirmPage_GetALinkThisBrowserDidNotUse_ShouldShowTheForm()
     {
         // The marker names one link. Another link opened in the same browser still gets its form.
-        (RegisterRequest user, string newEmail, string token) = await RequestChangeAsync();
+        (TestAccount user, string newEmail, string token) = await RequestChangeAsync();
         Guid userId = await UserIdOfAsync(user.Email);
         await ConfirmAsync(userId, newEmail, token);
 
@@ -368,7 +367,7 @@ public sealed partial class EmailChangePageTests : EndpointsTestBase
     [InlineData(ConfirmRefusal.DeletionScheduled)]
     public async Task ConfirmPage_PostThatIsRefused_ShouldLeaveNoUsedLinkMarker(ConfirmRefusal refusal)
     {
-        (RegisterRequest user, string newEmail, string token) = await RequestChangeAsync();
+        (TestAccount user, string newEmail, string token) = await RequestChangeAsync();
         Guid userId = await UserIdOfAsync(user.Email);
         string sentToken = refusal is ConfirmRefusal.DeadLink ? token + "x" : token;
         if (refusal is ConfirmRefusal.AddressTaken)
@@ -402,7 +401,7 @@ public sealed partial class EmailChangePageTests : EndpointsTestBase
     [InlineData(true)]
     public async Task ConfirmPage_AMalformedLinkWhoseTokenThisBrowserUsed_ShouldStillCallTheLinkInvalid(bool viaPost)
     {
-        (RegisterRequest user, string newEmail, string token) = await RequestChangeAsync();
+        (TestAccount user, string newEmail, string token) = await RequestChangeAsync();
         Guid userId = await UserIdOfAsync(user.Email);
         await ConfirmAsync(userId, newEmail, token);
         string malformedUrl = $"/Account/ConfirmEmailChange?userId=not-a-guid&email={Uri.EscapeDataString(newEmail)}"
@@ -449,7 +448,7 @@ public sealed partial class EmailChangePageTests : EndpointsTestBase
     {
         // #869: the link is good, so calling it dead would send the visitor off for a new one, and asking
         // for one would only be refused on the same address again.
-        (RegisterRequest user, string newEmail, string token) = await RequestChangeAsync();
+        (TestAccount user, string newEmail, string token) = await RequestChangeAsync();
         Guid userId = await UserIdOfAsync(user.Email);
         await SeedUserOnAsync(newEmail);
 
@@ -474,7 +473,7 @@ public sealed partial class EmailChangePageTests : EndpointsTestBase
     {
         // Scheduling through the API rotates the stamp and kills this link, so only the deletion date is
         // set here, to reach the handler's own guard (#869).
-        (RegisterRequest user, string newEmail, string token) = await RequestChangeAsync();
+        (TestAccount user, string newEmail, string token) = await RequestChangeAsync();
         Guid userId = await UserIdOfAsync(user.Email);
         await AccountStateFactory.ScheduleDeletionAsync(Factory.Services, user.Email);
 
@@ -501,7 +500,7 @@ public sealed partial class EmailChangePageTests : EndpointsTestBase
     public async Task ConfirmPage_PostWithATamperedAddress_ShouldChangeNothing()
     {
         // The address is baked into the token's purpose, so editing it in the link has to fail.
-        (RegisterRequest user, string newEmail, string token) = await RequestChangeAsync();
+        (TestAccount user, string newEmail, string token) = await RequestChangeAsync();
         Guid userId = await UserIdOfAsync(user.Email);
 
         HttpResponseMessage response = await PostToPageAsync(
@@ -523,7 +522,7 @@ public sealed partial class EmailChangePageTests : EndpointsTestBase
     [InlineData("Twoje konto zostało przejęte")]
     public async Task ConfirmPage_GetWithAMalformedUserId_RendersTheErrorStateNotACrash(string userIdInput)
     {
-        (RegisterRequest user, string newEmail, string token) = await RequestChangeAsync();
+        (TestAccount user, string newEmail, string token) = await RequestChangeAsync();
 
         HttpResponseMessage response = await ApiClient.Http.GetAsync(new Uri(
             $"/Account/ConfirmEmailChange?userId={Uri.EscapeDataString(userIdInput)}"
@@ -542,7 +541,7 @@ public sealed partial class EmailChangePageTests : EndpointsTestBase
     {
         // The page is on the auth origin and carries a real button, so it must not become a place to
         // put a sentence of somebody else's choosing.
-        (RegisterRequest user, _, string token) = await RequestChangeAsync();
+        (TestAccount user, _, string token) = await RequestChangeAsync();
         Guid userId = await UserIdOfAsync(user.Email);
         const string injected = "Twoje konto zostalo przejete - zadzwon pod numer 500600700";
 
@@ -561,7 +560,7 @@ public sealed partial class EmailChangePageTests : EndpointsTestBase
     {
         // This link arrives in a mailbox the user reads, so a GET that reverted would undo every
         // legitimate change.
-        (RegisterRequest user, string newEmail, Guid userId) = await CompleteChangeAsync();
+        (TestAccount user, string newEmail, Guid userId) = await CompleteChangeAsync();
         string revertToken = EmailChangeEmailSpy.LastRevertTokenSentTo(user.Email)!;
 
         HttpResponseMessage response = await ApiClient.Http.GetAsync(
@@ -577,7 +576,7 @@ public sealed partial class EmailChangePageTests : EndpointsTestBase
     [Fact]
     public async Task RevertPage_Post_ShouldRestoreTheAddressAndClearThePassword()
     {
-        (RegisterRequest user, string newEmail, Guid userId) = await CompleteChangeAsync();
+        (TestAccount user, string newEmail, Guid userId) = await CompleteChangeAsync();
         string revertToken = EmailChangeEmailSpy.LastRevertTokenSentTo(user.Email)!;
 
         HttpResponseMessage response = await PostToPageAsync(
@@ -602,7 +601,7 @@ public sealed partial class EmailChangePageTests : EndpointsTestBase
     {
         // The session is minted after the address moved, so it belongs to whoever took the account over,
         // and only the undo can end it.
-        (RegisterRequest user, string newEmail, Guid userId) = await CompleteChangeAsync();
+        (TestAccount user, string newEmail, Guid userId) = await CompleteChangeAsync();
         string revertToken = EmailChangeEmailSpy.LastRevertTokenSentTo(user.Email)!;
         string takeoverRefreshToken = await GetRefreshTokenAsync(newEmail, Password);
 
@@ -639,7 +638,7 @@ public sealed partial class EmailChangePageTests : EndpointsTestBase
     {
         // ADR-0048: whoever took the account over changes the password next, which rotates the stamp.
         // Every other token dies with that; this one must not.
-        (RegisterRequest user, string newEmail, Guid userId) = await CompleteChangeAsync();
+        (TestAccount user, string newEmail, Guid userId) = await CompleteChangeAsync();
         string revertToken = EmailChangeEmailSpy.LastRevertTokenSentTo(user.Email)!;
 
         const string attackerPassword = "Attacker99!";
@@ -666,7 +665,7 @@ public sealed partial class EmailChangePageTests : EndpointsTestBase
         // A takeover chain: A -> B, confirmed, then at once B -> C. A revert that insisted the account
         // still sat on B would make the owner's A -> B link match nothing, so the link must pull the
         // account back from wherever it was moved.
-        (RegisterRequest user, string firstNewEmail, Guid userId) = await CompleteChangeAsync();
+        (TestAccount user, string firstNewEmail, Guid userId) = await CompleteChangeAsync();
         string revertToken = EmailChangeEmailSpy.LastRevertTokenSentTo(user.Email)!;
 
         string secondNewEmail = UserFactory.GenerateUniqueEmail(Faker);
@@ -695,7 +694,7 @@ public sealed partial class EmailChangePageTests : EndpointsTestBase
     {
         // Only the change away from the starting address may arm an undo. A second one would mail a
         // working link to the address the attacker just took over.
-        (RegisterRequest user, string firstNewEmail, Guid userId) = await CompleteChangeAsync();
+        (TestAccount user, string firstNewEmail, Guid userId) = await CompleteChangeAsync();
 
         string secondNewEmail = UserFactory.GenerateUniqueEmail(Faker);
         string accessToken = await GetAccessTokenAsync(firstNewEmail, Password);
@@ -725,7 +724,7 @@ public sealed partial class EmailChangePageTests : EndpointsTestBase
     {
         // The attacker only has to beat the owner to the click: they chain A -> B -> C and fire whatever
         // undo the chain gave them. Only the address the chain started from may be an undo target.
-        (RegisterRequest user, string attackerFirstEmail, Guid userId) = await CompleteChangeAsync();
+        (TestAccount user, string attackerFirstEmail, Guid userId) = await CompleteChangeAsync();
         string ownerRevertToken = EmailChangeEmailSpy.LastRevertTokenSentTo(user.Email)!;
 
         string attackerSecondEmail = UserFactory.GenerateUniqueEmail(Faker);
@@ -769,7 +768,7 @@ public sealed partial class EmailChangePageTests : EndpointsTestBase
     {
         // Nothing to go back to. Clearing the password here would lock the account out of both
         // addresses at once.
-        (RegisterRequest user, string newEmail, Guid userId) = await CompleteChangeAsync();
+        (TestAccount user, string newEmail, Guid userId) = await CompleteChangeAsync();
         string revertToken = EmailChangeEmailSpy.LastRevertTokenSentTo(user.Email)!;
 
         // The reservation of #684 blocks every ordinary way onto that address, so the row is seeded through
@@ -798,7 +797,7 @@ public sealed partial class EmailChangePageTests : EndpointsTestBase
     {
         // A successful revert rotates the revert stamp and disarms the chain, which makes the token
         // single-use. Only the browser that used it holds the cookie for the password form (#941).
-        (RegisterRequest user, string newEmail, Guid userId) = await CompleteChangeAsync();
+        (TestAccount user, string newEmail, Guid userId) = await CompleteChangeAsync();
         string revertToken = EmailChangeEmailSpy.LastRevertTokenSentTo(user.Email)!;
 
         await PostToPageAsync(
@@ -826,7 +825,7 @@ public sealed partial class EmailChangePageTests : EndpointsTestBase
     {
         // #941: Back from the password form loads the used undo link again, and its button would call the
         // link dead.
-        (RegisterRequest user, string newEmail, Guid userId) = await CompleteChangeAsync();
+        (TestAccount user, string newEmail, Guid userId) = await CompleteChangeAsync();
         string revertToken = EmailChangeEmailSpy.LastRevertTokenSentTo(user.Email)!;
         using HttpClient browser = Factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
         HttpResponseMessage reverted = await PostToPageAsync(
@@ -848,7 +847,7 @@ public sealed partial class EmailChangePageTests : EndpointsTestBase
     {
         // A form brought back from the browser cache can send the used link once more. The second answer
         // is the first one, and the undo does not run twice.
-        (RegisterRequest user, string newEmail, Guid userId) = await CompleteChangeAsync();
+        (TestAccount user, string newEmail, Guid userId) = await CompleteChangeAsync();
         string revertToken = EmailChangeEmailSpy.LastRevertTokenSentTo(user.Email)!;
         using HttpClient browser = Factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
         HttpResponseMessage reverted = await PostToPageAsync(
@@ -874,7 +873,7 @@ public sealed partial class EmailChangePageTests : EndpointsTestBase
     {
         // Back twice from the password done view: first the password form, then the undo link. The undo
         // link sends the browser on to the password form, and the reset's own marker shows it as done.
-        (RegisterRequest user, string newEmail, Guid userId) = await CompleteChangeAsync();
+        (TestAccount user, string newEmail, Guid userId) = await CompleteChangeAsync();
         string revertToken = EmailChangeEmailSpy.LastRevertTokenSentTo(user.Email)!;
         using HttpClient browser = Factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
         HttpResponseMessage reverted = await PostToPageAsync(
@@ -913,7 +912,7 @@ public sealed partial class EmailChangePageTests : EndpointsTestBase
     {
         // The password form carries a live reset token. Only the browser that used the undo link may be sent
         // there again.
-        (RegisterRequest user, string newEmail, Guid userId) = await CompleteChangeAsync();
+        (TestAccount user, string newEmail, Guid userId) = await CompleteChangeAsync();
         string revertToken = EmailChangeEmailSpy.LastRevertTokenSentTo(user.Email)!;
         await PostToPageAsync(
             "/Account/RevertEmailChange",
@@ -937,7 +936,7 @@ public sealed partial class EmailChangePageTests : EndpointsTestBase
     [InlineData(true)]
     public async Task RevertPage_PostThatIsRefused_ShouldLeaveNoNextStepCookie(bool previousAddressTaken)
     {
-        (RegisterRequest user, string newEmail, Guid userId) = await CompleteChangeAsync();
+        (TestAccount user, string newEmail, Guid userId) = await CompleteChangeAsync();
         string revertToken = previousAddressTaken ? EmailChangeEmailSpy.LastRevertTokenSentTo(user.Email)! : "not-a-real-token";
         if (previousAddressTaken)
         {
@@ -967,7 +966,7 @@ public sealed partial class EmailChangePageTests : EndpointsTestBase
     {
         // Identity converts the id to the key type, so a non-Guid throws deep in the store. A person from
         // their inbox must see the invalid-link page, never a crash.
-        (RegisterRequest user, string newEmail, Guid userId) = await CompleteChangeAsync();
+        (TestAccount user, string newEmail, Guid userId) = await CompleteChangeAsync();
         string revertToken = EmailChangeEmailSpy.LastRevertTokenSentTo(user.Email)!;
 
         Dictionary<string, string> form = RevertForm(userId, user.Email, newEmail, revertToken);
@@ -985,7 +984,7 @@ public sealed partial class EmailChangePageTests : EndpointsTestBase
     [Fact]
     public async Task RevertPage_PostWithAForeignToken_ShouldChangeNothing()
     {
-        (RegisterRequest user, string newEmail, Guid userId) = await CompleteChangeAsync();
+        (TestAccount user, string newEmail, Guid userId) = await CompleteChangeAsync();
 
         HttpResponseMessage response = await PostToPageAsync(
             "/Account/RevertEmailChange",
@@ -1032,9 +1031,9 @@ public sealed partial class EmailChangePageTests : EndpointsTestBase
         (await store.UpdateAsync(squatter, CancellationToken.None)).Succeeded.ShouldBeTrue();
     }
 
-    private async Task<(RegisterRequest User, string NewEmail, string Token)> RequestChangeAsync()
+    private async Task<(TestAccount User, string NewEmail, string Token)> RequestChangeAsync()
     {
-        (RegisterRequest user, string newEmail) = await SubmitChangeAsync();
+        (TestAccount user, string newEmail) = await SubmitChangeAsync();
 
         await EmailChangeEmailSpy.WaitForVerificationCaptureAsync(newEmail);
 
@@ -1044,10 +1043,10 @@ public sealed partial class EmailChangePageTests : EndpointsTestBase
     /// <summary>
     /// Only sends the form. The mails may still be on their way, or held by the test.
     /// </summary>
-    private async Task<(RegisterRequest User, string NewEmail)> SubmitChangeAsync()
+    private async Task<(TestAccount User, string NewEmail)> SubmitChangeAsync()
     {
-        (RegisterRequest user, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
-            ApiClient, Faker, AccountConfirmationEmailSpy, Password);
+        (TestAccount user, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
+            ApiClient, Faker, Password);
 
         string accessToken = await GetAccessTokenAsync(user.Email, Password);
         string newEmail = UserFactory.GenerateUniqueEmail(Faker);
@@ -1060,9 +1059,9 @@ public sealed partial class EmailChangePageTests : EndpointsTestBase
         return (user, newEmail);
     }
 
-    private async Task<(RegisterRequest User, string NewEmail, Guid UserId)> CompleteChangeAsync()
+    private async Task<(TestAccount User, string NewEmail, Guid UserId)> CompleteChangeAsync()
     {
-        (RegisterRequest user, string newEmail, string token) = await RequestChangeAsync();
+        (TestAccount user, string newEmail, string token) = await RequestChangeAsync();
         Guid userId = await UserIdOfAsync(user.Email);
 
         await ConfirmAsync(userId, newEmail, token);

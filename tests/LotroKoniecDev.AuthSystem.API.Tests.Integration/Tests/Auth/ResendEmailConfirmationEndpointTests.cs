@@ -4,7 +4,6 @@ using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Bases;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Factories;
 using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.EmailConfirmation;
-using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Register;
 using LotroKoniecDev.AuthSystem.Persistence.DbContexts;
 
 namespace LotroKoniecDev.AuthSystem.API.Tests.Integration.Tests.Auth;
@@ -17,7 +16,7 @@ public sealed class ResendEmailConfirmationEndpointTests : EndpointsTestBase
     public async Task ResendEmailConfirmation_ShouldReturnOk_WhenEmailExists()
     {
         // Arrange
-        (RegisterRequest request, _) =
+        (TestAccount request, _) =
             await UserFactory.RegisterRandomUserUnconfirmedAsync(ApiClient, Faker, AccountConfirmationEmailSpy);
 
         ResendEmailConfirmationRequest resendRequest = new(request.Email);
@@ -76,7 +75,7 @@ public sealed class ResendEmailConfirmationEndpointTests : EndpointsTestBase
     public async Task ResendEmailConfirmation_ShouldSendEmail_WhenUserExistsAndNotConfirmed()
     {
         // Arrange
-        (RegisterRequest request, _) =
+        (TestAccount request, _) =
             await UserFactory.RegisterRandomUserUnconfirmedAsync(ApiClient, Faker, AccountConfirmationEmailSpy);
 
         AccountConfirmationEmailSpy.Reset();
@@ -110,10 +109,8 @@ public sealed class ResendEmailConfirmationEndpointTests : EndpointsTestBase
     public async Task ResendEmailConfirmation_ShouldNotSendEmail_WhenEmailAlreadyConfirmed()
     {
         // Arrange
-        (RegisterRequest request, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy);
-
-        AccountConfirmationEmailSpy.Reset();
+        (TestAccount request, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker);
 
         ResendEmailConfirmationRequest resendRequest = new(request.Email);
 
@@ -129,7 +126,7 @@ public sealed class ResendEmailConfirmationEndpointTests : EndpointsTestBase
     public async Task ResendEmailConfirmation_ShouldGenerateValidToken_ThatCanBeUsedToConfirm()
     {
         // Arrange
-        (RegisterRequest request, _) =
+        (TestAccount request, _) =
             await UserFactory.RegisterRandomUserUnconfirmedAsync(ApiClient, Faker, AccountConfirmationEmailSpy);
 
         AccountConfirmationEmailSpy.Reset();
@@ -153,8 +150,8 @@ public sealed class ResendEmailConfirmationEndpointTests : EndpointsTestBase
     public async Task ResendEmailConfirmation_ShouldReturnOk_WhenEmailAlreadyConfirmed()
     {
         // Arrange: prevent email enumeration by always returning 200, even for confirmed emails
-        (RegisterRequest request, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy);
+        (TestAccount request, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker);
 
         ResendEmailConfirmationRequest resendRequest = new(request.Email);
 
@@ -170,7 +167,7 @@ public sealed class ResendEmailConfirmationEndpointTests : EndpointsTestBase
     public async Task ResendEmailConfirmation_AfterUsed_ShouldNotAllowOldTokenConfirmation()
     {
         // Arrange
-        (RegisterRequest request, _) =
+        (TestAccount request, _) =
             await UserFactory.RegisterRandomUserUnconfirmedAsync(ApiClient, Faker, AccountConfirmationEmailSpy);
 
         string originalToken = AccountConfirmationEmailSpy.LastConfirmationTokenSentTo(request.Email)!;
@@ -201,7 +198,7 @@ public sealed class ResendEmailConfirmationEndpointTests : EndpointsTestBase
     {
         // Arrange: resend is the escape hatch of ADR-0038 decision 4: it must deliver when the pipeline is
         // what is broken, so the spy broker refuses every publish.
-        (RegisterRequest request, _) =
+        (TestAccount request, _) =
             await UserFactory.RegisterRandomUserUnconfirmedAsync(ApiClient, Faker, AccountConfirmationEmailSpy);
 
         AccountConfirmationEmailSpy.Reset();

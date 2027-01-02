@@ -12,14 +12,13 @@ public sealed class SpyPasswordHasher : IPasswordHasher<ApplicationUser>
 #pragma warning restore CA1515
 {
     /// <summary>
-    /// One round instead of the default 100,000. The tests count hashes, and none depends on what one costs.
+    /// One round instead of the default 100,000. The tests count verifications, and none depends on what one costs.
     /// </summary>
     private readonly PasswordHasher<ApplicationUser> _inner =
         new(Microsoft.Extensions.Options.Options.Create(new PasswordHasherOptions { IterationCount = 1 }));
 
     private int _verifyCount;
     private int _dummyVerifyCount;
-    private int _hashCount;
 
     public int VerifyCount => Volatile.Read(ref _verifyCount);
 
@@ -29,17 +28,7 @@ public sealed class SpyPasswordHasher : IPasswordHasher<ApplicationUser>
     /// </summary>
     public int DummyVerifyCount => Volatile.Read(ref _dummyVerifyCount);
 
-    /// <summary>
-    /// New hashes. Registration hashes the typed password on every branch, also where no account is
-    /// created, so a hash costs the same as a verification there (ADR-0059 §5).
-    /// </summary>
-    public int HashCount => Volatile.Read(ref _hashCount);
-
-    public string HashPassword(ApplicationUser user, string password)
-    {
-        Interlocked.Increment(ref _hashCount);
-        return _inner.HashPassword(user, password);
-    }
+    public string HashPassword(ApplicationUser user, string password) => _inner.HashPassword(user, password);
 
     public PasswordVerificationResult VerifyHashedPassword(
         ApplicationUser user,
@@ -59,6 +48,5 @@ public sealed class SpyPasswordHasher : IPasswordHasher<ApplicationUser>
     {
         Interlocked.Exchange(ref _verifyCount, 0);
         Interlocked.Exchange(ref _dummyVerifyCount, 0);
-        Interlocked.Exchange(ref _hashCount, 0);
     }
 }

@@ -2,7 +2,6 @@ using System.Net.Http.Headers;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Bases;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Factories;
 using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Password;
-using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Register;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared;
 using OpenIddict.Abstractions;
 
@@ -19,8 +18,8 @@ public sealed class ChangePasswordEndpointTests : EndpointsTestBase
         const string currentPassword = "TestPass1!";
         const string newPassword = "NewPass99!";
 
-        (RegisterRequest registerRequest, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, currentPassword);
+        (TestAccount registerRequest, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, currentPassword);
 
         string accessToken = await GetAccessTokenAsync(registerRequest.Email, currentPassword);
 
@@ -44,8 +43,8 @@ public sealed class ChangePasswordEndpointTests : EndpointsTestBase
         const string currentPassword = "TestPass1!";
         const string newPassword = "NewPass99!";
 
-        (RegisterRequest registerRequest, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, currentPassword);
+        (TestAccount registerRequest, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, currentPassword);
 
         string accessToken = await GetAccessTokenAsync(registerRequest.Email, currentPassword);
 
@@ -79,8 +78,8 @@ public sealed class ChangePasswordEndpointTests : EndpointsTestBase
         const string currentPassword = "TestPass1!";
         const string newPassword = "NewPass99!";
 
-        (RegisterRequest registerRequest, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, currentPassword);
+        (TestAccount registerRequest, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, currentPassword);
 
         using FormUrlEncodedContent loginRequest = new(new Dictionary<string, string>
         {
@@ -132,8 +131,8 @@ public sealed class ChangePasswordEndpointTests : EndpointsTestBase
         // Arrange
         const string currentPassword = "TestPass1!";
 
-        (RegisterRequest registerRequest, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, currentPassword);
+        (TestAccount registerRequest, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, currentPassword);
 
         string accessToken = await GetAccessTokenAsync(registerRequest.Email, currentPassword);
 
@@ -156,8 +155,8 @@ public sealed class ChangePasswordEndpointTests : EndpointsTestBase
         // Arrange
         const string currentPassword = "TestPass1!";
 
-        (RegisterRequest registerRequest, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, currentPassword);
+        (TestAccount registerRequest, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, currentPassword);
 
         string accessToken = await GetAccessTokenAsync(registerRequest.Email, currentPassword);
 
@@ -195,8 +194,8 @@ public sealed class ChangePasswordEndpointTests : EndpointsTestBase
         const string currentPassword = "TestPass1!";
         const string breachedPassword = "Password1!";
 
-        (RegisterRequest registerRequest, _) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, currentPassword);
+        (TestAccount registerRequest, _) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, currentPassword);
 
         string accessToken = await GetAccessTokenAsync(registerRequest.Email, currentPassword);
         Factory.PwnedPasswords.MarkBreached(breachedPassword);

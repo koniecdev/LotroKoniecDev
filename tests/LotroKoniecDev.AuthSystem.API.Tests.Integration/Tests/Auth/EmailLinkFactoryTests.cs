@@ -7,7 +7,6 @@ using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Bases;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Factories;
 using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Password;
-using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Register;
 using LotroKoniecDev.AuthSystem.Infrastructure.Emails;
 
 namespace LotroKoniecDev.AuthSystem.API.Tests.Integration.Tests.Auth;
@@ -49,6 +48,25 @@ public sealed class EmailLinkFactoryTests : EndpointsTestBase
         link.ShouldStartWith($"{ConfiguredIssuerOrigin}/Account/ConfirmEmail");
     }
 
+    /// <summary>
+    /// A stranger can start a registration for any inbox, so nothing they typed besides the sealed token may
+    /// reach the link.
+    /// </summary>
+    [Fact]
+    public void RegistrationLink_IsBuiltFromConfiguredIssuerOriginAndHoldsOnlyTheToken()
+    {
+        // Arrange
+        using IServiceScope scope = Factory.Services.CreateScope();
+        IRegistrationLinkFactory linkFactory =
+            scope.ServiceProvider.GetRequiredService<IRegistrationLinkFactory>();
+
+        // Act
+        string link = linkFactory.Create("registration-token-123");
+
+        // Assert
+        link.ShouldBe($"{ConfiguredIssuerOrigin}/Account/CompleteRegistration?token=registration-token-123");
+    }
+
     [Fact]
     public async Task ForgotPassword_BuildsResetLinkFromConfiguredIssuer_WhenRequestHostIsForged()
     {
@@ -69,11 +87,11 @@ public sealed class EmailLinkFactoryTests : EndpointsTestBase
             });
         });
 
-        TestApiClient apiClient = new(hostWithRealSender.CreateClient(), ApiClient.JsonOptions);
+        TestApiClient apiClient = new(hostWithRealSender.CreateClient(), ApiClient.JsonOptions, hostWithRealSender.Services);
         SpyAccountConfirmationEmailSender confirmationSpy =
             hostWithRealSender.Services.GetRequiredService<SpyAccountConfirmationEmailSender>();
 
-        (RegisterRequest registerRequest, _) =
+        (TestAccount registerRequest, _) =
             await UserFactory.RegisterRandomUserUnconfirmedAsync(apiClient, Faker, confirmationSpy);
 
         apiClient.Http.DefaultRequestHeaders.Host = forgedHost;

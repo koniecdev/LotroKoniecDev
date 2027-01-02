@@ -447,11 +447,11 @@ signature of ours, and WP Poczta refused it as spam (`554 5.3.0`, #1484).
    no SMTP check at all.
 3. The receiver may refuse the mail or drop it. Brevo's log shows a refusal (as a soft bounce).
    Only a real inbox shows a silent drop or a move to spam.
-4. Nothing confirms an account whose mail is lost. A failed outbox send is retried and then parked
+4. Nobody can finish a sign-up whose mail is lost. A failed outbox send is retried and then parked
    ([the dead-letter parking lot](#the-dead-letter-parking-lot-emailssenddlq)). A resend goes out
    directly, so a failed one is logged (2282, next to a 3100–3102 line) but never parked. A send
-   that "succeeded" leaves only line 3104, which means that Brevo took the mail, and the person stays
-   at *"potwierdź adres e-mail"*.
+   that "succeeded" leaves only line 3104, which means that Brevo took the mail, and the person still
+   waits for it.
 
 That is how both prods shipped with `no-reply@lotro-translator.pl` before the domain had any records
 (#491), and how WP refused the single sender (#1484).
@@ -479,7 +479,7 @@ dig +short CNAME brevo2._domainkey.lotro-translator.pl @ns1.webio.pl
 ```
 
 Then ask for a password reset of an account you own, on the changed box, to a Gmail address. Never
-make a test sign-up on prod: the test account would sit among real users' data, and deleting it
+finish a test sign-up on prod: the test account would sit among real users' data, and deleting it
 takes 14 days. In Gmail, "Show original" must show `dkim=pass header.i=@lotro-translator.pl` and
 `dmarc=pass (…) header.from=lotro-translator.pl`, as the prod mail of 2026-11-20 did. The `spf=pass`
 part names Brevo's own domain (`smtp.mailfrom=…@….sender-sib.com`), and that is expected. Last,
@@ -491,6 +491,14 @@ it as **Delivered** in Brevo's log: the password reset does not prove Grafana's 
 
 1. Find the account id with read-only SQL on `authsystem."Users"`, with
    `"NormalizedEmail" = upper('<address>')`, and note `EmailConfirmed`.
+   **No account there and the person waits for the "Dokończ rejestrację" mail:** that is normal, because
+   the account is made only behind the link (ADR-0093). Skip the id and search Loki for the masked
+   address (`a***@wp.pl`). 2774 means the link went out, 2775 that the address has an account and its
+   owner got a notice, 2776 that the address is still held for another account's undo link, so nobody got
+   a mail, and 2273 that the inbox used up its three sign-ups of a quarter of an hour (2777 is only the
+   anonymized address of an erased account). With none of them,
+   look for 2333, 2334 and 2339 around that time and check the outbox, as in step 2. To get a new mail,
+   the person fills in the sign-up form again; the resend page sends them nothing.
 2. Loki (Grafana on the staging box → **Explore** → Loki; 14 days, best effort): search the auth-api
    lines for the account id.
 
@@ -526,7 +534,7 @@ it as **Delivered** in Brevo's log: the password reset does not prove Grafana's 
    Free plan cannot turn it off (#1486), so one click on "unsubscribe" in a mail client is enough.
    Brevo's support says an unsubscribed address gets no more transactional mail; we have not tested
    what our logs show then. **Unblock this contact** (the button in the row) sends nothing again:
-   the person then asks for a new mail (the resend page, or a password reset).
+   the person then asks for a new mail (the sign-up form again, or a password reset).
 5. Grafana alerts use the same sender. Never use the unsubscribe link in an alert mail: it can block
    `OBS_ALERT_EMAIL`, and with it that address's own account mail (the admin's password reset).
 6. If WP refuses mail from our authenticated domain again: write to WP's postmaster, or move to
@@ -534,7 +542,9 @@ it as **Delivered** in Brevo's log: the password reset does not prove Grafana's 
 
 **The alert for a sign-in before confirmation (`lotro-unconfirmed-sign-in`, #1510).** It fires when
 someone types the right password for an account whose e-mail is not confirmed yet: the person signed
-up, the mail did not come (or they have not clicked the link yet), and they try to sign in anyway. It
+up, the mail did not come (or they have not clicked the link yet), and they try to sign in anyway. Only
+an account made before #1151 can be in that state: since then a person whose mail is lost has no account
+to sign in to, so this alert never shows them (ADR-0093). It
 shows in [the daily report](#the-daily-report) and sends no mail (#1693). The report names only the
 rule. The account id and the environment are in the rule's history
 ([The observability stack](#the-observability-stack) → "Which alerts mail"), never the IP address. Turn
@@ -640,7 +650,7 @@ does not protect: the `.env` still holds the OpenIddict signing key and the Neon
 and anyone who can read that file is already stronger than any admin password.
 
 **Before the first sign-in, prove that mail works.** The admin gets its password through the same
-mail path as every translator's confirmation: outbox → RabbitMQ → Brevo. If registration mail does
+mail path as every translator's sign-up: outbox → RabbitMQ → Brevo. If registration mail does
 not arrive on this box, the admin mail will not arrive either, so fix that first
 ([E-mail deliverability](#e-mail-deliverability--the-sender-must-be-one-brevo-is-authorised-to-send-as),
 [the dead-letter parking lot](#the-dead-letter-parking-lot-emailssenddlq)). There is no second channel.
@@ -3579,8 +3589,8 @@ The broker is a **soft dependency** on purpose:
 
 - **auth-api boots and serves with the broker down**: there is no `depends_on` edge. The publisher
   connects lazily, the consumer retries with growing backoff, and committed outbox rows wait
-  (ADR-0035's safety sweep is the ceiling). An outage delays confirmation e-mails; it never blocks
-  login or token issuance.
+  (ADR-0035's safety sweep is the ceiling). An outage delays sign-up and account e-mails; it never
+  blocks login or token issuance.
 - It shows up as the **`rabbitmq` check on auth's deep `/health`** and as the **`account-events` check
   on tms-api's**, which says whether its consumer is attached to `tms.account-erased` (neither is on
   `/health/ready`, for the same reason as SMTP). The daily health ping reads both. Between two pings the
@@ -3603,8 +3613,10 @@ The alert `lotro-parked-message` mails within a few minutes when a message lands
 Messages land there in two ways only (ADR-0036): **poison** (unreadable payload or unusable message
 id, rejected on first sight) and **exhausted** (`x-delivery-limit` = 5 redeliveries spent, e.g. an
 SMTP outage the backoff could not outlast). Nothing consumes the queue; it waits for a human. A parked
-message usually means a user never got a confirmation e-mail, so diagnose from the payload's
-`IdentityUserId` plus the matching outbox row's error.
+message usually means a user never got an account e-mail, so diagnose from the payload's
+`IdentityUserId` plus the matching outbox row's error. A `RegistrationRequested` body has no such id, only
+the typed address, and its outbox row is already cut to `{}` (ADR-0093). **Never set `ProcessedOn` back to
+`NULL` on a cut row:** the message would go out empty and park here as unreadable.
 
 **Replay = ack-and-republish, NEVER reject-requeue** (ADR-0036 §5). The parking lot is a quorum queue
 with the *default* delivery limit (20) and no DLX of its own, so a reject-requeue loop **silently
@@ -3626,7 +3638,7 @@ drops** the parked message. In the management UI:
 
 **A parked message expires 7 days after it parks** (ADR-0036 §6, #1085), so replay it within that
 week or it is gone for good. The limit exists because an e-mail change message holds the person's old
-and new address, and an account erasure cannot reach a queue. It is the RabbitMQ **operator** policy
+and new address, and a sign-up message the typed one, and an account erasure cannot reach a queue. It is the RabbitMQ **operator** policy
 `emails-send-dlq-ttl` (pattern `^emails\.send\.dlq$`, `message-ttl` 604800000 ms; in the management UI
 under *Admin → Policies → Operator policies*). `deploy.sh` sets it on every deploy, on both boxes, so
 nobody sets it by hand. Check that it is on:
@@ -3752,6 +3764,15 @@ dead-letter queue as an unknown type. Nothing else breaks. The notices go out la
 dead-letter queue by hand, once a release that routes them runs again. Each try of such a row fires the
 alert `lotro-account-event-stuck` (#1087). A release that old sends no broker metrics, so
 `lotro-broker-consumer-detached` fires too, and a parked message sends no mail while it runs.
+
+### Rolling back past #1151
+
+The same holds for `RegistrationRequested`, the message of the sign-up form. A release from before #1151
+cannot route it: its relay marks the row failed, keeps it with the typed address in it, and each try fires
+`lotro-account-event-stuck`. A message already on the queue parks as an unknown type. A "Dokończ
+rejestrację" link that was mailed opens no page on that release, so the person fills in the form again and
+gets the old activation mail. Accounts made through a link are normal accounts there. Roll forward and the
+waiting rows go out with a fresh 24-hour link, and the relay then cuts their addresses.
 
 ### Traps
 
@@ -4330,8 +4351,8 @@ about 90 seconds and ends about an hour after the account's last attempt; that d
 confirmation mail arrived. What to do about it, and who the alert cannot see:
 [E-mail deliverability](#e-mail-deliverability--the-sender-must-be-one-brevo-is-authorised-to-send-as).
 
-Anyone can fire this alert on purpose: sign up with any address, skip the link, and sign in with the
-password they chose. The alert costs no mail. Past 500 accounts in one hour the rule's query asks Loki for
+Since #1151 nobody can fire this alert with a new sign-up, because the form creates no account. Only an
+account made before it and never confirmed can (#1418 deletes those). The alert costs no mail. Past 500 accounts in one hour the rule's query asks Loki for
 more series than it allows (Loki's default limit; `loki.yaml` sets none), so the rule stops working for
 prod and staging together, because one query covers both. The report then still shows the rule, its
 history says `Error`, and no account is named until the last hour holds 500 or fewer. Sign-ups to

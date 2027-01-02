@@ -17,7 +17,8 @@ namespace LotroKoniecDev.AuthSystem.API.Services.Gdpr;
 internal sealed class ErasedAccountReconciler : IErasedAccountReconciler
 {
     /// <summary>
-    /// Every outbox contract names its account under this key.
+    /// Every outbox contract names its account under this key. One with no account, such as
+    /// <see cref="RegistrationRequested"/>, loses its payload once it is sent (ADR-0093).
     /// </summary>
     private const string AccountIdKey = nameof(AccountErased.IdentityUserId);
 

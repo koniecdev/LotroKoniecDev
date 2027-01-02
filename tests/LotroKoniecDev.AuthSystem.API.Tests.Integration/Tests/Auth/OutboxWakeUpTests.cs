@@ -50,7 +50,7 @@ public sealed class OutboxWakeUpTests : EndpointsTestBase
     }
 
     /// <summary>
-    /// The <c>RegisterUser</c> trap of ADR-0035: the relay reads committed rows, so a wake-up sent at the
+    /// The trap ADR-0035 describes: the relay reads committed rows, so a wake-up sent at the
     /// save could find nothing.
     /// </summary>
     [Fact]
@@ -336,7 +336,7 @@ public sealed class OutboxWakeUpTests : EndpointsTestBase
 
     /// <summary>
     /// The context retries on failure, so EF accepts a transaction it did not start only inside an
-    /// execution strategy, the way <c>RegisterUser</c> runs its own.
+    /// execution strategy, the way <c>CompleteRegistration</c> runs its own.
     /// </summary>
     private static Task InTransactionAsync(AuthDbContext db, Func<IDbContextTransaction, Task> work)
     {

@@ -1,12 +1,9 @@
 using System.Net.Http.Headers;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Identity;
-using Microsoft.AspNetCore.Mvc.Testing;
-using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
-using LotroKoniecDev.AuthSystem.API.BackgroundServices;
+using LotroKoniecDev.AuthSystem.API.Features.Auth;
 using LotroKoniecDev.AuthSystem.API.Outbox;
 using LotroKoniecDev.AuthSystem.API.Services.Accounts;
 using LotroKoniecDev.AuthSystem.API.Services.RateLimiting;
@@ -20,14 +17,16 @@ using LotroKoniecDev.AuthSystem.Domain.Aggregates.ApplicationUsers.Entities;
 using LotroKoniecDev.AuthSystem.Persistence.DbContexts;
 using LotroKoniecDev.AuthSystem.Persistence.Identity;
 using LotroKoniecDev.AuthSystem.Persistence.Outbox;
-using LotroKoniecDev.Tests.Shared;
+using LotroKoniecDev.SharedKernel.Messaging;
+using LotroKoniecDev.SharedKernel.Monads;
 
 namespace LotroKoniecDev.AuthSystem.API.Tests.Integration.Tests.Auth;
 
 /// <summary>
-/// The reservation that keeps an armed undo target out of everyone else's hands (#684). Without it, one
-/// anonymous POST that takes the address a change just freed would kill the owner's "to nie ja" link for
-/// good.
+/// The reservation that keeps an armed undo target out of everyone else's hands (#684). Without it, an
+/// account on the address a change just freed would kill the owner's "to nie ja" link for good. Registration
+/// has two doors to that address, the mailed link and the page behind it, and each asks for itself
+/// (ADR-0093).
 /// </summary>
 public sealed partial class EmailChangeRevertReservationTests : EndpointsTestBase
 {
@@ -35,49 +34,16 @@ public sealed partial class EmailChangeRevertReservationTests : EndpointsTestBas
 
     public EmailChangeRevertReservationTests(AuthSystemApiFactory appFactory) : base(appFactory) { }
 
-    /// <summary>
-    /// The registration answers as for any address and mails nobody (#860). What it must not do is create
-    /// the account.
-    /// </summary>
     [Fact]
-    public async Task Register_ShouldCreateNoAccount_WhileTheFreedAddressIsAnArmedRevertTarget()
+    public async Task Register_ShouldMailNoLinkAndCreateNoAccount_WhileTheFreedAddressIsAnArmedRevertTarget()
     {
-        (RegisterRequest user, _, _) = await CompleteChangeAsync();
+        (TestAccount user, _, _) = await CompleteChangeAsync();
 
-        HttpResponseMessage response = await RegisterOnAsync(user.Email);
+        RegistrationDoors doors = await TryToRegisterOnAsync(user.Email);
 
-        response.StatusCode.ShouldBe(HttpStatusCode.Accepted);
+        doors.ShouldBe(RegistrationDoors.BothClosed);
+        AccountConfirmationEmailSpy.RegistrationAttemptedNoticeCountTo(user.Email).ShouldBe(0);
         (await CountAccountsOnAsync(user.Email)).ShouldBe(0);
-
-        // Only the confirmation of the account the arrange registered.
-        (await CountRegistrationOutboxRowsAsync()).ShouldBe(1);
-    }
-
-    /// <summary>
-    /// The operator's only sign of this refusal: the visitor gets the same 202 as on any address.
-    /// </summary>
-    [Fact]
-    public async Task Register_ShouldLogTheReservedAddressWarning_WhileTheFreedAddressIsAnArmedRevertTarget()
-    {
-        (RegisterRequest user, _, _) = await CompleteChangeAsync();
-        using CapturingLoggerFactory loggerFactory = new();
-        await using WebApplicationFactory<Program> host = Factory.WithWebHostBuilder(builder =>
-            builder.ConfigureTestServices(services =>
-            {
-                // A second relay on this database could take a row another test waits for.
-                AuthSystemApiFactory.RemoveHostedService<OutboxRelay>(services);
-
-                services.AddSingleton<ILoggerFactory>(loggerFactory);
-            }));
-        using HttpClient client = host.CreateClient();
-
-        using HttpResponseMessage response = await RegisterOnAsync(client, user.Email);
-
-        response.StatusCode.ShouldBe(HttpStatusCode.Accepted);
-        CapturingLoggerFactory.LogEntry entry = loggerFactory.Entries
-            .Where(entry => entry.EventId.Id == EventIds.RegisterReservedAddressRefused)
-            .ShouldHaveSingleItem();
-        entry.Level.ShouldBe(LogLevel.Warning);
     }
 
     [Fact]
@@ -85,11 +51,10 @@ public sealed partial class EmailChangeRevertReservationTests : EndpointsTestBas
     {
         // The whole attack, end to end: the address moves, somebody tries to occupy the one it came
         // from, and the owner's undo still works.
-        (RegisterRequest user, string newEmail, Guid userId) = await CompleteChangeAsync();
+        (TestAccount user, string newEmail, Guid userId) = await CompleteChangeAsync();
         string revertToken = EmailChangeEmailSpy.LastRevertTokenSentTo(user.Email)!;
 
-        (await RegisterOnAsync(user.Email)).StatusCode.ShouldBe(HttpStatusCode.Accepted);
-        (await CountAccountsOnAsync(user.Email)).ShouldBe(0);
+        (await TryToRegisterOnAsync(user.Email)).ShouldBe(RegistrationDoors.BothClosed);
 
         HttpResponseMessage response = await PostToPageAsync(
             "/Account/RevertEmailChange",
@@ -109,7 +74,7 @@ public sealed partial class EmailChangeRevertReservationTests : EndpointsTestBas
     [Fact]
     public async Task RevertPage_Post_ShouldReleaseTheReservation()
     {
-        (RegisterRequest user, string newEmail, Guid userId) = await CompleteChangeAsync();
+        (TestAccount user, string newEmail, Guid userId) = await CompleteChangeAsync();
         string revertToken = EmailChangeEmailSpy.LastRevertTokenSentTo(user.Email)!;
 
         await PostToPageAsync(
@@ -127,16 +92,14 @@ public sealed partial class EmailChangeRevertReservationTests : EndpointsTestBas
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task Register_ShouldCreateNoAccount_WhateverCaseTheSquatterTypesTheAddressIn(bool upperCase)
+    public async Task Register_ShouldMailNoLinkAndCreateNoAccount_WhateverCaseTheSquatterTypesTheAddressIn(bool upperCase)
     {
         // Both sides go through Identity's key normalizer, so a re-spelling is the same address. A
         // lookup that quietly degraded to a raw comparison would pass every other test in this file.
-        (RegisterRequest user, _, _) = await CompleteChangeAsync();
+        (TestAccount user, _, _) = await CompleteChangeAsync();
         string respelled = upperCase ? user.Email.ToUpperInvariant() : MixCase(user.Email);
 
-        HttpResponseMessage response = await RegisterOnAsync(respelled);
-
-        response.StatusCode.ShouldBe(HttpStatusCode.Accepted);
+        (await TryToRegisterOnAsync(respelled)).ShouldBe(RegistrationDoors.BothClosed);
         (await CountAccountsOnAsync(user.Email)).ShouldBe(0);
     }
 
@@ -145,26 +108,20 @@ public sealed partial class EmailChangeRevertReservationTests : EndpointsTestBas
     {
         // Identity only upper-cases, so a plus tag is another address. Only the send budgets fold the tag
         // (ADR-0057); the address and its reservation never do.
-        (RegisterRequest user, _, _) = await CompleteChangeAsync();
+        (TestAccount user, _, _) = await CompleteChangeAsync();
         string tagged = user.Email.Replace("@", "+tag@", StringComparison.Ordinal);
 
-        HttpResponseMessage response = await RegisterOnAsync(tagged);
-
-        response.StatusCode.ShouldBe(HttpStatusCode.Accepted);
-        (await CountAccountsOnAsync(tagged)).ShouldBe(1);
+        (await TryToRegisterOnAsync(tagged)).ShouldBe(RegistrationDoors.BothOpen);
     }
 
     [Fact]
     public async Task Register_ShouldSucceed_OnceTheArmingHasExpired()
     {
         // The reservation dies with the link it protects. An address is never blocked forever.
-        (RegisterRequest user, _, Guid userId) = await CompleteChangeAsync();
+        (TestAccount user, _, Guid userId) = await CompleteChangeAsync();
         await BackdateArmingAsync(userId, TimeSpan.FromDays(15));
 
-        HttpResponseMessage response = await RegisterOnAsync(user.Email);
-
-        response.StatusCode.ShouldBe(HttpStatusCode.Accepted);
-        (await CountAccountsOnAsync(user.Email)).ShouldBe(1);
+        (await TryToRegisterOnAsync(user.Email)).ShouldBe(RegistrationDoors.BothOpen);
     }
 
     [Theory]
@@ -175,13 +132,11 @@ public sealed partial class EmailChangeRevertReservationTests : EndpointsTestBas
     {
         // The window is the revert token's own 14 days, measured from the arming. Day 14 is already
         // out: the reservation may not outlive the link it protects.
-        (RegisterRequest user, _, Guid userId) = await CompleteChangeAsync();
+        (TestAccount user, _, Guid userId) = await CompleteChangeAsync();
         await BackdateArmingAsync(userId, TimeSpan.FromDays(armedDaysAgo));
 
-        HttpResponseMessage response = await RegisterOnAsync(user.Email);
-
-        response.StatusCode.ShouldBe(HttpStatusCode.Accepted);
-        (await CountAccountsOnAsync(user.Email)).ShouldBe(allowed ? 1 : 0);
+        (await TryToRegisterOnAsync(user.Email))
+            .ShouldBe(allowed ? RegistrationDoors.BothOpen : RegistrationDoors.BothClosed);
     }
 
     [Fact]
@@ -189,13 +144,10 @@ public sealed partial class EmailChangeRevertReservationTests : EndpointsTestBas
     {
         // A row armed before #684 has no timestamp. It keeps its old behaviour instead of blocking the
         // address forever on a value nobody can date.
-        (RegisterRequest user, _, Guid userId) = await CompleteChangeAsync();
+        (TestAccount user, _, Guid userId) = await CompleteChangeAsync();
         await ClearArmingTimestampAsync(userId);
 
-        HttpResponseMessage response = await RegisterOnAsync(user.Email);
-
-        response.StatusCode.ShouldBe(HttpStatusCode.Accepted);
-        (await CountAccountsOnAsync(user.Email)).ShouldBe(1);
+        (await TryToRegisterOnAsync(user.Email)).ShouldBe(RegistrationDoors.BothOpen);
     }
 
     /// <summary>
@@ -205,9 +157,9 @@ public sealed partial class EmailChangeRevertReservationTests : EndpointsTestBas
     [Fact]
     public async Task RequestEmailChange_ShouldSendNoLink_WhenTheAddressIsAnotherAccountsRevertTarget()
     {
-        (RegisterRequest owner, string ownerNewEmail, _) = await CompleteChangeAsync();
-        (RegisterRequest other, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
-            ApiClient, Faker, AccountConfirmationEmailSpy, Password);
+        (TestAccount owner, string ownerNewEmail, _) = await CompleteChangeAsync();
+        (TestAccount other, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
+            ApiClient, Faker, Password);
         string accessToken = await GetAccessTokenAsync(other.Email, Password);
 
         HttpResponseMessage response = await RequestChangeAsync(accessToken, owner.Email);
@@ -228,7 +180,7 @@ public sealed partial class EmailChangeRevertReservationTests : EndpointsTestBas
     {
         // Going back to where the chain started is the move this reservation exists to protect. It
         // must never be the move it blocks.
-        (RegisterRequest user, string newEmail, _) = await CompleteChangeAsync();
+        (TestAccount user, string newEmail, _) = await CompleteChangeAsync();
         string accessToken = await GetAccessTokenAsync(newEmail, Password);
 
         HttpResponseMessage response = await RequestChangeAsync(accessToken, user.Email);
@@ -246,10 +198,10 @@ public sealed partial class EmailChangeRevertReservationTests : EndpointsTestBas
     [Fact]
     public async Task RequestEmailChange_ShouldSpendTheBudgetOfAReservedAddress_AndLeaveTheUndoLinkWorking()
     {
-        (RegisterRequest owner, string newEmail, Guid ownerId) = await CompleteChangeAsync();
+        (TestAccount owner, string newEmail, Guid ownerId) = await CompleteChangeAsync();
         string revertToken = EmailChangeEmailSpy.LastRevertTokenSentTo(owner.Email)!;
-        (RegisterRequest stranger, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
-            ApiClient, Faker, AccountConfirmationEmailSpy, Password);
+        (TestAccount stranger, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
+            ApiClient, Faker, Password);
         string strangerToken = await GetAccessTokenAsync(stranger.Email, Password);
 
         for (int i = 0; i < AccountBudgets.EmailChangeRecipientPermitLimit; i++)
@@ -277,9 +229,9 @@ public sealed partial class EmailChangeRevertReservationTests : EndpointsTestBas
     {
         // Registration is not the only door onto a free address. A second account holding a confirm
         // link minted before the arming must not walk through this one either.
-        (RegisterRequest owner, _, _) = await CompleteChangeAsync();
-        (RegisterRequest other, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
-            ApiClient, Faker, AccountConfirmationEmailSpy, Password);
+        (TestAccount owner, _, _) = await CompleteChangeAsync();
+        (TestAccount other, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
+            ApiClient, Faker, Password);
         Guid otherUserId = await UserIdOfAsync(other.Email);
 
         string confirmToken = await IssueConfirmTokenAsync(otherUserId, owner.Email);
@@ -304,7 +256,7 @@ public sealed partial class EmailChangeRevertReservationTests : EndpointsTestBas
     {
         // The recovery path #684 protects. Exclude the caller's own row by mistake and the account could
         // never go home again.
-        (RegisterRequest user, string newEmail, Guid userId) = await CompleteChangeAsync();
+        (TestAccount user, string newEmail, Guid userId) = await CompleteChangeAsync();
 
         await ChangeAndConfirmAsync(userId, newEmail, user.Email);
 
@@ -317,7 +269,7 @@ public sealed partial class EmailChangeRevertReservationTests : EndpointsTestBas
         // Coming home by changing back is as final as clicking the undo, so the row is disarmed. Left
         // armed, its timestamp would stay frozen at the first change while a later change still minted
         // a fresh 14-day link: a link outliving the reservation that keeps its address free (#684).
-        (RegisterRequest user, string newEmail, Guid userId) = await CompleteChangeAsync();
+        (TestAccount user, string newEmail, Guid userId) = await CompleteChangeAsync();
 
         await ChangeAndConfirmAsync(userId, newEmail, user.Email);
 
@@ -332,7 +284,7 @@ public sealed partial class EmailChangeRevertReservationTests : EndpointsTestBas
     {
         // The chain restarts from here, so the next change arms afresh and its reservation covers the
         // link it hands out.
-        (RegisterRequest user, string newEmail, Guid userId) = await CompleteChangeAsync();
+        (TestAccount user, string newEmail, Guid userId) = await CompleteChangeAsync();
         DateTimeOffset firstArming = (await LoadUserByIdAsync(userId)).EmailChangeRevertArmedAt!.Value;
 
         await ChangeAndConfirmAsync(userId, newEmail, user.Email);
@@ -349,8 +301,7 @@ public sealed partial class EmailChangeRevertReservationTests : EndpointsTestBas
         reArmed.EmailChangeRevertArmedAt!.Value.ShouldBeGreaterThan(firstArming);
 
         // And the address the fresh link points at is reserved again.
-        (await RegisterOnAsync(user.Email)).StatusCode.ShouldBe(HttpStatusCode.Accepted);
-        (await CountAccountsOnAsync(user.Email)).ShouldBe(0);
+        (await TryToRegisterOnAsync(user.Email)).ShouldBe(RegistrationDoors.BothClosed);
     }
 
     [Fact]
@@ -377,7 +328,7 @@ public sealed partial class EmailChangeRevertReservationTests : EndpointsTestBas
     public async Task ConfirmPage_Post_ShouldSendAWorkingUndoLink_WhenTheEarlierUndoHasEnded(
         bool backToTheFirstAddress)
     {
-        (RegisterRequest user, string secondEmail, Guid userId) = await CompleteChangeAsync();
+        (TestAccount user, string secondEmail, Guid userId) = await CompleteChangeAsync();
         await BackdateArmingAsync(userId, TimeSpan.FromDays(15));
         string targetEmail = backToTheFirstAddress ? user.Email : UserFactory.GenerateUniqueEmail(Faker);
 
@@ -403,7 +354,7 @@ public sealed partial class EmailChangeRevertReservationTests : EndpointsTestBas
     {
         // The first token is minutes old here, as when its mail went out days after the change. The row now
         // points at the second address, so without a new stamp this link would move the account there.
-        (RegisterRequest user, string secondEmail, Guid userId) = await CompleteChangeAsync();
+        (TestAccount user, string secondEmail, Guid userId) = await CompleteChangeAsync();
         string endedUndoToken = EmailChangeEmailSpy.LastRevertTokenSentTo(user.Email)!;
         await BackdateArmingAsync(userId, TimeSpan.FromDays(15));
         string thirdEmail = UserFactory.GenerateUniqueEmail(Faker);
@@ -455,9 +406,9 @@ public sealed partial class EmailChangeRevertReservationTests : EndpointsTestBas
     [Fact]
     public async Task UserManagerUpdate_ShouldRefuseToMoveAnAccountOntoAnotherAccountsRevertTarget()
     {
-        (RegisterRequest owner, _, _) = await CompleteChangeAsync();
-        (RegisterRequest other, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
-            ApiClient, Faker, AccountConfirmationEmailSpy, Password);
+        (TestAccount owner, _, _) = await CompleteChangeAsync();
+        (TestAccount other, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
+            ApiClient, Faker, Password);
         Guid otherUserId = await UserIdOfAsync(other.Email);
 
         IdentityResult result = await MoveWithUserManagerAsync(otherUserId, owner.Email);
@@ -489,7 +440,7 @@ public sealed partial class EmailChangeRevertReservationTests : EndpointsTestBas
     [Fact]
     public async Task UserManagerCreate_ShouldRefuseAnAccountOnAnotherAccountsRevertTarget()
     {
-        (RegisterRequest owner, _, _) = await CompleteChangeAsync();
+        (TestAccount owner, _, _) = await CompleteChangeAsync();
 
         IdentityResult result = await CreateWithUserManagerAsync(owner.Email);
 
@@ -538,13 +489,13 @@ public sealed partial class EmailChangeRevertReservationTests : EndpointsTestBas
     [Fact]
     public async Task RevertPage_Post_ShouldKeepThePassword_WhenAnotherAccountHoldsALiveUndoToTheSameAddress()
     {
-        (RegisterRequest user, string newEmail, Guid userId) = await CompleteChangeAsync();
+        (TestAccount user, string newEmail, Guid userId) = await CompleteChangeAsync();
         string revertToken = EmailChangeEmailSpy.LastRevertTokenSentTo(user.Email)!;
 
         // This account's own hold has run out, while its link still works: the token keeps its own age.
         await BackdateArmingAsync(userId, TimeSpan.FromDays(15));
-        (RegisterRequest other, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
-            ApiClient, Faker, AccountConfirmationEmailSpy, Password);
+        (TestAccount other, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
+            ApiClient, Faker, Password);
         await AccountStateFactory.ReserveAddressAsync(Factory.Services, other.Email, user.Email);
 
         HttpResponseMessage response = await PostToPageAsync(
@@ -585,10 +536,10 @@ public sealed partial class EmailChangeRevertReservationTests : EndpointsTestBas
     /// </summary>
     private async Task<(Guid UserId, string Email)> RegisterAnAccountWhoseAddressAnotherRowReservesAsync()
     {
-        (RegisterRequest user, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
-            ApiClient, Faker, AccountConfirmationEmailSpy, Password);
-        (RegisterRequest holder, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
-            ApiClient, Faker, AccountConfirmationEmailSpy, Password);
+        (TestAccount user, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
+            ApiClient, Faker, Password);
+        (TestAccount holder, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
+            ApiClient, Faker, Password);
         await AccountStateFactory.ReserveAddressAsync(Factory.Services, holder.Email, user.Email);
 
         return (await UserIdOfAsync(user.Email), user.Email);
@@ -626,10 +577,10 @@ public sealed partial class EmailChangeRevertReservationTests : EndpointsTestBas
         string.Concat(email.Select((character, index) =>
             index % 2 == 0 ? char.ToUpperInvariant(character) : char.ToLowerInvariant(character)));
 
-    private async Task<(RegisterRequest User, string NewEmail, Guid UserId)> CompleteChangeAsync()
+    private async Task<(TestAccount User, string NewEmail, Guid UserId)> CompleteChangeAsync()
     {
-        (RegisterRequest user, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
-            ApiClient, Faker, AccountConfirmationEmailSpy, Password);
+        (TestAccount user, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
+            ApiClient, Faker, Password);
 
         string accessToken = await GetAccessTokenAsync(user.Email, Password);
         string newEmail = UserFactory.GenerateUniqueEmail(Faker);
@@ -663,17 +614,34 @@ public sealed partial class EmailChangeRevertReservationTests : EndpointsTestBas
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
     }
 
-    private Task<HttpResponseMessage> RegisterOnAsync(string email) => RegisterOnAsync(ApiClient.Http, email);
-
-    private async Task<HttpResponseMessage> RegisterOnAsync(HttpClient client, string email) =>
-        await client.PostAsJsonAsync(
+    /// <summary>
+    /// Sends the form and waits for its delivery, then opens the page with a good link for the same address,
+    /// as if the link had been mailed before the address was reserved.
+    /// </summary>
+    private async Task<RegistrationDoors> TryToRegisterOnAsync(string email)
+    {
+        using HttpResponseMessage response = await ApiClient.Http.PostAsJsonAsync(
             new Uri("auth/register", UriKind.Relative),
-            new RegisterRequest(
-                Faker.Random.AlphaNumeric(16),
-                email,
-                Password,
-                AcceptedPrivacyPolicy: true,
-                AcceptedTermsOfService: true));
+            new RegisterRequest(email, AcceptedPrivacyPolicy: true, AcceptedTermsOfService: true));
+        response.StatusCode.ShouldBe(HttpStatusCode.Accepted);
+
+        OutboxMessage sent = (await OutboxAssertions.WaitForOutboxRowAsync(
+            Factory, row => row.Type == nameof(RegistrationRequested) && row.IsProcessed())).ShouldNotBeNull();
+        (await OutboxAssertions.WaitForInboxRowsAsync(Factory, sent.Id)).ShouldBe(1);
+
+        await using AsyncServiceScope scope = Factory.Services.CreateAsyncScope();
+        string token = scope.ServiceProvider.GetRequiredService<RegistrationLinkTokens>()
+            .Create(email, DateTimeOffset.UtcNow);
+        Result finished = await scope.ServiceProvider
+            .GetRequiredService<ICommandHandler<CompleteRegistration.Command, Result>>()
+            .Handle(
+                new CompleteRegistration.Command(token, Faker.Random.AlphaNumeric(16), Password),
+                CancellationToken.None);
+
+        return new RegistrationDoors(
+            LinkMailed: AccountConfirmationEmailSpy.RegistrationLinkEmailsTo(email).Count > 0,
+            AccountCreated: finished.IsSuccess);
+    }
 
     private async Task<HttpResponseMessage> RequestChangeAsync(string accessToken, string newEmail)
     {
@@ -773,20 +741,6 @@ public sealed partial class EmailChangeRevertReservationTests : EndpointsTestBas
         return await db.Users.AsNoTracking().CountAsync(user => user.NormalizedEmail == email.ToUpperInvariant());
     }
 
-    /// <summary>
-    /// The two rows a registration can write besides the account. A registration on the reserved address
-    /// may write neither: there is no account to confirm and nobody to tell.
-    /// </summary>
-    private async Task<int> CountRegistrationOutboxRowsAsync()
-    {
-        await using AsyncServiceScope scope = Factory.Services.CreateAsyncScope();
-        AuthDbContext db = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
-
-        return await db.OutboxMessages.AsNoTracking().CountAsync(
-            row => row.Type == nameof(RegistrationAttemptedOnExistingAccount)
-                   || row.Type == nameof(EmailConfirmationRequested));
-    }
-
     private static Dictionary<string, string> RevertForm(Guid userId, string from, string to, string token) =>
         new()
         {
@@ -833,4 +787,11 @@ public sealed partial class EmailChangeRevertReservationTests : EndpointsTestBas
 
     [GeneratedRegex("""name="__RequestVerificationToken".*?value="([^"]+)""")]
     private static partial Regex AntiForgeryTokenRegex();
+
+    private sealed record RegistrationDoors(bool LinkMailed, bool AccountCreated)
+    {
+        public static RegistrationDoors BothOpen { get; } = new(true, true);
+
+        public static RegistrationDoors BothClosed { get; } = new(false, false);
+    }
 }

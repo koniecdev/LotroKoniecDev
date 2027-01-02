@@ -299,7 +299,8 @@ outlier and explicitly **not** the pattern here.
 - **Any change of the security stamp (password change or reset, address change, undo, deletion step)
   invalidates a pending e-mail change** but **not** a revert link (ADR-0048 — that is the point). That
   holds for a link that was sent and for one that still waits to be sent (#1799): that one never goes
-  out. The user simply requests the change again.
+  out, or goes out dead when the change lands during the delivery. The user simply requests the change
+  again.
 - **Only the first change of a chain arms an undo, and it arms
   `ApplicationUser.EmailChangeRevertTo` at the address the chain started from.** A later change in
   the same chain sends its notices without a link. A revert restores that armed address — never the

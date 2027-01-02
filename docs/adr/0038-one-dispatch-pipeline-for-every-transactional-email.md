@@ -109,7 +109,9 @@ the exact "locked account, dead cancel link" state this ADR exists to eliminate.
 >
 > So `EmailChangeRequested` holds a SHA-256 digest of the stamp at the request. The processor compares it
 > with the present stamp right before it makes the token. When they differ, or the message has no digest,
-> it makes no token and sends no link. The digest cannot be worked out at delivery, because the row then
+> it makes no token and sends no link. Both steps read the user that the delivery loaded at its start, and
+> never load it again: a change that lands during the delivery passes the check, but the token then carries
+> the old stamp, so that link is dead. The digest cannot be worked out at delivery, because the row then
 > holds only the present stamp. It is safe to store: the stamp has at least 122 random bits, so nobody can
 > guess it from its digest, and a token needs the data-protection keys as well. A live token still never
 > lands in an outbox row, a broker frame or a parked message.

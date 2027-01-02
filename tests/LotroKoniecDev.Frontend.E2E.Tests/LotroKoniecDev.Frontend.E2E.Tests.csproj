@@ -37,6 +37,13 @@
         <Compile Include="..\Shared\RabbitMqImage.cs" Link="Shared\RabbitMqImage.cs" />
     </ItemGroup>
 
+    <ItemGroup>
+        <!-- The LOTRO Companion files that CompanionZip reads, shared with the unit suite. -->
+        <None Include="..\LotroKoniecDev.TranslationSystem.API.Tests.Unit\TestData\companion\**\*.xml"
+              Link="TestData\companion\%(RecursiveDir)%(Filename)%(Extension)"
+              CopyToOutputDirectory="PreserveNewest" />
+    </ItemGroup>
+
     <!-- A throwaway look (/ticket step 7, #1934) is compiled only with -p:Look=true. -->
     <ItemGroup>
         <Compile Remove="Look/**" Condition="'$(Look)' != 'true'" />

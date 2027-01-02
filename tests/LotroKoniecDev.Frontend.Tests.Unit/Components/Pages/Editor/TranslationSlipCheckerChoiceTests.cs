@@ -102,6 +102,9 @@ public sealed class TranslationSlipCheckerChoiceTests
     [InlineData(
         "Hello." + ParagraphBr + "#1:{the[!n]}#2:{ [E]} " + Token + " is here.",
         "Cześć." + ParagraphBr + "#1:{[!n]}#2:{[E]} " + Token + " jest tutaj.")]
+    [InlineData(
+        "Hello." + Br + " " + Br + "#1:{the[!n]} #1:" + Token + " is here.",
+        "Cześć." + Br + " " + Br + "#1:{[!n]} #1:" + Token + " jest tutaj.")]
     public void Check_WhenTheWikisEmptyVersionLeavesASpaceAtAStart_FindsNoSlip(string sourceText, string translatedText)
     {
         IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
@@ -447,6 +450,7 @@ public sealed class TranslationSlipCheckerChoiceTests
     [Theory]
     [InlineData("Hello." + ParagraphBr + "You won.", "Cześć." + ParagraphBr + "#-1:{ Wygrałeś.[D]| Wygrałaś.[U]}", "Wygrałeś.")]
     [InlineData("Hello." + ParagraphBr + "#1:{the[!n]} #1:" + Token + " is here.", "Cześć." + ParagraphBr + " " + Token + " jest tutaj.", Token)]
+    [InlineData("Hello." + ParagraphBr + "You did well.", "#-1:{Cześć." + ParagraphBr + "[D]|Witaj." + ParagraphBr + "[U]} Dobrze zrobione.", "Dobrze zrobione.")]
     public void Check_WhenEveryVersionStartsAParagraphWithASpace_FindsTheParagraphStartSpace(
         string sourceText,
         string translatedText,
@@ -461,6 +465,7 @@ public sealed class TranslationSlipCheckerChoiceTests
     [InlineData("Idź#-1:{[D]} tam!", "Idź tam!")]
     [InlineData("#-1:{[D]}Idź tam!", "Idź tam!")]
     [InlineData("Idź.#-1:{[D]}" + Br + " tam!", "Idź.\\n tam!")]
+    [InlineData("Plan#-1:{[D]} gotowy!", "Plan gotowy!")]
     public void Check_WhenAnEmptyVersionStandsInAParagraph_QuotesTheTextAroundItUnchanged(string paragraph, string quote)
     {
         IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(

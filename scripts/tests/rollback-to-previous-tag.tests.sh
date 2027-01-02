@@ -231,6 +231,14 @@ done
 old_deploy_ran || fail 'the old deploy.sh did not run with the previous tag and the lock'
 pass 'all three files are restored, and the old deploy.sh runs under the lock'
 
+CASE='the old deploy.sh fails'
+new_stack
+echo 'exit 5' > "$STACK/.previous/deploy.sh"
+run_rollback STUB_SSH_RUNS=1 STACK_DIR="$STACK"
+[ "$LAST_STATUS" -eq 5 ] || fail "expected the exit code of deploy.sh, 5, got $LAST_STATUS"
+grep -q '### ⚠️ Rollback failed' "$SUMMARY" || fail 'the summary must say "Rollback failed"'
+pass 'the step ends with its exit code, and the summary does not say "Rolled back"'
+
 CASE='the failed deploy still runs'
 new_stack
 exec 8< "$STACK"
@@ -244,15 +252,22 @@ grep -q '### ⚠️ Rollback failed' "$SUMMARY" || fail 'the summary must say "R
 pass 'the rollback changes nothing when that deploy does not end in time'
 
 CASE='the failed deploy ends a little later'
+# deploy.yml sets no ROLLBACK_LOCK_WAIT, so this case uses the default wait.
 new_stack
 (exec 8< "$STACK"; flock 8; : > "$TMP_ROOT/locked"; sleep 1) &
 holder=$!
 for _ in {1..100}; do [ ! -e "$TMP_ROOT/locked" ] || break; sleep 0.1; done
-run_rollback STUB_SSH_RUNS=1 STACK_DIR="$STACK" ROLLBACK_LOCK_WAIT=30
+run_rollback STUB_SSH_RUNS=1 STACK_DIR="$STACK" ROLLBACK_LOCK_WAIT=
 wait "$holder"
 [ "$LAST_STATUS" -eq 0 ] || fail "expected exit 0, got $LAST_STATUS"
 old_deploy_ran || fail 'the old deploy.sh did not run'
 pass 'the rollback waits for it, then does its work'
+
+CASE='the stack folder is gone'
+rm -rf "$STACK"
+run_rollback STUB_SSH_RUNS=1 STACK_DIR="$STACK" PREVIOUS_IMAGE_TAG=latest
+grep -q 'also failed (exit 1)' "$SUMMARY" || fail 'the summary must say that the config was not restored'
+pass 'the command stops, and never looks for the files in the folder where ssh starts'
 
 CASE='a saved file is missing'
 new_stack

@@ -468,6 +468,15 @@ expect_status 7
 expect_live A
 pass 'the old files are back, although .env names the tag'
 
+CASE='a good roll of the tag the box already runs'
+# The IMAGE_TAG line stays the same here too, but nothing failed.
+new_box
+deploy B TAG=sha-aaaaaaa
+expect_status 0
+expect_live B
+expect_saved A
+pass 'the new files stay'
+
 CASE='a failed roll and no tag in .env'
 new_box
 echo 'OTHER=value' > "$STACK/.env"

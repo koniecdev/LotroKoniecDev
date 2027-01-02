@@ -477,7 +477,8 @@ jobs:
           copy .incoming . && STACK_LOCKED=1 bash deploy.sh && exit 0
           rc=$?
           # deploy.sh writes its tag into .env as its last change. From then on the new config stays with the
-          # new release. Before that, .env names the old release, so the old config goes back.
+          # new release. Before that, .env names the old release, so the old config goes back. It also goes
+          # back after every failed deploy of the tag the box already runs, because nothing shows the pin.
           if [ "$(release)" = "$old_release" ]; then
             copy .previous . || echo "::error::The old config was not put back. Copy the files of $STACK_DIR/.previous by hand before the next deploy."
           fi

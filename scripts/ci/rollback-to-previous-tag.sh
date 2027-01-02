@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 #
 # deploy.yml's automatic rollback (#1336): put the box back on the release it ran before a failed
-# rollout or smoke. The config this run copied is always restored from `.previous/` first, so a broken
-# Caddyfile never stays on the box. The images are rolled back only when the previous tag passes the
+# rollout or smoke. The config of that release is always restored from `.previous/` first, so a broken
+# Caddyfile never stays on the box. The images are rolled back only when the previous tag names one
+# fixed release (`sha-<commit>`, never `latest`, which can be the failing build, #1124) and passes the
 # same provenance check as a rollout (resolve-verified-digests.sh), and its checked digests go to
 # deploy.sh, which refuses any other pulled image. Any branch run of cd.yml can move a `sha-<short>`
 # tag, and a writer can make a staging rollout fail on purpose, so an unchecked rollback would pull
@@ -42,8 +43,8 @@ echo "::error::Rollout or smoke failed — rolling ${HETZNER_HOST:-the box} back
 
 verified=""
 reason=""
-if [[ ! "$PREVIOUS_IMAGE_TAG" =~ ^[A-Za-z0-9._-]+$ ]]; then
-    reason="it is not a valid image tag"
+if [[ ! "$PREVIOUS_IMAGE_TAG" =~ ^sha-[0-9a-f]{7,40}$ ]]; then
+    reason="it does not name one fixed release (only a sha-<commit> tag does)"
 else
     for attempt in $(seq 1 "$VERIFY_ATTEMPTS"); do
         check_rc=0
@@ -65,11 +66,13 @@ else
     done
 fi
 
-restore_config="cd ${STACK_DIR} || exit 1; for f in compose.hetzner.yaml .docker/hetzner/Caddyfile deploy.sh; do [ -f \".previous/\$f\" ] && cp -p \".previous/\$f\" \"\$f\" || true; done"
+# A file that is already the same is not written, so one that deploy cannot write is no false error. A
+# failed copy must not stop a verified image rollback, so only the config-only path exits on it.
+restore_config="cd ${STACK_DIR} || exit 1; not_restored=0; for f in compose.hetzner.yaml .docker/hetzner/Caddyfile deploy.sh; do [ ! -f \".previous/\$f\" ] || cmp -s \".previous/\$f\" \"\$f\" || cp \".previous/\$f\" \"\$f\" || not_restored=1; done"
 rc=0
 
 # SC2029 (both ssh lines): the RUNNER must expand the tag, the digests and the stack dir into the
-# remote command. The verified branch runs only after the check accepted the tag ([A-Za-z0-9._-]) and
+# remote command. The verified branch runs only after the check accepted the tag (sha-<hex>) and
 # printed sha256 digests it checked. Intentional.
 if [ -n "$verified" ]; then
     # shellcheck disable=SC2029
@@ -91,7 +94,7 @@ EOF
 fi
 
 # shellcheck disable=SC2029
-ssh box "set -e; ${restore_config}" || rc=$?
+ssh box "set -e; ${restore_config}; exit \$not_restored" || rc=$?
 if [ "$rc" -eq 0 ]; then
     config_line="The config (compose file, Caddyfile, deploy.sh) was restored from \`.previous/\`."
 else

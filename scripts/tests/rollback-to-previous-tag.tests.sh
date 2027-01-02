@@ -8,10 +8,12 @@
 #   * A verified tag: one ssh that restores the config, then runs deploy.sh with the tag AND the
 #     checked digests. The tag is checked against main whatever the run's ref is, and a failed lookup
 #     is tried again before the images are given up.
-#   * A tag that is not verified (refused, lookup failed, the check misconfigured, or hostile): one
-#     ssh that only restores the config, never deploy.sh, never the tag; "Not rolled back" with the
-#     right reason in the summary; exit 1.
+#   * A tag that is not verified (refused, lookup failed, the check misconfigured, `latest`, or
+#     hostile): one ssh that only restores the config, never deploy.sh, never the tag; "Not rolled
+#     back" with the right reason in the summary; exit 1.
 #   * Every outcome writes its summary, a failed ssh included.
+#   * The remote command itself, run on a real folder: it restores all three files, says so only when it
+#     did, and a file it cannot write does not stop a verified rollback (#1205).
 #
 # pr-verify and CI run this with the other self-tests, all at the same time (#1622).
 
@@ -20,7 +22,7 @@ set -euo pipefail
 SCRIPTS_DIR="$(CDPATH='' cd -- "$(dirname "$0")/.." && pwd)"
 SCRIPT="$SCRIPTS_DIR/ci/rollback-to-previous-tag.sh"
 TMP_ROOT="$(mktemp -d)"
-trap 'rm -rf "$TMP_ROOT"' EXIT
+trap 'chmod -R u+w "$TMP_ROOT" 2> /dev/null || true; rm -rf "$TMP_ROOT"' EXIT
 
 cases=0
 CASE=""
@@ -32,7 +34,7 @@ REPO_PREFIX='ghcr.io/koniecdev'
 DIGEST="sha256:$(printf '%064d' 7)"
 # The remote command as the box receives it: $f is the box's variable, so it stays unexpanded here.
 # shellcheck disable=SC2016
-RESTORE='cd /opt/lotro || exit 1; for f in compose.hetzner.yaml .docker/hetzner/Caddyfile deploy.sh; do [ -f ".previous/$f" ] && cp -p ".previous/$f" "$f" || true; done'
+RESTORE='cd /opt/lotro || exit 1; not_restored=0; for f in compose.hetzner.yaml .docker/hetzner/Caddyfile deploy.sh; do [ ! -f ".previous/$f" ] || cmp -s ".previous/$f" "$f" || cp ".previous/$f" "$f" || not_restored=1; done'
 
 fail() {
     printf '✗ [%s] %s\n' "$CASE" "$1"
@@ -51,6 +53,7 @@ pass() {
 # STUB_GH_REFUSE   — the provenance check refuses every image
 # STUB_GH_FAIL_FIRST — the first N gh calls fail (a short outage), the rest pass
 # STUB_SSH_RC      — the exit code of ssh (default 0)
+# STUB_SSH_RUNS    — ssh runs its command here instead
 BIN="$TMP_ROOT/bin"
 mkdir -p "$BIN"
 cat > "$BIN/docker" <<'STUB'
@@ -73,6 +76,10 @@ STUB
 cat > "$BIN/ssh" <<'STUB'
 #!/usr/bin/env bash
 printf 'ssh %s\n' "$*" >> "$STUB_CALLS"
+if [ -n "${STUB_SSH_RUNS:-}" ]; then
+    shift
+    exec bash -c "$*"
+fi
 exit "${STUB_SSH_RC:-0}"
 STUB
 chmod +x "$BIN/docker" "$BIN/gh" "$BIN/ssh"
@@ -100,7 +107,8 @@ ssh_calls() {
 
 expect_restore_only() {
     [ "$(ssh_calls)" -eq 1 ] || fail 'expected exactly one ssh call'
-    grep -qxF "ssh box set -e; ${RESTORE}" "$CALLS" || fail 'the ssh call must restore the config and do nothing else'
+    # shellcheck disable=SC2016 # $not_restored is the box's variable
+    grep -qxF "ssh box set -e; ${RESTORE}; exit "'$not_restored' "$CALLS" || fail 'the ssh call must restore the config and do nothing else'
     if grep '^ssh ' "$CALLS" | grep -q 'IMAGE_TAG\|bash /opt/lotro/deploy.sh'; then fail 'an unverified tag must never reach deploy.sh'; fi
     grep -q '### ⚠️ Not rolled back' "$SUMMARY" || fail 'the summary must say "Not rolled back"'
 }
@@ -172,10 +180,85 @@ CASE='hostile tag'
 run_rollback PREVIOUS_IMAGE_TAG="sha-1;id"
 [ "$LAST_STATUS" -eq 1 ] || fail "expected exit 1, got $LAST_STATUS"
 expect_restore_only
-grep -q 'not a valid image tag' "$SUMMARY" || fail 'the summary must say the tag is not valid'
+grep -q 'does not name one fixed release' "$SUMMARY" || fail 'the summary must say why the tag is refused'
 if grep -q '^docker \|^gh ' "$CALLS"; then fail 'a hostile tag must stop before any registry call'; fi
 if grep '^ssh ' "$CALLS" | grep -q ';id'; then fail 'a hostile tag must never reach the remote command'; fi
 pass 'a hostile tag is never looked up and never reaches ssh; only the config is restored'
+
+# `latest` passes the provenance check, and on a normal merge it names the build that has just failed
+# (#1124). No image has a version tag (ADR-0070).
+for tag in latest v0.19.0; do
+    CASE="the tag $tag"
+    run_rollback PREVIOUS_IMAGE_TAG="$tag"
+    [ "$LAST_STATUS" -eq 1 ] || fail "expected exit 1, got $LAST_STATUS"
+    expect_restore_only
+    if grep -q '^docker \|^gh ' "$CALLS"; then fail 'the tag must be refused before any registry call'; fi
+    grep -qF "\`$tag\` was not deployed: it does not name one fixed release" "$SUMMARY" || fail 'the summary must say why'
+    pass 'is never a rollback target; only the config is restored'
+done
+
+# --- The remote command on a real folder ---------------------------------------------------------
+
+STACK="$TMP_ROOT/stack"
+# A live stack with the failed config, and the old config in .previous/. The old deploy.sh logs its run.
+new_stack() {
+    chmod -R u+w "$STACK" 2> /dev/null || true
+    rm -rf "$STACK"
+    mkdir -p "$STACK/.docker/hetzner" "$STACK/.previous/.docker/hetzner"
+    for file in compose.hetzner.yaml .docker/hetzner/Caddyfile deploy.sh; do
+        echo 'failed' > "$STACK/$file"
+        echo 'old' > "$STACK/.previous/$file"
+    done
+    # shellcheck disable=SC2016 # for the script itself
+    echo 'echo "deploy.sh $IMAGE_TAG" >> "$STUB_CALLS"' > "$STACK/.previous/deploy.sh"
+}
+restored() { cmp -s "$STACK/.previous/$1" "$STACK/$1"; }
+
+CASE='the files go back'
+new_stack
+run_rollback STUB_SSH_RUNS=1 STACK_DIR="$STACK"
+[ "$LAST_STATUS" -eq 0 ] || fail "expected exit 0, got $LAST_STATUS"
+for file in compose.hetzner.yaml .docker/hetzner/Caddyfile deploy.sh; do
+    restored "$file" || fail "$file was not restored"
+done
+grep -qx 'deploy.sh sha-1a2b3c4' "$CALLS" || fail 'the old deploy.sh did not run with the previous tag'
+pass 'all three files are restored, and the old deploy.sh runs'
+
+CASE='a saved file is missing'
+new_stack
+rm "$STACK/.previous/compose.hetzner.yaml"
+run_rollback STUB_SSH_RUNS=1 STACK_DIR="$STACK" PREVIOUS_IMAGE_TAG=latest
+restored .docker/hetzner/Caddyfile || fail 'the files after it were not restored'
+grep -q 'was restored from' "$SUMMARY" || fail 'there was nothing more to restore'
+pass 'the other files are restored'
+
+# Root writes to a file at any mode, so these cases would prove nothing.
+if [ "$(id -u)" -eq 0 ]; then
+    printf -- '- [a file that cannot be written] SKIPPED: this suite runs as root\n'
+else
+    CASE='a file that cannot be written'
+    new_stack
+    chmod 444 "$STACK/compose.hetzner.yaml"
+    run_rollback STUB_SSH_RUNS=1 STACK_DIR="$STACK" PREVIOUS_IMAGE_TAG=latest
+    [ "$LAST_STATUS" -eq 1 ] || fail "expected exit 1, got $LAST_STATUS"
+    grep -q 'also failed (exit 1)' "$SUMMARY" || fail 'the summary must say that the config was not restored'
+    restored .docker/hetzner/Caddyfile || fail 'one file that cannot be written must not stop the others'
+    pass 'the summary says that restoring failed, and the other files are restored'
+
+    CASE='a file that cannot be written, verified tag'
+    run_rollback STUB_SSH_RUNS=1 STACK_DIR="$STACK"
+    [ "$LAST_STATUS" -eq 0 ] || fail "expected exit 0, got $LAST_STATUS"
+    grep -qx 'deploy.sh sha-1a2b3c4' "$CALLS" || fail 'the images must still be rolled back'
+    pass 'the images are still rolled back'
+
+    CASE='a read-only file that never changed'
+    new_stack
+    echo 'old' > "$STACK/compose.hetzner.yaml"
+    chmod 444 "$STACK/compose.hetzner.yaml"
+    run_rollback STUB_SSH_RUNS=1 STACK_DIR="$STACK" PREVIOUS_IMAGE_TAG=latest
+    grep -q 'was restored from' "$SUMMARY" || fail 'the file already is the old one, so nothing failed'
+    pass 'is no false error'
+fi
 
 # --- Usage errors ---------------------------------------------------------------------------------
 

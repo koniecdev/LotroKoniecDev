@@ -343,7 +343,36 @@ run_deploy "$stack" IMAGE_TAG='sha-abc; rm -rf /'
 [ "$LAST_STATUS" -eq 2 ] || fail 'expected exit 2 on a tag carrying shell metacharacters' "got $LAST_STATUS"
 [ "$(env_tag "$stack")" = 'sha-0000000' ] || fail '.env was rewritten with a rejected tag'
 called 'pull' && fail 'a rejected tag still reached docker'
-pass 'a tag outside [A-Za-z0-9._-] is rejected and nothing runs'
+pass 'a tag with shell characters is rejected and nothing runs'
+
+CASE='a tag that names no fixed release'
+# `latest` moves with every green CI run, and CD's next rollback returns to the tag in .env (#1124). No
+# image has a version tag (ADR-0070).
+stack="$(new_stack nofixed)"
+for tag in latest v0.19.0 main abc1234 sha-abc123 sha-ABC1234 sha-0123456789abcdef0123456789abcdef012345678; do
+    run_deploy "$stack" IMAGE_TAG="$tag"
+    [ "$LAST_STATUS" -eq 2 ] || fail "expected exit 2 on the tag $tag" "got $LAST_STATUS"
+    [ -s "$TMP_ROOT/calls.log" ] && fail "the tag $tag reached docker"
+    grep -q 'PREVIOUS_IMAGE_TAG=' <<<"$LAST_OUTPUT" && fail 'CD must get no rollback target when nothing rolled'
+    [ "$(env_tag "$stack")" = 'sha-0000000' ] || fail ".env was rewritten with the tag $tag"
+done
+pass 'latest, a version and a malformed sha are rejected, and nothing runs'
+
+CASE='the full sha of a commit'
+run_deploy "$stack" IMAGE_TAG=sha-0123456789abcdef0123456789abcdef01234567 STUB_DIGEST="$GOOD_DIGEST"
+[ "$LAST_STATUS" -eq 0 ] || fail 'a full sha should roll' "status $LAST_STATUS"
+pass 'rolls like a short one'
+
+CASE='digits of another script'
+# Under a UTF-8 locale bash's [0-9] also matches digits such as ², and no image has such a tag.
+utf8_locale="$(locale -a 2> /dev/null | grep -iE '^(en_US|pl_PL)\.utf-?8$' | head -1 || true)"
+if [ -n "$utf8_locale" ]; then
+    run_deploy "$stack" IMAGE_TAG='sha-abc123²' LC_ALL="$utf8_locale"
+    [ "$LAST_STATUS" -eq 2 ] || fail 'expected exit 2 on a digit that is not 0-9' "got $LAST_STATUS"
+    pass 'are rejected under a UTF-8 locale'
+else
+    printf -- '- [%s] not run: no en_US or pl_PL UTF-8 locale on this machine\n' "$CASE"
+fi
 
 CASE='no .env'
 stack="$(new_stack noenv)"

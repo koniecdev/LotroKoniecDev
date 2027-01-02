@@ -91,14 +91,14 @@ if [ -z "$IMAGE_TAG" ]; then
     exit 2
 fi
 
-# The tag is interpolated into compose refs and written to .env — keep it to what a GHCR tag may
-# actually contain, so nothing downstream can be talked into interpreting it as something else.
-case "$IMAGE_TAG" in
-    *[!A-Za-z0-9._-]* | '')
-        echo "deploy.sh: IMAGE_TAG '$IMAGE_TAG' is not a valid image tag ([A-Za-z0-9._-] only)." >&2
-        exit 2
-        ;;
-esac
+# The tag goes into compose refs and into .env, and CD's next rollback returns to the one in .env. So it
+# must name one fixed release (ADR-0070): `latest` moves with every green CI run, and a rollback to it
+# could bring back the build that has just failed (#1124). The characters are listed one by one, because
+# [0-9] also takes other digits under this box's locale (#1162).
+if [[ ! "$IMAGE_TAG" =~ ^sha-[0123456789abcdef]{7,40}$ ]]; then
+    echo "deploy.sh: IMAGE_TAG '$IMAGE_TAG' does not name one fixed release. Use the sha-<short sha> tag of a commit, never latest." >&2
+    exit 2
+fi
 
 # A typo here would only surface after the migrations ran: a wait that is not a number never ends the
 # loop of the broker steps, and a retry that is not one kills the script and sets off CD's rollback.
@@ -123,7 +123,7 @@ STACK_DIR="$PWD"
 #   - A stack dir it cannot write to fails on the last step, after `up -d` has replaced the
 #     containers. CD's rollback then fails the same way.
 # So refuse it here, before the trap and before any docker call: no container and no .env has
-# changed yet. CD has already copied the new stack files by now, and it does not put them back
+# changed yet. In a CD run the command that started this script then puts the old stack files back
 # (#1205).
 reader="$(id -un 2>/dev/null || id -u)"
 # Usage: refuse_path <path in the stack dir> <what is wrong> <the mode it should have>

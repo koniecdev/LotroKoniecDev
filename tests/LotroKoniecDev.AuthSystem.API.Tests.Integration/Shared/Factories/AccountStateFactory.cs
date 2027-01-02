@@ -197,6 +197,28 @@ internal static class AccountStateFactory
     }
 
     /// <summary>
+    /// Every later save of this account through <c>UserManager</c> fails. The store saves without the checks
+    /// that <c>UserManager</c> runs, so it can keep a name that an older rule allowed. Returns that name.
+    /// </summary>
+    public static async Task<string> StoreANameTheRulesRefuseAsync(IServiceProvider services, string email)
+    {
+        await using AsyncServiceScope scope = services.CreateAsyncScope();
+        UserManager<ApplicationUser> userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        IUserStore<ApplicationUser> store = scope.ServiceProvider.GetRequiredService<IUserStore<ApplicationUser>>();
+        ApplicationUser user = await FindAsync(userManager, email);
+        string refusedName = user.UserName + " old";
+
+        await store.SetUserNameAsync(user, refusedName, CancellationToken.None);
+        IdentityResult result = await store.UpdateAsync(user, CancellationToken.None);
+        if (!result.Succeeded)
+        {
+            throw new InvalidOperationException($"Could not store a refused name for test user '{email}'.");
+        }
+
+        return refusedName;
+    }
+
+    /// <summary>
     /// Takes permits until the budget refuses one, so a "budget spent" test really reaches that branch.
     /// Throws when the budget still has permits after its whole limit.
     /// </summary>

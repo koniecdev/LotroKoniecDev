@@ -925,7 +925,15 @@ never warns. Each of these lines names up to five places; a spacing line gives t
 instead when the English has such a spot too. The mark, quote, last-sign, paragraph and choice
 checks read past the characters the Enter and invisible-character warnings report. A no-break space
 (U+00A0) at an edge never gives a warning; a space or tab behind it, at an edge of the whole text,
-still does. It checks the text the page shows:
+still does. A choice is read the way the player sees it, one version at a time (#1834): version 1 of
+every choice in the Polish against version 1 in the English, then version 2, and so on. A choice with
+fewer versions gives its last one. The number of `\n`, the opening `'`, the closing quote, the last
+sign and the paragraphs are compared in each version, so a sign inside every version is as good as one
+after the brace. A line describes the first version that has the slip. For the spacing, a choice counts
+as its version with the most missing spaces, but a line that names the places counts every typed one.
+Blanks at the edges and at the start of a paragraph, two spaces in a row, `"` and the mark at the end
+are read as typed. So are a choice with a bracket that is not at the end of its version, and the outer
+one of two nested choices. The editor checks the text the page shows:
 the saved one, or the typed one after a stop or a refused save, in the form the save stores. Every
 save button checks the typed text first, against the row loaded on the post, so the check costs no
 request (#1571): „Zapisz”, „Zapisz i następny” (after its unchanged check) and the copy into identical rows. With a slip,

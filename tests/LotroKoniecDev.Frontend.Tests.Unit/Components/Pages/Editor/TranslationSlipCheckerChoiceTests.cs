@@ -1,0 +1,392 @@
+using System.Diagnostics;
+using LotroKoniecDev.Frontend.Components.Pages.Editor;
+
+namespace LotroKoniecDev.Frontend.Tests.Unit.Components.Pages.Editor;
+
+/// <summary>How the slip checks read a choice, such as <c>#2:{he[m]|she[f]}</c>: one version at a time (#1834).</summary>
+public sealed class TranslationSlipCheckerChoiceTests
+{
+    private const string Token = "<--DO_NOT_TOUCH!-->";
+
+    /// <summary>The game's line break: two typed characters, not a real LF.</summary>
+    private const string Br = @"\n";
+
+    private const string ParagraphBr = Br + Br;
+
+    private const string LastSign = "Inny znak na końcu niż w angielskim: w angielskim kropka (.), w tłumaczeniu ";
+
+    private const string ParagraphSign = "Inny znak na końcu akapitu niż w angielskim: ";
+
+    [Theory]
+    [InlineData("Hello, " + Token + ". You did well.", "Witaj, #2:" + Token + ". #2:{Dobrze zrobiłeś.[m]|Dobrze zrobiłaś.[f]}")]
+    [InlineData("Hello, " + Token + ". You did well.", "Witaj, #2:" + Token + ". #2:{Dobrze zrobiłeś.[m]|Dobrze zrobiłaś.[f]|Dobra robota.}")]
+    [InlineData("'You did well, " + Token + ".'", "#2:{'Zrobiłeś[m]|'Zrobiłaś[f]} to dobrze, #2:" + Token + ".'")]
+    [InlineData("'Hello, " + Token + ". You did well.'", "'Witaj, #2:" + Token + ". #2:{Dobrze zrobiłeś.'[m]|Dobrze zrobiłaś.'[f]}")]
+    [InlineData("'Hello, " + Token + ". You did well.'", "'Witaj, #2:" + Token + ". Dobrze #2:{zrobiłeś.[m]|zrobiłaś.[f]}'")]
+    [InlineData("You did well.", "#-1:{Dobrze zrobiłeś.[D]|Dobrze zrobiłaś.[U,D,L]|Dobra robota.}")]
+    [InlineData("You did well.", "{Dobrze zrobiłeś.[m]|Dobrze zrobiłaś.[f]}")]
+    [InlineData(Token + " did well.[m]", "#2:" + Token + " #2:{dobrze zrobił.[m]|dobrze zrobiła.[f]}[m]")]
+    [InlineData("You did well." + Br, "#-1:{Dobrze zrobiłeś." + Br + "[D]|Dobrze zrobiłaś." + Br + "[U]}")]
+    public void Check_WhenEveryVersionAtAnEdgeHasTheSign_FindsNoSlip(string sourceText, string translatedText)
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
+
+        slips.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("You did well.", "#-1:{Dobrze zrobiłeś.[D] | Dobrze zrobiłaś.[U]}")]
+    [InlineData("You did well.", "Tak, #-1:{ dobrze zrobiłeś.[D] | dobrze zrobiłaś.[U] }")]
+    [InlineData("'You did well.'", "'#-1:{Dobrze zrobiłeś.[D] |Dobrze zrobiłaś.[U] }'")]
+    [InlineData("'You did well.'", "'#-1:{Dobrze zrobiłeś.[D]\t|Dobrze zrobiłaś.[U]\t}'")]
+    [InlineData("'You did well.'", "'#-1:{Dobrze zrobiłeś.[D]\u00A0|Dobrze zrobiłaś.[U]\u00A0}'")]
+    public void Check_WhenABlankFollowsTheMarkOfAVersion_ReadsPastIt(string sourceText, string translatedText)
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
+
+        slips.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData(
+        "Hello, " + Token + "." + ParagraphBr + "You did well." + ParagraphBr + "Go.",
+        "Witaj, #2:" + Token + "." + ParagraphBr + "#2:{Dobrze zrobiłeś.[m]|Dobrze zrobiłaś.[f]}" + ParagraphBr + "Idź.")]
+    [InlineData(
+        "'Hello, " + Token + "." + ParagraphBr + "'You did well." + ParagraphBr + "'Go.'",
+        "'Witaj, #2:" + Token + "." + ParagraphBr + "#2:{'Zrobiłeś[m]|'Zrobiłaś[f]} to dobrze." + ParagraphBr + "'Idź.'")]
+    [InlineData(
+        "'Hello, " + Token + "." + ParagraphBr + "'You did well.'" + ParagraphBr + "Go.",
+        "'Witaj, #2:" + Token + "." + ParagraphBr + "'#2:{Dobrze zrobiłeś.'[m]|Dobrze zrobiłaś.'[f]}" + ParagraphBr + "Idź.")]
+    [InlineData(
+        "'Hello, " + Token + "." + ParagraphBr + "'You did well.'" + ParagraphBr + "Go.",
+        "'Witaj, #2:" + Token + "." + ParagraphBr + "'Dobrze #2:{zrobiłeś.[m]|zrobiłaś.[f]}'" + ParagraphBr + "Idź.")]
+    public void Check_WhenEveryVersionAtAnEdgeOfAMiddleParagraphHasTheSign_FindsNoSlip(string sourceText, string translatedText)
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
+
+        slips.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("Hello, " + Token + ". You did well.", "Witaj, #2:" + Token + ". Dobrze #2:{zrobiłeś[m]|zrobiłaś[f]}.")]
+    [InlineData("'Hello, " + Token + ". You did well.'", "'Witaj, #2:" + Token + ". Dobrze #2:{zrobiłeś[m]|zrobiłaś[f]}.'")]
+    [InlineData("'You did well, " + Token + ".'", "'#2:{Zrobiłeś[m]|Zrobiłaś[f]} to dobrze, #2:" + Token + ".'")]
+    [InlineData(
+        "Hello, " + Token + "." + ParagraphBr + "You did well." + ParagraphBr + "Go.",
+        "Witaj, #2:" + Token + "." + ParagraphBr + "Dobrze #2:{zrobiłeś[m]|zrobiłaś[f]}." + ParagraphBr + "Idź.")]
+    public void Check_WhenTheSignStandsOutsideTheChoice_FindsNoSlip(string sourceText, string translatedText)
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
+
+        slips.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("#1:{the[!n]} #1:" + Token + " is here.", "#1:{[!n]} #1:" + Token + " jest tutaj.")]
+    [InlineData(
+        "Hello." + ParagraphBr + "#1:{the[!n]} #1:" + Token + " is here.",
+        "Cześć." + ParagraphBr + "#1:{[!n]} #1:" + Token + " jest tutaj.")]
+    public void Check_WhenTheWikisEmptyVersionLeavesASpaceAtAStart_FindsNoSlip(string sourceText, string translatedText)
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
+
+        slips.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("Go to #-1:{him.[D]|her.[U]}", "Idź tam.")]
+    [InlineData("The Bulwark is #-1:{under attack![1]|secure.}", "Bastion jest #-1:{atakowany![1]|bezpieczny.}")]
+    [InlineData("It is #-1:{good.[D]|fine.[U]|right.}", "Jest #-1:{dobrze.[D]|świetnie.}")]
+    public void Check_WhenTheEnglishHasAChoiceAtTheEnd_ComparesVersionWithVersion(string sourceText, string translatedText)
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
+
+        slips.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("You did well.", "#-1:{Dobrze zrobiłeś.[D]|Dobrze zrobiłaś[U]}", "brak znaku.")]
+    [InlineData("You did well.", "#-1:{Dobrze zrobiłeś[D]|Dobrze zrobiłaś.[U]}", "brak znaku.")]
+    [InlineData("You did well.", "#-1:{Dobrze zrobiłeś.[D]|Dobrze zrobiłaś![U]}", "wykrzyknik (!).")]
+    [InlineData("'You did well.'", "'#-1:{Dobrze zrobiłeś. [D]|Dobrze zrobiłaś. [U]}'", "brak znaku (na końcu jest spacja).")]
+    [InlineData("You did well.", "#-1:{a.[1]|b.[2]|c.[3]|d.[4]|e.[5]|f.[6]|g.[7]|h.[8]|i.[9]|j.[10]|k.[11]|l.[12]|m.[13]|n}", "brak znaku.")]
+    [InlineData("You did well.", "#-1:{a.|b.|c.|d.|e.|f.|g.|h.|i.|j.|k.|l.|m.|n.|o.|p}", "brak znaku.")]
+    public void Check_WhenOneVersionEndsWithAnotherSign_SaysWhatThatVersionEndsWith(string sourceText, string translatedText, string expected)
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
+
+        TranslationSlip slip = slips.ShouldHaveSingleItem();
+        slip.Kind.ShouldBe(TranslationSlipKind.FinalSign);
+        slip.Message.ShouldBe(LastSign + expected);
+    }
+
+    [Fact]
+    public void Check_WhenOnlyTheSeventeenthVersionEndsWithAnotherSign_FindsNoSlip()
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(
+            "You did well.",
+            "#-1:{a.|b.|c.|d.|e.|f.|g.|h.|i.|j.|k.|l.|m.|n.|o.|p.|q}");
+
+        slips.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Check_WhenOneVersionLosesTheSignItHasInEnglish_FindsAFinalSignSlip()
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(
+            "The Bulwark is #-1:{under attack![1]|secure.}",
+            "Bastion jest #-1:{atakowany![1]|bezpieczny}");
+
+        slips.ShouldHaveSingleItem().Message.ShouldBe(LastSign + "brak znaku.");
+    }
+
+    [Theory]
+    [InlineData("#-1:{'Zrobiłeś[D]|Zrobiłaś[U]} to dobrze.'")]
+    [InlineData("#-1:{Zrobiłeś[D]|'Zrobiłaś[U]} to dobrze.'")]
+    public void Check_WhenOneVersionLosesTheOpeningApostrophe_FindsAnOpeningSlip(string translatedText)
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check("'You did well.'", translatedText);
+
+        slips.Select(slip => slip.Kind).ShouldBe([TranslationSlipKind.OpeningApostrophe]);
+    }
+
+    [Theory]
+    [InlineData("'#-1:{Dobrze zrobiłeś.'[D]|Dobrze zrobiłaś.[U]}")]
+    [InlineData("'#-1:{Dobrze zrobiłeś.[D]|Dobrze zrobiłaś.'[U]}")]
+    public void Check_WhenOneVersionLosesTheClosingQuote_FindsAClosingSlip(string translatedText)
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check("'You did well.'", translatedText);
+
+        slips.Select(slip => slip.Kind).ShouldBe([TranslationSlipKind.ClosingQuote]);
+    }
+
+    [Fact]
+    public void Check_WhenTwoVersionsHaveDifferentSlips_FindsBoth()
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(
+            "'You did well.'",
+            "'#-1:{Dobrze zrobiłeś.[D]|Dobrze zrobiłaś'[U]}");
+
+        slips.Select(slip => slip.Kind).ShouldBe([TranslationSlipKind.ClosingQuote, TranslationSlipKind.FinalSign]);
+        slips[1].Message.ShouldBe(LastSign + "brak znaku.");
+    }
+
+    [Theory]
+    [InlineData(
+        "Hello." + ParagraphBr + "You did well." + ParagraphBr + "Go.",
+        "Witaj." + ParagraphBr + "#-1:{Zrobiłeś to dobrze.[D]|Zrobiłaś to dobrze[U]}" + ParagraphBr + "Idź.",
+        "akapit 2 („Zrobiłaś to dobrze”): w angielskim kropka (.), w tłumaczeniu brak znaku.")]
+    [InlineData(
+        "Hello." + ParagraphBr + "You won." + ParagraphBr + "You left." + ParagraphBr + "Go.",
+        "Witaj." + ParagraphBr + "#-1:{Wygrałeś.[D]|Wygrałaś[U]}" + ParagraphBr + "#-1:{Wyszedłeś[D]|Wyszłaś.[U]}" + ParagraphBr + "Idź.",
+        "akapit 3 („Wyszedłeś”): w angielskim kropka (.), w tłumaczeniu brak znaku.")]
+    [InlineData(
+        "Hello." + ParagraphBr + "You won." + ParagraphBr + "Go.",
+        "Witaj." + ParagraphBr + "#-1:{Wygrałeś[D]|Wygrałaś[U]}" + ParagraphBr + "Idź.",
+        "akapit 2 („Wygrałeś”): w angielskim kropka (.), w tłumaczeniu brak znaku.")]
+    [InlineData(
+        "Hello." + ParagraphBr + "Go." + ParagraphBr + "Bye.",
+        "Cześć." + ParagraphBr + "{{keepspaces}}Idź!" + ParagraphBr + "Pa.",
+        "akapit 2 („{{keepspaces}}Idź!”): w angielskim kropka (.), w tłumaczeniu wykrzyknik (!).")]
+    public void Check_WhenAVersionEndsAMiddleParagraphWithAnotherSign_QuotesTheFirstSuchVersion(
+        string sourceText,
+        string translatedText,
+        string expected)
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
+
+        TranslationSlip slip = slips.ShouldHaveSingleItem();
+        slip.Kind.ShouldBe(TranslationSlipKind.ParagraphFinalSign);
+        slip.Message.ShouldBe(ParagraphSign + expected);
+    }
+
+    [Theory]
+    [InlineData(
+        "'A." + ParagraphBr + "'B." + ParagraphBr + "'C.'",
+        "'A." + ParagraphBr + "#-1:{'Ba.[D]|Bb.[U]}" + ParagraphBr + "'C.'",
+        "Akapit angielski zaczyna się apostrofem ', a w tłumaczeniu nie: akapit 2 („Bb.”).")]
+    [InlineData(
+        "'A." + ParagraphBr + "'B.'" + ParagraphBr + "C.",
+        "'A." + ParagraphBr + "'#-1:{Ba.'[D]|Bb.[U]}" + ParagraphBr + "C.",
+        @"Akapit angielski kończy się apostrofem ', a w tłumaczeniu nie kończy się ani ', ani ”, ani \q: akapit 2 („'Bb.”).")]
+    [InlineData(
+        "'A." + ParagraphBr + "'B." + ParagraphBr + "'C.'",
+        "'A." + ParagraphBr + "'#-1:{Ba.[D]|Bb.'[U]}" + ParagraphBr + "'C.'",
+        "Akapit tłumaczenia kończy się apostrofem ', a w angielskim nie: akapit 2 („'Bb.'”).")]
+    public void Check_WhenTheSecondVersionLosesOrGainsAnApostropheInAParagraph_QuotesThatVersion(
+        string sourceText,
+        string translatedText,
+        string expected)
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
+
+        slips.ShouldHaveSingleItem().Message.ShouldBe(expected);
+    }
+
+    [Fact]
+    public void Check_WhenTwoVersionsHaveDifferentParagraphSlips_ListsThemInCheckOrder()
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(
+            "'A." + ParagraphBr + "'B." + ParagraphBr + "'C.'",
+            "'A." + ParagraphBr + "#-1:{'B[D]|Ba.[U]}" + ParagraphBr + "'C.'");
+
+        slips.Select(slip => slip.Message).ShouldBe(
+        [
+            "Akapit angielski zaczyna się apostrofem ', a w tłumaczeniu nie: akapit 2 („Ba.”).",
+            ParagraphSign + "akapit 2 („'B”): w angielskim kropka (.), w tłumaczeniu brak znaku."
+        ]);
+    }
+
+    [Fact]
+    public void Check_WhenTheSecondVersionClosesOneParagraphTooMuchAndAnotherTooLittle_GivesBothLines()
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(
+            "A." + ParagraphBr + "'B.'" + ParagraphBr + "C" + ParagraphBr + "D",
+            "#-1:{A.[D]|A.'[U]}" + ParagraphBr + "#-1:{'B.'[D]|'Ba.[U]}" + ParagraphBr + "C" + ParagraphBr + "D");
+
+        slips.Select(slip => slip.Message).ShouldBe(
+        [
+            "Akapit tłumaczenia kończy się apostrofem ', a w angielskim nie: akapit 1 („A.'”).",
+            @"Akapit angielski kończy się apostrofem ', a w tłumaczeniu nie kończy się ani ', ani ”, ani \q: akapit 2 („'Ba.”)."
+        ]);
+    }
+
+    [Fact]
+    public void Check_WhenTwoVersionsHaveTheSameKindOfSlip_GivesTheLineOfTheFirstOne()
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(
+            "A." + ParagraphBr + "'B.'" + ParagraphBr + "C" + ParagraphBr + "D",
+            "#-1:{A.'[D]|Aa.[U]}" + ParagraphBr + "#-1:{'B.'[D]|'Ba.[U]}" + ParagraphBr + "C" + ParagraphBr + "D");
+
+        slips.ShouldHaveSingleItem().Message.ShouldBe(
+            "Akapit tłumaczenia kończy się apostrofem ', a w angielskim nie: akapit 1 („A.'”).");
+    }
+
+    [Fact]
+    public void Check_WhenASpaceStandsBeforeAChoiceAtTheStartOfAParagraph_GivesOneLineWithTheTypedText()
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(
+            "Hello." + ParagraphBr + "You did well.",
+            "Cześć." + ParagraphBr + " #-1:{Dobrze zrobiłeś.[D]|Dobrze zrobiłaś.[U]}");
+
+        slips.ShouldHaveSingleItem().Message.ShouldBe(
+            "Na początku akapitu jest spacja, a w angielskim nie ma: akapit 2 („#-1:{Dobrze”).");
+    }
+
+    [Theory]
+    [InlineData("A" + Br + "B.", "#-1:{A" + Br + "b[D]|A" + Br + "c[U]}.")]
+    [InlineData(
+        "Hello." + ParagraphBr + "You did well.",
+        "#-1:{Cześć." + ParagraphBr + "Dobrze zrobiłeś.[D]|Cześć." + ParagraphBr + "Dobrze zrobiłaś.[U]}")]
+    public void Check_WhenEveryVersionHasTheLineBreak_CountsItOnce(string sourceText, string translatedText)
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
+
+        slips.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("#-1:{A" + Br + "b[D]|A b[U]}.")]
+    [InlineData("#-1:{A b[D]|A" + Br + "b[U]}.")]
+    public void Check_WhenOneVersionLosesTheLineBreak_GivesTheCountsOfThatVersion(string translatedText)
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check("A" + Br + "B.", translatedText);
+
+        slips.ShouldHaveSingleItem().Message.ShouldBe(
+            @"Inna liczba \n niż w angielskim (0 zamiast 1). Liczą się dwa wpisane znaki \n, nie Enter.");
+    }
+
+    [Theory]
+    [InlineData("...you came far, " + Token + ".", "#2:{...przebyłeś[m]|...przebyłaś[f]} długą drogę, #2:" + Token + ".")]
+    [InlineData("Lord of Anfalas,as he was.", "#-1:{Pan Anfalas,jak[D]|Pani Anfalas,jak[U]} dawniej.")]
+    [InlineData("...a #-1:{fine...day[D]|day[U]}.", "...a #-1:{miły...dzień[D]|dzień...tak[U]}.")]
+    public void Check_WhenEveryVersionLacksTheSpaceTheEnglishLacks_CountsItOnce(string sourceText, string translatedText)
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
+
+        slips.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData(
+        "...you came far, " + Token + ".",
+        "#2:{...przebyłeś[m]|...przebyłaś[f]} drogę...długą, #2:" + Token + ".",
+        "Więcej miejsc bez spacji po wielokropku niż w angielskim (2 zamiast 1).")]
+    [InlineData(
+        "...you came far, " + Token + ".",
+        "#2:{...przebyłeś[m]|...przebyłaś...tak[f]} długą drogę, #2:" + Token + ".",
+        "Więcej miejsc bez spacji po wielokropku niż w angielskim (2 zamiast 1).")]
+    [InlineData(
+        "...you came far, " + Token + ".",
+        "#2:{...przebyłeś...tak[m]|...przebyłaś[f]} długą drogę, #2:" + Token + ".",
+        "Więcej miejsc bez spacji po wielokropku niż w angielskim (2 zamiast 1).")]
+    [InlineData(
+        "...a #-1:{fine...day[D]|day[U]}.",
+        "...a #-1:{miły...dzień[D]|dzień...tak[U]}...oto.",
+        "Więcej miejsc bez spacji po wielokropku niż w angielskim (3 zamiast 2).")]
+    [InlineData(
+        "A.",
+        "#-1:{a,b,c,d[D]|a,b,c,d[U]}.",
+        "Brakuje spacji po przecinku (pierwsze 5 z 6): „#-1:{a,”, „#-1:{a,b,”, „#-1:{a,b,c,”, „#-1:{a,b,c,d[D]|a,”, „#-1:{a,b,c,d[D]|a,b,”.")]
+    public void Check_WhenMoreSpacesAreMissingThanInEnglish_CountsAChoiceAsItsVersionWithTheMost(
+        string sourceText,
+        string translatedText,
+        string expected)
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
+
+        TranslationSlip slip = slips.ShouldHaveSingleItem();
+        slip.Kind.ShouldBe(TranslationSlipKind.MissingSpace);
+        slip.Message.ShouldBe(expected);
+    }
+
+    [Theory]
+    [InlineData("You did well.", "#-1:{Dobrze zrobiłeś[D].|Dobrze zrobiłaś[U].}")]
+    [InlineData("You did well.", "#-1:{Dobrze zrobiłeś.[D]|Dobrze zrobiłaś[U].}")]
+    [InlineData("You did well.", "#-1:{Dobrze zrobiłeś.[D ]|Dobrze zrobiłaś.[U ]}")]
+    [InlineData("You did well.", "#-1:{Dobrze.[D]|#-1:{zrobiłeś.[D]|zrobiłaś.[U]}}")]
+    [InlineData("You did well.", "#-1:{Dobrze.[D]|#-1:{zrobiłeś.[D]|zrobiłaś.[U]} tak.}")]
+    [InlineData("#-1:{Go.[D]|Run.[U]}", "#-1:{Idź.[D]|Biegnij[U].}")]
+    public void Check_WhenABracketIsNotAtTheEndOfItsVersionOrAChoiceIsNested_ReadsTheBraceAsTyped(string sourceText, string translatedText)
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
+
+        slips.ShouldHaveSingleItem().Message.ShouldBe(LastSign + "brak znaku (na końcu jest }).");
+    }
+
+    [Fact]
+    public void Check_WhenAnInvisibleCharacterStandsInTheMarkOfAVersion_FindsOnlyThatCharacter()
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(
+            "You did well.",
+            "#-1:{Dobrze zrobiłeś.[D\u200B]|Dobrze zrobiłaś.[U]}");
+
+        slips.Select(slip => slip.Kind).ShouldBe([TranslationSlipKind.InvisibleCharacter]);
+    }
+
+    [Fact]
+    public void Check_AVeryLongTextOfChoicesThatLackSpaces_IsReadInOnePass()
+    {
+        // Reading every place again for every choice would take minutes here.
+        string translatedText = string.Concat(Enumerable.Repeat("#-1:{...a[D]|...b[U]} ", 45_000)) + ".";
+        long start = Stopwatch.GetTimestamp();
+
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check("Go.", translatedText);
+
+        Stopwatch.GetElapsedTime(start).ShouldBeLessThan(TimeSpan.FromSeconds(10));
+        slips.Select(slip => slip.Kind).ShouldBe([TranslationSlipKind.MissingSpace]);
+    }
+
+    [Fact]
+    public void Check_AChoiceWithVeryManyVersions_ReadsOnlyTheFirstOnes()
+    {
+        // One form of the whole text for each version would grow with the square of the text's length.
+        string translatedText = "#-1:{" + string.Join('|', Enumerable.Repeat("Idź.", 250_000)) + "}";
+        long start = Stopwatch.GetTimestamp();
+
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check("Go.", translatedText);
+
+        Stopwatch.GetElapsedTime(start).ShouldBeLessThan(TimeSpan.FromSeconds(10));
+        slips.ShouldBeEmpty();
+    }
+}

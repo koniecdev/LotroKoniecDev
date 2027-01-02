@@ -247,7 +247,7 @@ run_rollback STUB_SSH_RUNS=1 STACK_DIR="$STACK"
 exec 8<&-
 [ "$LAST_STATUS" -eq 1 ] || fail "expected exit 1, got $LAST_STATUS"
 if restored compose.hetzner.yaml || grep -q '^deploy.sh' "$CALLS"; then fail 'the rollback ran beside the failed deploy'; fi
-grep -qF '::error::The failed deploy still runs on the box' "$OUT" || fail 'the log must say why nothing was rolled back'
+grep -qF '::error::A deploy still runs on the box' "$OUT" || fail 'the log must say why nothing was rolled back'
 grep -q '### ⚠️ Rollback failed' "$SUMMARY" || fail 'the summary must say "Rollback failed"'
 pass 'the rollback changes nothing when that deploy does not end in time'
 

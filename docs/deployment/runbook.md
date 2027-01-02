@@ -1247,7 +1247,8 @@ upload that breaks half-way changes no live file. One command on the box then sa
 When the script stops before step 9, the same command puts the old config back. It needs no second
 connection, so this also works when the network fails, when somebody cancels the run, and when the script
 stops at its first checks, before it has told CD which release to return to (#1205). After step 9 this
-command leaves the new files, and only the rollback below puts the old ones back.
+command leaves the new files, and only the rollback below puts the old ones back. One exception: after a
+failed deploy of the tag the box already runs, the old config always goes back.
 
 Finally the runner waits for the public origins to answer, then smokes them. A rollout that failed after
 the script's first checks, or a red smoke, rolls the box back automatically, **images and config**

@@ -460,7 +460,7 @@ jobs:
           # and the rollback take the same lock.
           exec 9< .
           if ! flock -n 9; then
-            echo "::error::An earlier deploy still runs on this box, so no live file was changed (runbook, Deploy or roll back by hand)."
+            echo "::error::An earlier deploy still runs on this box, so no live stack file was changed (runbook, Deploy or roll back by hand)."
             exit 1
           fi
           # Nobody reads the output of a cancelled job, and the box may reboot during a deploy. Both can
@@ -469,7 +469,7 @@ jobs:
           # The new copy is complete before the older one goes.
           if ! { rm -rf .previous.new && mkdir -p .previous.new/.docker/hetzner && copy . .previous.new \
             && rm -rf .previous && mv .previous.new .previous; }; then
-            echo "::error::Could not save the live config to $STACK_DIR/.previous, so no live file was changed."
+            echo "::error::Could not save the live config to $STACK_DIR/.previous, so no live stack file was changed."
             exit 1
           fi
           release() { grep '^IMAGE_TAG=' .env 2> /dev/null; }

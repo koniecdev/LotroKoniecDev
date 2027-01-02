@@ -76,7 +76,7 @@ restore_config="$(
 set -e
 cd ${STACK_DIR}
 exec 9< .
-flock -w ${ROLLBACK_LOCK_WAIT:-300} 9 || { echo '::error::The failed deploy still runs on the box, so nothing was rolled back.'; exit 1; }
+flock -w ${ROLLBACK_LOCK_WAIT:-300} 9 || { echo '::error::A deploy still runs on the box, so nothing was rolled back.'; exit 1; }
 not_restored=0
 for f in compose.hetzner.yaml .docker/hetzner/Caddyfile deploy.sh; do
     [ ! -f ".previous/\$f" ] || cmp -s ".previous/\$f" "\$f" || cp ".previous/\$f" "\$f" || not_restored=1

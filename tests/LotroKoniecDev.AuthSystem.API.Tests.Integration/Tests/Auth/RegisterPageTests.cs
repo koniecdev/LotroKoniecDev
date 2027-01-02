@@ -1,6 +1,11 @@
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+using LotroKoniecDev.AuthSystem.API.BackgroundServices;
 using LotroKoniecDev.AuthSystem.API.Outbox;
+using LotroKoniecDev.AuthSystem.API.Settings;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Bases;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Factories;
@@ -104,6 +109,23 @@ public sealed partial class RegisterPageTests : EndpointsTestBase
         // Assert
         html.ShouldContain("href=\"/Account/Login\"");
         html.ShouldNotContain("evil.example");
+    }
+
+    /// <summary>
+    /// A person whose mail did not come types the address again, and the sign-in behind it must still resume.
+    /// </summary>
+    [Fact]
+    public async Task RegisterPage_ShouldKeepTheContinuationOnTheSendAgainLink_WhenTheDoneViewIsOpenedWithOne()
+    {
+        // Arrange
+        string continuation = Uri.EscapeDataString("/connect/authorize?client_id=lotrokoniecdev-test&response_type=code");
+
+        // Act
+        string html = await ApiClient.Http.GetStringAsync(
+            new Uri($"/Account/Register?handler=Done&returnUrl={continuation}", UriKind.Relative));
+
+        // Assert
+        html.ShouldContain($"href=\"/Account/Register?returnUrl={continuation}\"");
     }
 
     [Fact]
@@ -216,6 +238,27 @@ public sealed partial class RegisterPageTests : EndpointsTestBase
         // The terms URL comes from the web client's first post-logout redirect URI (https://localhost:5001
         // here). Without it the checkbox would point at terms nobody can open.
         html.ShouldContain("""<a href="https://localhost:5001/regulamin" target="_blank" rel="noopener">regulamin serwisu</a>, w tym licencję""");
+    }
+
+    /// <summary>
+    /// With no website address there is nothing to link to, but the person still has to read what the
+    /// checkbox accepts.
+    /// </summary>
+    [Fact]
+    public async Task RegisterPage_ShouldNameTheTermsWithoutALink_WhenTheWebsiteAddressIsNotConfigured()
+    {
+        // Arrange: blanked only after the start, because the start writes the address to the shared database
+        await using WebApplicationFactory<Program> host = Factory.WithWebHostBuilder(builder =>
+            builder.ConfigureTestServices(AuthSystemApiFactory.RemoveHostedService<OutboxRelay>));
+        using HttpClient client = host.CreateClient();
+        host.Services.GetRequiredService<IOptions<OpenIddictSettings>>().Value.WebClient.PostLogoutRedirectUris[0] =
+            string.Empty;
+
+        // Act
+        string html = await client.GetStringAsync(new Uri("/Account/Register", UriKind.Relative));
+
+        // Assert
+        html.ShouldContain("regulamin serwisu, w tym licencję na wkład tłumaczeniowy.");
     }
 
     /// <summary>

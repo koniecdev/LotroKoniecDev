@@ -86,5 +86,14 @@ public sealed class RegistrationLinkTokensTests
         Uri.EscapeDataString(token).ShouldBe(token);
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void Create_WithoutAnAddress_Throws(string? email)
+    {
+        Should.Throw<ArgumentException>(() => CreateSut().Create(email!, DocumentsAcceptedAt));
+    }
+
     private RegistrationLinkTokens CreateSut() => new(_dataProtectionProvider, _timeProvider);
 }

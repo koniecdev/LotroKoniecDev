@@ -204,6 +204,39 @@ public sealed class RegisterEndpointTests : EndpointsTestBase
         (await OutboxAssertions.CountOutboxRowsAsync(Factory, nameof(RegistrationRequested))).ShouldBe(0);
     }
 
+    [Fact]
+    public async Task Register_ShouldReturnBadRequestAndQueueNothing_WhenTheBodyHasNoAddress()
+    {
+        // Act
+        using HttpResponseMessage response = await ApiClient.Http.PostAsJsonAsync(
+            RegisterEndpoint, new { acceptedPrivacyPolicy = true, acceptedTermsOfService = true });
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        using JsonDocument json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        json.RootElement.GetProperty("errorCode").GetString().ShouldBe("RequestRegistration.Validation");
+        (await OutboxAssertions.CountOutboxRowsAsync(Factory, nameof(RegistrationRequested))).ShouldBe(0);
+    }
+
+    [Theory]
+    [InlineData(250, HttpStatusCode.Accepted, 1)]
+    [InlineData(251, HttpStatusCode.BadRequest, 0)]
+    public async Task Register_ShouldRefuseTheAddress_OnlyWhenItIsOverTheLengthLimit(
+        int length,
+        HttpStatusCode expectedStatusCode,
+        int expectedMessages)
+    {
+        // Arrange
+        string email = UserFactory.GenerateUniqueEmail(Faker).PadLeft(length, 'a');
+
+        // Act
+        using HttpResponseMessage response = await ApiClient.Http.PostAsJsonAsync(RegisterEndpoint, NewRequest(email));
+
+        // Assert
+        response.StatusCode.ShouldBe(expectedStatusCode);
+        (await OutboxAssertions.CountOutboxRowsAsync(Factory, nameof(RegistrationRequested))).ShouldBe(expectedMessages);
+    }
+
     [Theory]
     [InlineData(false, true, "You must accept the privacy policy to register.")]
     [InlineData(true, false, "You must accept the terms of service to register.")]

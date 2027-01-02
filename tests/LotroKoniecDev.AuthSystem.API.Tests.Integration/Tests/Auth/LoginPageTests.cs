@@ -357,6 +357,24 @@ public sealed partial class LoginPageTests : EndpointsTestBase
     }
 
     /// <summary>
+    /// A new person signs in from the sign-up page, so the register link carries the target on.
+    /// </summary>
+    [Fact]
+    public async Task LoginPage_ShouldKeepTheContinuationOnTheRegisterLink_WhenReturnUrlIsLocal()
+    {
+        // Arrange
+        const string continuation = "/connect/authorize?client_id=lotrokoniecdev-test&response_type=code";
+
+        // Act
+        HttpResponseMessage response = await GetLoginPageAsync(continuation);
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        string html = await response.Content.ReadAsStringAsync();
+        html.ShouldContain($"href=\"/Account/Register?returnUrl={Uri.EscapeDataString(continuation)}\"");
+    }
+
+    /// <summary>
     /// Only the hidden field carries the continuation (#681). The POST goes to the bare page path, so a
     /// regression that drops the field cannot hide behind the query string.
     /// </summary>

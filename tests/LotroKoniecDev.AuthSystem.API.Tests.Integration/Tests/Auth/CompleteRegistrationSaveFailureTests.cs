@@ -109,6 +109,29 @@ public sealed class CompleteRegistrationSaveFailureTests : EndpointsTestBase
     }
 
     /// <summary>
+    /// Identity answers a lost update with a failure instead of an exception. Without a rollback the person
+    /// would have an account that may do nothing, and a used link.
+    /// </summary>
+    [Fact]
+    public async Task Complete_ShouldFailAndCreateNoAccount_WhenTheRoleIsNotSaved()
+    {
+        // Arrange
+        TestAccount account = UserFactory.GenerateRandomAccount(Faker);
+        Factory.DbCommandFailures.FailNext(
+            command => IsInsertInto(command, "UserRoles"),
+            () => new DbUpdateConcurrencyException("simulated lost update"));
+
+        // Act
+        Result result = await CompleteAsync(Factory.Services, account);
+
+        // Assert
+        Factory.DbCommandFailures.FailuresInjected.ShouldBe(1);
+        result.IsFailure.ShouldBeTrue();
+        result.Error.Code.ShouldBe("Auth.RegistrationFailed");
+        (await AccountExistsOnAsync(account.Email)).ShouldBeFalse();
+    }
+
+    /// <summary>
     /// Both requests pass every check before either writes, so a unique index decides. Whatever index
     /// reports first, a taken address wins: the sender of one link twice must not read that the name of the
     /// account it just made is taken (#1877). Two links that differ only in letter case are the case where

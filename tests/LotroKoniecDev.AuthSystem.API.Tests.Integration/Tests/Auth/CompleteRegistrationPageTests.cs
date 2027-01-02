@@ -85,6 +85,27 @@ public sealed partial class CompleteRegistrationPageTests : EndpointsTestBase
         (await AccountExistsAsync(user => user.Email == email)).ShouldBeFalse();
     }
 
+    [Fact]
+    public async Task CompleteRegistrationPage_ShouldShowNoError_WhenTheLinkIsOpened()
+    {
+        // Act
+        string html = await OpenAsync(NewToken(UserFactory.GenerateUniqueEmail(Faker)));
+
+        // Assert
+        html.ShouldContain(FormMark);
+        html.ShouldNotContain("data-testid=\"complete-registration-error\"");
+    }
+
+    [Fact]
+    public async Task CompleteRegistrationPage_ShouldNameTheShortestPasswordInItsField_WhenTheLinkIsOpened()
+    {
+        // Act
+        string html = await OpenAsync(NewToken(UserFactory.GenerateUniqueEmail(Faker)));
+
+        // Assert
+        html.ShouldContain("placeholder=\"Minimum 8 znaków\"");
+    }
+
     [Theory]
     [InlineData(LinkFault.Missing)]
     [InlineData(LinkFault.Changed)]

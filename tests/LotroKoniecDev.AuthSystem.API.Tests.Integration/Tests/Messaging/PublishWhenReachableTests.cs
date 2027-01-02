@@ -106,6 +106,38 @@ public sealed class PublishWhenReachableTests
         _tries.ShouldBe(1);
     }
 
+    /// <summary>
+    /// Every try is timed on its own, so a slow try does not make the quick failure after it look slow.
+    /// </summary>
+    [Fact]
+    public async Task PublishWhenReachableAsync_QuickFailureAfterASlowTry_ThrowsItAfterTwoTries()
+    {
+        int tries = 0;
+        Exception quickFailure = new BrokerUnreachableException(new IOException("Connection refused"));
+        _publisher.PublishAsync(
+                Arg.Any<string>(),
+                Arg.Any<string>(),
+                Arg.Any<string>(),
+                Arg.Any<string>(),
+                Arg.Any<Guid>(),
+                Arg.Any<CancellationToken>())
+            .Returns(async _ =>
+            {
+                if (++tries > 1)
+                {
+                    throw quickFailure;
+                }
+
+                await Task.Delay(TimeSpan.FromSeconds(5.2));
+                throw new OperationCanceledException("The publisher gave up on a silent broker.");
+            });
+
+        Exception exception = await Should.ThrowAsync<Exception>(() => PublishAsync());
+
+        exception.ShouldBe(quickFailure);
+        tries.ShouldBe(2);
+    }
+
     private static OperationInterruptedException Refused(int replyCode, int classId) =>
         new(new ShutdownEventArgs(
             ShutdownInitiator.Peer, (ushort)replyCode, "The broker's answer.", (ushort)classId, methodId: 10));

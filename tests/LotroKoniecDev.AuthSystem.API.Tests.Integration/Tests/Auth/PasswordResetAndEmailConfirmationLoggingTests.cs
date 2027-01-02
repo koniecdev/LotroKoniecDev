@@ -623,10 +623,14 @@ public sealed partial class PasswordResetAndEmailConfirmationLoggingTests : Endp
     {
         using HttpClient browser = CreateBrowser();
         using HttpResponseMessage form = await browser.GetAsync(new Uri(page, UriKind.Relative));
-        form.StatusCode.ShouldBe(HttpStatusCode.OK);
+        form.EnsureSuccessStatusCode();
 
         Match antiForgeryToken = AntiForgeryTokenRegex().Match(await form.Content.ReadAsStringAsync());
-        antiForgeryToken.Success.ShouldBeTrue();
+        if (!antiForgeryToken.Success)
+        {
+            throw new InvalidOperationException($"The form on '{page}' has no antiforgery token.");
+        }
+
         formFields["__RequestVerificationToken"] = antiForgeryToken.Groups[1].Value;
 
         using FormUrlEncodedContent content = new(formFields);

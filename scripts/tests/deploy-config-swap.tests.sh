@@ -118,7 +118,17 @@ case "$*" in
     *' ps') [ -z "${STUB_LAST_CALL_FAILS:-}" ] || exit 3 ;;
 esac
 STUB
-chmod +x "$STUBS/ssh" "$STUBS/scp" "$STUBS/docker"
+# STUB_NO_RENAME — the new saved copy cannot be renamed to .previous. Any other call runs the real mv.
+cat > "$STUBS/mv" << 'STUB'
+#!/usr/bin/env bash
+if [ -n "${STUB_NO_RENAME:-}" ] && [ "$*" = '.previous.new .previous' ]; then
+    echo 'stub: cannot rename' >&2
+    exit 1
+fi
+PATH="${PATH#*:}"
+exec mv "$@"
+STUB
+chmod +x "$STUBS/ssh" "$STUBS/scp" "$STUBS/docker" "$STUBS/mv"
 
 # ── the steps ────────────────────────────────────────────────────────────────────────────────────
 step_text() {
@@ -282,6 +292,19 @@ for file in $STACK_FILES; do
 done
 pass 'a box with no stack files yet gets them'
 
+CASE='an earlier deploy was cut off while it saved the config'
+# The new copy must not mix with the half-made one. With no live files, nothing would write over it.
+new_box
+rm -rf "$STACK/compose.hetzner.yaml" "$STACK/.docker" "$STACK/deploy.sh"
+put_release 0 "$STACK/.previous.new"
+deploy B
+expect_status 0
+expect_live B
+for file in $STACK_FILES; do
+    [ ! -e "$STACK/.previous/$file" ] || fail "$file of the half-made copy was saved as the last good one"
+done
+pass 'the next one works, and saves nothing of the half-made copy'
+
 # ── a deploy that stops ──────────────────────────────────────────────────────────────────────────
 CASE='deploy.sh stops at its first checks'
 new_box
@@ -351,11 +374,13 @@ if ! runs_as_root; then
 fi
 
 CASE='the live config cannot be saved'
+# A part of the older copy stays, and .previous itself can be written. Without the check `mv` would put
+# the new copy inside it, and a failed roll would read the older files.
 if ! runs_as_root; then
     new_box
-    chmod 555 "$STACK/.previous"
+    chmod 555 "$STACK/.previous/.docker/hetzner"
     deploy B
-    chmod 755 "$STACK/.previous"
+    chmod 755 "$STACK/.previous/.docker/hetzner"
     expect_status 1
     expect_no_docker
     expect_live A
@@ -363,23 +388,34 @@ if ! runs_as_root; then
     pass 'nothing is swapped'
 fi
 
-CASE='an older saved config that cannot be removed, on a box with no stack files'
 # There is no live file to save, so nothing would write over the older files, and a failed roll would
-# put them on the box as the old config.
-if ! runs_as_root; then
-    new_box
-    for file in $STACK_FILES; do rm -f "$STACK/$file"; done
-    chmod 555 "$STACK/.previous"
-    deploy B STUB_MIGRATION=fails
-    chmod 755 "$STACK/.previous"
-    expect_status 1
-    expect_no_docker
-    says "::error::Could not save the live config to $STACK/.previous"
-    for file in $STACK_FILES; do
-        [ ! -e "$STACK/$file" ] || fail "$file was put in place"
-    done
-    pass 'nothing is put in place'
-fi
+# put them on the box as the old config. A deploy that was cut off leaves a .previous.new.
+for older in .previous .previous.new; do
+    CASE="an older $older that cannot be removed, on a box with no stack files"
+    if ! runs_as_root; then
+        new_box
+        [ -d "$STACK/$older" ] || put_release 0 "$STACK/$older"
+        for file in $STACK_FILES; do rm -f "$STACK/$file"; done
+        chmod 555 "$STACK/$older"
+        deploy B STUB_MIGRATION=fails
+        expect_status 1
+        expect_no_docker
+        says "::error::Could not save the live config to $STACK/.previous"
+        for file in $STACK_FILES; do
+            [ ! -e "$STACK/$file" ] || fail "$file was put in place"
+        done
+        pass 'nothing is put in place'
+    fi
+done
+
+CASE='the new saved copy cannot be renamed'
+new_box
+deploy B STUB_NO_RENAME=1
+expect_status 1
+expect_no_docker
+expect_live A
+says "::error::Could not save the live config to $STACK/.previous"
+pass 'nothing is swapped, because there is no saved config to go back to'
 
 CASE='a live file that cannot be saved'
 # The file can still be written, so without the check the swap would go through with no copy of it.
@@ -394,6 +430,22 @@ if ! runs_as_root; then
     expect_saved 0
     says "::error::Could not save the live config to $STACK/.previous"
     pass 'nothing is swapped, and the older saved config is still whole'
+fi
+
+CASE='no folder for the new copy, on a box with no stack files'
+# There is no live file to save, so without the check the older saved config would go for nothing.
+if ! runs_as_root; then
+    new_box
+    upload B
+    rm -rf "$STACK/compose.hetzner.yaml" "$STACK/.docker" "$STACK/deploy.sh"
+    chmod 555 "$STACK"
+    roll B
+    chmod 755 "$STACK"
+    expect_status 1
+    expect_no_docker
+    expect_saved 0
+    says "::error::Could not save the live config to $STACK/.previous"
+    pass 'nothing is put in place, and the older saved config is still whole'
 fi
 
 for edit in fails-env-edited fails-env-new; do

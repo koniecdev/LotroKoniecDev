@@ -56,12 +56,15 @@ detail a session needs when it changes the website.
   compresses an answer only when `Sec-Fetch-Site` is `same-origin` or `none`, because of the BREACH attack:
   another site could load a page many times with its own guesses in the address, and read a text on it, such as
   an e-mail address, from the sizes. `same-site` stays out too, because the session cookie goes with requests from every host of our
-  domain. So the page right after a sign-in is plain, and so is every page for `curl`, unless it sends the header.
+  domain. So the page after a sign-in that began with a click on our site is plain, and so is every page for
+  `curl`, unless it sends the header.
   - The rule holds only together with `Cross-Origin-Opener-Policy: same-origin` in `SecurityHeadersMiddleware`.
     Without it, a site that opened our page in a popup can make Blazor's script load it again as our own
     request. Never drop or loosen one of the two alone.
   - Blazor writes `Content-Encoding: identity` on a streamed page that still waits for its data, and the
     framework's compression skips every answer with an encoding. So the provider removes that value first.
+  - Both levels are `Optimal`, unlike in the two APIs. Brotli's fastest level packs each part of a streamed page
+    almost without the parts before it, and the list comes out twice as big.
   - Only `text/html`: the static files have compressed copies from the build, and the translation file keeps
     the length that the browser's progress bar needs.
   - A test that asks for a compressed page uses `CompressedPage` in `Frontend.Tests.Integration`.

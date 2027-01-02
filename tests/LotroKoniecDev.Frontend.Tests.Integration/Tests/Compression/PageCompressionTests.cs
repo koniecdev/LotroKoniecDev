@@ -32,12 +32,7 @@ public sealed class PageCompressionTests : IClassFixture<ProductionFrontendFacto
         TaskCompletionSource data = new(TaskCreationOptions.RunContinuationsAsynchronously);
         using OneRowTranslationSystem translationSystem = new() { HeldUntil = data.Task };
         using WebApplicationFactory<Program> host = translationSystem.CreateHost(_factory);
-        using HttpClient client = host.CreateClient(new WebApplicationFactoryClientOptions
-        {
-            AllowAutoRedirect = false,
-            HandleCookies = false,
-            BaseAddress = new Uri("https://localhost")
-        });
+        using HttpClient client = CreateClient(host);
         using HttpRequestMessage request = CompressedPage.AskFor(new HttpRequestMessage(HttpMethod.Get, "/translations"), encoding);
         request.Headers.Add("Cookie", $"{SignedInSession.CookieName}={SignedInSession.ProtectedTicket(host)}");
         // Only a guard against a hung run: the first part comes long before it.
@@ -216,11 +211,12 @@ public sealed class PageCompressionTests : IClassFixture<ProductionFrontendFacto
         // Arrange
         using WebApplicationFactory<Program> host = CreateHost(
             new NotFoundServer(), builder => builder.UseStaticWebAssets());
-        using CookieJarBrowser browser = new(host);
+        using HttpClient client = CreateClient(host);
+        using HttpRequestMessage request = CompressedPage.AskFor(new HttpRequestMessage(HttpMethod.Get, "/layout.css"), "gzip");
 
-        // Act
-        using HttpResponseMessage response = await browser.SendAsync(
-            CompressedPage.AskFor(new HttpRequestMessage(HttpMethod.Get, "/layout.css"), "gzip"));
+        // Act: the length is read before the body, because afterwards the client fills in a missing one.
+        using HttpResponseMessage response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
+        long? length = response.Content.Headers.ContentLength;
         byte[] sent = await response.Content.ReadAsByteArrayAsync();
         using StreamReader file = await CompressedPage.OpenAsync(response, CancellationToken.None);
 
@@ -228,7 +224,7 @@ public sealed class PageCompressionTests : IClassFixture<ProductionFrontendFacto
         response.Content.Headers.ContentEncoding.ShouldBe(["gzip"]);
         sent.ShouldNotBeEmpty();
         response.Headers.ETag.ShouldNotBeNull();
-        response.Content.Headers.ContentLength.ShouldBe(sent.Length);
+        length.ShouldBe(sent.Length);
         (await file.ReadToEndAsync()).ShouldContain("--font-sans");
     }
 
@@ -238,16 +234,17 @@ public sealed class PageCompressionTests : IClassFixture<ProductionFrontendFacto
     {
         // Arrange
         using WebApplicationFactory<Program> host = CreateHost(new TranslationFileServer());
-        using CookieJarBrowser browser = new(host);
+        using HttpClient client = CreateClient(host);
+        using HttpRequestMessage request = CompressedPage.AskFor(new HttpRequestMessage(HttpMethod.Get, "/download/polish.txt"), "br");
 
-        // Act
-        using HttpResponseMessage response = await browser.SendAsync(
-            CompressedPage.AskFor(new HttpRequestMessage(HttpMethod.Get, "/download/polish.txt"), "br"));
+        // Act: the length is read before the body, because afterwards the client fills in a missing one.
+        using HttpResponseMessage response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
+        long? length = response.Content.Headers.ContentLength;
 
         // Assert
         response.Content.Headers.ContentEncoding.ShouldBeEmpty();
         response.Content.Headers.ContentType.ShouldNotBeNull().MediaType.ShouldBe("text/plain");
-        response.Content.Headers.ContentLength.ShouldBe(TranslationFile.Length);
+        length.ShouldBe(TranslationFile.Length);
         (await response.Content.ReadAsStringAsync()).ShouldBe(TranslationFile);
     }
 
@@ -282,6 +279,15 @@ public sealed class PageCompressionTests : IClassFixture<ProductionFrontendFacto
             builder.ConfigureTestServices(services =>
                 services.AddHttpClient(DashboardTranslationSystem.ClientName)
                     .ConfigurePrimaryHttpMessageHandler(() => translationSystem));
+        });
+
+    /// <summary>A client that can read an answer's headers before its body.</summary>
+    private static HttpClient CreateClient(WebApplicationFactory<Program> host) =>
+        host.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            AllowAutoRedirect = false,
+            HandleCookies = false,
+            BaseAddress = new Uri("https://localhost")
         });
 
     /// <summary>A translation API that has nothing but the players' file.</summary>

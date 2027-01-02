@@ -220,7 +220,7 @@ try
 
     app.UseHttpsRedirection();
 
-    // Inside the status code pages, so an error page comes compressed too. Not in Development, because
+    // Before the routing, so every page goes through it, the error pages too. Not in Development, because
     // dotnet watch cannot write its reload script into a compressed page.
     if (!app.Environment.IsDevelopment())
     {

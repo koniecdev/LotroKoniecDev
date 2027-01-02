@@ -615,6 +615,8 @@ a warning, which the wiki says it should give. #1992 asks the owner about that.
 - A changed digit of an id, and a `1` changed to `0`. The digest covers only the text and the args.
 - A `#` at the start of a line. It makes the line a comment, so the row counts as removed.
 
+Only a check of the whole file could see all of these. #1996 asks the owner whether they are worth one.
+
 **Alternatives.**
 
 - *A digest on every row, so the import reads no six-column file.* This removes the guess about the width.
@@ -628,8 +630,8 @@ a warning, which the wiki says it should give. #1992 asks the owner about that.
 - *`args_id` different from `args_order` as the sign of a moved row*, because the exporter always writes
   them equal. It misses every row with one argument, which moves to `1` and `1`. It also refuses legal rows
   such as `1-2||3-4` in the golden fixture.
-- *A closing line with the number of rows.* It is the only one that catches a cut between two lines. It
-  does not catch a changed character, and it is a new feature.
+- *A closing line with the number of rows.* It is the only one that catches a cut between two lines. The
+  number alone does not catch a changed character, and it is a new feature (#1996).
 - *The check in the carver.* The carver only cuts a line, and the parsers judge the columns, as they do for
   the args. Tests in both copies pin that such a field stays `approved`.
 - *The patcher's parser refuses such rows too.* No wrong text reaches the game, so it would only add a

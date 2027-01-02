@@ -546,8 +546,11 @@ current Polish fits the English that came back: the database still shows the oth
   patched with the file of another environment.
 - Waiting texts, once a players' file for reviewers holds them (#1531). Not possible today; that ticket
   has to settle it.
+- An older text approved for an English with another number of arguments, in an export from a game that
+  was not updated. The args are a part of the comparison, and the row keeps only those of its current
+  English.
 
-An export from a game without our patch is free of all four.
+An export from an updated game without our patch is free of all five.
 
 **How the import reads them.** `TranslationRepository.StreamSourceDigestsAsync` reads the older approved
 texts in the same statement as the row and keeps only their hashes, so spec 0006's memory limit holds.

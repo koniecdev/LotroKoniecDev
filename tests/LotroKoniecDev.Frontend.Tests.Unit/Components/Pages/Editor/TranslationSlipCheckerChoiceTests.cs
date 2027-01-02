@@ -28,6 +28,7 @@ public sealed class TranslationSlipCheckerChoiceTests
     [InlineData("'You did well.'", "#-12345678901234567890:{'Zrobiłeś[D]|'Zrobiłaś[U]} to dobrze.'")]
     [InlineData(Token + " did well.[m]", "#2:" + Token + " #2:{dobrze zrobił.[m]|dobrze zrobiła.[f]}[m]")]
     [InlineData("You did well." + Br, "#-1:{Dobrze zrobiłeś." + Br + "[D]|Dobrze zrobiłaś." + Br + "[U]}")]
+    [InlineData("{{keepspaces}}You did well.", "{{keepspaces}}#-1:{Dobrze zrobiłeś.[D]|Dobrze zrobiłaś.[U]}")]
     public void Check_WhenEveryVersionAtAnEdgeHasTheSign_FindsNoSlip(string sourceText, string translatedText)
     {
         IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
@@ -416,6 +417,17 @@ public sealed class TranslationSlipCheckerChoiceTests
         IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
 
         slips.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Check_WhenTheEnglishChoiceCannotBeRead_CountsTheMissingSpacesOfThePolishAsTyped()
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(
+            "#-1:{...a[D]|...b[U] e} c.",
+            "#-1:{...a[D]|...b[U]}...c.");
+
+        slips.ShouldHaveSingleItem().Message.ShouldBe(
+            "Więcej miejsc bez spacji po wielokropku niż w angielskim (3 zamiast 2).");
     }
 
     [Fact]

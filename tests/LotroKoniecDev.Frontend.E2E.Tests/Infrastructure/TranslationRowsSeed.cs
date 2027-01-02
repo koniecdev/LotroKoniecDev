@@ -23,6 +23,7 @@ internal sealed class TranslationRowsSeed
     internal const int CopyTextFileId = 620_757_000;
     internal const int HistoryFileId = 620_757_001;
     internal const int StaleSaveFileId = 620_757_002;
+    internal const int ManyRowsFileId = 620_757_003;
 
     /// <summary>One row the long-named author saves, and one that ends with a change waiting (#1544).</summary>
     internal const int AuthorColumnRows = 2;
@@ -35,6 +36,9 @@ internal sealed class TranslationRowsSeed
     /// The layout flow never fills its group, so the flows do not depend on each other's order.
     /// </summary>
     internal const int FillGroupRows = 4;
+
+    /// <summary>The editor shows 50 other rows with the same English, and links to the whole list when there are more (#1935).</summary>
+    internal const int ManyRows = 52;
 
     /// <summary>
     /// Two pages of 25 per flow, and the second page still has rows after a save moves one row out of a
@@ -89,6 +93,9 @@ internal sealed class TranslationRowsSeed
     public string HistoryToken { get; } = NewToken("histr");
 
     public string StaleSaveToken { get; } = NewToken("stlsv");
+
+    /// <summary>In the one English that all rows of its group share.</summary>
+    public string ManyRowsToken { get; } = NewToken("manyr");
 
     /// <summary>The page must already be signed in as the admin.</summary>
     public async Task EnsureSeededAsync(IPage page, string frontendBaseUrl)
@@ -154,6 +161,8 @@ internal sealed class TranslationRowsSeed
             CultureInfo.InvariantCulture, $"{HistoryFileId}||1||Row 01 of {HistoryToken}||NULL||NULL||1");
         IEnumerable<string> staleSaveLines = Enumerable.Range(1, StaleSaveRows).Select(gossipId =>
             string.Create(CultureInfo.InvariantCulture, $"{StaleSaveFileId}||{gossipId}||Row {gossipId:00} of {StaleSaveToken}||NULL||NULL||1"));
+        IEnumerable<string> manyRowsLines = Enumerable.Range(1, ManyRows).Select(gossipId =>
+            string.Create(CultureInfo.InvariantCulture, $"{ManyRowsFileId}||{gossipId}||Shield of {ManyRowsToken}||NULL||NULL||1"));
         // The catalog import names these rows as the quests' names (#369).
         IEnumerable<string> catalogLines = Enumerable.Range(1, CatalogSeed.Quests).Select(quest =>
             string.Create(CultureInfo.InvariantCulture, $"{CatalogSeed.FirstFileId + quest}||{CatalogSeed.NameGossipId}||{_catalog.NameOf(quest)}||NULL||NULL||1"));
@@ -177,6 +186,7 @@ internal sealed class TranslationRowsSeed
                 .Concat(copyTextLines)
                 .Append(historyLine)
                 .Concat(staleSaveLines)
+                .Concat(manyRowsLines)
                 .Concat(catalogLines)
                 .Concat(fullQuestLines)
                 .Concat(walkQuestLines)
